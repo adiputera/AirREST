@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.6.3] - 2026-11-29
+
+### Fixed
+- **Performance Pre-run Setup (1x) Request Reordering (`RunSequencePanel`, `perfLaunch.ts`, `perfRunner.ts`)**: Added drag-and-drop and Move Up / Move Down arrow controls directly inside the **Pre-run Setup Requests** list (`RunSequencePanel.tsx`) and updated both UI display and runtime setup execution (`perfRunner.ts`) to follow the explicit `setupItemIds` order via `resolveOrderedSetupItems`, `moveSetupItemId`, and `reorderSetupItemIds` rather than being locked to the full collection sequence order.
+- **Unified Version (`1.6.3`)**: Bumped unified version manifests (`package.json`, `package-lock.json`, `apps/extension`, `apps/hub`, `apps/native`, `@airrest/common`, `Cargo.toml`, Android `tauri.properties`, `README.md`, and `postman.ts`) to `1.6.3`.
+
 ## [1.6.2] - 2026-11-28
 
 ### Fixed

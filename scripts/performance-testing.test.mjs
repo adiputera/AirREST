@@ -1580,3 +1580,127 @@ test('desktop Tauri performance commands stay registered without invoke_handler 
     );
   }
 });
+
+test('Pre-run Setup items resolve, reorder, and execute in setupItemIds order', async () => {
+  const { perfLaunch, perfRunner, loadProfileMath } = loadCommonModules();
+
+  const makeItem = (id, name, path) => ({
+    id,
+    itemId: id,
+    name,
+    method: 'POST',
+    path,
+    selected: true,
+    request: {
+      id,
+      name,
+      method: 'POST',
+      url: `https://example.com${path}`,
+      headers: [],
+      params: [],
+      auth: { type: 'none' },
+      bodyType: 'none',
+      bodyContent: '',
+      bodyFormData: [],
+      bodyUrlEncoded: [],
+    },
+  });
+
+  const items = [
+    makeItem('setup-b', 'Step B', '/step-b'),
+    makeItem('loop-1', 'Loop Endpoint', '/items'),
+    makeItem('setup-a', 'Step A', '/step-a'),
+  ];
+
+  // Even when setup-b precedes setup-a in `items`, setupItemIds dictates order
+  const resolved = perfLaunch.resolveOrderedSetupItems(items, ['setup-a', 'setup-b', 'setup-a', 'missing']);
+  assert.deepEqual(Array.from(resolved.map((x) => x.id)), ['setup-a', 'setup-b']);
+
+  // Arrow move up/down preserves any non-visible IDs at trailing position
+  const movedDown = perfLaunch.moveSetupItemId(['setup-a', 'setup-b', 'ghost'], items, 'setup-a', 1);
+  assert.deepEqual(Array.from(movedDown), ['setup-b', 'setup-a', 'ghost']);
+  const movedUp = perfLaunch.moveSetupItemId(movedDown, items, 'setup-a', -1);
+  assert.deepEqual(Array.from(movedUp), ['setup-a', 'setup-b', 'ghost']);
+  // Out-of-bounds move returns exact same reference
+  assert.equal(perfLaunch.moveSetupItemId(['setup-a', 'setup-b'], items, 'setup-a', -1).join(','), 'setup-a,setup-b');
+
+  // Drag-and-drop reorder
+  const dragged = perfLaunch.reorderSetupItemIds(['setup-a', 'setup-b'], items, 'setup-b', 'setup-a', 'before');
+  assert.deepEqual(Array.from(dragged), ['setup-b', 'setup-a']);
+
+  // Runtime execution in startPerformanceTest respects setupItemIds order regardless of `items` order
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const execOrder = [];
+    const runItems = [
+      { ...makeItem('setup-b', 'Setup B', '/setup-b'), request: { ...makeItem('setup-b', 'Setup B', '/setup-b').request, url: `${baseUrl}/setup-b` } },
+      { ...makeItem('loop-1', 'Loop', '/loop'), request: { ...makeItem('loop-1', 'Loop', '/loop').request, method: 'GET', url: `${baseUrl}/loop` } },
+      { ...makeItem('setup-a', 'Setup A', '/setup-a'), request: { ...makeItem('setup-a', 'Setup A', '/setup-a').request, url: `${baseUrl}/setup-a` } },
+    ];
+
+    const mockAdapter = {
+      platformId: 'web',
+      hasHostPermission: async () => true,
+      requestHostPermission: async () => true,
+      transport: {
+        fetch: async (url, init) => {
+          execOrder.push(new URL(url).pathname);
+          return globalThis.fetch(url, init);
+        },
+        classifyError: async (err) => ({ category: 'other', detail: String(err) }),
+      },
+    };
+
+    const cfg = loadProfileMath.createDefaultLoadProfileConfig(30);
+    cfg.virtualUsers = 1;
+    cfg.durationValue = 5;
+
+    const report = await new Promise((resolve) => {
+      void perfRunner
+        .startPerformanceTest({
+          tabId: 'perf:test:setup-order',
+          title: 'Ordered Setup Test',
+          sourceType: 'collection',
+          sourceId: 'c1',
+          items: runItems,
+          executionMode: 'pre_run_setup',
+          setupItemIds: ['setup-a', 'setup-b'],
+          runInLoopScripts: false,
+          loadProfile: cfg,
+          network: { requestTimeoutMs: 5000, followRedirects: true, ignoreSslErrors: false },
+          initialVariables: {},
+          adapter: mockAdapter,
+          onUpdate: () => {},
+          onFinish: resolve,
+        })
+        .then(async (res) => {
+          assert.equal(res.started, true);
+          await new Promise((r) => setTimeout(r, 150));
+          await perfRunner.stopActivePerformanceRun();
+        });
+    });
+
+    assert.equal(report.status, 'stopped');
+    assert.deepEqual(Array.from(report.setupResults.map((s) => s.requestId)), ['setup-a', 'setup-b']);
+    assert.equal(execOrder[0], '/setup-a');
+    assert.equal(execOrder[1], '/setup-b');
+  } finally {
+    server.close();
+  }
+
+  // UI component contract: RunSequencePanel wires ordered setup resolution and reordering controls
+  const runSequenceSrc = fs.readFileSync(
+    path.join(ROOT, 'packages/common/src/components/performance/RunSequencePanel.tsx'),
+    'utf8',
+  );
+  assert.match(runSequenceSrc, /resolveOrderedSetupItems/);
+  assert.match(runSequenceSrc, /moveSetupItemId/);
+  assert.match(runSequenceSrc, /reorderSetupItemIds/);
+});

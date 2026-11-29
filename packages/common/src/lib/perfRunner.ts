@@ -49,6 +49,7 @@ import {
 } from './loadProfileMath';
 import { selectDataRowIndex } from './perfDataFile';
 import { PerfHistogram } from './perfHistogram';
+import { resolveOrderedSetupItems } from './perfLaunch';
 import { createAutoStopTracker, evaluatePerformanceThresholds } from './perfThresholds';
 import { executePostResponseScript, executePreRequestScript } from './scriptRunner';
 
@@ -828,7 +829,7 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
   const setupSet = new Set(params.setupItemIds);
   const setupItems =
     params.executionMode === 'pre_run_setup'
-      ? params.items.filter((it) => setupSet.has(it.id))
+      ? resolveOrderedSetupItems(params.items, params.setupItemIds)
       : [];
   const loopItems =
     params.executionMode === 'pre_run_setup'

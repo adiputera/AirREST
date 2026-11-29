@@ -8,7 +8,12 @@ import type {
   PerformanceSetupRefreshConfig,
   RunnerMode,
 } from '../../types/api';
-import { reorderRunnerItems } from '../../lib/perfLaunch';
+import {
+  moveSetupItemId,
+  reorderRunnerItems,
+  reorderSetupItemIds,
+  resolveOrderedSetupItems,
+} from '../../lib/perfLaunch';
 import { flattenCollectionRequests } from '../../lib/requestDiff';
 import { MethodBadge } from '../MethodBadge';
 
@@ -48,10 +53,15 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
   const [extraSetupPickerId, setExtraSetupPickerId] = useState('');
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; position: 'before' | 'after' } | null>(null);
+  const [draggedSetupId, setDraggedSetupId] = useState<string | null>(null);
+  const [setupDropTarget, setSetupDropTarget] = useState<{ id: string; position: 'before' | 'after' } | null>(null);
   const isFunctional = runnerMode === 'functional';
   const setupSet = new Set(setupItemIds);
 
-  const setupItems = !isFunctional && executionMode === 'pre_run_setup' ? items.filter((it) => setupSet.has(it.id)) : [];
+  const setupItems =
+    !isFunctional && executionMode === 'pre_run_setup'
+      ? resolveOrderedSetupItems(items, setupItemIds)
+      : [];
   const loopItems = !isFunctional && executionMode === 'pre_run_setup' ? items.filter((it) => !setupSet.has(it.id)) : items;
   const selectedLoopCount = loopItems.filter((it) => it.selected).length;
 
@@ -90,6 +100,13 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
       onChangeSetupItemIds(setupItemIds.filter((x) => x !== id));
     } else {
       onChangeSetupItemIds([...setupItemIds, id]);
+    }
+  };
+
+  const moveSetupItem = (id: string, direction: -1 | 1) => {
+    const next = moveSetupItemId(setupItemIds, items, id, direction);
+    if (next !== setupItemIds) {
+      onChangeSetupItemIds(next);
     }
   };
 
@@ -170,29 +187,125 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
             </div>
           ) : (
             <div className="space-y-1">
-              {setupItems.map((item, idx) => (
-                <div
-                  key={item.id}
-                  className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs"
-                >
-                  <span className="font-mono text-[10px] text-amber-600 dark:text-amber-400">{idx + 1}.</span>
-                  <MethodBadge method={item.method} size="sm" />
-                  <span className="min-w-0 flex-1 truncate font-medium text-tx-primary" title={item.path}>
-                    {item.name}
-                  </span>
-                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                    SETUP 1x
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => toggleSetupRole(item.id)}
-                    className="rounded p-1 text-tx-muted hover:bg-hover hover:text-rose-500 transition"
-                    title="Remove from Pre-run Setup"
+              {setupItems.map((item, idx) => {
+                const canReorderSetup = setupItems.length > 1;
+                const isBeingDragged = draggedSetupId === item.id;
+                const dropPos = setupDropTarget?.id === item.id ? setupDropTarget.position : null;
+                return (
+                  <div
+                    key={item.id}
+                    draggable={canReorderSetup}
+                    onDragStart={(e) => {
+                      if (!canReorderSetup) return;
+                      setDraggedSetupId(item.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      try {
+                        e.dataTransfer.setData('application/x-airrest-setup-item', item.id);
+                      } catch {
+                        // WebView fallback relies on local state
+                      }
+                    }}
+                    onDragEnd={() => {
+                      setDraggedSetupId(null);
+                      setSetupDropTarget(null);
+                    }}
+                    onDragOver={(e) => {
+                      if (!draggedSetupId || draggedSetupId === item.id) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const position: 'before' | 'after' =
+                        e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                      if (setupDropTarget?.id !== item.id || setupDropTarget.position !== position) {
+                        setSetupDropTarget({ id: item.id, position });
+                      }
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null) && setupDropTarget?.id === item.id) {
+                        setSetupDropTarget(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      if (!draggedSetupId || draggedSetupId === item.id) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const position: 'before' | 'after' =
+                        setupDropTarget?.id === item.id
+                          ? setupDropTarget.position
+                          : e.clientY < rect.top + rect.height / 2
+                            ? 'before'
+                            : 'after';
+                      const reordered = reorderSetupItemIds(setupItemIds, items, draggedSetupId, item.id, position);
+                      if (reordered !== setupItemIds) {
+                        onChangeSetupItemIds(reordered);
+                      }
+                      setDraggedSetupId(null);
+                      setSetupDropTarget(null);
+                    }}
+                    className={`group relative flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs select-none transition ${
+                      isBeingDragged
+                        ? 'border-amber-500/60 bg-amber-500/5 opacity-40 cursor-grabbing'
+                        : canReorderSetup
+                          ? 'border-amber-500/30 bg-amber-500/10 cursor-grab active:cursor-grabbing'
+                          : 'border-amber-500/30 bg-amber-500/10'
+                    }`}
+                    title={canReorderSetup ? 'Drag or use arrows to reorder Pre-run Setup execution' : item.path}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
+                    {dropPos === 'before' && (
+                      <div className="pointer-events-none absolute top-0 left-0 right-0 z-20 flex h-0.5 items-center bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]">
+                        <div className="-ml-0.5 h-1.5 w-1.5 rounded-full bg-amber-400" />
+                      </div>
+                    )}
+                    {dropPos === 'after' && (
+                      <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-20 flex h-0.5 items-center bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]">
+                        <div className="-ml-0.5 h-1.5 w-1.5 rounded-full bg-amber-400" />
+                      </div>
+                    )}
+                    {canReorderSetup && (
+                      <GripVertical className="h-3.5 w-3.5 shrink-0 text-amber-600/60 opacity-70 group-hover:opacity-100 dark:text-amber-400/70" />
+                    )}
+                    <span className="font-mono text-[10px] text-amber-600 dark:text-amber-400">{idx + 1}.</span>
+                    <MethodBadge method={item.method} size="sm" />
+                    <span className="min-w-0 flex-1 truncate font-medium text-tx-primary" title={item.path}>
+                      {item.name}
+                    </span>
+                    <span className="hidden rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300 sm:inline-block">
+                      SETUP 1x
+                    </span>
+                    {canReorderSetup && (
+                      <div className="flex shrink-0 items-center gap-0.5 opacity-70 group-hover:opacity-100">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveSetupItem(item.id, -1)}
+                          className="rounded p-0.5 text-tx-muted hover:bg-hover hover:text-tx-primary disabled:pointer-events-none disabled:opacity-30"
+                          title="Move setup request up"
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === setupItems.length - 1}
+                          onClick={() => moveSetupItem(item.id, 1)}
+                          className="rounded p-0.5 text-tx-muted hover:bg-hover hover:text-tx-primary disabled:pointer-events-none disabled:opacity-30"
+                          title="Move setup request down"
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleSetupRole(item.id)}
+                      className="rounded p-1 text-tx-muted hover:bg-hover hover:text-rose-500 transition"
+                      title="Remove from Pre-run Setup"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
 

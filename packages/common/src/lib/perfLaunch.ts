@@ -30,6 +30,25 @@ export function createDefaultFunctionalRunnerConfig(): FunctionalRunnerConfig {
   };
 }
 
+function reorderArray<T>(
+  list: T[],
+  isActive: (item: T) => boolean,
+  isTarget: (item: T) => boolean,
+  position: 'before' | 'after'
+): T[] {
+  const fromIdx = list.findIndex(isActive);
+  const toIdx = list.findIndex(isTarget);
+  if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return list;
+
+  const next = [...list];
+  const [moved] = next.splice(fromIdx, 1);
+  const adjustedTargetIdx = next.findIndex(isTarget);
+  if (adjustedTargetIdx < 0) return list;
+  const insertAt = position === 'after' ? adjustedTargetIdx + 1 : adjustedTargetIdx;
+  next.splice(insertAt, 0, moved);
+  return next;
+}
+
 export function reorderRunnerItems(
   items: PerformanceRequestDescriptor[],
   activeId: string,
@@ -37,17 +56,91 @@ export function reorderRunnerItems(
   position: 'before' | 'after'
 ): PerformanceRequestDescriptor[] {
   if (!activeId || !targetId || activeId === targetId) return items;
-  const fromIdx = items.findIndex((it) => it.id === activeId);
-  const toIdx = items.findIndex((it) => it.id === targetId);
-  if (fromIdx < 0 || toIdx < 0) return items;
+  return reorderArray(
+    items,
+    (it) => it.id === activeId,
+    (it) => it.id === targetId,
+    position
+  );
+}
 
-  const next = [...items];
-  const [moved] = next.splice(fromIdx, 1);
-  const adjustedTargetIdx = next.findIndex((it) => it.id === targetId);
-  if (adjustedTargetIdx < 0) return items;
-  const insertAt = position === 'after' ? adjustedTargetIdx + 1 : adjustedTargetIdx;
-  next.splice(insertAt, 0, moved);
-  return next;
+/**
+ * Resolves Pre-run Setup items in the exact order defined by `setupItemIds`,
+ * deduplicating repeated IDs and omitting IDs absent from `items`.
+ */
+export function resolveOrderedSetupItems(
+  items: PerformanceRequestDescriptor[],
+  setupItemIds: string[]
+): PerformanceRequestDescriptor[] {
+  if (!Array.isArray(items) || items.length === 0 || !Array.isArray(setupItemIds) || setupItemIds.length === 0) {
+    return [];
+  }
+  const byId = new Map<string, PerformanceRequestDescriptor>();
+  for (const it of items) {
+    byId.set(it.id, it);
+  }
+  const ordered: PerformanceRequestDescriptor[] = [];
+  const seen = new Set<string>();
+  for (const id of setupItemIds) {
+    if (seen.has(id)) continue;
+    const found = byId.get(id);
+    if (found) {
+      seen.add(id);
+      ordered.push(found);
+    }
+  }
+  return ordered;
+}
+
+function appendRemainingSetupIds(reorderedVisible: string[], allSetupIds: string[]): string[] {
+  const seen = new Set(reorderedVisible);
+  const trailing = allSetupIds.filter((id) => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  return [...reorderedVisible, ...trailing];
+}
+
+/**
+ * Moves a Pre-run Setup request up (-1) or down (+1) within the ordered setup list.
+ */
+export function moveSetupItemId(
+  setupItemIds: string[],
+  items: PerformanceRequestDescriptor[],
+  id: string,
+  direction: -1 | 1
+): string[] {
+  const visibleIds = resolveOrderedSetupItems(items, setupItemIds).map((it) => it.id);
+  const idx = visibleIds.indexOf(id);
+  const targetIdx = idx + direction;
+  if (idx < 0 || targetIdx < 0 || targetIdx >= visibleIds.length) return setupItemIds;
+  const next = [...visibleIds];
+  const [moved] = next.splice(idx, 1);
+  next.splice(targetIdx, 0, moved);
+  return appendRemainingSetupIds(next, setupItemIds);
+}
+
+/**
+ * Reorders Pre-run Setup request IDs via drag-and-drop while preserving any non-visible IDs.
+ */
+export function reorderSetupItemIds(
+  setupItemIds: string[],
+  items: PerformanceRequestDescriptor[],
+  activeId: string,
+  targetId: string,
+  position: 'before' | 'after'
+): string[] {
+  if (!activeId || !targetId || activeId === targetId) return setupItemIds;
+  const visibleIds = resolveOrderedSetupItems(items, setupItemIds).map((it) => it.id);
+  const next = reorderArray(
+    visibleIds,
+    (id) => id === activeId,
+    (id) => id === targetId,
+    position
+  );
+  if (next === visibleIds) return setupItemIds;
+  return appendRemainingSetupIds(next, setupItemIds);
 }
 
 export function buildPerformanceItemsFromCollection(items: CollectionItem[]): PerformanceRequestDescriptor[] {
