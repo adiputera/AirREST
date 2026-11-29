@@ -4,9 +4,15 @@ import type {
   CollectionItem,
   OpenPerformanceTab,
   PendingExampleIntent,
+  SavedChain,
   SavedExample,
   SavedExampleSummary,
 } from '../../types/api';
+import {
+  deleteSavedChain as deleteSavedChainStorage,
+  listSavedChains as listSavedChainsStorage,
+  saveSavedChain as saveSavedChainStorage,
+} from '../../lib/chainStorage';
 import { CloudApiError, normalizeCloudApiUrl } from '../../lib/cloudApi';
 import {
   applyExampleMutationToItem,
@@ -14,6 +20,7 @@ import {
   buildDefaultExampleName,
   buildOrderedVisualTabs,
   buildSavedExampleFromResponse,
+  clearChainedSessionHook,
   clearFunctionalSessionHook,
   clearPerformanceDataRowsHook,
   evaluateResponseExampleEligibility,
@@ -28,6 +35,7 @@ import {
   MAX_SAVED_EXAMPLES_TOTAL_BYTES_PER_ITEM,
   overlayPendingExampleIntentsOnCollections,
   stopActivePerformanceRun,
+  stopChainedRunHook,
   stopFunctionalRunHook,
   syncVisualTabOrder,
   updateCollectionItemById,
@@ -56,8 +64,14 @@ export type ExamplesAndPerformanceSlice = Pick<
   | 'closePerformanceTab'
   | 'setPerformanceReport'
   | 'setFunctionalReport'
+  | 'setChainedReport'
   | 'removePerformanceReport'
   | 'removeFunctionalReport'
+  | 'removeChainedReport'
+  | 'refreshSavedChains'
+  | 'upsertSavedChain'
+  | 'removeSavedChain'
+  | 'duplicateSavedChain'
   | 'saveResponseAsExample'
   | 'renameSavedExample'
   | 'deleteSavedExample'
@@ -630,10 +644,16 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
             runnerMode: nextRunnerMode,
             items: config.items,
             collectionId: config.collectionId ?? existing.collectionId,
+            ...(config.chainId !== undefined ? { chainId: config.chainId } : {}),
+            ...(config.chainSteps !== undefined ? { chainSteps: config.chainSteps } : {}),
             functionalConfig: existing.functionalConfig || config.functionalConfig,
+            chainedConfig: config.chainedConfig || existing.chainedConfig,
             ...(config.viewingReportId !== undefined ? { viewingReportId: config.viewingReportId } : {}),
             ...(config.viewingFunctionalReportId !== undefined
               ? { viewingFunctionalReportId: config.viewingFunctionalReportId }
+              : {}),
+            ...(config.viewingChainedReportId !== undefined
+              ? { viewingChainedReportId: config.viewingChainedReportId }
               : {}),
             ...(config.isSessionOnlyImported !== undefined
               ? { isSessionOnlyImported: config.isSessionOnlyImported }
@@ -701,13 +721,16 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
       }
       clearPerformanceDataRowsHook?.(tabId);
       clearFunctionalSessionHook?.(tabId);
+      clearChainedSessionHook?.(tabId);
       void stopFunctionalRunHook?.(tabId);
+      void stopChainedRunHook?.(tabId);
       set((state) => {
         const closingTab = (state.openPerformanceTabs || []).find((p) => p.id === tabId);
         if (!closingTab) return state;
 
         let nextPerformanceReports = state.performanceReports;
         let nextFunctionalReports = state.functionalReports;
+        let nextChainedReports = state.chainedReports;
         const remainingTabsAfterClose = (state.openPerformanceTabs || []).filter((p) => p.id !== tabId);
         if (
           closingTab.viewingReportId &&
@@ -727,6 +750,15 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
           delete restFunc[closingTab.viewingFunctionalReportId];
           nextFunctionalReports = restFunc;
         }
+        if (
+          closingTab.viewingChainedReportId &&
+          state.chainedReports?.[closingTab.viewingChainedReportId] &&
+          !remainingTabsAfterClose.some((p) => p.viewingChainedReportId === closingTab.viewingChainedReportId)
+        ) {
+          const restChain = { ...nextChainedReports };
+          delete restChain[closingTab.viewingChainedReportId];
+          nextChainedReports = restChain;
+        }
 
         const ordered = buildOrderedVisualTabs(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs);
         const closingIndex = ordered.findIndex((entry) => entry.kind === 'performance' && entry.id === tabId);
@@ -741,6 +773,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
             tabOrder: nextTabOrder,
             performanceReports: nextPerformanceReports,
             functionalReports: nextFunctionalReports,
+            chainedReports: nextChainedReports,
           };
         }
 
@@ -755,6 +788,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
             tabOrder: nextTabOrder,
             performanceReports: nextPerformanceReports,
             functionalReports: nextFunctionalReports,
+            chainedReports: nextChainedReports,
             selectedExample: null,
             selectedPerformanceTabId: null,
             activeTabId: '',
@@ -770,6 +804,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
             tabOrder: nextTabOrder,
             performanceReports: nextPerformanceReports,
             functionalReports: nextFunctionalReports,
+            chainedReports: nextChainedReports,
             selectedExample: {
               collectionId: adj.exampleTab.collectionId,
               itemId: adj.exampleTab.itemId,
@@ -786,6 +821,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
             tabOrder: nextTabOrder,
             performanceReports: nextPerformanceReports,
             functionalReports: nextFunctionalReports,
+            chainedReports: nextChainedReports,
             selectedExample: null,
             selectedPerformanceTabId: adj.id,
             tabRevealRevision: state.tabRevealRevision + 1,
@@ -797,6 +833,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
           tabOrder: nextTabOrder,
           performanceReports: nextPerformanceReports,
           functionalReports: nextFunctionalReports,
+          chainedReports: nextChainedReports,
           selectedExample: null,
           selectedPerformanceTabId: null,
           activeTabId: adj.id,
@@ -842,6 +879,115 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
         delete next[reportId];
         return { functionalReports: next };
       });
+    },
+
+    setChainedReport: (report) => {
+      set((state) => ({
+        chainedReports: {
+          ...(state.chainedReports || {}),
+          [report.id]: report,
+        },
+      }));
+    },
+
+    removeChainedReport: (reportId) => {
+      set((state) => {
+        if (!state.chainedReports?.[reportId]) return state;
+        const next = { ...state.chainedReports };
+        delete next[reportId];
+        return { chainedReports: next };
+      });
+    },
+
+    refreshSavedChains: async (scopeKey) => {
+      const list = await listSavedChainsStorage(scopeKey);
+      set({ savedChains: list, savedChainsScopeKey: scopeKey });
+      return list;
+    },
+
+    upsertSavedChain: async (scopeKey, chain) => {
+      const saved = await saveSavedChainStorage(scopeKey, chain);
+      const list = await listSavedChainsStorage(scopeKey);
+      set((state) => ({
+        savedChains: list,
+        savedChainsScopeKey: scopeKey,
+        openPerformanceTabs: (state.openPerformanceTabs || []).map((tab) =>
+          tab.chainId === saved.id
+            ? {
+                ...tab,
+                title: saved.name,
+                chainDirty: false,
+              }
+            : tab
+        ),
+      }));
+      return saved;
+    },
+
+    removeSavedChain: async (scopeKey, chainId) => {
+      await deleteSavedChainStorage(chainId, scopeKey);
+      const list = await listSavedChainsStorage(scopeKey);
+      set((state) => ({
+        savedChains: list,
+        savedChainsScopeKey: scopeKey,
+        openPerformanceTabs: (state.openPerformanceTabs || []).map((tab) =>
+          tab.chainId === chainId
+            ? {
+                ...tab,
+                chainId: undefined,
+                chainDirty: true,
+              }
+            : tab
+        ),
+      }));
+    },
+
+    duplicateSavedChain: async (scopeKey, chainId) => {
+      const existing = (get().savedChains || []).find((c) => c.id === chainId);
+      if (!existing) return null;
+      const now = Date.now();
+      const copy: SavedChain = {
+        ...existing,
+        id: `chain_${generateId()}`,
+        name: `${existing.name} (Copy)`,
+        version: 1,
+        steps: (existing.steps || []).map((s) => ({
+          ...s,
+          stepId: `step_${generateId()}`,
+          extractors: (s.extractors || []).map((e) => ({ ...e, id: `ext_${generateId()}` })),
+          ...(s.override ? { override: { ...s.override } } : {}),
+          ...(s.condition
+            ? {
+                condition: {
+                  ...s.condition,
+                  rules: (s.condition.rules || []).map((r) => ({ ...r, id: `cond_${generateId()}` })),
+                },
+              }
+            : {}),
+          ...(s.retry
+            ? {
+                retry: {
+                  ...s.retry,
+                  ...(s.retry.pollUntil ? { pollUntil: { ...s.retry.pollUntil } } : {}),
+                  ...(s.retry.failIf ? { failIf: { ...s.retry.failIf } } : {}),
+                },
+              }
+            : {}),
+        })),
+        config: {
+          ...existing.config,
+          initialVariables: (existing.config?.initialVariables || []).map((v) => ({
+            ...v,
+            id: generateId(),
+          })),
+        },
+        createdAt: now,
+        updatedAt: now,
+      };
+      const saved = await saveSavedChainStorage(scopeKey, copy);
+      const list = await listSavedChainsStorage(scopeKey);
+      set({ savedChains: list, savedChainsScopeKey: scopeKey });
+      return saved;
     },
 
     saveResponseAsExample: async ({ collectionId, itemId, name, response, fallbackRequest }) => {

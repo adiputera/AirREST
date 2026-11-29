@@ -1,4 +1,5 @@
-import type { FunctionalRunReport, PerformanceRunReport } from '../types/api';
+import type { ChainedRunReport, FunctionalRunReport, PerformanceRunReport } from '../types/api';
+import { sanitizeChainedReportForStorageOrExport } from './chainExtractor';
 import { registerCloudPerfCleanup, registerOfflinePerfCleanup } from './examples';
 
 const PERF_DB_NAME = 'airrest-perf-runs';
@@ -6,7 +7,8 @@ const LEGACY_PERF_STORE_NAME = 'reports';
 const LEGACY_FUNCTIONAL_STORE_NAME = 'functional_reports';
 const PERF_STORE_NAME = 'reports_scoped';
 const FUNCTIONAL_STORE_NAME = 'functional_reports_scoped';
-const PERF_DB_VERSION = 3;
+const CHAINED_STORE_NAME = 'chained_reports_scoped';
+const PERF_DB_VERSION = 4;
 export const MAX_PERF_REPORTS_PER_SCOPE = 25;
 
 export interface PerfScopeKeyInput {
@@ -51,6 +53,7 @@ interface LegacyStoredReportRecord<T extends { id: string; startedAt: number }> 
 // In-memory fallback for environments without IndexedDB (e.g. Node unit tests), keyed by storageKey
 const memoryFallback = new Map<string, StoredReportRecord<PerformanceRunReport>>();
 const functionalMemoryFallback = new Map<string, StoredReportRecord<FunctionalRunReport>>();
+const chainedMemoryFallback = new Map<string, StoredReportRecord<ChainedRunReport>>();
 
 let perfDbPromise: Promise<IDBDatabase> | null = null;
 
@@ -113,6 +116,9 @@ function openPerfDb(): Promise<IDBDatabase> | null {
           if (!db.objectStoreNames.contains(FUNCTIONAL_STORE_NAME)) {
             const funcStore = ensureScopedStore(db, FUNCTIONAL_STORE_NAME);
             migrateLegacyStore(db, upgradeTx, LEGACY_FUNCTIONAL_STORE_NAME, funcStore);
+          }
+          if (!db.objectStoreNames.contains(CHAINED_STORE_NAME)) {
+            ensureScopedStore(db, CHAINED_STORE_NAME);
           }
         };
         req.onsuccess = () => {
@@ -410,6 +416,26 @@ export async function deleteFunctionalReport(reportId: string, scopeKey?: string
   return deleteScopedReport(FUNCTIONAL_STORE_NAME, functionalMemoryFallback, reportId, scopeKey);
 }
 
+export async function saveChainedReport(scopeKey: string, report: ChainedRunReport): Promise<void> {
+  const sanitized = sanitizeChainedReportForStorageOrExport(report);
+  return saveScopedReport(CHAINED_STORE_NAME, chainedMemoryFallback, scopeKey, sanitized);
+}
+
+export async function listChainedReports(scopeKey: string): Promise<ChainedRunReport[]> {
+  return listScopedReports(CHAINED_STORE_NAME, chainedMemoryFallback, scopeKey);
+}
+
+export async function getChainedReportById(
+  reportId: string,
+  scopeKey?: string
+): Promise<ChainedRunReport | null> {
+  return getScopedReportById(CHAINED_STORE_NAME, chainedMemoryFallback, reportId, scopeKey);
+}
+
+export async function deleteChainedReport(reportId: string, scopeKey?: string): Promise<void> {
+  return deleteScopedReport(CHAINED_STORE_NAME, chainedMemoryFallback, reportId, scopeKey);
+}
+
 export async function clearCloudPerfReports(userId?: string | null, cloudApiUrl?: string | null): Promise<void> {
   const normalizedOrigin = (cloudApiUrl || '').trim().replace(/\/+$/, '').toLowerCase();
   const matchesScope = (scopeKey: string): boolean => {
@@ -428,6 +454,7 @@ export async function clearCloudPerfReports(userId?: string | null, cloudApiUrl?
   await Promise.all([
     clearMatchingRecordsInStore(PERF_STORE_NAME, memoryFallback, matchesScope),
     clearMatchingRecordsInStore(FUNCTIONAL_STORE_NAME, functionalMemoryFallback, matchesScope),
+    clearMatchingRecordsInStore(CHAINED_STORE_NAME, chainedMemoryFallback, matchesScope),
   ]);
 }
 
@@ -436,6 +463,7 @@ export async function clearOfflineWorkspacePerfReports(offlineWorkspaceId: strin
   await Promise.all([
     clearMatchingRecordsInStore(PERF_STORE_NAME, memoryFallback, (key) => key === targetPrefix),
     clearMatchingRecordsInStore(FUNCTIONAL_STORE_NAME, functionalMemoryFallback, (key) => key === targetPrefix),
+    clearMatchingRecordsInStore(CHAINED_STORE_NAME, chainedMemoryFallback, (key) => key === targetPrefix),
   ]);
 }
 

@@ -50,9 +50,11 @@ import {
   normalizeCloudApiUrl,
 } from '../lib/cloudApi';
 import {
+  clearChainedSessionHook,
   clearFunctionalSessionHook,
   clearPerformanceDataRowsHook,
   stopActivePerformanceRun,
+  stopChainedRunHook,
   stopFunctionalRunHook,
 } from '../lib/examples';
 import { validateProductPolicy } from '../productPolicy';
@@ -677,6 +679,9 @@ export function createApiStore(
           selectedPerformanceTabId: null,
           performanceReports: {},
           functionalReports: {},
+          chainedReports: {},
+          savedChains: [],
+          savedChainsScopeKey: null,
           pendingExampleIntents: {},
           pendingDuplicateIntents: {},
           activeDuplicateOperationIds: {},
@@ -1026,6 +1031,9 @@ export function createApiStore(
             state.selectedPerformanceTabId = null;
             state.performanceReports = {};
             state.functionalReports = {};
+            state.chainedReports = {};
+            state.savedChains = [];
+            state.savedChainsScopeKey = null;
             state.tabOrder = state.tabs.map((t) => t.id);
           };
         },
@@ -1046,8 +1054,10 @@ export function createApiStore(
   (store as ApiStore).dispose = () => {
     void stopActivePerformanceRun?.();
     void stopFunctionalRunHook?.();
+    void stopChainedRunHook?.();
     clearPerformanceDataRowsHook?.();
     clearFunctionalSessionHook?.();
+    clearChainedSessionHook?.();
     const snapshot = store.getState();
     const { blobUrls, rawBodyIds } = collectProtectedResponseHandles(
       [snapshot.activeResponse, ...Object.values(snapshot.tabResponses || {})],

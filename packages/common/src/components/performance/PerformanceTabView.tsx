@@ -1,10 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Flame, History, Play } from 'lucide-react';
+import { AlertCircle, Check, Flame, History, Link2, Play, Save } from 'lucide-react';
 import type {
+  ChainedRunReport,
+  ChainedRunScopeMode,
+  ChainStepDefinition,
+  ChainVariableExtractor,
   FunctionalRunReport,
   OpenPerformanceTab,
   PerformanceRunReport,
   RunnerMode,
+  SavedChain,
 } from '../../types/api';
 import { usePlatformAdapter } from '../../context';
 import { useStoreContext } from '../../store/storeContext';
@@ -16,20 +21,38 @@ import {
   stopActiveFunctionalRun,
 } from '../../lib/functionalRunner';
 import {
+  getActiveChainedRun,
+  startChainedRun,
+  stopActiveChainedRun,
+} from '../../lib/chainedRunner';
+import {
   buildPerfScopeKey,
+  deleteChainedReport,
   deleteFunctionalReport,
   deletePerfReport,
+  listChainedReports,
   listFunctionalReports,
   listPerfReports,
+  saveChainedReport,
   saveFunctionalReport,
   savePerfReport,
 } from '../../lib/perfStorage';
 import {
+  buildChainStepsFromDescriptors,
+  createDefaultChainedRunnerConfig,
   createDefaultFunctionalRunnerConfig,
+  replaceRunnerTabTitleMode,
   syncRunnerTabItemsFromSource,
   validateRunnerPreflight,
 } from '../../lib/perfLaunch';
 import { getFunctionalRunVariablesSnapshot } from '../../lib/functionalSessionStore';
+import { hasChainedSnapshotForStep } from '../../lib/chainSessionStore';
+import { isSensitiveVariableName } from '../../lib/chainExtractor';
+import { resolveLiveChainStepRequest } from '../../lib/chainOverrides';
+import {
+  exportChainedReportHtml,
+  exportChainedReportJson,
+} from '../../lib/chainReportExporter';
 import {
   clearPerformanceTabDataRows,
   getPerformanceTabDataRows,
@@ -58,6 +81,9 @@ import { getPlatformPerformanceLimits } from '../../lib/loadProfileMath';
 import { RunSequencePanel } from './RunSequencePanel';
 import { LoadProfileEditor } from './LoadProfileEditor';
 import { FunctionalConfigPanel } from './FunctionalConfigPanel';
+import { ChainStepPipelinePanel } from './ChainStepPipelinePanel';
+import { ChainStepConfigPanel, type ChainConditionVariableOption } from './ChainStepConfigPanel';
+import { ChainedReportView } from './ChainedReportView';
 import { DataFilePanel } from './DataFilePanel';
 import { ThresholdRulesEditor } from './ThresholdRulesEditor';
 import { PerformanceReportView } from './PerformanceReportView';
@@ -76,6 +102,8 @@ export const PerformanceTabView: React.FC = () => {
   const openTabs = activeStore((s) => s.tabs);
   const performanceReports = activeStore((s) => s.performanceReports);
   const functionalReports = activeStore((s) => s.functionalReports);
+  const chainedReports = activeStore((s) => s.chainedReports);
+  const savedChains = activeStore((s) => s.savedChains);
   const collections = activeStore((s) => s.collections);
   const environments = activeStore((s) => s.environments);
   const activeEnvironmentId = activeStore((s) => s.activeEnvironmentId);
@@ -85,8 +113,11 @@ export const PerformanceTabView: React.FC = () => {
   const updatePerformanceTab = activeStore((s) => s.updatePerformanceTab);
   const setPerformanceReport = activeStore((s) => s.setPerformanceReport);
   const setFunctionalReport = activeStore((s) => s.setFunctionalReport);
+  const setChainedReport = activeStore((s) => s.setChainedReport);
   const removePerformanceReport = activeStore((s) => s.removePerformanceReport);
   const removeFunctionalReport = activeStore((s) => s.removeFunctionalReport);
+  const removeChainedReport = activeStore((s) => s.removeChainedReport);
+  const upsertSavedChain = activeStore((s) => s.upsertSavedChain);
   const applyEnvironmentVariableUpdates = activeStore((s) => s.applyEnvironmentVariableUpdates);
 
   const tab: OpenPerformanceTab | undefined = useMemo(
@@ -112,7 +143,12 @@ export const PerformanceTabView: React.FC = () => {
 
   const [recentReports, setRecentReports] = useState<PerformanceRunReport[]>([]);
   const [recentFunctionalReports, setRecentFunctionalReports] = useState<FunctionalRunReport[]>([]);
+  const [recentChainedReports, setRecentChainedReports] = useState<ChainedRunReport[]>([]);
   const [startError, setStartError] = useState<string | null>(null);
+  const [selectedChainStepByTab, setSelectedChainStepByTab] = useState<Record<string, string | null>>({});
+  const [chainSaveFeedback, setChainSaveFeedback] = useState<string | null>(null);
+  const [isSavingAsChain, setIsSavingAsChain] = useState(false);
+  const [saveAsChainName, setSaveAsChainName] = useState('');
   const [initialItemsCache, setInitialItemsCache] = useState<Record<string, OpenPerformanceTab['items']>>({});
   const baselineFileInputRef = useRef<HTMLInputElement | null>(null);
   const baselineResolverRef = useRef<((res: { report?: PerformanceRunReport; error?: string } | null) => void) | null>(null);
@@ -130,14 +166,18 @@ export const PerformanceTabView: React.FC = () => {
     void listFunctionalReports(scopeKey).then((list) => {
       if (!cancelled) setRecentFunctionalReports(list);
     });
+    void listChainedReports(scopeKey).then((list) => {
+      if (!cancelled) setRecentChainedReports(list);
+    });
     return () => {
       cancelled = true;
     };
-  }, [scopeKey, tab?.viewingReportId, tab?.viewingFunctionalReportId]);
+  }, [scopeKey, tab?.viewingReportId, tab?.viewingFunctionalReportId, tab?.viewingChainedReportId]);
 
   const refreshSavedReports = () => {
     void listPerfReports(scopeKey).then(setRecentReports);
     void listFunctionalReports(scopeKey).then(setRecentFunctionalReports);
+    void listChainedReports(scopeKey).then(setRecentChainedReports);
   };
 
   const tabRecentReports = useMemo(() => {
@@ -150,21 +190,35 @@ export const PerformanceTabView: React.FC = () => {
     return recentFunctionalReports.filter((r) => r.sourceId === tab.sourceId);
   }, [recentFunctionalReports, tab]);
 
+  const tabRecentChainedReports = useMemo(() => {
+    if (!tab || tab.isSessionOnlyImported || tab.sourceType === 'imported') return [];
+    return recentChainedReports.filter(
+      (r) => (tab.chainId && r.chainId === tab.chainId) || r.sourceId === tab.sourceId
+    );
+  }, [recentChainedReports, tab]);
+
   if (!tab) return null;
 
   const runnerMode: RunnerMode = tab.runnerMode || 'performance';
   const isFunctionalMode = runnerMode === 'functional';
+  const isChainedMode = runnerMode === 'chained';
+  const isSavedChainTab = tab.sourceType === 'chain';
   const functionalConfig = tab.functionalConfig || createDefaultFunctionalRunnerConfig();
+  const chainedConfig = tab.chainedConfig || createDefaultChainedRunnerConfig();
+  const chainSteps: ChainStepDefinition[] = tab.chainSteps || [];
 
   const activePerfRun = getActivePerformanceRun();
   const activeFuncRun = getActiveFunctionalRun();
+  const activeChainRun = getActiveChainedRun();
   const isAnotherRunActive = Boolean(
     (activePerfRun && activePerfRun.tabId !== tab.id) ||
-      (activeFuncRun && activeFuncRun.tabId !== tab.id)
+      (activeFuncRun && activeFuncRun.tabId !== tab.id) ||
+      (activeChainRun && activeChainRun.tabId !== tab.id)
   );
   const isThisTabRunning = Boolean(
     (activePerfRun && activePerfRun.tabId === tab.id) ||
-      (activeFuncRun && activeFuncRun.tabId === tab.id)
+      (activeFuncRun && activeFuncRun.tabId === tab.id) ||
+      (activeChainRun && activeChainRun.tabId === tab.id)
   );
 
   const viewingReport = tab.viewingReportId
@@ -179,7 +233,90 @@ export const PerformanceTabView: React.FC = () => {
       null
     : null;
 
+  const viewingChainedReport = tab.viewingChainedReportId
+    ? chainedReports?.[tab.viewingChainedReportId] ||
+      recentChainedReports.find((r) => r.id === tab.viewingChainedReportId) ||
+      null
+    : null;
+
+  const selectedChainStepId =
+    selectedChainStepByTab[tab.id] && chainSteps.some((s) => s.stepId === selectedChainStepByTab[tab.id])
+      ? selectedChainStepByTab[tab.id]
+      : chainSteps[0]?.stepId || null;
+  const selectedChainStep = chainSteps.find((s) => s.stepId === selectedChainStepId) || null;
+  const selectedChainStepLive = selectedChainStep
+    ? resolveLiveChainStepRequest(selectedChainStep, collections, openTabs)
+    : null;
+
   const activeEnvironment = environments.find((e) => e.id === activeEnvironmentId) || null;
+
+  const availableConditionVariables: ChainConditionVariableOption[] = (() => {
+    if (!isChainedMode) return [];
+    const byName = new Map<string, ChainConditionVariableOption>();
+
+    // 1. Upstream steps' enabled Response Extractors (highest precedence; later upstream step overrides earlier)
+    const selectedIdx = selectedChainStep
+      ? chainSteps.findIndex((s) => s.stepId === selectedChainStep.stepId)
+      : -1;
+    const upstreamLimit = selectedIdx > 0 ? selectedIdx : 0;
+    for (let i = 0; i < upstreamLimit; i++) {
+      const step = chainSteps[i];
+      if (!step.enabled) continue;
+      const liveName =
+        resolveLiveChainStepRequest(step, collections, openTabs).liveName || step.fallbackName || `Step ${i + 1}`;
+      for (const ext of step.extractors || []) {
+        if (!ext.enabled) continue;
+        const varName = ext.targetVar?.trim();
+        if (!varName) continue;
+        byName.set(varName, {
+          name: varName,
+          source: 'extractor',
+          sourceLabel: `Step ${i + 1} · ${liveName}`,
+          isSecret: Boolean(ext.isSecret || isSensitiveVariableName(varName)),
+        });
+      }
+    }
+
+    // 2. Data File columns
+    for (const col of tab.dataFile?.columns || []) {
+      const varName = col?.trim();
+      if (!varName || byName.has(varName)) continue;
+      byName.set(varName, {
+        name: varName,
+        source: 'data_file',
+        sourceLabel: 'Data File',
+        isSecret: isSensitiveVariableName(varName),
+      });
+    }
+
+    // 3. Chain Initial Variables
+    for (const iv of chainedConfig.initialVariables || []) {
+      if (!iv.enabled) continue;
+      const varName = iv.key?.trim();
+      if (!varName || byName.has(varName)) continue;
+      byName.set(varName, {
+        name: varName,
+        source: 'chain_initial',
+        sourceLabel: 'Chain Initial',
+        isSecret: isSensitiveVariableName(varName),
+      });
+    }
+
+    // 4. Active Environment Variables
+    for (const envVar of activeEnvironment?.variables || []) {
+      if (!envVar || !envVar.enabled) continue;
+      const varName = envVar.key?.trim();
+      if (!varName || byName.has(varName)) continue;
+      byName.set(varName, {
+        name: varName,
+        source: 'environment',
+        sourceLabel: activeEnvironment?.name ? `Env: ${activeEnvironment.name}` : 'Active Env',
+        isSecret: isSensitiveVariableName(varName),
+      });
+    }
+
+    return Array.from(byName.values());
+  })();
 
   const sourceCollection = tab.collectionId
     ? collections.find((c) => c.id === tab.collectionId) || null
@@ -203,7 +340,7 @@ export const PerformanceTabView: React.FC = () => {
   };
 
   const handleStartRun = async () => {
-    if (tab.isSessionOnlyImported || tab.sourceType === 'imported') return;
+    if (tab.isSessionOnlyImported || tab.sourceType === 'imported' || tab.sourceType === 'chain') return;
     setStartError(null);
 
     const synced = syncRunnerTabItemsFromSource(tab, collections, openTabs);
@@ -236,9 +373,10 @@ export const PerformanceTabView: React.FC = () => {
     const hasOpenRunnerTab = () =>
       (activeStore.getState().openPerformanceTabs || []).some((p) => p.id === capturedTabId);
 
+    const runTitle = replaceRunnerTabTitleMode(tab.title, 'performance');
     const res = await startPerformanceTest({
       tabId: capturedTabId,
-      title: tab.title,
+      title: runTitle,
       sourceType: tab.sourceType,
       sourceId: tab.sourceId,
       items: effectiveItems,
@@ -285,6 +423,7 @@ export const PerformanceTabView: React.FC = () => {
 
     if (isRunStillBound() && hasOpenRunnerTab()) {
       updatePerformanceTab(capturedTabId, {
+        title: runTitle,
         viewMode: 'running',
         activeRunId: res.runId,
         viewingReportId: res.runId,
@@ -296,7 +435,7 @@ export const PerformanceTabView: React.FC = () => {
     onlyItemIds?: string[],
     options?: { sourceReportId?: string; onlyIterations?: number[] }
   ) => {
-    if (tab.isSessionOnlyImported || tab.sourceType === 'imported') return;
+    if (tab.isSessionOnlyImported || tab.sourceType === 'imported' || tab.sourceType === 'chain') return;
     setStartError(null);
 
     const synced = syncRunnerTabItemsFromSource(tab, collections, openTabs);
@@ -336,9 +475,10 @@ export const PerformanceTabView: React.FC = () => {
     const hasOpenRunnerTab = () =>
       (activeStore.getState().openPerformanceTabs || []).some((p) => p.id === capturedTabId);
 
+    const runTitle = replaceRunnerTabTitleMode(tab.title, 'functional');
     const res = await startFunctionalRun({
       tabId: capturedTabId,
-      title: tab.title,
+      title: runTitle,
       sourceType: tab.sourceType,
       sourceId: tab.sourceId,
       items: effectiveItems,
@@ -386,12 +526,149 @@ export const PerformanceTabView: React.FC = () => {
 
     if (isRunStillBound() && hasOpenRunnerTab()) {
       updatePerformanceTab(capturedTabId, {
+        title: runTitle,
         runnerMode: 'functional',
         viewMode: 'running',
         activeFunctionalRunId: res.runId,
         viewingFunctionalReportId: res.runId,
       });
     }
+  };
+
+  const handleStartChained = async (options?: {
+    runMode?: ChainedRunScopeMode;
+    anchorStepId?: string;
+    sourceReportId?: string;
+  }) => {
+    if (tab.isSessionOnlyImported || tab.sourceType === 'imported') return;
+    setStartError(null);
+
+    if (tab.dataFile && (!dataRowsInMemory || dataRowsInMemory.length === 0)) {
+      setStartError(
+        `Data file "${tab.dataFile.filename}" is not loaded in session memory (cleared on reload). Re-select the file or click Clear to continue.`
+      );
+      return;
+    }
+
+    const baseEnvVariables = resolveActiveEnvVariables();
+    const targetBinding = captureImportTarget(activeStore.getState());
+    const capturedScopeKey = scopeKey;
+    const capturedEnvId = activeEnvironmentId;
+    const capturedTabId = tab.id;
+    const isRunStillBound = () => isImportTargetMatching(activeStore.getState(), targetBinding);
+    const hasOpenRunnerTab = () =>
+      (activeStore.getState().openPerformanceTabs || []).some((p) => p.id === capturedTabId);
+
+    const runTitle = isSavedChainTab ? tab.title : replaceRunnerTabTitleMode(tab.title, 'chained');
+    const res = await startChainedRun({
+      tabId: capturedTabId,
+      chainId: tab.chainId,
+      title: runTitle,
+      sourceType: tab.sourceType,
+      sourceId: tab.sourceId,
+      steps: chainSteps,
+      collections,
+      openRequestDrafts: openTabs,
+      runMode: options?.runMode || 'all',
+      anchorStepId: options?.anchorStepId,
+      sourceReportId: options?.sourceReportId || tab.viewingChainedReportId || undefined,
+      config: chainedConfig,
+      dataFileMeta: tab.dataFile,
+      dataRows: dataRowsInMemory,
+      initialEnvironmentVariables: baseEnvVariables,
+      adapter: adapter || undefined,
+      onCommitEnvironmentUpdates: (updates, unsetKeys) => {
+        if (!capturedEnvId || !isRunStillBound()) return [];
+        return applyEnvironmentVariableUpdates(updates, unsetKeys, capturedEnvId);
+      },
+      onUpdate: (liveReport) => {
+        if (!isRunStillBound()) return;
+        setChainedReport(liveReport);
+      },
+      onFinish: (finalReport) => {
+        if (!isRunStillBound()) return;
+        if (hasOpenRunnerTab()) {
+          setChainedReport(finalReport);
+          updatePerformanceTab(capturedTabId, {
+            viewMode: 'report',
+            activeChainedRunId: null,
+            viewingChainedReportId: finalReport.id,
+          });
+        }
+        void saveChainedReport(capturedScopeKey, finalReport).then(() => {
+          if (!isRunStillBound()) return;
+          void listChainedReports(capturedScopeKey).then((list) => {
+            if (isRunStillBound()) {
+              setRecentChainedReports(list);
+            }
+          });
+        });
+      },
+    });
+
+    if (!res.started || !res.runId) {
+      setStartError(res.error || 'Could not start chained run.');
+      return;
+    }
+
+    if (isRunStillBound() && hasOpenRunnerTab()) {
+      updatePerformanceTab(capturedTabId, {
+        title: runTitle,
+        runnerMode: 'chained',
+        viewMode: 'running',
+        activeChainedRunId: res.runId,
+        viewingChainedReportId: res.runId,
+      });
+    }
+  };
+
+  const handleSaveChainToLibrary = async (explicitName?: string) => {
+    const existingSaved = tab.chainId ? (savedChains || []).find((c) => c.id === tab.chainId) : undefined;
+    const finalName = (explicitName || existingSaved?.name || tab.title.replace(/\s+—\s+(Chain|Functional|Runner|Performance)$/i, '')).trim() || 'Untitled Chain';
+    const now = Date.now();
+    const chainPayload: SavedChain = {
+      id: existingSaved?.id || `chain_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      name: finalName,
+      description: existingSaved?.description,
+      version: (existingSaved?.version || 0) + 1,
+      steps: chainSteps,
+      config: chainedConfig,
+      createdAt: existingSaved?.createdAt || now,
+      updatedAt: now,
+    };
+    const saved = await upsertSavedChain(scopeKey, chainPayload);
+    updatePerformanceTab(tab.id, {
+      chainId: saved.id,
+      chainDirty: false,
+      ...(tab.sourceType === 'chain' ? { title: saved.name } : {}),
+    });
+    setIsSavingAsChain(false);
+    setSaveAsChainName('');
+    setChainSaveFeedback(`Saved "${saved.name}"`);
+    setTimeout(() => setChainSaveFeedback(null), 2500);
+  };
+
+  const handleUpdateChainSteps = (nextSteps: ChainStepDefinition[]) => {
+    updatePerformanceTab(tab.id, { chainSteps: nextSteps, chainDirty: true });
+  };
+
+  const handleUpdateChainStep = (stepId: string, updater: (prev: ChainStepDefinition) => ChainStepDefinition) => {
+    updatePerformanceTab(tab.id, (prev) => ({
+      ...prev,
+      chainSteps: (prev.chainSteps || []).map((s) => (s.stepId === stepId ? updater(s) : s)),
+      chainDirty: true,
+    }));
+  };
+
+  const handleAddExtractorFromReport = (stepId: string, extractor: Omit<ChainVariableExtractor, 'id'>) => {
+    const newExt: ChainVariableExtractor = {
+      ...extractor,
+      id: `ext_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    };
+    handleUpdateChainStep(stepId, (prev) => ({
+      ...prev,
+      extractors: [...(prev.extractors || []), newExt],
+    }));
   };
 
   const safeReportDateTag = (startedAt: number): string => {
@@ -519,6 +796,60 @@ export const PerformanceTabView: React.FC = () => {
       resolver({ error: err instanceof Error ? err.message : String(err) });
     }
   };
+
+  if ((tab.viewMode === 'running' || tab.viewMode === 'report') && isChainedMode && viewingChainedReport) {
+    return (
+      <ChainedReportView
+        report={viewingChainedReport}
+        recentReports={tabRecentChainedReports}
+        isAnotherRunActive={isAnotherRunActive}
+        onStopRun={() => void stopActiveChainedRun()}
+        onRunAgain={() => void handleStartChained({ runMode: 'all' })}
+        onRunFromStep={(stepId, sourceReportId) =>
+          void handleStartChained({ runMode: 'from', anchorStepId: stepId, sourceReportId })
+        }
+        onAddExtractorToStep={handleAddExtractorFromReport}
+        onBackToSetup={() =>
+          updatePerformanceTab(tab.id, {
+            viewMode: 'setup',
+          })
+        }
+        onSelectHistoryReport={(selected) => {
+          setChainedReport(selected);
+          updatePerformanceTab(tab.id, {
+            viewMode: 'report',
+            viewingChainedReportId: selected.id,
+          });
+        }}
+        onDeleteHistoryReport={(reportId) => {
+          removeChainedReport?.(reportId);
+          void deleteChainedReport(reportId, scopeKey).then(() => {
+            void listChainedReports(scopeKey).then(setRecentChainedReports);
+          });
+        }}
+        onExportHtml={(r) =>
+          void downloadExportArtifact(
+            r,
+            'html',
+            'chained',
+            exportChainedReportHtml(r),
+            'HTML Report',
+            'text/html'
+          )
+        }
+        onExportJson={(r) =>
+          void downloadExportArtifact(
+            r,
+            'json',
+            'chained',
+            exportChainedReportJson(r),
+            'JSON Report',
+            'application/json'
+          )
+        }
+      />
+    );
+  }
 
   if ((tab.viewMode === 'running' || tab.viewMode === 'report') && isFunctionalMode && viewingFunctionalReport) {
     return (
@@ -710,14 +1041,24 @@ export const PerformanceTabView: React.FC = () => {
 
   const handleSwitchRunnerMode = (nextMode: RunnerMode) => {
     if (isThisTabRunning || nextMode === runnerMode) return;
+    if (isSavedChainTab && nextMode !== 'chained') return;
     setStartError(null);
     const shouldSyncIterations =
       nextMode === 'functional' &&
       tab.dataFile &&
       tab.dataFile.rowCount > 0 &&
       functionalConfig.iterations === 1;
+    const shouldSeedChainSteps =
+      nextMode === 'chained' && (!tab.chainSteps || tab.chainSteps.length === 0) && tab.items.length > 0;
     updatePerformanceTab(tab.id, {
       runnerMode: nextMode,
+      title: replaceRunnerTabTitleMode(tab.title, nextMode),
+      ...(shouldSeedChainSteps
+        ? {
+            chainSteps: buildChainStepsFromDescriptors(tab.items, tab.collectionId || ''),
+            chainedConfig: tab.chainedConfig || createDefaultChainedRunnerConfig(),
+          }
+        : {}),
       ...(shouldSyncIterations
         ? {
             functionalConfig: {
@@ -736,55 +1077,156 @@ export const PerformanceTabView: React.FC = () => {
         <div className="flex items-center gap-2.5 min-w-0">
           <div
             className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
-              isFunctionalMode
-                ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/25'
-                : 'bg-amber-500/15 text-amber-500 border-amber-500/25'
+              isChainedMode
+                ? 'bg-violet-500/15 text-violet-500 border-violet-500/25'
+                : isFunctionalMode
+                  ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/25'
+                  : 'bg-amber-500/15 text-amber-500 border-amber-500/25'
             }`}
           >
-            {isFunctionalMode ? <Play className="h-3.5 w-3.5 fill-current" /> : <Flame className="h-4 w-4" />}
+            {isChainedMode ? (
+              <Link2 className="h-4 w-4" />
+            ) : isFunctionalMode ? (
+              <Play className="h-3.5 w-3.5 fill-current" />
+            ) : (
+              <Flame className="h-4 w-4" />
+            )}
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="truncate text-sm font-bold text-tx-primary">{tab.title}</h2>
-              <div className="flex rounded-lg border border-line bg-element p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  disabled={isThisTabRunning}
-                  onClick={() => handleSwitchRunnerMode('functional')}
-                  className={`rounded-md px-2 py-0.5 font-semibold transition ${
-                    isFunctionalMode
-                      ? 'bg-emerald-500 text-white shadow-xs'
-                      : 'text-tx-muted hover:text-tx-primary'
-                  }`}
-                >
-                  Functional
-                </button>
-                <button
-                  type="button"
-                  disabled={isThisTabRunning}
-                  onClick={() => handleSwitchRunnerMode('performance')}
-                  className={`rounded-md px-2 py-0.5 font-semibold transition ${
-                    !isFunctionalMode
-                      ? 'bg-amber-500 text-white shadow-xs'
-                      : 'text-tx-muted hover:text-tx-primary'
-                  }`}
-                >
-                  Performance
-                </button>
-              </div>
+              {isSavedChainTab ? (
+                <span className="rounded-md bg-violet-500/15 px-2 py-0.5 text-[11px] font-semibold text-violet-600 dark:text-violet-300">
+                  Saved Chain
+                </span>
+              ) : (
+                <div className="flex rounded-lg border border-line bg-element p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    disabled={isThisTabRunning}
+                    onClick={() => handleSwitchRunnerMode('functional')}
+                    className={`rounded-md px-2 py-0.5 font-semibold transition ${
+                      isFunctionalMode
+                        ? 'bg-emerald-500 text-white shadow-xs'
+                        : 'text-tx-muted hover:text-tx-primary'
+                    }`}
+                  >
+                    Functional
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isThisTabRunning}
+                    onClick={() => handleSwitchRunnerMode('chained')}
+                    className={`rounded-md px-2 py-0.5 font-semibold transition ${
+                      isChainedMode
+                        ? 'bg-violet-600 text-white shadow-xs'
+                        : 'text-tx-muted hover:text-tx-primary'
+                    }`}
+                  >
+                    Chained
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isThisTabRunning}
+                    onClick={() => handleSwitchRunnerMode('performance')}
+                    className={`rounded-md px-2 py-0.5 font-semibold transition ${
+                      !isFunctionalMode && !isChainedMode
+                        ? 'bg-amber-500 text-white shadow-xs'
+                        : 'text-tx-muted hover:text-tx-primary'
+                    }`}
+                  >
+                    Performance
+                  </button>
+                </div>
+              )}
             </div>
             <p className="text-[11px] text-tx-muted">
-              {isFunctionalMode
-                ? 'Sequential Collection Runner • Scripts & pm.test() Assertions'
-                : platformId === 'desktop'
-                  ? 'Desktop Native Rust Engine • Up to 10,000 VUs'
-                  : `Bounded JS Engine • Max ${limits.maxVUs} VUs`}
+              {isChainedMode
+                ? 'Chained API Workflow • Declarative Response Extractors, Per-Step Overrides & Variable Trace'
+                : isFunctionalMode
+                  ? 'Sequential Collection Runner • Scripts & pm.test() Assertions'
+                  : platformId === 'desktop'
+                    ? 'Desktop Native Rust Engine • Up to 10,000 VUs'
+                    : `Bounded JS Engine • Max ${limits.maxVUs} VUs`}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {isFunctionalMode ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {isChainedMode && (
+            <>
+              {isSavingAsChain ? (
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    autoFocus
+                    value={saveAsChainName}
+                    onChange={(e) => setSaveAsChainName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && saveAsChainName.trim()) {
+                        void handleSaveChainToLibrary(saveAsChainName.trim());
+                      } else if (e.key === 'Escape') {
+                        setIsSavingAsChain(false);
+                      }
+                    }}
+                    placeholder="Chain name..."
+                    className="h-8 w-40 rounded-lg border border-violet-500 bg-card px-2 text-xs text-tx-primary focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={!saveAsChainName.trim()}
+                    onClick={() => void handleSaveChainToLibrary(saveAsChainName.trim())}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-violet-600 px-2.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-40"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>Save</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (tab.chainId) {
+                      void handleSaveChainToLibrary();
+                    } else {
+                      setSaveAsChainName(tab.title.replace(/\s+—\s+(Chain|Runner|Performance)$/i, ''));
+                      setIsSavingAsChain(true);
+                    }
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-violet-500/35 bg-violet-500/10 px-3 text-xs font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 transition"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{tab.chainId ? (tab.chainDirty ? 'Save Chain*' : 'Save Chain') : 'Save as Chain'}</span>
+                </button>
+              )}
+              {chainSaveFeedback && (
+                <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                  {chainSaveFeedback}
+                </span>
+              )}
+            </>
+          )}
+
+          {isChainedMode ? (
+            tabRecentChainedReports.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const latest = tabRecentChainedReports[0];
+                  if (!latest) return;
+                  setChainedReport(latest);
+                  updatePerformanceTab(tab.id, {
+                    viewMode: 'report',
+                    viewingChainedReportId: latest.id,
+                  });
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+              >
+                <History className="h-3.5 w-3.5 text-violet-500" />
+                <span>Last Report ({tabRecentChainedReports.length})</span>
+              </button>
+            )
+          ) : isFunctionalMode ? (
             tabRecentFunctionalReports.length > 0 && (
               <button
                 type="button"
@@ -827,22 +1269,32 @@ export const PerformanceTabView: React.FC = () => {
           <button
             type="button"
             disabled={isAnotherRunActive}
-            onClick={() => void (isFunctionalMode ? handleStartFunctional() : handleStartRun())}
+            onClick={() =>
+              void (isChainedMode
+                ? handleStartChained({ runMode: 'all' })
+                : isFunctionalMode
+                  ? handleStartFunctional()
+                  : handleStartRun())
+            }
             className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold text-white shadow-md disabled:opacity-45 disabled:cursor-not-allowed transition ${
-              isFunctionalMode
-                ? 'bg-gradient-to-r from-emerald-500 to-teal-600 shadow-emerald-500/20 hover:from-emerald-400 hover:to-teal-500'
-                : 'bg-gradient-to-r from-amber-500 to-orange-600 shadow-amber-500/20 hover:from-amber-400 hover:to-orange-500'
+              isChainedMode
+                ? 'bg-gradient-to-r from-violet-600 to-indigo-600 shadow-violet-500/20 hover:from-violet-500 hover:to-indigo-500'
+                : isFunctionalMode
+                  ? 'bg-gradient-to-r from-emerald-500 to-teal-600 shadow-emerald-500/20 hover:from-emerald-400 hover:to-teal-500'
+                  : 'bg-gradient-to-r from-amber-500 to-orange-600 shadow-amber-500/20 hover:from-amber-400 hover:to-orange-500'
             }`}
             title={
               isAnotherRunActive
                 ? 'Another runner execution is currently active'
-                : isFunctionalMode
-                  ? 'Start Functional Collection Run'
-                  : 'Start Performance Test'
+                : isChainedMode
+                  ? 'Run Chained Workflow'
+                  : isFunctionalMode
+                    ? 'Start Functional Collection Run'
+                    : 'Start Performance Test'
             }
           >
             <Play className="h-3.5 w-3.5 fill-current" />
-            <span>{isFunctionalMode ? 'Run Collection' : 'Run'}</span>
+            <span>{isChainedMode ? 'Run Chain' : isFunctionalMode ? 'Run Collection' : 'Run'}</span>
           </button>
         </div>
       </div>
@@ -862,6 +1314,7 @@ export const PerformanceTabView: React.FC = () => {
             onClick={() => {
               void stopActivePerformanceRun();
               void stopActiveFunctionalRun();
+              void stopActiveChainedRun();
             }}
             className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-500"
           >
@@ -873,26 +1326,69 @@ export const PerformanceTabView: React.FC = () => {
       {/* Split Pane: Sequence Left, Mode Config + Data File Right */}
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12 lg:overflow-hidden">
         <div className="border-b border-line p-4 lg:col-span-5 lg:border-r lg:border-b-0 lg:overflow-hidden">
-          <RunSequencePanel
-            runnerMode={runnerMode}
-            items={tab.items}
-            initialItems={initialItemsCache[tab.id] || tab.items}
-            executionMode={tab.executionMode}
-            setupItemIds={tab.setupItemIds}
-            setupRefresh={tab.setupRefresh}
-            runInLoopScripts={tab.runInLoopScripts}
-            platformId={platformId}
-            sourceCollection={sourceCollection}
-            onChangeItems={(items) => updatePerformanceTab(tab.id, { items })}
-            onChangeExecutionMode={(executionMode) => updatePerformanceTab(tab.id, { executionMode })}
-            onChangeSetupItemIds={(setupItemIds) => updatePerformanceTab(tab.id, { setupItemIds })}
-            onChangeSetupRefresh={(setupRefresh) => updatePerformanceTab(tab.id, { setupRefresh })}
-            onChangeRunInLoopScripts={(runInLoopScripts) => updatePerformanceTab(tab.id, { runInLoopScripts })}
-          />
+          {isChainedMode ? (
+            <ChainStepPipelinePanel
+              steps={chainSteps}
+              selectedStepId={selectedChainStepId}
+              collections={collections}
+              openRequestDrafts={openTabs}
+              isRunning={isAnotherRunActive || isThisTabRunning}
+              hasSnapshotForStep={(stepId) =>
+                hasChainedSnapshotForStep(
+                  tab.viewingChainedReportId,
+                  stepId,
+                  chainSteps.filter((s) => s.enabled).map((s) => s.stepId)
+                )
+              }
+              onSelectStep={(stepId) =>
+                setSelectedChainStepByTab((prev) => ({ ...prev, [tab.id]: stepId }))
+              }
+              onChangeSteps={handleUpdateChainSteps}
+              onRunUpToStep={(stepId) => void handleStartChained({ runMode: 'up_to', anchorStepId: stepId })}
+              onRunFromStep={(stepId) =>
+                void handleStartChained({
+                  runMode: 'from',
+                  anchorStepId: stepId,
+                  sourceReportId: tab.viewingChainedReportId || undefined,
+                })
+              }
+            />
+          ) : (
+            <RunSequencePanel
+              runnerMode={runnerMode}
+              items={tab.items}
+              initialItems={initialItemsCache[tab.id] || tab.items}
+              executionMode={tab.executionMode}
+              setupItemIds={tab.setupItemIds}
+              setupRefresh={tab.setupRefresh}
+              runInLoopScripts={tab.runInLoopScripts}
+              platformId={platformId}
+              sourceCollection={sourceCollection}
+              onChangeItems={(items) => updatePerformanceTab(tab.id, { items })}
+              onChangeExecutionMode={(executionMode) => updatePerformanceTab(tab.id, { executionMode })}
+              onChangeSetupItemIds={(setupItemIds) => updatePerformanceTab(tab.id, { setupItemIds })}
+              onChangeSetupRefresh={(setupRefresh) => updatePerformanceTab(tab.id, { setupRefresh })}
+              onChangeRunInLoopScripts={(runInLoopScripts) => updatePerformanceTab(tab.id, { runInLoopScripts })}
+            />
+          )}
         </div>
 
         <div className="space-y-4 p-4 lg:col-span-7 lg:overflow-y-auto">
-          {isFunctionalMode ? (
+          {isChainedMode ? (
+            <ChainStepConfigPanel
+              selectedStep={selectedChainStep}
+              selectedStepLiveName={selectedChainStepLive?.liveName}
+              config={chainedConfig}
+              dataFile={tab.dataFile}
+              activeEnvironmentName={activeEnvironment?.name || null}
+              availableConditionVariables={availableConditionVariables}
+              platformId={platformId}
+              onUpdateStep={handleUpdateChainStep}
+              onChangeConfig={(nextCfg) =>
+                updatePerformanceTab(tab.id, { chainedConfig: nextCfg, chainDirty: true })
+              }
+            />
+          ) : isFunctionalMode ? (
             <FunctionalConfigPanel
               config={functionalConfig}
               selectedRequestCount={(tab.items || []).filter((it) => it.selected).length}
@@ -912,7 +1408,7 @@ export const PerformanceTabView: React.FC = () => {
           )}
 
           <DataFilePanel
-            runnerMode={runnerMode}
+            runnerMode={isChainedMode ? 'functional' : runnerMode}
             platformId={platformId}
             dataFile={tab.dataFile}
             hasRowsInMemory={Boolean(dataRowsInMemory && dataRowsInMemory.length > 0)}
@@ -936,6 +1432,14 @@ export const PerformanceTabView: React.FC = () => {
                       },
                     }
                   : {}),
+                ...(isChainedMode && rows.length > 0
+                  ? {
+                      chainedConfig: {
+                        ...chainedConfig,
+                        iterations: rows.length,
+                      },
+                    }
+                  : {}),
               });
             }}
             onChangeReadMode={(readMode) => {
@@ -950,7 +1454,7 @@ export const PerformanceTabView: React.FC = () => {
             }}
           />
 
-          {!isFunctionalMode && (
+          {!isFunctionalMode && !isChainedMode && (
             <ThresholdRulesEditor
               thresholds={tab.thresholds}
               loopEndpoints={loopEndpoints}

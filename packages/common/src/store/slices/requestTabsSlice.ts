@@ -11,14 +11,17 @@ import type { ScriptRequest } from '../../types/platform';
 import { revokeBlobUrl } from '../../lib/blobManager';
 import {
   buildOrderedVisualTabs,
+  clearChainedSessionHook,
   clearFunctionalSessionHook,
   clearPerformanceDataRowsHook,
+  getActiveChainedRunState,
   getActiveFunctionalRunState,
   getActivePerformanceRun,
   isExampleTabId,
   isPerformanceTabId,
   makeExampleTabId,
   stopActivePerformanceRun,
+  stopChainedRunHook,
   stopFunctionalRunHook,
   syncVisualTabOrder,
 } from '../../lib/examples';
@@ -261,10 +264,15 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         if (activeFunc && activeFunc.tabId !== id) {
           void stopFunctionalRunHook?.(activeFunc.tabId);
         }
+        const activeChain = getActiveChainedRunState?.();
+        if (activeChain && activeChain.tabId !== id) {
+          void stopChainedRunHook?.(activeChain.tabId);
+        }
         const closingPerfTabs = (get().openPerformanceTabs || []).filter((p) => p.id !== id);
         for (const p of closingPerfTabs) {
           clearPerformanceDataRowsHook?.(p.id);
           clearFunctionalSessionHook?.(p.id);
+          clearChainedSessionHook?.(p.id);
         }
         if (refs.activeRequestOperation) {
           refs.activeRequestOperation.controller.abort();
@@ -279,6 +287,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         set((state) => {
           let nextPerformanceReports = state.performanceReports;
           let nextFunctionalReports = state.functionalReports;
+          let nextChainedReports = state.chainedReports;
           for (const p of state.openPerformanceTabs || []) {
             if (p.id === id) continue;
             if (p.viewingReportId && nextPerformanceReports?.[p.viewingReportId]) {
@@ -290,6 +299,11 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
               const restFunc = { ...nextFunctionalReports };
               delete restFunc[p.viewingFunctionalReportId];
               nextFunctionalReports = restFunc;
+            }
+            if (p.viewingChainedReportId && nextChainedReports?.[p.viewingChainedReportId]) {
+              const restChain = { ...nextChainedReports };
+              delete restChain[p.viewingChainedReportId];
+              nextChainedReports = restChain;
             }
           }
           revokeUnreferencedResponses(
@@ -313,6 +327,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             selectedPerformanceTabId: currentPerf.id,
             performanceReports: nextPerformanceReports,
             functionalReports: nextFunctionalReports,
+            chainedReports: nextChainedReports,
             tabRevealRevision: state.tabRevealRevision + 1,
             isLoading: false,
             canUndoActiveRequest: false,
@@ -328,7 +343,9 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         void stopActivePerformanceRun?.();
         clearPerformanceDataRowsHook?.();
         clearFunctionalSessionHook?.();
+        clearChainedSessionHook?.();
         void stopFunctionalRunHook?.();
+        void stopChainedRunHook?.();
 
         if (refs.activeRequestOperation) {
           refs.activeRequestOperation.controller.abort();
@@ -346,6 +363,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         set((state) => {
           let nextPerformanceReports = state.performanceReports;
           let nextFunctionalReports = state.functionalReports;
+          let nextChainedReports = state.chainedReports;
           for (const p of state.openPerformanceTabs || []) {
             if (p.viewingReportId && nextPerformanceReports?.[p.viewingReportId]) {
               const restPerf = { ...nextPerformanceReports };
@@ -356,6 +374,11 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
               const restFunc = { ...nextFunctionalReports };
               delete restFunc[p.viewingFunctionalReportId];
               nextFunctionalReports = restFunc;
+            }
+            if (p.viewingChainedReportId && nextChainedReports?.[p.viewingChainedReportId]) {
+              const restChain = { ...nextChainedReports };
+              delete restChain[p.viewingChainedReportId];
+              nextChainedReports = restChain;
             }
           }
           revokeUnreferencedResponses(
@@ -383,6 +406,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             selectedPerformanceTabId: null,
             performanceReports: nextPerformanceReports,
             functionalReports: nextFunctionalReports,
+            chainedReports: nextChainedReports,
             tabRevealRevision: state.tabRevealRevision + 1,
             isLoading: false,
             canUndoActiveRequest: false,
@@ -395,7 +419,9 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
       void stopActivePerformanceRun?.();
       clearPerformanceDataRowsHook?.();
       clearFunctionalSessionHook?.();
+      clearChainedSessionHook?.();
       void stopFunctionalRunHook?.();
+      void stopChainedRunHook?.();
       let aborted = false;
       if (refs.activeRequestOperation && refs.activeRequestTabId && refs.activeRequestTabId !== id) {
         refs.activeRequestOperation.controller.abort();
@@ -424,6 +450,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
 
         let nextPerformanceReports = state.performanceReports;
         let nextFunctionalReports = state.functionalReports;
+        let nextChainedReports = state.chainedReports;
         for (const p of state.openPerformanceTabs || []) {
           if (p.viewingReportId && nextPerformanceReports?.[p.viewingReportId]) {
             const restPerf = { ...nextPerformanceReports };
@@ -434,6 +461,11 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             const restFunc = { ...nextFunctionalReports };
             delete restFunc[p.viewingFunctionalReportId];
             nextFunctionalReports = restFunc;
+          }
+          if (p.viewingChainedReportId && nextChainedReports?.[p.viewingChainedReportId]) {
+            const restChain = { ...nextChainedReports };
+            delete restChain[p.viewingChainedReportId];
+            nextChainedReports = restChain;
           }
         }
 
@@ -467,6 +499,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           selectedPerformanceTabId: null,
           performanceReports: nextPerformanceReports,
           functionalReports: nextFunctionalReports,
+          chainedReports: nextChainedReports,
           tabRevealRevision: state.tabRevealRevision + 1,
           canUndoActiveRequest: (tabUndoHistory[id]?.past?.length ?? 0) > 0,
           canRedoActiveRequest: (tabUndoHistory[id]?.future?.length ?? 0) > 0,
@@ -479,7 +512,9 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
       void stopActivePerformanceRun?.();
       clearPerformanceDataRowsHook?.();
       clearFunctionalSessionHook?.();
+      clearChainedSessionHook?.();
       void stopFunctionalRunHook?.();
+      void stopChainedRunHook?.();
       if (refs.activeRequestOperation) {
         refs.activeRequestOperation.controller.abort();
         refs.activeRequestOperation = null;
@@ -517,6 +552,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           selectedPerformanceTabId: null,
           performanceReports: {},
           functionalReports: {},
+          chainedReports: {},
           isLoading: false,
           canUndoActiveRequest: false,
           canRedoActiveRequest: false,
@@ -552,14 +588,21 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         if (activeFunc && !remainingPerfIds.has(activeFunc.tabId)) {
           void stopFunctionalRunHook?.(activeFunc.tabId);
         }
+        const activeChain = getActiveChainedRunState?.();
+        if (activeChain && !remainingPerfIds.has(activeChain.tabId)) {
+          void stopChainedRunHook?.(activeChain.tabId);
+        }
         const closedPerfTabs = (state.openPerformanceTabs || []).filter((p) => !remainingPerfIds.has(p.id));
         let nextPerformanceReports = state.performanceReports;
         let nextFunctionalReports = state.functionalReports;
+        let nextChainedReports = state.chainedReports;
         const stillOpenPerfIds = new Set(remainingPerformanceTabs.map((p) => p.viewingReportId).filter(Boolean));
         const stillOpenFuncIds = new Set(remainingPerformanceTabs.map((p) => p.viewingFunctionalReportId).filter(Boolean));
+        const stillOpenChainIds = new Set(remainingPerformanceTabs.map((p) => p.viewingChainedReportId).filter(Boolean));
         for (const p of closedPerfTabs) {
           clearPerformanceDataRowsHook?.(p.id);
           clearFunctionalSessionHook?.(p.id);
+          clearChainedSessionHook?.(p.id);
           if (p.viewingReportId && !stillOpenPerfIds.has(p.viewingReportId) && nextPerformanceReports?.[p.viewingReportId]) {
             const restPerf = { ...nextPerformanceReports };
             delete restPerf[p.viewingReportId];
@@ -569,6 +612,11 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             const restFunc = { ...nextFunctionalReports };
             delete restFunc[p.viewingFunctionalReportId];
             nextFunctionalReports = restFunc;
+          }
+          if (p.viewingChainedReportId && !stillOpenChainIds.has(p.viewingChainedReportId) && nextChainedReports?.[p.viewingChainedReportId]) {
+            const restChain = { ...nextChainedReports };
+            delete restChain[p.viewingChainedReportId];
+            nextChainedReports = restChain;
           }
         }
 
@@ -655,6 +703,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           tabOrder: remainingOrder,
           performanceReports: nextPerformanceReports,
           functionalReports: nextFunctionalReports,
+          chainedReports: nextChainedReports,
           selectedExample: nextSelectedExample,
           selectedPerformanceTabId: nextSelectedPerfId,
           tabRevealRevision: nextRevealRevision,

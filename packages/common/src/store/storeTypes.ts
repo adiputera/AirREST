@@ -7,6 +7,7 @@ import type {
   AuthConfig,
   BinaryFileData,
   BodyType,
+  ChainedRunReport,
   CloudConfig,
   CloudProject,
   CloudWorkspace,
@@ -31,6 +32,7 @@ import type {
   ProjectRole,
   RawType,
   RequestTab,
+  SavedChain,
   SavedExample,
   ScopesCacheData,
   SyncStatus,
@@ -121,7 +123,7 @@ export interface ApiStoreState {
   isLoading: boolean;
   collections: Collection[];
   history: HistoryItem[];
-  sidebarTab: 'collections' | 'history';
+  sidebarTab: 'collections' | 'chains' | 'history';
 
   // Request Undo & Redo
   canUndoActiveRequest: boolean;
@@ -159,7 +161,7 @@ export interface ApiStoreState {
   }>;
 
   // Navigation & Tabs
-  setSidebarTab: (tab: 'collections' | 'history') => void;
+  setSidebarTab: (tab: 'collections' | 'chains' | 'history') => void;
   setActiveTabId: (id: string) => void;
   createTab: (initial?: Partial<ApiRequest>) => void;
   closeTab: (id: string) => void;
@@ -253,6 +255,9 @@ export interface ApiStoreState {
   selectedPerformanceTabId: string | null;
   performanceReports: Record<string, PerformanceRunReport>;
   functionalReports: Record<string, FunctionalRunReport>;
+  chainedReports: Record<string, ChainedRunReport>;
+  savedChains: SavedChain[];
+  savedChainsScopeKey: string | null;
   selectSavedExample: (selection: SelectedSavedExample | null) => void;
   closeExampleTab: (tabId: string) => void;
   openPerformanceTestTab: (
@@ -269,8 +274,14 @@ export interface ApiStoreState {
   closePerformanceTab: (tabId: string) => void;
   setPerformanceReport: (report: PerformanceRunReport) => void;
   setFunctionalReport: (report: FunctionalRunReport) => void;
+  setChainedReport: (report: ChainedRunReport) => void;
   removePerformanceReport: (reportId: string) => void;
   removeFunctionalReport: (reportId: string) => void;
+  removeChainedReport: (reportId: string) => void;
+  refreshSavedChains: (scopeKey: string) => Promise<SavedChain[]>;
+  upsertSavedChain: (scopeKey: string, chain: SavedChain) => Promise<SavedChain>;
+  removeSavedChain: (scopeKey: string, chainId: string) => Promise<void>;
+  duplicateSavedChain: (scopeKey: string, chainId: string) => Promise<SavedChain | null>;
   applyEnvironmentVariableUpdates: (
     updates: Record<string, string>,
     unsetKeys?: string[],

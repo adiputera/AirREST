@@ -8,11 +8,11 @@ test('Sidebar component has updated search placeholder and clear button', () => 
   ]) {
     const content = fs.readFileSync(new URL(`../${filePath}`, import.meta.url), 'utf8');
 
-    // Verify placeholder supports both collections and requests
+    // Verify placeholder supports collections/requests, saved chains, and history
     assert.match(
       content,
-      /sidebarTab === 'collections' \? 'Search collections or requests\.\.\.' : 'Filter history\.\.\.'/,
-      `${filePath} must have updated placeholder for collections and requests`
+      /sidebarTab === 'collections'\s*\?\s*'Search collections or requests\.\.\.'\s*:\s*sidebarTab === 'chains'\s*\?\s*'Search saved chains\.\.\.'\s*:\s*'Filter history\.\.\.'/,
+      `${filePath} must have updated placeholder for collections, chains, and history`
     );
 
     // Verify clear button with X icon is present

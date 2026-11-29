@@ -187,12 +187,11 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-sm font-bold text-tx-primary">{report.title}</h2>
+              <h2 className="truncate text-sm font-bold text-tx-primary">
+                {report.title.replace(/\s+[—-]\s+(?:Performance|Runner)$/i, ' — Functional')}
+              </h2>
               <span className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase ${statusBadge.cls}`}>
                 {statusBadge.label}
-              </span>
-              <span className="rounded bg-element px-1.5 py-0.5 font-mono text-[10px] text-tx-muted">
-                Functional
               </span>
               {report.imported && (
                 <span

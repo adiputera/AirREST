@@ -19,6 +19,7 @@ import {
   saveFunctionalRunEnvSnapshot,
 } from './functionalSessionStore';
 import {
+  getActiveChainedRunState,
   getActivePerformanceRun,
   registerFunctionalStopHook,
   setActiveFunctionalRunState,
@@ -139,6 +140,12 @@ export async function startFunctionalRun(
     return {
       started: false,
       error: 'A performance test is currently running. Stop it before starting a functional collection run.',
+    };
+  }
+  if (getActiveChainedRunState()) {
+    return {
+      started: false,
+      error: 'A chained run is currently in progress. Stop it before starting a functional collection run.',
     };
   }
 

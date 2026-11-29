@@ -27,6 +27,7 @@ import type {
   ScriptRequest,
 } from '../types/platform';
 import {
+  getActiveChainedRunState,
   getActiveFunctionalRunState,
   getActivePerformanceRun,
   setActivePerformanceRunController,
@@ -818,6 +819,12 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
     return {
       started: false,
       error: 'A functional collection run is currently in progress. Stop it before starting a performance test.',
+    };
+  }
+  if (getActiveChainedRunState()) {
+    return {
+      started: false,
+      error: 'A chained run is currently in progress. Stop it before starting a performance test.',
     };
   }
 

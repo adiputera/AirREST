@@ -1,5 +1,7 @@
 import type {
   ApiRequest,
+  ChainedRunnerConfig,
+  ChainStepDefinition,
   Collection,
   CollectionItem,
   FunctionalRunnerConfig,
@@ -7,6 +9,7 @@ import type {
   PerformanceDataFileMeta,
   PerformanceRequestDescriptor,
   RunnerMode,
+  SavedChain,
 } from '../types/api';
 import {
   computeDefaultPerformanceTimeoutMs,
@@ -28,6 +31,70 @@ export function createDefaultFunctionalRunnerConfig(): FunctionalRunnerConfig {
     followRedirects: true,
     ignoreSslErrors: false,
   };
+}
+
+export function createDefaultChainedRunnerConfig(): ChainedRunnerConfig {
+  return {
+    iterations: 1,
+    delayMs: 0,
+    persistResponses: true,
+    keepVariableValues: false,
+    failOnHttpError: true,
+    requestTimeoutMs: 60_000,
+    followRedirects: true,
+    ignoreSslErrors: false,
+    initialVariables: [],
+  };
+}
+
+export function makeChainStepId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `step_${crypto.randomUUID()}`;
+  }
+  return `step_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function buildChainStepFromDescriptor(
+  item: PerformanceRequestDescriptor,
+  collectionId = ''
+): ChainStepDefinition {
+  return {
+    stepId: makeChainStepId(),
+    enabled: item.selected !== false,
+    collectionId,
+    itemId: item.itemId || item.id,
+    fallbackName: item.name,
+    fallbackMethod: item.method,
+    fallbackPath: item.path,
+    onError: 'stop',
+    extractors: [],
+  };
+}
+
+export function buildChainStepsFromDescriptors(
+  items: PerformanceRequestDescriptor[],
+  collectionId = ''
+): ChainStepDefinition[] {
+  return (items || []).map((item) => buildChainStepFromDescriptor(item, collectionId));
+}
+
+export function reorderChainSteps(
+  steps: ChainStepDefinition[],
+  activeStepId: string,
+  targetStepId: string,
+  position: 'before' | 'after'
+): ChainStepDefinition[] {
+  if (!activeStepId || !targetStepId || activeStepId === targetStepId) return steps;
+  const fromIdx = steps.findIndex((s) => s.stepId === activeStepId);
+  const toIdx = steps.findIndex((s) => s.stepId === targetStepId);
+  if (fromIdx < 0 || toIdx < 0) return steps;
+  const next = [...steps];
+  const [moved] = next.splice(fromIdx, 1);
+  const adjustedTargetIdx = next.findIndex((s) => s.stepId === targetStepId);
+  if (adjustedTargetIdx < 0) return steps;
+  const insertAt = position === 'after' ? adjustedTargetIdx + 1 : adjustedTargetIdx;
+  next.splice(insertAt, 0, moved);
+  return next;
 }
 
 function reorderArray<T>(
@@ -155,6 +222,26 @@ export function buildPerformanceItemsFromCollection(items: CollectionItem[]): Pe
   }));
 }
 
+export function formatRunnerTabTitle(baseName: string, runnerMode: RunnerMode): string {
+  const suffix =
+    runnerMode === 'functional'
+      ? 'Functional'
+      : runnerMode === 'chained'
+        ? 'Chain'
+        : 'Performance';
+  return `${baseName} — ${suffix}`;
+}
+
+export function replaceRunnerTabTitleMode(title: string, nextMode: RunnerMode): string {
+  const suffix =
+    nextMode === 'functional'
+      ? 'Functional'
+      : nextMode === 'chained'
+        ? 'Chain'
+        : 'Performance';
+  return title.replace(/\s+[—-]\s+(?:Performance|Functional|Runner|Chain)$/i, ` — ${suffix}`);
+}
+
 export function buildCollectionPerformanceLaunchConfig(
   collection: Collection,
   platformId?: 'extension' | 'desktop' | 'android' | 'web',
@@ -163,13 +250,15 @@ export function buildCollectionPerformanceLaunchConfig(
   const limits = getPlatformPerformanceLimits(platformId);
   const loadProfile = createDefaultLoadProfileConfig(limits.maxVUs);
   const defaultTimeoutMs = computeDefaultPerformanceTimeoutMs(getDurationSeconds(loadProfile));
+  const items = buildPerformanceItemsFromCollection(collection.items || []);
   return {
-    title: runnerMode === 'functional' ? `${collection.name} — Runner` : `${collection.name} — Performance`,
+    title: formatRunnerTabTitle(collection.name, runnerMode),
     runnerMode,
     sourceType: 'collection',
     sourceId: collection.id,
     collectionId: collection.id,
-    items: buildPerformanceItemsFromCollection(collection.items || []),
+    items,
+    chainSteps: buildChainStepsFromDescriptors(items, collection.id),
     executionMode: 'sequential',
     setupItemIds: [],
     runInLoopScripts: false,
@@ -181,6 +270,7 @@ export function buildCollectionPerformanceLaunchConfig(
       ignoreSslErrors: false,
     },
     functionalConfig: createDefaultFunctionalRunnerConfig(),
+    chainedConfig: createDefaultChainedRunnerConfig(),
   };
 }
 
@@ -193,13 +283,15 @@ export function buildFolderPerformanceLaunchConfig(
   const limits = getPlatformPerformanceLimits(platformId);
   const loadProfile = createDefaultLoadProfileConfig(limits.maxVUs);
   const defaultTimeoutMs = computeDefaultPerformanceTimeoutMs(getDurationSeconds(loadProfile));
+  const items = buildPerformanceItemsFromCollection(folder.items || []);
   return {
-    title: runnerMode === 'functional' ? `${folder.name} — Runner` : `${folder.name} — Performance`,
+    title: formatRunnerTabTitle(folder.name, runnerMode),
     runnerMode,
     sourceType: 'folder',
     sourceId: folder.id,
     collectionId,
-    items: buildPerformanceItemsFromCollection(folder.items || []),
+    items,
+    chainSteps: buildChainStepsFromDescriptors(items, collectionId),
     executionMode: 'sequential',
     setupItemIds: [],
     runInLoopScripts: false,
@@ -211,6 +303,7 @@ export function buildFolderPerformanceLaunchConfig(
       ignoreSslErrors: false,
     },
     functionalConfig: createDefaultFunctionalRunnerConfig(),
+    chainedConfig: createDefaultChainedRunnerConfig(),
   };
 }
 
@@ -224,23 +317,25 @@ export function buildSingleRequestPerformanceLaunchConfig(
   const loadProfile = createDefaultLoadProfileConfig(limits.maxVUs);
   const defaultTimeoutMs = computeDefaultPerformanceTimeoutMs(getDurationSeconds(loadProfile));
   const label = request.name?.trim() || request.url?.trim() || 'Untitled Request';
+  const items: PerformanceRequestDescriptor[] = [
+    {
+      id: request.id,
+      itemId: request.id,
+      name: label,
+      method: request.method,
+      path: request.url || label,
+      request: { ...request },
+      selected: true,
+    },
+  ];
   return {
-    title: runnerMode === 'functional' ? `${label} — Runner` : `${label} — Performance`,
+    title: formatRunnerTabTitle(label, runnerMode),
     runnerMode,
     sourceType: 'request',
     sourceId: request.id,
     collectionId,
-    items: [
-      {
-        id: request.id,
-        itemId: request.id,
-        name: label,
-        method: request.method,
-        path: request.url || label,
-        request: { ...request },
-        selected: true,
-      },
-    ],
+    items,
+    chainSteps: buildChainStepsFromDescriptors(items, collectionId || ''),
     executionMode: 'sequential',
     setupItemIds: [],
     runInLoopScripts: false,
@@ -252,6 +347,65 @@ export function buildSingleRequestPerformanceLaunchConfig(
       ignoreSslErrors: false,
     },
     functionalConfig: createDefaultFunctionalRunnerConfig(),
+    chainedConfig: createDefaultChainedRunnerConfig(),
+  };
+}
+
+export function buildSavedChainLaunchConfig(
+  chain: SavedChain,
+  platformId?: 'extension' | 'desktop' | 'android' | 'web'
+): Omit<OpenPerformanceTab, 'id' | 'createdAt' | 'viewMode'> {
+  const limits = getPlatformPerformanceLimits(platformId);
+  const loadProfile = createDefaultLoadProfileConfig(limits.maxVUs);
+  const defaultTimeoutMs = computeDefaultPerformanceTimeoutMs(getDurationSeconds(loadProfile));
+  return {
+    title: chain.name || 'Untitled Chain',
+    runnerMode: 'chained',
+    sourceType: 'chain',
+    sourceId: chain.id,
+    chainId: chain.id,
+    chainDirty: false,
+    items: [],
+    chainSteps: (chain.steps || []).map((s) => ({
+      ...s,
+      extractors: (s.extractors || []).map((e) => ({ ...e })),
+      ...(s.override ? { override: { ...s.override } } : {}),
+      ...(s.condition
+        ? {
+            condition: {
+              ...s.condition,
+              rules: (s.condition.rules || []).map((r) => ({ ...r })),
+            },
+          }
+        : {}),
+      ...(s.retry
+        ? {
+            retry: {
+              ...s.retry,
+              ...(s.retry.pollUntil ? { pollUntil: { ...s.retry.pollUntil } } : {}),
+              ...(s.retry.failIf ? { failIf: { ...s.retry.failIf } } : {}),
+            },
+          }
+        : {}),
+    })),
+    executionMode: 'sequential',
+    setupItemIds: [],
+    runInLoopScripts: false,
+    loadProfile,
+    network: {
+      requestTimeoutMs: defaultTimeoutMs,
+      requestTimeoutAuto: true,
+      followRedirects: true,
+      ignoreSslErrors: false,
+    },
+    functionalConfig: createDefaultFunctionalRunnerConfig(),
+    chainedConfig: chain.config
+      ? {
+          ...createDefaultChainedRunnerConfig(),
+          ...chain.config,
+          initialVariables: (chain.config.initialVariables || []).map((v) => ({ ...v })),
+        }
+      : createDefaultChainedRunnerConfig(),
   };
 }
 
@@ -305,7 +459,7 @@ export function syncRunnerTabItemsFromSource(
   const existingItems = tab.items || [];
   const existingSetupIds = tab.setupItemIds || [];
 
-  if (tab.sourceType === 'imported') {
+  if (tab.sourceType === 'imported' || tab.sourceType === 'chain') {
     return {
       items: existingItems,
       setupItemIds: existingSetupIds,

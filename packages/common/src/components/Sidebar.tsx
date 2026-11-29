@@ -30,10 +30,12 @@ import {
   Copy,
   BookOpen,
   Flame,
+  Link2,
   Play,
+  Plus,
 } from 'lucide-react';
 import { useApiStore, type SelectedSavedExample } from '../store/useApiStore';
-import { CollectionItem, ApiRequest, Collection, RunnerMode } from '../types/api';
+import { CollectionItem, ApiRequest, Collection, RunnerMode, SavedChain } from '../types/api';
 import { MethodBadge } from './MethodBadge';
 import { exportPostmanCollection } from '../lib/postman';
 import {
@@ -56,7 +58,11 @@ import { findRequestAncestorIds, isDescendantOf } from '../lib/treeHelper';
 import {
   buildCollectionPerformanceLaunchConfig,
   buildFolderPerformanceLaunchConfig,
+  buildSavedChainLaunchConfig,
+  createDefaultChainedRunnerConfig,
 } from '../lib/perfLaunch';
+import { buildPerfScopeKey } from '../lib/perfStorage';
+import { exportSavedChainJson, parseImportedChainJson } from '../lib/chainStorage';
 import { canModifyCollection, hasScopePermission } from '../lib/jwt';
 
 import { ScopeSwitcher } from './ScopeSwitcher';
@@ -650,6 +656,18 @@ const FolderItem: React.FC<FolderItemProps> = ({
                         onClick={(e) => {
                           e.stopPropagation();
                           setIsMenuOpen(false);
+                          onRunPerformanceFolder?.(item, collectionId, 'chained');
+                        }}
+                        className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-violet-500 transition"
+                      >
+                        <Link2 className="h-3.5 w-3.5 text-violet-500 dark:text-violet-400" />
+                        <span>Chained Run</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setIsMenuOpen(false);
                           onRunPerformanceFolder?.(item, collectionId, 'performance');
                         }}
                         className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-amber-500 transition"
@@ -1216,6 +1234,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
   const renameSavedExample = useApiStore((state) => state.renameSavedExample);
   const deleteSavedExample = useApiStore((state) => state.deleteSavedExample);
   const openPerformanceTestTab = useApiStore((state) => state.openPerformanceTestTab);
+  const savedChains = useApiStore((state) => state.savedChains);
+  const refreshSavedChains = useApiStore((state) => state.refreshSavedChains);
+  const upsertSavedChain = useApiStore((state) => state.upsertSavedChain);
+  const removeSavedChain = useApiStore((state) => state.removeSavedChain);
+  const duplicateSavedChain = useApiStore((state) => state.duplicateSavedChain);
   const syncStatus = useApiStore((state) => state.syncStatus);
   const lastDuplicateReveal = useApiStore((state) => state.lastDuplicateReveal);
 
@@ -1250,6 +1273,100 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
   const [collectionActionError, setCollectionActionError] = useState<string | null>(null);
   const [isDeletingCollection, setIsDeletingCollection] = useState(false);
   const [showClearHistoryConfirm, setShowClearHistoryConfirm] = useState(false);
+  const [isCreatingChain, setIsCreatingChain] = useState(false);
+  const [newChainTitle, setNewChainTitle] = useState('');
+  const [editingChainId, setEditingChainId] = useState<string | null>(null);
+  const [editingChainName, setEditingChainName] = useState('');
+  const [chainToDelete, setChainToDelete] = useState<SavedChain | null>(null);
+  const [chainImportError, setChainImportError] = useState<string | null>(null);
+  const chainImportInputRef = useRef<HTMLInputElement | null>(null);
+
+  const chainScopeKey = buildPerfScopeKey({
+    workspaceMode,
+    activeOfflineWorkspaceId,
+    cloudApiUrl: cloudConfig?.apiUrl,
+    cloudUserId: cloudConfig?.user?.id,
+    activeScopeType: cloudConfig?.activeScope?.type,
+    activeScopeId: cloudConfig?.activeScope?.id,
+  });
+
+  useEffect(() => {
+    void refreshSavedChains(chainScopeKey);
+  }, [chainScopeKey, refreshSavedChains]);
+
+  const handleCreateNewChain = async (rawName: string) => {
+    const name = rawName.trim() || 'Untitled Chain';
+    const now = Date.now();
+    const newChain: SavedChain = {
+      id: `chain_${now}_${Math.random().toString(36).slice(2, 8)}`,
+      name,
+      version: 1,
+      steps: [],
+      config: createDefaultChainedRunnerConfig(),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const saved = await upsertSavedChain(chainScopeKey, newChain);
+    openPerformanceTestTab(buildSavedChainLaunchConfig(saved, runtimeAdapter?.platformId));
+    setNewChainTitle('');
+    setIsCreatingChain(false);
+    onClose?.();
+  };
+
+  const handleOpenSavedChain = (chain: SavedChain) => {
+    openPerformanceTestTab(buildSavedChainLaunchConfig(chain, runtimeAdapter?.platformId));
+    onClose?.();
+  };
+
+  const handleExportSavedChain = async (chain: SavedChain) => {
+    const content = exportSavedChainJson(chain);
+    const slug = (chain.name || 'chain').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const filename = `${slug}.airrest-chain.json`;
+    if (runtimeAdapter?.saveFile) {
+      await runtimeAdapter.saveFile(filename, content, {
+        filters: [{ name: 'AirREST Chain JSON', extensions: ['json'] }],
+        mimeType: 'application/json',
+      });
+      return;
+    }
+    const blob = new Blob([content], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleImportChainContent = async (rawText: string) => {
+    setChainImportError(null);
+    const parsed = parseImportedChainJson(rawText);
+    if (!parsed.ok) {
+      setChainImportError(parsed.error);
+      return;
+    }
+    const saved = await upsertSavedChain(chainScopeKey, parsed.chain);
+    openPerformanceTestTab(buildSavedChainLaunchConfig(saved, runtimeAdapter?.platformId));
+    onClose?.();
+  };
+
+  const handleTriggerImportChain = async () => {
+    setChainImportError(null);
+    if (runtimeAdapter?.capabilities?.supportsNativeFileSystem && runtimeAdapter.openFile) {
+      try {
+        const picked = await runtimeAdapter.openFile({
+          filters: [{ name: 'AirREST Chain JSON', extensions: ['json'] }],
+        });
+        if (picked?.content) {
+          await handleImportChainContent(picked.content);
+        }
+      } catch (err) {
+        setChainImportError(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+    chainImportInputRef.current?.click();
+  };
   const [collapsedCollections, setCollapsedCollections] = useState<Record<string, boolean>>({});
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [expandedExampleItems, setExpandedExampleItems] = useState<Record<string, boolean>>({});
@@ -1829,36 +1946,59 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
       <MobileThemeSegmentedControl />
 
       {/* Switcher Tabs */}
-      <div className="flex border-b border-line p-2 gap-1.5">
-        <button
-          onClick={() => setSidebarTab('collections')}
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
-            sidebarTab === 'collections'
-              ? 'bg-card text-tx-primary shadow-xs'
-              : 'text-tx-muted hover:bg-hover hover:text-tx-primary'
-          }`}
-        >
-          <Layers className="h-3.5 w-3.5" />
-          <span>Collections</span>
-          <span className="rounded-full bg-element px-1.5 text-[10px] text-tx-secondary">
-            {collections.length}
-          </span>
-        </button>
+      <div className="@container border-b border-line p-1.5">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setSidebarTab('collections')}
+            title={`Collections (${collections.length})`}
+            className={`flex flex-auto min-w-0 items-center justify-center gap-0.5 @[260px]:gap-1 rounded-lg px-1.5 @[260px]:px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition ${
+              sidebarTab === 'collections'
+                ? 'bg-card text-tx-primary shadow-xs'
+                : 'text-tx-muted hover:bg-hover hover:text-tx-primary'
+            }`}
+          >
+            <Layers className="hidden @[296px]:inline-block h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Collections</span>
+            <span className="rounded-full bg-element px-1 text-[10px] tabular-nums text-tx-secondary shrink-0">
+              {collections.length}
+            </span>
+          </button>
 
-        <button
-          onClick={() => setSidebarTab('history')}
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
-            sidebarTab === 'history'
-              ? 'bg-card text-tx-primary shadow-xs'
-              : 'text-tx-muted hover:bg-hover hover:text-tx-primary'
-          }`}
-        >
-          <Clock className="h-3.5 w-3.5" />
-          <span>History</span>
-          <span className="rounded-full bg-element px-1.5 text-[10px] text-tx-secondary">
-            {history.length}
-          </span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setSidebarTab('chains')}
+            title={`Chains (${(savedChains || []).length})`}
+            className={`flex flex-auto min-w-0 items-center justify-center gap-0.5 @[260px]:gap-1 rounded-lg px-1.5 @[260px]:px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition ${
+              sidebarTab === 'chains'
+                ? 'bg-card text-violet-600 dark:text-violet-300 shadow-xs'
+                : 'text-tx-muted hover:bg-hover hover:text-tx-primary'
+            }`}
+          >
+            <Link2 className="hidden @[296px]:inline-block h-3.5 w-3.5 shrink-0 text-violet-500" />
+            <span className="truncate">Chains</span>
+            <span className="rounded-full bg-element px-1 text-[10px] tabular-nums text-tx-secondary shrink-0">
+              {(savedChains || []).length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSidebarTab('history')}
+            title={`History (${history.length})`}
+            className={`flex flex-auto min-w-0 items-center justify-center gap-0.5 @[260px]:gap-1 rounded-lg px-1.5 @[260px]:px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition ${
+              sidebarTab === 'history'
+                ? 'bg-card text-tx-primary shadow-xs'
+                : 'text-tx-muted hover:bg-hover hover:text-tx-primary'
+            }`}
+          >
+            <Clock className="hidden @[296px]:inline-block h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">History</span>
+            <span className="rounded-full bg-element px-1 text-[10px] tabular-nums text-tx-secondary shrink-0">
+              {history.length}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Search Input and Add Collection Bar */}
@@ -1875,7 +2015,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
               }
             }}
             placeholder={
-              sidebarTab === 'collections' ? 'Search collections or requests...' : 'Filter history...'
+              sidebarTab === 'collections'
+                ? 'Search collections or requests...'
+                : sidebarTab === 'chains'
+                  ? 'Search saved chains...'
+                  : 'Filter history...'
             }
             className="w-full rounded-lg border border-line bg-card/90 py-1.5 pl-8 pr-7 text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none"
           />
@@ -1962,6 +2106,91 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
                   <span>Import</span>
                 </button>
               </>
+            )}
+          </div>
+        )}
+
+        {sidebarTab === 'chains' && (
+          <div className="space-y-1.5">
+            <input
+              ref={chainImportInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                try {
+                  const text = await file.text();
+                  await handleImportChainContent(text);
+                } catch (err) {
+                  setChainImportError(err instanceof Error ? err.message : String(err));
+                }
+              }}
+            />
+            {isCreatingChain ? (
+              <div className="flex items-center gap-1.5 pt-0.5">
+                <input
+                  type="text"
+                  autoFocus
+                  value={newChainTitle}
+                  onChange={(e) => setNewChainTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newChainTitle.trim()) {
+                      void handleCreateNewChain(newChainTitle);
+                    } else if (e.key === 'Escape') {
+                      setNewChainTitle('');
+                      setIsCreatingChain(false);
+                    }
+                  }}
+                  placeholder="Chain name..."
+                  className="w-full rounded-lg border border-violet-500 bg-card px-2 py-1 text-xs text-tx-primary focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleCreateNewChain(newChainTitle)}
+                  className="rounded-lg bg-violet-600 p-1 text-white hover:bg-violet-500"
+                  title="Create chain"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewChainTitle('');
+                    setIsCreatingChain(false);
+                  }}
+                  className="rounded-lg p-1 text-tx-muted hover:bg-hover hover:text-tx-primary"
+                  title="Cancel"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsCreatingChain(true)}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-violet-500/35 bg-violet-500/10 py-1 text-[11px] font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 transition"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>New Chain</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleTriggerImportChain()}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-dashed border-line py-1 text-[11px] text-tx-muted hover:border-line-strong hover:text-tx-primary transition"
+                >
+                  <Upload className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
+                  <span>Import JSON</span>
+                </button>
+              </div>
+            )}
+            {chainImportError && (
+              <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[10px] text-rose-600 dark:text-rose-300">
+                {chainImportError}
+              </div>
             )}
           </div>
         )}
@@ -2263,6 +2492,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
                                       type="button"
                                       onClick={(e) => {
                                         setActiveAddMenuColId(null);
+                                        void handleRunPerformanceCollection(e, col, 'chained');
+                                      }}
+                                      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-violet-500 dark:hover:text-violet-400 transition"
+                                    >
+                                      <Link2 className="h-3.5 w-3.5 text-violet-500 dark:text-violet-400" />
+                                      <span>Chained Run</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        setActiveAddMenuColId(null);
                                         void handleRunPerformanceCollection(e, col, 'performance');
                                       }}
                                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-amber-500 dark:hover:text-amber-400 transition"
@@ -2461,6 +2701,138 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
               </div>
             )}
           </div>
+        ) : sidebarTab === 'chains' ? (
+          <div>
+            {(() => {
+              const q = searchQuery.trim().toLowerCase();
+              const filteredChains = (savedChains || []).filter(
+                (c) => !q || `${c.name} ${c.description || ''}`.toLowerCase().includes(q)
+              );
+              if (filteredChains.length === 0) {
+                return (
+                  <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-card text-violet-500 border border-line">
+                      <Link2 className="h-5 w-5" />
+                    </div>
+                    <h3 className="mt-3 text-xs font-semibold text-tx-secondary">
+                      {(savedChains || []).length === 0 ? 'No Saved Chains Yet' : 'No Matching Chains'}
+                    </h3>
+                    <p className="mt-1 text-[11px] text-tx-muted leading-relaxed">
+                      Create a chain to pass tokens or response values sequentially across requests from any collection.
+                    </p>
+                  </div>
+                );
+              }
+              return (
+                <div className="space-y-1.5">
+                  {filteredChains.map((chain) => {
+                    const isEditing = editingChainId === chain.id;
+                    return (
+                      <div
+                        key={chain.id}
+                        className="group rounded-lg border border-line bg-card/70 px-2.5 py-2 hover:border-violet-500/40 hover:bg-card transition"
+                      >
+                        {isEditing ? (
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={editingChainName}
+                              onChange={(e) => setEditingChainName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && editingChainName.trim()) {
+                                  void upsertSavedChain(chainScopeKey, {
+                                    ...chain,
+                                    name: editingChainName.trim(),
+                                    version: (chain.version || 1) + 1,
+                                  });
+                                  setEditingChainId(null);
+                                } else if (e.key === 'Escape') {
+                                  setEditingChainId(null);
+                                }
+                              }}
+                              className="min-w-0 flex-1 rounded border border-violet-500 bg-element px-1.5 py-0.5 text-xs text-tx-primary focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (editingChainName.trim()) {
+                                  void upsertSavedChain(chainScopeKey, {
+                                    ...chain,
+                                    name: editingChainName.trim(),
+                                    version: (chain.version || 1) + 1,
+                                  });
+                                }
+                                setEditingChainId(null);
+                              }}
+                              className="rounded p-1 text-emerald-500 hover:bg-hover"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenSavedChain(chain)}
+                              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                            >
+                              <Link2 className="h-3.5 w-3.5 shrink-0 text-violet-500" />
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-xs font-semibold text-tx-primary">
+                                  {chain.name}
+                                </div>
+                                <div className="text-[10px] text-tx-muted">
+                                  {chain.steps.length} {chain.steps.length === 1 ? 'step' : 'steps'}
+                                </div>
+                              </div>
+                            </button>
+                            <div className="flex shrink-0 items-center gap-0.5 opacity-70 group-hover:opacity-100">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingChainId(chain.id);
+                                  setEditingChainName(chain.name);
+                                }}
+                                className="rounded p-1 text-tx-muted hover:bg-hover hover:text-tx-primary"
+                                title="Rename chain"
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void duplicateSavedChain(chainScopeKey, chain.id)}
+                                className="rounded p-1 text-tx-muted hover:bg-hover hover:text-tx-primary"
+                                title="Duplicate chain"
+                              >
+                                <Copy className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleExportSavedChain(chain)}
+                                className="rounded p-1 text-tx-muted hover:bg-hover hover:text-sky-500"
+                                title="Export Chain JSON"
+                              >
+                                <Download className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setChainToDelete(chain)}
+                                className="rounded p-1 text-tx-muted hover:bg-hover hover:text-rose-500"
+                                title="Delete chain"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
         ) : (
           <div>
             {history.length > 0 && (
@@ -2571,6 +2943,26 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
         confirmText="Delete Collection"
         variant="danger"
         isLoading={isDeletingCollection}
+      />
+
+      <ConfirmModal
+        isOpen={!!chainToDelete}
+        onClose={() => setChainToDelete(null)}
+        onConfirm={() => {
+          if (chainToDelete) {
+            void removeSavedChain(chainScopeKey, chainToDelete.id);
+            setChainToDelete(null);
+          }
+        }}
+        title="Delete Saved Chain"
+        message={
+          <span>
+            Are you sure you want to delete saved chain{' '}
+            <strong className="text-tx-primary">"{chainToDelete?.name}"</strong>? This only removes the chain workflow and will not delete any source requests in your collections.
+          </span>
+        }
+        confirmText="Delete Chain"
+        variant="danger"
       />
 
       <ConfirmModal

@@ -13,12 +13,14 @@ import { appStorage, setItemInAllPersistenceCopies } from '../../lib/storage';
 import { normalizeCloudApiUrl } from '../../lib/cloudApi';
 import { buildCollectionFromDetails, buildEnvironmentsFromDelta } from '../../lib/cloudSyncTransformer';
 import {
+  clearChainedSessionHook,
   clearFunctionalSessionHook,
   clearPerformanceDataRowsHook,
   collectionHasSavedExamples,
   countCollectionSavedExamples,
   overlayPendingExampleIntentsOnCollections,
   stopActivePerformanceRun,
+  stopChainedRunHook,
   stopFunctionalRunHook,
   triggerCloudPerfCleanup,
   triggerOfflinePerfCleanup,
@@ -183,7 +185,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
       void stopActivePerformanceRun?.();
       clearPerformanceDataRowsHook?.();
       clearFunctionalSessionHook?.();
+      clearChainedSessionHook?.();
       void stopFunctionalRunHook?.();
+      void stopChainedRunHook?.();
       for (const key of Object.keys(tabUndoHistory)) {
         delete tabUndoHistory[key];
       }
@@ -244,6 +248,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
           selectedPerformanceTabId: null,
           performanceReports: {},
           functionalReports: {},
+          chainedReports: {},
+          savedChains: [],
+          savedChainsScopeKey: null,
           activeResponse: null,
           tabResponses: {},
           isLoading: false,
@@ -284,6 +291,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
           selectedPerformanceTabId: null,
           performanceReports: {},
           functionalReports: {},
+          chainedReports: {},
+          savedChains: [],
+          savedChainsScopeKey: null,
           activeResponse: null,
           tabResponses: {},
           isLoading: false,
@@ -368,7 +378,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
           void stopActivePerformanceRun?.();
           clearPerformanceDataRowsHook?.();
           clearFunctionalSessionHook?.();
+          clearChainedSessionHook?.();
           void stopFunctionalRunHook?.();
+          void stopChainedRunHook?.();
           triggerCloudPerfCleanup?.(before.cloudConfig.user?.id, before.cloudConfig.apiUrl);
           const targetSnapshot = getArchivedScope(target, nextConfig.activeScope);
           const resources = restoreWorkspaceResources(targetSnapshot, createInitialTab);
@@ -383,6 +395,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
             selectedPerformanceTabId: null,
             performanceReports: {},
             functionalReports: {},
+          chainedReports: {},
+          savedChains: [],
+          savedChainsScopeKey: null,
             tabOrder: [],
             environmentOccConflict: null,
             isLoading: false,
@@ -916,7 +931,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
       void stopActivePerformanceRun?.();
       clearPerformanceDataRowsHook?.();
       clearFunctionalSessionHook?.();
+      clearChainedSessionHook?.();
       void stopFunctionalRunHook?.();
+      void stopChainedRunHook?.();
 
       const activeTargetScopeKey = getScopeCacheKey(scope);
       const nextScopeCache = stripBackgroundCacheBlobUrls(transition.scopeCache, activeTargetScopeKey);
@@ -955,6 +972,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         selectedPerformanceTabId: null,
         performanceReports: {},
         functionalReports: {},
+          chainedReports: {},
+          savedChains: [],
+          savedChainsScopeKey: null,
         isLoading: false,
         history: transition.targetResources.history,
         lastSyncedAt: transition.targetCache?.lastSyncedAt || null,
@@ -982,7 +1002,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
       void stopActivePerformanceRun?.();
       clearPerformanceDataRowsHook?.();
       clearFunctionalSessionHook?.();
+      clearChainedSessionHook?.();
       void stopFunctionalRunHook?.();
+      void stopChainedRunHook?.();
       triggerCloudPerfCleanup?.(get().cloudConfig.user?.id, get().cloudConfig.apiUrl);
       set({ isSwitchingWorkspace: true });
       const { offlineScopeCache, activeOfflineWorkspaceId } = get();
@@ -1042,6 +1064,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         selectedPerformanceTabId: null,
         performanceReports: {},
         functionalReports: {},
+          chainedReports: {},
+          savedChains: [],
+          savedChainsScopeKey: null,
         isLoading: false,
         history: restoredResources.history,
         scopeCache: {},
@@ -1887,7 +1912,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
       void stopActivePerformanceRun?.();
       clearPerformanceDataRowsHook?.();
       clearFunctionalSessionHook?.();
+      clearChainedSessionHook?.();
       void stopFunctionalRunHook?.();
+      void stopChainedRunHook?.();
       for (const key of Object.keys(tabUndoHistory)) {
         delete tabUndoHistory[key];
       }
@@ -1977,6 +2004,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         selectedPerformanceTabId: null,
         performanceReports: {},
         functionalReports: {},
+          chainedReports: {},
+          savedChains: [],
+          savedChainsScopeKey: null,
         isLoading: false,
         history: targetEntry.history || [],
         canUndoActiveRequest: false,

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
-import { Plus, X, Layers, ArrowRight, Trash2, Copy, MoreVertical, AlertTriangle, Bookmark, BookOpen, ExternalLink, Flame, Play } from 'lucide-react';
+import { Plus, X, Layers, ArrowRight, Trash2, Copy, MoreVertical, AlertTriangle, Bookmark, BookOpen, ExternalLink, Flame, Link2, Play } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';
 import { MethodBadge } from './MethodBadge';
 import { isRequestModified, findSavedRequestInCollections, flattenCollectionRequests } from '../lib/requestDiff';
@@ -688,6 +688,7 @@ export const TabBar: React.FC = () => {
               const isActive = entry.id === activeVisualTabId;
               const isRunning = perfTab.viewMode === 'running';
               const isFunctional = perfTab.runnerMode === 'functional';
+              const isChained = perfTab.runnerMode === 'chained';
               return (
                 <div
                   key={entry.id}
@@ -700,11 +701,13 @@ export const TabBar: React.FC = () => {
                   onAuxClick={(e) => handleTabAuxClick(e, entry.id)}
                   className={`group flex shrink-0 items-center gap-1.5 max-w-[225px] cursor-pointer rounded-t-md border-t-2 px-2.5 py-1 text-xs font-medium transition-all select-none ${
                     isActive
-                      ? `${isFunctional ? 'border-emerald-500' : 'border-amber-500'} bg-card text-tx-primary shadow-xs`
+                      ? `${isChained ? 'border-violet-500' : isFunctional ? 'border-emerald-500' : 'border-amber-500'} bg-card text-tx-primary shadow-xs`
                       : 'border-transparent bg-element/50 text-tx-muted hover:bg-hover hover:text-tx-primary'
                   }`}
                 >
-                  {isFunctional ? (
+                  {isChained ? (
+                    <Link2 className="h-3 w-3 shrink-0 text-violet-500" />
+                  ) : isFunctional ? (
                     <Play className="h-3 w-3 shrink-0 text-emerald-500" />
                   ) : (
                     <Flame className="h-3 w-3 shrink-0 text-amber-500" />
@@ -712,9 +715,15 @@ export const TabBar: React.FC = () => {
                   {isRunning && (
                     <span
                       className={`h-1.5 w-1.5 shrink-0 rounded-full animate-ping ${
-                        isFunctional ? 'bg-emerald-400' : 'bg-amber-400'
+                        isChained ? 'bg-violet-400' : isFunctional ? 'bg-emerald-400' : 'bg-amber-400'
                       }`}
-                      title={isFunctional ? 'Running functional collection run' : 'Running performance test'}
+                      title={
+                        isChained
+                          ? 'Running chained run'
+                          : isFunctional
+                            ? 'Running functional collection run'
+                            : 'Running performance test'
+                      }
                     />
                   )}
                   <span className="truncate max-w-[130px]" title={perfTab.title}>

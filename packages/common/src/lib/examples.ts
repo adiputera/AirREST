@@ -29,7 +29,7 @@ export function isExampleTabId(id: string | null | undefined): boolean {
 }
 
 export function makePerformanceTabId(
-  sourceType: 'collection' | 'folder' | 'request' | 'imported',
+  sourceType: 'collection' | 'folder' | 'request' | 'imported' | 'chain',
   sourceId: string
 ): string {
   return `${PERF_TAB_ID_PREFIX}${sourceType}:${sourceId}`;
@@ -137,11 +137,15 @@ export interface ActivePerfRunController {
 
 let activePerfRunController: ActivePerfRunController | null = null;
 let activeFunctionalRunState: { runId: string; tabId: string } | null = null;
+let activeChainedRunState: { runId: string; tabId: string } | null = null;
 let cloudPerfCleanupHandler: ((userId?: string | null, cloudApiUrl?: string | null) => Promise<void>) | null = null;
 let offlinePerfCleanupHandler: ((offlineWorkspaceId: string) => Promise<void>) | null = null;
+let offlineChainsCleanupHandler: ((offlineWorkspaceId: string) => Promise<void>) | null = null;
 let perfDataRowsCleanupHandler: ((tabId?: string) => void) | null = null;
 let functionalSessionCleanupHandler: ((tabId?: string) => void) | null = null;
 let functionalRunStopHandler: ((tabId?: string) => Promise<void> | void) | null = null;
+let chainedSessionCleanupHandler: ((tabId?: string) => void) | null = null;
+let chainedRunStopHandler: ((tabId?: string) => Promise<void> | void) | null = null;
 
 export function setActivePerformanceRunController(controller: ActivePerfRunController | null): void {
   activePerfRunController = controller;
@@ -159,6 +163,14 @@ export function setActiveFunctionalRunState(state: { runId: string; tabId: strin
 
 export function getActiveFunctionalRunState(): { runId: string; tabId: string } | null {
   return activeFunctionalRunState ? { ...activeFunctionalRunState } : null;
+}
+
+export function setActiveChainedRunState(state: { runId: string; tabId: string } | null): void {
+  activeChainedRunState = state;
+}
+
+export function getActiveChainedRunState(): { runId: string; tabId: string } | null {
+  return activeChainedRunState ? { ...activeChainedRunState } : null;
 }
 
 export async function stopActivePerformanceRun(): Promise<void> {
@@ -186,6 +198,13 @@ export function triggerOfflinePerfCleanup(offlineWorkspaceId: string): void {
   if (offlinePerfCleanupHandler) {
     void offlinePerfCleanupHandler(offlineWorkspaceId);
   }
+  if (offlineChainsCleanupHandler) {
+    void offlineChainsCleanupHandler(offlineWorkspaceId);
+  }
+}
+
+export function registerOfflineChainsCleanup(handler: (offlineWorkspaceId: string) => Promise<void>): void {
+  offlineChainsCleanupHandler = handler;
 }
 
 export function registerPerfDataRowsCleanup(handler: (tabId?: string) => void): void {
@@ -210,6 +229,22 @@ export function registerFunctionalStopHook(handler: (tabId?: string) => Promise<
 
 export async function stopFunctionalRunHook(tabId?: string): Promise<void> {
   await functionalRunStopHandler?.(tabId);
+}
+
+export function registerChainedSessionCleanup(handler: (tabId?: string) => void): void {
+  chainedSessionCleanupHandler = handler;
+}
+
+export function clearChainedSessionHook(tabId?: string): void {
+  chainedSessionCleanupHandler?.(tabId);
+}
+
+export function registerChainedStopHook(handler: (tabId?: string) => Promise<void> | void): void {
+  chainedRunStopHandler = handler;
+}
+
+export async function stopChainedRunHook(tabId?: string): Promise<void> {
+  await chainedRunStopHandler?.(tabId);
 }
 
 export const MAX_SAVED_EXAMPLE_NAME_RUNES = 150;
