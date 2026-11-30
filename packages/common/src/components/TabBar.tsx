@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
-import { Plus, X, Layers, ArrowRight, Trash2, Copy, MoreVertical, AlertTriangle, Bookmark, BookOpen, ExternalLink, Flame, Link2, Play } from 'lucide-react';
+import { Plus, X, Layers, ArrowRight, Trash2, Copy, MoreVertical, AlertTriangle, Bookmark, BookOpen, ExternalLink, Flame, FolderOpen, Link2, Play } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';
 import { MethodBadge } from './MethodBadge';
 import { isRequestModified, findSavedRequestInCollections, flattenCollectionRequests } from '../lib/requestDiff';
@@ -9,6 +9,7 @@ import {
   buildOrderedVisualTabs,
   findCollectionItemById,
   getDisplayExampleSummaries,
+  isContainerTabId,
   isExampleTabId,
   isPerformanceTabId,
   makeExampleTabId,
@@ -17,7 +18,7 @@ import { useBackHandler } from '../lib/backNavigation';
 import { hasScopePermission, canModifyCollection } from '../lib/jwt';
 import { usePlatformAdapter } from '../context';
 import { SaveToCollectionModal } from './SaveToCollectionModal';
-import { ApiRequest } from '../types/api';
+import { ApiRequest, Collection, OpenContainerTab } from '../types/api';
 import {
   getCompactTabOverflowLabel,
   getTabOverflowCounts,
@@ -44,19 +45,71 @@ interface ContextMenuPosition {
   tabId?: string;
 }
 
+type UnsavedConfirmTarget =
+  | { kind: 'request'; id: string; tab: ApiRequest }
+  | { kind: 'container'; id: string; containerTab: OpenContainerTab; name: string; draft: string };
+
+function resolveContainerTabMeta(
+  containerTab: OpenContainerTab,
+  collections: Collection[],
+): { name: string; savedDescription: string; exists: boolean } {
+  const col = collections.find((c) => c.id === containerTab.collectionId);
+  if (!col) {
+    return {
+      name: containerTab.kind === 'folder' ? 'Folder' : 'Collection',
+      savedDescription: '',
+      exists: false,
+    };
+  }
+  if (containerTab.kind === 'folder' && containerTab.folderId) {
+    const folder = findCollectionItemById(col.items, containerTab.folderId);
+    if (!folder || folder.type !== 'folder') {
+      return { name: 'Folder', savedDescription: '', exists: false };
+    }
+    return {
+      name: folder.name,
+      savedDescription: folder.description || '',
+      exists: true,
+    };
+  }
+  return {
+    name: col.name,
+    savedDescription: col.description || '',
+    exists: true,
+  };
+}
+
+function isContainerTabDirty(
+  containerTab: OpenContainerTab,
+  collections: Collection[],
+  drafts: Record<string, string>,
+): boolean {
+  if (!Object.prototype.hasOwnProperty.call(drafts || {}, containerTab.id)) return false;
+  const meta = resolveContainerTabMeta(containerTab, collections);
+  if (!meta.exists) return false;
+  return drafts[containerTab.id] !== meta.savedDescription;
+}
+
 export const TabBar: React.FC = () => {
   const tabs = useApiStore((state) => state.tabs);
   const openExampleTabs = useApiStore((state) => state.openExampleTabs);
   const openPerformanceTabs = useApiStore((state) => state.openPerformanceTabs);
+  const openContainerTabs = useApiStore((state) => state.openContainerTabs);
+  const containerDescriptionDrafts = useApiStore((state) => state.containerDescriptionDrafts);
   const tabOrder = useApiStore((state) => state.tabOrder);
   const collections = useApiStore((state) => state.collections);
   const activeTabId = useApiStore((state) => state.activeTabId);
   const selectedExample = useApiStore((state) => state.selectedExample);
   const selectedPerformanceTabId = useApiStore((state) => state.selectedPerformanceTabId);
+  const selectedContainerTabId = useApiStore((state) => state.selectedContainerTabId);
   const selectSavedExample = useApiStore((state) => state.selectSavedExample);
   const closeExampleTab = useApiStore((state) => state.closeExampleTab);
   const selectPerformanceTab = useApiStore((state) => state.selectPerformanceTab);
   const closePerformanceTab = useApiStore((state) => state.closePerformanceTab);
+  const selectContainerTab = useApiStore((state) => state.selectContainerTab);
+  const closeContainerTab = useApiStore((state) => state.closeContainerTab);
+  const updateCollectionDescription = useApiStore((state) => state.updateCollectionDescription);
+  const updateItemDescription = useApiStore((state) => state.updateItemDescription);
   const openRequestInTab = useApiStore((state) => state.openRequestInTab);
   const tabRevealRevision = useApiStore((state) => state.tabRevealRevision);
   const setActiveTabId = useApiStore((state) => state.setActiveTabId);
@@ -79,7 +132,8 @@ export const TabBar: React.FC = () => {
   });
 
   const [contextMenu, setContextMenu] = useState<ContextMenuPosition | null>(null);
-  const [unsavedConfirmTab, setUnsavedConfirmTab] = useState<ApiRequest | null>(null);
+  const [unsavedConfirmTab, setUnsavedConfirmTab] = useState<UnsavedConfirmTarget | null>(null);
+  const [unsavedSaveError, setUnsavedSaveError] = useState<string | null>(null);
   const [closeBatchTotal, setCloseBatchTotal] = useState(0);
   const [closeBatchRemainingCount, setCloseBatchRemainingCount] = useState(0);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
@@ -96,6 +150,7 @@ export const TabBar: React.FC = () => {
 
   const handleCancelClose = useCallback(() => {
     clearPendingCloseQueue();
+    setUnsavedSaveError(null);
     setUnsavedConfirmTab(null);
   }, [clearPendingCloseQueue]);
 
@@ -111,12 +166,20 @@ export const TabBar: React.FC = () => {
   const overflowFrameRef = useRef<number | null>(null);
   const resizeFrameRef = useRef<number | null>(null);
   const visibleTabs = (tabs || []).filter(Boolean);
-  const visualTabs = buildOrderedVisualTabs(visibleTabs, openExampleTabs || [], tabOrder || [], openPerformanceTabs || []);
-  const activeVisualTabId = selectedPerformanceTabId
-    ? selectedPerformanceTabId
-    : selectedExample
-      ? makeExampleTabId(selectedExample)
-      : activeTabId;
+  const visualTabs = buildOrderedVisualTabs(
+    visibleTabs,
+    openExampleTabs || [],
+    tabOrder || [],
+    openPerformanceTabs || [],
+    openContainerTabs || [],
+  );
+  const activeVisualTabId = selectedContainerTabId
+    ? selectedContainerTabId
+    : selectedPerformanceTabId
+      ? selectedPerformanceTabId
+      : selectedExample
+        ? makeExampleTabId(selectedExample)
+        : activeTabId;
   const activeTabIdRef = useRef(activeVisualTabId);
   const activeTabWasVisibleRef = useRef(true);
   const tabOverflowRef = useRef<TabOverflowCounts>(tabOverflow);
@@ -371,12 +434,21 @@ export const TabBar: React.FC = () => {
 
   const advanceCloseQueue = useCallback(() => {
     const storeState = useApiStore.getState();
-    const latestTabs = (storeState.tabs || []).filter(Boolean);
+    const latestVisual = buildOrderedVisualTabs(
+      (storeState.tabs || []).filter(Boolean),
+      storeState.openExampleTabs || [],
+      storeState.tabOrder || [],
+      storeState.openPerformanceTabs || [],
+      storeState.openContainerTabs || [],
+    );
     const latestCollections = storeState.collections || [];
+    const latestDrafts = storeState.containerDescriptionDrafts || {};
     const { nextTab, remainingTabIds, cleanTabIdsToClose } = resolveNextDirtyTab(
       pendingCloseTabIdsRef.current,
-      latestTabs,
-      (tab) => isRequestModified(tab, latestCollections),
+      latestVisual,
+      (entry) =>
+        (entry.kind === 'request' && isRequestModified(entry.tab, latestCollections)) ||
+        (entry.kind === 'container' && isContainerTabDirty(entry.containerTab, latestCollections, latestDrafts)),
     );
 
     for (const cleanId of cleanTabIdsToClose) {
@@ -386,13 +458,27 @@ export const TabBar: React.FC = () => {
     if (nextTab) {
       pendingCloseTabIdsRef.current = remainingTabIds;
       setCloseBatchRemainingCount(remainingTabIds.length);
-      setActiveTabId(nextTab.id);
-      setUnsavedConfirmTab(nextTab);
+      setUnsavedSaveError(null);
+      if (nextTab.kind === 'container') {
+        const meta = resolveContainerTabMeta(nextTab.containerTab, latestCollections);
+        selectContainerTab(nextTab.id);
+        setUnsavedConfirmTab({
+          kind: 'container',
+          id: nextTab.id,
+          containerTab: nextTab.containerTab,
+          name: meta.name,
+          draft: latestDrafts[nextTab.id] ?? meta.savedDescription,
+        });
+      } else if (nextTab.kind === 'request') {
+        setActiveTabId(nextTab.id);
+        setUnsavedConfirmTab({ kind: 'request', id: nextTab.id, tab: nextTab.tab });
+      }
     } else {
       clearPendingCloseQueue();
+      setUnsavedSaveError(null);
       setUnsavedConfirmTab(null);
     }
-  }, [clearPendingCloseQueue, closeTab, setActiveTabId]);
+  }, [clearPendingCloseQueue, closeTab, selectContainerTab, setActiveTabId]);
 
   const handleRequestCloseScope = (scope: TabCloseScope) => {
     if (scope.type === 'single' && isPerformanceTabId(scope.tabId)) {
@@ -407,7 +493,9 @@ export const TabBar: React.FC = () => {
     const plan = buildTabClosePlan(
       visualTabs,
       scope,
-      (entry) => entry.kind === 'request' && isRequestModified(entry.tab, collections),
+      (entry) =>
+        (entry.kind === 'request' && isRequestModified(entry.tab, collections)) ||
+        (entry.kind === 'container' && isContainerTabDirty(entry.containerTab, collections, containerDescriptionDrafts)),
     );
     if (plan.targetTabs.length === 0) return;
 
@@ -426,7 +514,9 @@ export const TabBar: React.FC = () => {
     }
 
     for (const cleanId of plan.cleanTabIds) {
-      if (isPerformanceTabId(cleanId)) {
+      if (isContainerTabId(cleanId)) {
+        closeContainerTab(cleanId);
+      } else if (isPerformanceTabId(cleanId)) {
         closePerformanceTab(cleanId);
       } else if (isExampleTabId(cleanId)) {
         closeExampleTab(cleanId);
@@ -441,18 +531,35 @@ export const TabBar: React.FC = () => {
       document.activeElement.blur();
     }
 
-    const dirtyRequestTabs = plan.dirtyTabs
-      .filter((entry): entry is Extract<typeof entry, { kind: 'request' }> => entry.kind === 'request')
-      .map((entry) => entry.tab);
-    if (dirtyRequestTabs.length === 0) return;
+    const dirtyTargets: UnsavedConfirmTarget[] = [];
+    for (const entry of plan.dirtyTabs) {
+      if (entry.kind === 'request') {
+        dirtyTargets.push({ kind: 'request', id: entry.id, tab: entry.tab });
+      } else if (entry.kind === 'container') {
+        const meta = resolveContainerTabMeta(entry.containerTab, collections);
+        dirtyTargets.push({
+          kind: 'container',
+          id: entry.id,
+          containerTab: entry.containerTab,
+          name: meta.name,
+          draft: containerDescriptionDrafts[entry.id] ?? meta.savedDescription,
+        });
+      }
+    }
+    if (dirtyTargets.length === 0) return;
 
-    const [firstDirtyTab, ...remainingDirtyTabs] = dirtyRequestTabs;
-    const remainingIds = remainingDirtyTabs.map((tab) => tab.id);
+    const [firstDirty, ...remainingDirty] = dirtyTargets;
+    const remainingIds = remainingDirty.map((target) => target.id);
     pendingCloseTabIdsRef.current = remainingIds;
-    setCloseBatchTotal(dirtyRequestTabs.length > 1 ? dirtyRequestTabs.length : 0);
+    setCloseBatchTotal(dirtyTargets.length > 1 ? dirtyTargets.length : 0);
     setCloseBatchRemainingCount(remainingIds.length);
-    setActiveTabId(firstDirtyTab.id);
-    setUnsavedConfirmTab(firstDirtyTab);
+    setUnsavedSaveError(null);
+    if (firstDirty.kind === 'container') {
+      selectContainerTab(firstDirty.id);
+    } else {
+      setActiveTabId(firstDirty.id);
+    }
+    setUnsavedConfirmTab(firstDirty);
   };
 
   const handleRequestCloseTab = (tabId: string) => {
@@ -468,12 +575,23 @@ export const TabBar: React.FC = () => {
   selectedExampleRef.current = selectedExample;
   const selectedPerfTabIdRef = useRef(selectedPerformanceTabId);
   selectedPerfTabIdRef.current = selectedPerformanceTabId;
+  const selectedContainerTabIdRef = useRef(selectedContainerTabId);
+  selectedContainerTabIdRef.current = selectedContainerTabId;
   const lastNativeCloseAtRef = useRef(0);
 
-  // Close the active performance, example, or request tab with Alt+W (all platforms) or Ctrl+W / Cmd+W (desktop)
+  // Close the active container, performance, example, or request tab with Alt+W (all platforms) or Ctrl+W / Cmd+W (desktop)
   useEffect(() => {
     const triggerCloseActiveTab = () => {
       if (shortcutBlockedRef.current || hasOpenBlockingModal()) return false;
+
+      if (selectedContainerTabIdRef.current) {
+        if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        setContextMenu(null);
+        handleRequestCloseTabRef.current(selectedContainerTabIdRef.current);
+        return true;
+      }
 
       if (selectedPerfTabIdRef.current) {
         if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
@@ -570,6 +688,7 @@ export const TabBar: React.FC = () => {
   const handleConfirmDiscard = () => {
     if (!unsavedConfirmTab) return;
     const id = unsavedConfirmTab.id;
+    setUnsavedSaveError(null);
     setUnsavedConfirmTab(null);
     closeTab(id);
     advanceCloseQueue();
@@ -577,13 +696,21 @@ export const TabBar: React.FC = () => {
 
   const handleConfirmDiscardAll = () => {
     if (!unsavedConfirmTab) return;
-    const latestTabs = (useApiStore.getState().tabs || []).filter(Boolean);
+    const storeState = useApiStore.getState();
+    const latestVisual = buildOrderedVisualTabs(
+      (storeState.tabs || []).filter(Boolean),
+      storeState.openExampleTabs || [],
+      storeState.tabOrder || [],
+      storeState.openPerformanceTabs || [],
+      storeState.openContainerTabs || [],
+    );
     const idsToClose = collectRemainingTabIdsToDiscard(
       unsavedConfirmTab.id,
       pendingCloseTabIdsRef.current,
-      latestTabs,
+      latestVisual,
     );
     clearPendingCloseQueue();
+    setUnsavedSaveError(null);
     setUnsavedConfirmTab(null);
     for (const id of idsToClose) {
       closeTab(id);
@@ -592,8 +719,25 @@ export const TabBar: React.FC = () => {
 
   const handleConfirmSave = () => {
     if (!unsavedConfirmTab) return;
-    const tabToSave = unsavedConfirmTab;
 
+    if (unsavedConfirmTab.kind === 'container') {
+      const { containerTab, draft } = unsavedConfirmTab;
+      const res =
+        containerTab.kind === 'folder' && containerTab.folderId
+          ? updateItemDescription(containerTab.collectionId, containerTab.folderId, draft)
+          : updateCollectionDescription(containerTab.collectionId, draft);
+      if (!res.success) {
+        setUnsavedSaveError(res.error || 'Failed to save description.');
+        return;
+      }
+      setUnsavedSaveError(null);
+      setUnsavedConfirmTab(null);
+      closeContainerTab(containerTab.id);
+      advanceCloseQueue();
+      return;
+    }
+
+    const tabToSave = unsavedConfirmTab.tab;
     const savedInfo = findSavedRequestInCollections(collections, tabToSave.id);
     const canWriteScope = hasScopePermission(cloudConfig.activeScope, 'collection:write', workspaceMode, cloudConfig.user?.role);
     const isCollectionReadOnly = savedInfo ? !canModifyCollection(savedInfo.collection.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role) : false;
@@ -612,7 +756,11 @@ export const TabBar: React.FC = () => {
 
       if (!hasCollisionWithAnother) {
         const result = saveRequestToCollection(savedInfo.collection.id, savedInfo.folderId, tabToSave, tabToSave.id);
-        if (!result.success) return;
+        if (!result.success) {
+          setUnsavedSaveError(result.error || 'Failed to save request.');
+          return;
+        }
+        setUnsavedSaveError(null);
         setUnsavedConfirmTab(null);
         closeTab(result.savedRequestId || tabToSave.id);
         advanceCloseQueue();
@@ -622,6 +770,7 @@ export const TabBar: React.FC = () => {
 
     // Opens SaveToCollectionModal for choosing collection / resolving collision / save-as
     saveModalCompletedRef.current = false;
+    setUnsavedSaveError(null);
     setTargetSaveTab(tabToSave);
     setUnsavedConfirmTab(null);
     setIsSaveModalOpen(true);
@@ -635,6 +784,9 @@ export const TabBar: React.FC = () => {
     : undefined;
   const contextPerfTab = contextMenu?.tabId && isPerformanceTabId(contextMenu.tabId)
     ? (openPerformanceTabs || []).find((p) => p.id === contextMenu.tabId)
+    : undefined;
+  const contextContainerTab = contextMenu?.tabId && isContainerTabId(contextMenu.tabId)
+    ? (openContainerTabs || []).find((c) => c.id === contextMenu.tabId)
     : undefined;
   const contextExampleParentRequest = contextExampleTab
     ? (() => {
@@ -764,6 +916,79 @@ export const TabBar: React.FC = () => {
                     }}
                     className="ml-auto rounded p-0.5 text-tx-muted opacity-60 hover:bg-hover hover:text-tx-primary group-hover:opacity-100 transition"
                     title={isActive ? `Close performance tab (${closeTabShortcutLabel})` : 'Close performance tab'}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              );
+            }
+
+            if (entry.kind === 'container') {
+              const cTab = entry.containerTab;
+              const isActive = entry.id === activeVisualTabId;
+              const meta = resolveContainerTabMeta(cTab, collections);
+              const isDirty = isContainerTabDirty(cTab, collections, containerDescriptionDrafts);
+              const isFolder = cTab.kind === 'folder';
+              const parentCol = collections.find((c) => c.id === cTab.collectionId);
+              const tabTitle = isFolder && parentCol
+                ? `${meta.name} — Folder (${parentCol.name})`
+                : `${meta.name} — Collection`;
+
+              return (
+                <div
+                  key={entry.id}
+                  ref={(element) => {
+                    if (element) tabElementRefs.current.set(entry.id, element);
+                    else tabElementRefs.current.delete(entry.id);
+                  }}
+                  onClick={() => selectContainerTab(entry.id)}
+                  onContextMenu={(e) => handleTabContextMenu(e, entry.id)}
+                  onAuxClick={(e) => handleTabAuxClick(e, entry.id)}
+                  className={`group flex shrink-0 items-center gap-1.5 max-w-[215px] cursor-pointer rounded-t-md border-t-2 px-2.5 py-1 text-xs font-medium transition-all select-none ${
+                    isActive
+                      ? 'border-sky-500 bg-card text-tx-primary shadow-xs'
+                      : 'border-transparent bg-element/50 text-tx-muted hover:bg-hover hover:text-tx-primary'
+                  }`}
+                >
+                  {isFolder ? (
+                    <FolderOpen className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-400" />
+                  ) : (
+                    <Layers className="h-3.5 w-3.5 shrink-0 text-amber-500 dark:text-amber-400" />
+                  )}
+                  <span className="truncate max-w-[125px]" title={tabTitle}>
+                    {meta.name}
+                  </span>
+
+                  {isDirty && (
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-amber-400 shrink-0 shadow-sm shadow-amber-400/50"
+                      title="Unsaved description draft"
+                    />
+                  )}
+
+                  <button
+                    type="button"
+                    aria-label={`Actions for ${meta.name}`}
+                    className="rounded p-1 text-tx-muted hover:bg-hover md:hidden"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setContextMenu({
+                        x: Math.max(10, Math.min(rect.left, window.innerWidth - 210)),
+                        y: Math.max(10, Math.min(rect.bottom, window.innerHeight - 230)),
+                        tabId: entry.id,
+                      });
+                    }}
+                  ><MoreVertical className="h-4 w-4" /></button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRequestCloseTab(entry.id);
+                    }}
+                    className="ml-auto rounded p-0.5 text-tx-muted opacity-60 hover:bg-hover hover:text-tx-primary group-hover:opacity-100 transition"
+                    title={isActive ? `Close tab (${closeTabShortcutLabel})` : 'Close tab'}
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -1028,7 +1253,7 @@ export const TabBar: React.FC = () => {
 
               <div className="h-px bg-line my-1 mx-1" />
 
-              {contextPerfTab ? null : contextExampleTab ? (
+              {contextPerfTab || contextContainerTab ? null : contextExampleTab ? (
                 contextExampleParentRequest && (
                   <button
                     type="button"
@@ -1141,7 +1366,11 @@ export const TabBar: React.FC = () => {
                 <div className="mt-2 text-xs leading-relaxed text-tx-muted">
                   Do you want to save the changes made to{' '}
                   <span className="font-semibold text-tx-primary font-mono">
-                    "{unsavedConfirmTab.name || unsavedConfirmTab.url || 'Untitled Request'}"
+                    "
+                    {unsavedConfirmTab.kind === 'container'
+                      ? unsavedConfirmTab.name
+                      : unsavedConfirmTab.tab.name || unsavedConfirmTab.tab.url || 'Untitled Request'}
+                    "
                   </span>
                   ?
                   <p className="mt-1 text-[11px] text-tx-muted">
@@ -1149,13 +1378,35 @@ export const TabBar: React.FC = () => {
                   </p>
                 </div>
 
-                {/* Tab Method & Target Preview */}
-                <div className="mt-3 flex items-center gap-2 rounded-xl border border-line bg-card/60 px-3 py-2">
-                  <MethodBadge method={unsavedConfirmTab.method} size="sm" />
-                  <span className="font-mono text-xs text-tx-primary truncate">
-                    {unsavedConfirmTab.url || 'No URL specified'}
-                  </span>
-                </div>
+                {unsavedSaveError && (
+                  <div
+                    role="alert"
+                    className="mt-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-600 dark:text-rose-300"
+                  >
+                    {unsavedSaveError}
+                  </div>
+                )}
+
+                {/* Tab Preview */}
+                {unsavedConfirmTab.kind === 'container' ? (
+                  <div className="mt-3 flex items-center gap-2 rounded-xl border border-line bg-card/60 px-3 py-2">
+                    {unsavedConfirmTab.containerTab.kind === 'folder' ? (
+                      <FolderOpen className="h-3.5 w-3.5 shrink-0 text-sky-500" />
+                    ) : (
+                      <Layers className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                    )}
+                    <span className="text-xs text-tx-primary truncate">
+                      {unsavedConfirmTab.containerTab.kind === 'folder' ? 'Folder Description' : 'Collection Description'}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="mt-3 flex items-center gap-2 rounded-xl border border-line bg-card/60 px-3 py-2">
+                    <MethodBadge method={unsavedConfirmTab.tab.method} size="sm" />
+                    <span className="font-mono text-xs text-tx-primary truncate">
+                      {unsavedConfirmTab.tab.url || 'No URL specified'}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 

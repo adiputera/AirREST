@@ -320,6 +320,12 @@ function loadStore({ executeApiRequest = async () => ({ status: 200, statusText:
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports: requestDiff, require: (id) => modules[id.split('/').at(-1)] || {} });
   modules.requestDiff = requestDiff;
+  const markdownRenderer = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/markdownRenderer.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: markdownRenderer, URL, TextEncoder });
+  modules.markdownRenderer = markdownRenderer;
+  modules.chainStorage = { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
   modules.urlParams = loadUrlParamsModule();
   modules.cloudDeltaState = loadWorkspaceModule('cloudDeltaState');
   modules.scopeSnapshot.snapshotWorkspaceResources = loadWorkspaceModule('scopeSnapshot').snapshotWorkspaceResources;
@@ -1470,6 +1476,12 @@ function loadStoreWithRealBlobManager({ executeApiRequest, productPolicy } = {})
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/productPolicy.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports: policyExports });
   modules.productPolicy = policyExports;
   modules.requestDiff = {};
+  const markdownRenderer = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/markdownRenderer.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: markdownRenderer, URL, TextEncoder });
+  modules.markdownRenderer = markdownRenderer;
+  modules.chainStorage = { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
   modules.urlParams = loadUrlParamsModule();
   const examplesEx = {};
   vm.runInNewContext(

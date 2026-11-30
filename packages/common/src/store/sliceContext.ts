@@ -161,9 +161,30 @@ export interface StoreSliceHelpers {
     selection: SelectedSavedExample | null | undefined,
   ) => boolean;
   pruneExampleTabsState: (
-    state: Pick<ApiStoreState, 'openExampleTabs' | 'openPerformanceTabs' | 'selectedExample' | 'tabOrder' | 'tabs'>,
+    state: Pick<ApiStoreState, 'openExampleTabs' | 'openPerformanceTabs' | 'openContainerTabs' | 'selectedExample' | 'tabOrder' | 'tabs'>,
     shouldKeep: (selection: SelectedSavedExample) => boolean,
   ) => Pick<ApiStoreState, 'openExampleTabs' | 'selectedExample' | 'tabOrder'>;
+  pruneContainerTabsState: (
+    state: Pick<
+      ApiStoreState,
+      | 'openExampleTabs'
+      | 'openPerformanceTabs'
+      | 'openContainerTabs'
+      | 'selectedContainerTabId'
+      | 'containerDescriptionDrafts'
+      | 'containerActiveSectionById'
+      | 'tabOrder'
+      | 'tabs'
+    >,
+    shouldKeep: (containerTab: import('../types/api').OpenContainerTab) => boolean,
+  ) => Pick<
+    ApiStoreState,
+    | 'openContainerTabs'
+    | 'selectedContainerTabId'
+    | 'containerDescriptionDrafts'
+    | 'containerActiveSectionById'
+    | 'tabOrder'
+  >;
   ensureSavedExamplesCapability: (forceCloudCheck?: boolean) => Promise<boolean>;
   commitServerItemToStore: (
     collectionId: string,

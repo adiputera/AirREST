@@ -7,11 +7,14 @@ import {
   countCollectionSavedExamples,
   collectionHasSavedExamples,
   findCollectionItemById,
+  makeCollectionTabId,
   makeExampleTabId,
+  makeFolderTabId,
   overlayPendingExampleIntentsOnCollections,
   preserveHydratedItemExamples,
   syncVisualTabOrder,
 } from '../../lib/examples';
+import { validateDescriptionSafety } from '../../lib/markdownRenderer';
 import { canModifyCollection, getUserScopeRank, hasScopePermission } from '../../lib/jwt';
 import { detectPostmanJsonType, importPostmanCollection } from '../../lib/postman';
 import {
@@ -39,6 +42,8 @@ export type CollectionCrudMoveSlice = Pick<
   | 'createCollection'
   | 'createCollectionAsync'
   | 'renameCollection'
+  | 'updateCollectionDescription'
+  | 'updateItemDescription'
   | 'createFolder'
   | 'createRequestInCollection'
   | 'deleteCollectionItem'
@@ -456,6 +461,180 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
       }
     },
 
+    updateCollectionDescription: (collectionId, rawDescription) => {
+      const safety = validateDescriptionSafety(rawDescription);
+      if (!safety.valid) {
+        return { success: false, error: safety.error || 'Description contains unsafe HTML or script content.' };
+      }
+
+      const { workspaceMode, cloudConfig, collections: storeCols } = get();
+      if (movingCollections.has(collectionId) || duplicatingCollections.has(collectionId)) {
+        const error = 'Wait for the collection move or duplicate to finish before updating description.';
+        set({ syncError: error });
+        return { success: false, error };
+      }
+      const col = storeCols.find((c) => c.id === collectionId);
+      if (!col) {
+        return { success: false, error: 'Collection not found.' };
+      }
+      if (col._needsMoveReconciliation || col.isPartial) {
+        const error = col.isPartial
+          ? 'Wait for collection details to finish loading before updating description.'
+          : 'Sync the workspace to confirm the previous move before updating description.';
+        set({ syncError: error });
+        return { success: false, error };
+      }
+      if (!canModifyCollection(col.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)) {
+        return { success: false, error: `Collection "${col.name}" is read-only.` };
+      }
+
+      const shouldSync = !isOfflineOnly && workspaceMode === 'cloud' && isCloudSessionActive(cloudConfig) && Boolean(cloudConfig.activeScope);
+      if (shouldSync) {
+        pendingReorderBaseSnapshots.delete(collectionId);
+      }
+
+      const tabId = makeCollectionTabId(collectionId);
+      set((state) => {
+        const nextDrafts = { ...(state.containerDescriptionDrafts || {}) };
+        delete nextDrafts[tabId];
+        return {
+          collections: state.collections.map((c) => {
+            if (c.id !== collectionId) return c;
+            return {
+              ...c,
+              description: safety.normalized,
+              updatedAt: Date.now(),
+              ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
+            };
+          }),
+          containerDescriptionDrafts: nextDrafts,
+        };
+      });
+
+      const updatedCols = get().collections;
+      if (shouldSync && cloudConfig.activeScope) {
+        const updatedCol = updatedCols.find((c) => c.id === collectionId);
+        if (updatedCol) {
+          const revision = (collectionSaveSyncRevisions.get(collectionId) ?? 0) + 1;
+          collectionSaveSyncRevisions.set(collectionId, revision);
+          queueSavedCollectionSync(
+            cloneCollectionPreservingAttachments(updatedCol),
+            cloudConfig.activeScope,
+            cloudConfig,
+            revision,
+            get,
+            set,
+            'Failed to sync collection description to cloud',
+          );
+        }
+      }
+      return { success: true };
+    },
+
+    updateItemDescription: (collectionId, itemId, rawDescription) => {
+      const safety = validateDescriptionSafety(rawDescription);
+      if (!safety.valid) {
+        return { success: false, error: safety.error || 'Description contains unsafe HTML or script content.' };
+      }
+
+      const { workspaceMode, cloudConfig, collections: storeCols } = get();
+      if (movingCollections.has(collectionId) || duplicatingCollections.has(collectionId)) {
+        const error = 'Wait for the collection move or duplicate to finish before updating description.';
+        set({ syncError: error });
+        return { success: false, error };
+      }
+      const col = storeCols.find((c) => c.id === collectionId);
+      if (!col) {
+        return { success: false, error: 'Collection not found.' };
+      }
+      if (col._needsMoveReconciliation || col.isPartial) {
+        const error = 'Sync the collection before updating descriptions.';
+        set({ syncError: error });
+        return { success: false, error };
+      }
+      if (!canModifyCollection(col.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)) {
+        return { success: false, error: `Collection "${col.name}" is read-only.` };
+      }
+
+      const targetItem = findCollectionItemById(col.items, itemId);
+      if (!targetItem) {
+        return { success: false, error: 'Item not found.' };
+      }
+
+      const shouldSync = !isOfflineOnly && workspaceMode === 'cloud' && isCloudSessionActive(cloudConfig) && Boolean(cloudConfig.activeScope);
+      if (shouldSync) {
+        pendingReorderBaseSnapshots.delete(collectionId);
+      }
+
+      const folderTabId = makeFolderTabId(collectionId, itemId);
+      set((state) => {
+        const updateItems = (items: CollectionItem[]): CollectionItem[] =>
+          items.map((item) => {
+            if (item.id === itemId) {
+              const updated: CollectionItem = {
+                ...item,
+                description: safety.normalized,
+              };
+              if (item.type === 'request' && item.request) {
+                updated.request = {
+                  ...item.request,
+                  description: safety.normalized,
+                  updatedAt: Date.now(),
+                };
+              }
+              return updated;
+            }
+            if (item.type === 'folder' && item.items) {
+              return { ...item, items: updateItems(item.items) };
+            }
+            return item;
+          });
+
+        const nextCollections = state.collections.map((c) => {
+          if (c.id !== collectionId) return c;
+          return {
+            ...c,
+            items: updateItems(c.items),
+            updatedAt: Date.now(),
+            ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
+          };
+        });
+
+        const nextDrafts = { ...(state.containerDescriptionDrafts || {}) };
+        delete nextDrafts[folderTabId];
+
+        const nextTabs = state.tabs.map((tab) => {
+          if (tab.id !== itemId) return tab;
+          return { ...tab, description: safety.normalized };
+        });
+
+        return {
+          collections: nextCollections,
+          tabs: nextTabs,
+          containerDescriptionDrafts: nextDrafts,
+        };
+      });
+
+      const updatedCols = get().collections;
+      if (shouldSync && cloudConfig.activeScope) {
+        const updatedCol = updatedCols.find((c) => c.id === collectionId);
+        if (updatedCol) {
+          const revision = (collectionSaveSyncRevisions.get(collectionId) ?? 0) + 1;
+          collectionSaveSyncRevisions.set(collectionId, revision);
+          queueSavedCollectionSync(
+            cloneCollectionPreservingAttachments(updatedCol),
+            cloudConfig.activeScope,
+            cloudConfig,
+            revision,
+            get,
+            set,
+            'Failed to sync item description to cloud',
+          );
+        }
+      }
+      return { success: true };
+    },
+
     createFolder: (collectionId, parentFolderId, name) => {
       const { workspaceMode, cloudConfig, collections: storeCols } = get();
       if (movingCollections.has(collectionId) || duplicatingCollections.has(collectionId)) {
@@ -569,6 +748,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
       const newReq: ApiRequest = {
         id: reqId,
         name: reqName,
+        description: '',
         method: 'GET',
         url: '',
         params: [{ id: generateId(), key: '', value: '', enabled: true }],
@@ -638,7 +818,8 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
           activeResponse: null,
           selectedExample: null,
           selectedPerformanceTabId: null,
-          tabOrder: [...syncVisualTabOrder(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs), reqId],
+          selectedContainerTabId: null,
+          tabOrder: [...syncVisualTabOrder(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs, state.openContainerTabs), reqId],
           tabRevealRevision: state.tabRevealRevision + 1,
           canUndoActiveRequest: false,
           canRedoActiveRequest: false,
@@ -736,12 +917,18 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
           };
         });
 
+        const prunedExamples = helpers.pruneExampleTabsState(
+          state,
+          (sel) => !(sel.collectionId === collectionId && deletedIds.has(sel.itemId)),
+        );
+        const prunedContainers = helpers.pruneContainerTabsState(
+          { ...state, ...prunedExamples },
+          (ct) => !(ct.collectionId === collectionId && ct.kind === 'folder' && ct.folderId && deletedIds.has(ct.folderId)),
+        );
         return {
           collections: nextCollections,
-          ...helpers.pruneExampleTabsState(
-            state,
-            (sel) => !(sel.collectionId === collectionId && deletedIds.has(sel.itemId)),
-          ),
+          ...prunedExamples,
+          ...prunedContainers,
           pendingExampleIntents: prunePendingExampleIntentsForTarget(
             state.pendingExampleIntents,
             collectionId,
@@ -976,11 +1163,25 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         };
       }
 
+      const descSafety = validateDescriptionSafety(request.description);
+      if (!descSafety.valid) {
+        return {
+          success: false,
+          sourceTabId,
+          cloudStatus: 'not-applicable',
+          error: descSafety.error || 'Request description contains unsafe HTML or script content.',
+        };
+      }
+
       const shouldSync = !isOfflineOnly && workspaceMode === 'cloud' && isCloudSessionActive(cloudConfig) && cloudConfig.activeScope;
       if (shouldSync) {
         pendingReorderBaseSnapshots.delete(collectionId);
       }
-      const cleanRequest: RequestTab = cloneRequestPreservingAttachments({ ...request, id: savedRequestId });
+      const cleanRequest: RequestTab = cloneRequestPreservingAttachments({
+        ...request,
+        id: savedRequestId,
+        description: descSafety.normalized,
+      });
       delete cleanRequest.deletedFromCollection;
 
       set((state) => {
@@ -990,12 +1191,18 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
           );
           if (existingIndex >= 0) {
             const updated = [...items];
-            updated[existingIndex] = { ...updated[existingIndex], name: cleanRequest.name, request: cleanRequest };
+            updated[existingIndex] = {
+              ...updated[existingIndex],
+              name: cleanRequest.name,
+              description: cleanRequest.description || '',
+              request: cleanRequest,
+            };
             return updated;
           }
           return [...items, {
             id: savedRequestId,
             name: cleanRequest.name || 'Untitled Request',
+            description: cleanRequest.description || '',
             type: 'request',
             request: cleanRequest,
             examples: [],
@@ -1572,11 +1779,19 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
             operation.controller.signal
           );
           if (!isAsyncOperationCurrent(operation)) return { success: false, error: 'Operation cancelled.' };
-          set((state) => ({
-            collections: state.collections.filter((c) => c.id !== id),
-            ...helpers.pruneExampleTabsState(state, (sel) => sel.collectionId !== id),
-            pendingExampleIntents: prunePendingExampleIntentsForTarget(state.pendingExampleIntents, id),
-          }));
+          set((state) => {
+            const prunedExamples = helpers.pruneExampleTabsState(state, (sel) => sel.collectionId !== id);
+            const prunedContainers = helpers.pruneContainerTabsState(
+              { ...state, ...prunedExamples },
+              (ct) => ct.collectionId !== id,
+            );
+            return {
+              collections: state.collections.filter((c) => c.id !== id),
+              ...prunedExamples,
+              ...prunedContainers,
+              pendingExampleIntents: prunePendingExampleIntentsForTarget(state.pendingExampleIntents, id),
+            };
+          });
           return { success: true };
         } catch (err) {
           if (err instanceof CloudApiError && err.code === 'FEATURE_DISABLED') {
@@ -1589,11 +1804,19 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
           completeAsyncOperation(operation);
         }
       }
-      set((state) => ({
-        collections: state.collections.filter((c) => c.id !== id),
-        ...helpers.pruneExampleTabsState(state, (sel) => sel.collectionId !== id),
-        pendingExampleIntents: prunePendingExampleIntentsForTarget(state.pendingExampleIntents, id),
-      }));
+      set((state) => {
+        const prunedExamples = helpers.pruneExampleTabsState(state, (sel) => sel.collectionId !== id);
+        const prunedContainers = helpers.pruneContainerTabsState(
+          { ...state, ...prunedExamples },
+          (ct) => ct.collectionId !== id,
+        );
+        return {
+          collections: state.collections.filter((c) => c.id !== id),
+          ...prunedExamples,
+          ...prunedContainers,
+          pendingExampleIntents: prunePendingExampleIntentsForTarget(state.pendingExampleIntents, id),
+        };
+      });
       return { success: true };
     },
 

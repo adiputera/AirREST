@@ -1,6 +1,7 @@
 import type { ApiRequest } from '../types/api';
 
 export const REQUEST_EDITOR_SECTIONS = [
+  'description',
   'params',
   'headers',
   'auth',

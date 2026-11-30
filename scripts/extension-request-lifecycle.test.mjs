@@ -316,6 +316,16 @@ function loadStore({ executePreRequestScript, executeApiRequest, cloudApi = {}, 
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/productPolicy.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports: policyExports });
+  const markdownRendererExports = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/markdownRenderer.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: markdownRendererExports, URL, TextEncoder });
+  modules.markdownRenderer = markdownRendererExports;
+  modules.chainStorage = {
+    listSavedChains: async () => [],
+    saveSavedChain: async () => {},
+    deleteSavedChain: async () => {},
+  };
   modules.productPolicy = policyExports;
   modules.scopeSnapshot.snapshotWorkspaceResources = loadWorkspaceModule('scopeSnapshot').snapshotWorkspaceResources;
   modules.cloudCacheArchive = loadWorkspaceModule('cloudCacheArchive');

@@ -2,6 +2,7 @@ import type {
   ActiveScope,
   Collection,
   CollectionItem,
+  OpenContainerTab,
   OpenPerformanceTab,
   PendingExampleIntent,
   SavedChain,
@@ -29,7 +30,9 @@ import {
   getExampleUtf8ByteLength,
   getItemExampleCount,
   hasUnloadedCollectionExamples,
+  makeCollectionTabId,
   makeExampleTabId,
+  makeFolderTabId,
   makePerformanceTabId,
   MAX_SAVED_EXAMPLES_PER_ITEM,
   MAX_SAVED_EXAMPLES_TOTAL_BYTES_PER_ITEM,
@@ -56,6 +59,12 @@ import type { StoreSliceContext } from '../sliceContext';
 
 export type ExamplesAndPerformanceSlice = Pick<
   ApiStoreState,
+  | 'openCollectionTab'
+  | 'openFolderTab'
+  | 'selectContainerTab'
+  | 'closeContainerTab'
+  | 'setContainerDescriptionDraft'
+  | 'setContainerActiveSection'
   | 'selectSavedExample'
   | 'closeExampleTab'
   | 'openPerformanceTestTab'
@@ -118,7 +127,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
   };
 
   const pruneExampleTabsState = (
-    state: Pick<ApiStoreState, 'openExampleTabs' | 'openPerformanceTabs' | 'selectedExample' | 'tabOrder' | 'tabs'>,
+    state: Pick<ApiStoreState, 'openExampleTabs' | 'openPerformanceTabs' | 'openContainerTabs' | 'selectedExample' | 'tabOrder' | 'tabs'>,
     shouldKeep: (selection: SelectedSavedExample) => boolean,
   ): Pick<ApiStoreState, 'openExampleTabs' | 'selectedExample' | 'tabOrder'> => {
     const nextExampleTabs = (state.openExampleTabs || []).filter((ex) => shouldKeep(ex));
@@ -128,7 +137,57 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
     return {
       openExampleTabs: nextExampleTabs,
       selectedExample: nextSelected,
-      tabOrder: syncVisualTabOrder(state.tabs, nextExampleTabs, state.tabOrder, state.openPerformanceTabs),
+      tabOrder: syncVisualTabOrder(state.tabs, nextExampleTabs, state.tabOrder, state.openPerformanceTabs, state.openContainerTabs),
+    };
+  };
+
+  const pruneContainerTabsState = (
+    state: Pick<
+      ApiStoreState,
+      | 'openExampleTabs'
+      | 'openPerformanceTabs'
+      | 'openContainerTabs'
+      | 'selectedContainerTabId'
+      | 'containerDescriptionDrafts'
+      | 'containerActiveSectionById'
+      | 'tabOrder'
+      | 'tabs'
+    >,
+    shouldKeep: (containerTab: OpenContainerTab) => boolean,
+  ): Pick<
+    ApiStoreState,
+    | 'openContainerTabs'
+    | 'selectedContainerTabId'
+    | 'containerDescriptionDrafts'
+    | 'containerActiveSectionById'
+    | 'tabOrder'
+  > => {
+    const nextContainerTabs = (state.openContainerTabs || []).filter((tab) => shouldKeep(tab));
+    const keptIds = new Set(nextContainerTabs.map((tab) => tab.id));
+    const nextSelected =
+      state.selectedContainerTabId && keptIds.has(state.selectedContainerTabId)
+        ? state.selectedContainerTabId
+        : null;
+    const nextDrafts: Record<string, string> = {};
+    for (const [id, draft] of Object.entries(state.containerDescriptionDrafts || {})) {
+      if (keptIds.has(id)) nextDrafts[id] = draft;
+    }
+    const nextSections: Record<string, 'description' | 'requests'> = {};
+    for (const [id, section] of Object.entries(state.containerActiveSectionById || {})) {
+      if (keptIds.has(id)) nextSections[id] = section;
+    }
+    return {
+      openContainerTabs: nextContainerTabs,
+      selectedContainerTabId: nextSelected,
+      containerDescriptionDrafts: nextDrafts,
+      containerActiveSectionById: nextSections,
+      tabOrder: syncVisualTabOrder(
+        state.tabs,
+        state.openExampleTabs,
+        state.tabOrder,
+        state.openPerformanceTabs,
+        nextContainerTabs,
+      ),
     };
   };
 
@@ -521,12 +580,209 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
 
   helpers.isSelectedExampleStillPresent = isSelectedExampleStillPresent;
   helpers.pruneExampleTabsState = pruneExampleTabsState;
+  helpers.pruneContainerTabsState = pruneContainerTabsState;
   helpers.ensureSavedExamplesCapability = ensureSavedExamplesCapability;
   helpers.commitServerItemToStore = commitServerItemToStore;
   helpers.executeExampleIntent = executeExampleIntent;
   helpers.replayPendingExampleIntentsForScope = replayPendingExampleIntentsForScope;
 
+  const openOrFocusContainerTab = (tab: OpenContainerTab) => {
+    set((state) => {
+      const exists = (state.openContainerTabs || []).some((c) => c.id === tab.id);
+      const nextContainerTabs = exists
+        ? state.openContainerTabs
+        : [...(state.openContainerTabs || []), tab];
+      const currentOrder = syncVisualTabOrder(
+        state.tabs,
+        state.openExampleTabs,
+        state.tabOrder,
+        state.openPerformanceTabs,
+        state.openContainerTabs,
+      );
+      const nextTabOrder = exists ? currentOrder : [...currentOrder, tab.id];
+      return {
+        openContainerTabs: nextContainerTabs,
+        tabOrder: nextTabOrder,
+        selectedContainerTabId: tab.id,
+        selectedExample: null,
+        selectedPerformanceTabId: null,
+        tabRevealRevision: state.tabRevealRevision + 1,
+      };
+    });
+  };
+
   return {
+    openCollectionTab: (collectionId) => {
+      if (!collectionId) return;
+      const tabId = makeCollectionTabId(collectionId);
+      openOrFocusContainerTab({
+        id: tabId,
+        kind: 'collection',
+        collectionId,
+      });
+    },
+
+    openFolderTab: (collectionId, folderId) => {
+      if (!collectionId || !folderId) return;
+      const tabId = makeFolderTabId(collectionId, folderId);
+      openOrFocusContainerTab({
+        id: tabId,
+        kind: 'folder',
+        collectionId,
+        folderId,
+      });
+    },
+
+    selectContainerTab: (tabId) => {
+      if (!tabId) {
+        set({ selectedContainerTabId: null });
+        return;
+      }
+      set((state) => ({
+        selectedContainerTabId: tabId,
+        selectedExample: null,
+        selectedPerformanceTabId: null,
+        tabRevealRevision: state.tabRevealRevision + 1,
+      }));
+    },
+
+    closeContainerTab: (tabId) => {
+      set((state) => {
+        const exists = (state.openContainerTabs || []).some((c) => c.id === tabId);
+        if (!exists) return state;
+
+        const ordered = buildOrderedVisualTabs(
+          state.tabs,
+          state.openExampleTabs,
+          state.tabOrder,
+          state.openPerformanceTabs,
+          state.openContainerTabs,
+        );
+        const closingIndex = ordered.findIndex((entry) => entry.kind === 'container' && entry.id === tabId);
+        const nextContainerTabs = (state.openContainerTabs || []).filter((c) => c.id !== tabId);
+        const remainingOrdered = ordered.filter((entry) => entry.id !== tabId);
+        const nextTabOrder = remainingOrdered.map((entry) => entry.id);
+
+        const nextDrafts = { ...(state.containerDescriptionDrafts || {}) };
+        delete nextDrafts[tabId];
+        const nextSections = { ...(state.containerActiveSectionById || {}) };
+        delete nextSections[tabId];
+
+        const wasActive = state.selectedContainerTabId === tabId;
+        if (!wasActive) {
+          return {
+            openContainerTabs: nextContainerTabs,
+            containerDescriptionDrafts: nextDrafts,
+            containerActiveSectionById: nextSections,
+            tabOrder: nextTabOrder,
+          };
+        }
+
+        const adj =
+          remainingOrdered[closingIndex] ||
+          remainingOrdered[closingIndex - 1] ||
+          remainingOrdered[0];
+
+        if (!adj) {
+          return {
+            openContainerTabs: nextContainerTabs,
+            containerDescriptionDrafts: nextDrafts,
+            containerActiveSectionById: nextSections,
+            tabOrder: nextTabOrder,
+            selectedExample: null,
+            selectedPerformanceTabId: null,
+            selectedContainerTabId: null,
+            activeTabId: '',
+            activeResponse: null,
+            canUndoActiveRequest: false,
+            canRedoActiveRequest: false,
+          };
+        }
+
+        if (adj.kind === 'container') {
+          return {
+            openContainerTabs: nextContainerTabs,
+            containerDescriptionDrafts: nextDrafts,
+            containerActiveSectionById: nextSections,
+            tabOrder: nextTabOrder,
+            selectedContainerTabId: adj.id,
+            selectedExample: null,
+            selectedPerformanceTabId: null,
+            tabRevealRevision: state.tabRevealRevision + 1,
+          };
+        }
+
+        if (adj.kind === 'example') {
+          return {
+            openContainerTabs: nextContainerTabs,
+            containerDescriptionDrafts: nextDrafts,
+            containerActiveSectionById: nextSections,
+            tabOrder: nextTabOrder,
+            selectedContainerTabId: null,
+            selectedExample: {
+              collectionId: adj.exampleTab.collectionId,
+              itemId: adj.exampleTab.itemId,
+              exampleId: adj.exampleTab.exampleId,
+            },
+            selectedPerformanceTabId: null,
+            tabRevealRevision: state.tabRevealRevision + 1,
+          };
+        }
+
+        if (adj.kind === 'performance') {
+          return {
+            openContainerTabs: nextContainerTabs,
+            containerDescriptionDrafts: nextDrafts,
+            containerActiveSectionById: nextSections,
+            tabOrder: nextTabOrder,
+            selectedContainerTabId: null,
+            selectedExample: null,
+            selectedPerformanceTabId: adj.id,
+            tabRevealRevision: state.tabRevealRevision + 1,
+          };
+        }
+
+        return {
+          openContainerTabs: nextContainerTabs,
+          containerDescriptionDrafts: nextDrafts,
+          containerActiveSectionById: nextSections,
+          tabOrder: nextTabOrder,
+          selectedContainerTabId: null,
+          selectedExample: null,
+          selectedPerformanceTabId: null,
+          activeTabId: adj.id,
+          activeResponse: state.tabResponses?.[adj.id] || null,
+          tabRevealRevision: state.tabRevealRevision + 1,
+          canUndoActiveRequest: (tabUndoHistory[adj.id]?.past?.length ?? 0) > 0,
+          canRedoActiveRequest: (tabUndoHistory[adj.id]?.future?.length ?? 0) > 0,
+        };
+      });
+    },
+
+    setContainerDescriptionDraft: (tabId, draft) => {
+      set((state) => {
+        const nextDrafts = { ...(state.containerDescriptionDrafts || {}) };
+        if (draft === undefined) {
+          delete nextDrafts[tabId];
+        } else {
+          nextDrafts[tabId] = draft;
+        }
+        return { containerDescriptionDrafts: nextDrafts };
+      });
+    },
+
+    setContainerActiveSection: (tabId, section) => {
+      set((state) => {
+        if ((state.containerActiveSectionById || {})[tabId] === section) return state;
+        return {
+          containerActiveSectionById: {
+            ...(state.containerActiveSectionById || {}),
+            [tabId]: section,
+          },
+        };
+      });
+    },
+
     selectSavedExample: (selection) => {
       if (!selection) {
         set({ selectedExample: null });
@@ -538,13 +794,14 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
         const nextOpenExampleTabs = exists
           ? state.openExampleTabs
           : [...(state.openExampleTabs || []), { id: tabId, ...selection }];
-        const currentOrder = syncVisualTabOrder(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs);
+        const currentOrder = syncVisualTabOrder(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs, state.openContainerTabs);
         const nextTabOrder = exists ? currentOrder : [...currentOrder, tabId];
         return {
           openExampleTabs: nextOpenExampleTabs,
           tabOrder: nextTabOrder,
           selectedExample: selection,
           selectedPerformanceTabId: null,
+          selectedContainerTabId: null,
           tabRevealRevision: state.tabRevealRevision + 1,
         };
       });
@@ -555,7 +812,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
         const exists = (state.openExampleTabs || []).some((ex) => ex.id === tabId);
         if (!exists) return state;
 
-        const ordered = buildOrderedVisualTabs(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs);
+        const ordered = buildOrderedVisualTabs(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs, state.openContainerTabs);
         const closingIndex = ordered.findIndex((entry) => entry.kind === 'example' && entry.id === tabId);
         const nextOpenExampleTabs = (state.openExampleTabs || []).filter((ex) => ex.id !== tabId);
         const remainingOrdered = ordered.filter((entry) => entry.id !== tabId);
@@ -580,10 +837,22 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
             tabOrder: nextTabOrder,
             selectedExample: null,
             selectedPerformanceTabId: null,
+            selectedContainerTabId: null,
             activeTabId: '',
             activeResponse: null,
             canUndoActiveRequest: false,
             canRedoActiveRequest: false,
+          };
+        }
+
+        if (adj.kind === 'container') {
+          return {
+            openExampleTabs: nextOpenExampleTabs,
+            tabOrder: nextTabOrder,
+            selectedExample: null,
+            selectedPerformanceTabId: null,
+            selectedContainerTabId: adj.id,
+            tabRevealRevision: state.tabRevealRevision + 1,
           };
         }
 
@@ -597,6 +866,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
               exampleId: adj.exampleTab.exampleId,
             },
             selectedPerformanceTabId: null,
+            selectedContainerTabId: null,
             tabRevealRevision: state.tabRevealRevision + 1,
           };
         }
@@ -607,6 +877,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
             tabOrder: nextTabOrder,
             selectedExample: null,
             selectedPerformanceTabId: adj.id,
+            selectedContainerTabId: null,
             tabRevealRevision: state.tabRevealRevision + 1,
           };
         }
@@ -616,6 +887,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
           tabOrder: nextTabOrder,
           selectedExample: null,
           selectedPerformanceTabId: null,
+          selectedContainerTabId: null,
           activeTabId: adj.id,
           activeResponse: state.tabResponses?.[adj.id] || null,
           tabRevealRevision: state.tabRevealRevision + 1,
@@ -680,13 +952,14 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
         const nextPerfTabs = existing
           ? (state.openPerformanceTabs || []).map((p) => (p.id === tabId ? nextTab : p))
           : [...(state.openPerformanceTabs || []), nextTab];
-        const currentOrder = syncVisualTabOrder(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs);
+        const currentOrder = syncVisualTabOrder(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs, state.openContainerTabs);
         const nextTabOrder = existing ? currentOrder : [...currentOrder, tabId];
         return {
           openPerformanceTabs: nextPerfTabs,
           tabOrder: nextTabOrder,
           selectedExample: null,
           selectedPerformanceTabId: tabId,
+          selectedContainerTabId: null,
           tabRevealRevision: state.tabRevealRevision + 1,
         };
       });
@@ -701,6 +974,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
       set((state) => ({
         selectedPerformanceTabId: tabId,
         selectedExample: null,
+        selectedContainerTabId: null,
         tabRevealRevision: state.tabRevealRevision + 1,
       }));
     },
@@ -760,7 +1034,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
           nextChainedReports = restChain;
         }
 
-        const ordered = buildOrderedVisualTabs(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs);
+        const ordered = buildOrderedVisualTabs(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs, state.openContainerTabs);
         const closingIndex = ordered.findIndex((entry) => entry.kind === 'performance' && entry.id === tabId);
         const nextPerfTabs = (state.openPerformanceTabs || []).filter((p) => p.id !== tabId);
         const remainingOrdered = ordered.filter((entry) => entry.id !== tabId);
@@ -791,10 +1065,25 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
             chainedReports: nextChainedReports,
             selectedExample: null,
             selectedPerformanceTabId: null,
+            selectedContainerTabId: null,
             activeTabId: '',
             activeResponse: null,
             canUndoActiveRequest: false,
             canRedoActiveRequest: false,
+          };
+        }
+
+        if (adj.kind === 'container') {
+          return {
+            openPerformanceTabs: nextPerfTabs,
+            tabOrder: nextTabOrder,
+            performanceReports: nextPerformanceReports,
+            functionalReports: nextFunctionalReports,
+            chainedReports: nextChainedReports,
+            selectedExample: null,
+            selectedPerformanceTabId: null,
+            selectedContainerTabId: adj.id,
+            tabRevealRevision: state.tabRevealRevision + 1,
           };
         }
 
@@ -811,6 +1100,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
               exampleId: adj.exampleTab.exampleId,
             },
             selectedPerformanceTabId: null,
+            selectedContainerTabId: null,
             tabRevealRevision: state.tabRevealRevision + 1,
           };
         }
@@ -824,6 +1114,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
             chainedReports: nextChainedReports,
             selectedExample: null,
             selectedPerformanceTabId: adj.id,
+            selectedContainerTabId: null,
             tabRevealRevision: state.tabRevealRevision + 1,
           };
         }
@@ -836,6 +1127,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
           chainedReports: nextChainedReports,
           selectedExample: null,
           selectedPerformanceTabId: null,
+          selectedContainerTabId: null,
           activeTabId: adj.id,
           activeResponse: state.tabResponses?.[adj.id] || null,
           tabRevealRevision: state.tabRevealRevision + 1,

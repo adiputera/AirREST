@@ -70,15 +70,18 @@ export function buildItemTree(
       return [{
         id: item.id,
         name: item.name,
+        ...(typeof item.description === 'string' && item.description ? { description: item.description } : {}),
         type: 'folder' as const,
         items: buildItemTree(items, item.id, depth + 1, nextVisited, parentMap),
       }];
     }
 
     // Parse request
+    const reqDescription = typeof item.description === 'string' ? item.description : '';
     const req: ApiRequest = {
       id: item.id,
       name: item.name,
+      description: reqDescription,
       method: (item.method || 'GET').toUpperCase() as any,
       url: item.url || '',
       params: safeJsonArray(item.params, [{ id: 'p1', key: '', value: '', enabled: true }]),
@@ -131,6 +134,7 @@ export function buildItemTree(
     return [{
       id: item.id,
       name: item.name,
+      ...(reqDescription ? { description: reqDescription } : {}),
       type: 'request' as const,
       request: req,
       ...(typeof item.version === 'number' ? { version: item.version } : {}),

@@ -24,6 +24,7 @@ import type {
   HistoryItem,
   KeyValuePair,
   OfflineWorkspace,
+  OpenContainerTab,
   OpenExampleTab,
   OpenPerformanceTab,
   PendingDuplicateIntent,
@@ -250,9 +251,22 @@ export interface ApiStoreState {
   ) => Promise<{ success: boolean; collection?: Collection; error?: string }>;
   openExampleTabs: OpenExampleTab[];
   openPerformanceTabs: OpenPerformanceTab[];
+  openContainerTabs: OpenContainerTab[];
   tabOrder: string[];
   selectedExample: SelectedSavedExample | null;
   selectedPerformanceTabId: string | null;
+  selectedContainerTabId: string | null;
+  containerDescriptionDrafts: Record<string, string>;
+  containerActiveSectionById: Record<string, 'description' | 'requests'>;
+  openCollectionTab: (collectionId: string) => void;
+  openFolderTab: (collectionId: string, folderId: string) => void;
+  selectContainerTab: (tabId: string | null) => void;
+  closeContainerTab: (tabId: string) => void;
+  setContainerDescriptionDraft: (tabId: string, draft: string | undefined) => void;
+  setContainerActiveSection: (tabId: string, section: 'description' | 'requests') => void;
+  updateCollectionDescription: (collectionId: string, description: string) => { success: boolean; error?: string };
+  updateItemDescription: (collectionId: string, itemId: string, description: string) => { success: boolean; error?: string };
+  setRequestDescription: (description: string, isDiscrete?: boolean) => void;
   performanceReports: Record<string, PerformanceRunReport>;
   functionalReports: Record<string, FunctionalRunReport>;
   chainedReports: Record<string, ChainedRunReport>;

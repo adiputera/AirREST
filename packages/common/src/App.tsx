@@ -7,6 +7,7 @@ import { RequestEditor } from './components/RequestEditor';
 import { ResponseViewer } from './components/ResponseViewer';
 import { SavedExampleViewer } from './components/SavedExampleViewer';
 import { PerformanceTabView } from './components/performance/PerformanceTabView';
+import { ContainerTabView } from './components/ContainerTabView';
 import { EmptyStudioView } from './components/EmptyStudioView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ImportModal } from './components/ImportModal';
@@ -55,6 +56,7 @@ export const App: React.FC = () => {
   const activeTabId = activeStore((state) => state.activeTabId);
   const selectedExample = activeStore((state) => state.selectedExample);
   const selectedPerformanceTabId = activeStore((state) => state.selectedPerformanceTabId);
+  const selectedContainerTabId = activeStore((state) => state.selectedContainerTabId);
   const createTab = activeStore((state) => state.createTab);
   const workspaceMode = activeStore((state) => state.workspaceMode);
   const cloudToken = activeStore((state) => state.cloudConfig.token);
@@ -549,7 +551,9 @@ export const App: React.FC = () => {
           <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-app">
             <ErrorBoundary fallbackTitle="Studio Panel Error">
               <TabBar />
-              {selectedPerformanceTabId ? (
+              {selectedContainerTabId ? (
+                <ContainerTabView />
+              ) : selectedPerformanceTabId ? (
                 <PerformanceTabView />
               ) : selectedExample ? (
                 <SavedExampleViewer />

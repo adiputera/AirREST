@@ -17,7 +17,9 @@ import {
   Copy,
   Check,
   UploadCloud,
+  FileText,
   FileUp,
+  Layers,
   RefreshCw,
   XCircle,
   Folder,
@@ -46,9 +48,11 @@ import { analyzeHeadersForEditor, interpolateStaticVariables } from '../lib/auth
 import { beautifyXml, beautifyGraphQL, beautifyJson } from '../lib/formatters';
 import {
   isRequestModified,
+  findItemBreadcrumbPath,
   findSavedRequestInCollections,
   flattenCollectionRequests,
 } from '../lib/requestDiff';
+import { MarkdownDescriptionPanel } from './MarkdownDescriptionPanel';
 import { handleCodeEditorKeyDown } from '../lib/editorHelper';
 import { canModifyCollection, hasScopePermission } from '../lib/jwt';
 import { PayloadBuilder } from './payload';
@@ -97,6 +101,9 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   const setGraphqlVariables = useApiStore((state) => state.setGraphqlVariables);
   const setPreRequestScript = useApiStore((state) => state.setPreRequestScript);
   const setPostResponseScript = useApiStore((state) => state.setPostResponseScript);
+  const setRequestDescription = useApiStore((state) => state.setRequestDescription);
+  const openCollectionTab = useApiStore((state) => state.openCollectionTab);
+  const openFolderTab = useApiStore((state) => state.openFolderTab);
   const updateFormDataItem = useApiStore((state) => state.updateFormDataItem);
   const addFormDataItem = useApiStore((state) => state.addFormDataItem);
   const removeFormDataItem = useApiStore((state) => state.removeFormDataItem);
@@ -1044,6 +1051,21 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
           <div className="flex items-center gap-4 overflow-x-auto min-w-0">
             <button
               type="button"
+              onClick={() => handleTabClick('description')}
+              className={`flex items-center gap-1.5 pb-1.5 transition border-b-2 shrink-0 ${activeTab === 'description' && !isConfigCollapsed
+                  ? 'border-sky-500 text-tx-primary font-semibold'
+                  : 'border-transparent hover:text-tx-secondary'
+                }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span>Description</span>
+              {currentTab?.description && currentTab.description.trim() && (
+                <span className="h-1.5 w-1.5 rounded-full bg-sky-400"></span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => handleTabClick('params')}
               className={`flex items-center gap-1.5 pb-1.5 transition border-b-2 shrink-0 ${activeTab === 'params' && !isConfigCollapsed
                   ? 'border-sky-500 text-tx-primary font-semibold'
@@ -1166,6 +1188,71 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
         {/* Subtab Panels */}
         {!isConfigCollapsed && (
           <div className="mt-2.5 flex-1 min-h-0 flex flex-col">
+            {activeTab === 'description' && (() => {
+              const savedInfo = findSavedRequestInCollections(collections, currentTab.id);
+              const breadcrumbs = savedInfo
+                ? findItemBreadcrumbPath(collections, currentTab.id, { collectionId: savedInfo.collection.id })
+                : [];
+              const canEditDescription = savedInfo
+                ? canModifyCollection(
+                    savedInfo.collection.minRole,
+                    activeStore.getState().cloudConfig.activeScope,
+                    activeStore.getState().workspaceMode,
+                    activeStore.getState().cloudConfig.user?.role,
+                  )
+                : true;
+
+              return (
+                <div className="space-y-3 pb-2">
+                  {breadcrumbs.length > 0 ? (
+                    <nav aria-label="Request location breadcrumb" className="flex flex-wrap items-center gap-1 text-[11px] text-tx-muted">
+                      {breadcrumbs.map((seg, idx) => (
+                        <React.Fragment key={`${seg.kind}-${seg.id}`}>
+                          {idx > 0 && <ChevronRight className="h-3 w-3 text-tx-faint" />}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (seg.kind === 'collection') openCollectionTab(seg.collectionId);
+                              else openFolderTab(seg.collectionId, seg.id);
+                            }}
+                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-hover hover:text-tx-primary transition cursor-pointer"
+                          >
+                            {seg.kind === 'collection' ? (
+                              <Layers className="h-3 w-3 text-amber-500/80" />
+                            ) : (
+                              <Folder className="h-3 w-3 text-sky-500/80" />
+                            )}
+                            <span className="max-w-[180px] truncate">{seg.name}</span>
+                          </button>
+                        </React.Fragment>
+                      ))}
+                      <ChevronRight className="h-3 w-3 text-tx-faint" />
+                      <span className="font-medium text-tx-secondary truncate max-w-[200px]">
+                        {currentTab.name || 'Untitled Request'}
+                      </span>
+                    </nav>
+                  ) : (
+                    <div className="flex items-center gap-1.5 text-[11px] text-tx-muted">
+                      <span className="rounded-full border border-line bg-element px-2 py-0.5 text-[10px]">
+                        Unsaved Request
+                      </span>
+                      <span>Save to a collection to persist this description.</span>
+                    </div>
+                  )}
+
+                  <MarkdownDescriptionPanel
+                    scopeKey={`request:${currentTab.id}`}
+                    value={currentTab.description || ''}
+                    canEdit={canEditDescription}
+                    saveMode="live"
+                    compact
+                    onChange={(nextValue) => setRequestDescription(nextValue)}
+                    emptyPlaceholder="Document this request in Markdown — purpose, expected headers/body, response codes, or examples."
+                  />
+                </div>
+              );
+            })()}
+
             {activeTab === 'params' && (
               <div className="space-y-6">
                 <div className="space-y-2">

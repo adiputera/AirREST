@@ -298,21 +298,21 @@ func (r *CollectionRepository) CreateItem(ctx context.Context, item *domain.Coll
 
 	query := `
 		INSERT INTO collection_items (
-			id, collection_id, parent_id, type, name, sort_order,
+			id, collection_id, parent_id, type, name, description, sort_order,
 			method, url, params, path_variables, headers, auth, body_type, raw_type,
 			body_content, graphql_query, graphql_variables, body_form_data,
 			pre_request_script, post_response_script, examples, version, last_modified_by,
 			created_at, updated_at
 		) VALUES (
-			$1, $2, $3, $4, $5, $6,
-			$7, $8, $9, $10, $11, $12, $13, $14,
-			$15, $16, $17, $18,
-			$19, $20, $21::jsonb, 1, $22,
-			$23, $24
+			$1, $2, $3, $4, $5, $6, $7,
+			$8, $9, $10, $11, $12, $13, $14, $15,
+			$16, $17, $18, $19,
+			$20, $21, $22::jsonb, 1, $23,
+			$24, $25
 		)
 	`
 	_, err = tx.Exec(ctx, query,
-		item.ID, item.CollectionID, item.ParentID, string(item.Type), item.Name, item.SortOrder,
+		item.ID, item.CollectionID, item.ParentID, string(item.Type), item.Name, item.Description, item.SortOrder,
 		item.Method, item.URL, item.Params, item.PathVariables, item.Headers, item.Auth, item.BodyType, item.RawType,
 		item.BodyContent, item.GraphQLQuery, item.GraphQLVariables, item.BodyFormData,
 		item.PreRequestScript, item.PostResponseScript, examplesArg, item.LastModifiedBy,
@@ -328,7 +328,7 @@ func (r *CollectionRepository) CreateItem(ctx context.Context, item *domain.Coll
 // GetItemByID returns item by ID
 func (r *CollectionRepository) GetItemByID(ctx context.Context, id uuid.UUID) (*domain.CollectionItem, error) {
 	query := `
-		SELECT id, collection_id, parent_id, type, name, sort_order,
+		SELECT id, collection_id, parent_id, type, name, description, sort_order,
 		       method, url, params, path_variables, headers, auth, body_type, raw_type,
 		       body_content, graphql_query, graphql_variables, body_form_data,
 		       pre_request_script, post_response_script, examples, version, last_modified_by,
@@ -339,7 +339,7 @@ func (r *CollectionRepository) GetItemByID(ctx context.Context, id uuid.UUID) (*
 	var item domain.CollectionItem
 	var typeStr string
 	err := r.pool.QueryRow(ctx, query, id).Scan(
-		&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.SortOrder,
+		&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.Description, &item.SortOrder,
 		&item.Method, &item.URL, &item.Params, &item.PathVariables, &item.Headers, &item.Auth, &item.BodyType, &item.RawType,
 		&item.BodyContent, &item.GraphQLQuery, &item.GraphQLVariables, &item.BodyFormData,
 		&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version, &item.LastModifiedBy,
@@ -396,20 +396,20 @@ func (r *CollectionRepository) UpdateItem(ctx context.Context, item *domain.Coll
 	// 2. Update item with OCC check, preserving examples when omitted
 	query := `
 		UPDATE collection_items
-		SET parent_id = $1, name = $2, sort_order = $3,
-		    method = $4, url = $5, params = $6, path_variables = $7, headers = $8, auth = $9,
-		    body_type = $10, raw_type = $11, body_content = $12, graphql_query = $13,
-		    graphql_variables = $14, body_form_data = $15, pre_request_script = $16,
-		    post_response_script = $17,
-		    examples = CASE WHEN $18 THEN $19::jsonb ELSE examples END,
-		    version = version + 1, last_modified_by = $20,
-		    updated_at = $21
-		WHERE id = $22 AND version = $23 AND deleted_at IS NULL
+		SET parent_id = $1, name = $2, description = $3, sort_order = $4,
+		    method = $5, url = $6, params = $7, path_variables = $8, headers = $9, auth = $10,
+		    body_type = $11, raw_type = $12, body_content = $13, graphql_query = $14,
+		    graphql_variables = $15, body_form_data = $16, pre_request_script = $17,
+		    post_response_script = $18,
+		    examples = CASE WHEN $19 THEN $20::jsonb ELSE examples END,
+		    version = version + 1, last_modified_by = $21,
+		    updated_at = $22
+		WHERE id = $23 AND version = $24 AND deleted_at IS NULL
 		RETURNING examples
 	`
 	var savedExamples domain.OptionalRawJSON
 	err = tx.QueryRow(ctx, query,
-		item.ParentID, item.Name, item.SortOrder,
+		item.ParentID, item.Name, item.Description, item.SortOrder,
 		item.Method, item.URL, item.Params, item.PathVariables, item.Headers, item.Auth,
 		item.BodyType, item.RawType, item.BodyContent, item.GraphQLQuery,
 		item.GraphQLVariables, item.BodyFormData, item.PreRequestScript,
@@ -541,7 +541,7 @@ func (r *CollectionRepository) SoftDeleteItem(ctx context.Context, id uuid.UUID,
 // ListActiveItemsByCollection returns non-deleted items for collection
 func (r *CollectionRepository) ListActiveItemsByCollection(ctx context.Context, collectionID uuid.UUID) ([]*domain.CollectionItem, error) {
 	query := `
-		SELECT id, collection_id, parent_id, type, name, sort_order,
+		SELECT id, collection_id, parent_id, type, name, description, sort_order,
 		       method, url, params, path_variables, headers, auth, body_type, raw_type,
 		       body_content, graphql_query, graphql_variables, body_form_data,
 		       pre_request_script, post_response_script, examples, version, last_modified_by,
@@ -561,7 +561,7 @@ func (r *CollectionRepository) ListActiveItemsByCollection(ctx context.Context, 
 		var item domain.CollectionItem
 		var typeStr string
 		err := rows.Scan(
-			&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.SortOrder,
+			&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.Description, &item.SortOrder,
 			&item.Method, &item.URL, &item.Params, &item.PathVariables, &item.Headers, &item.Auth, &item.BodyType, &item.RawType,
 			&item.BodyContent, &item.GraphQLQuery, &item.GraphQLVariables, &item.BodyFormData,
 			&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version, &item.LastModifiedBy,

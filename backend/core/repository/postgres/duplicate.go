@@ -81,6 +81,7 @@ type DuplicateItemReceipt struct {
 type DuplicateImportItem struct {
 	Type               domain.ItemType
 	Name               string
+	Description        *string
 	SortOrder          int
 	Method             *string
 	URL                *string
@@ -1074,7 +1075,7 @@ func (r *DuplicateRepository) DuplicateItem(
 
 func loadActiveCollectionItemsInTx(ctx context.Context, tx pgx.Tx, collectionID uuid.UUID) ([]*domain.CollectionItem, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT id, collection_id, parent_id, type, name, sort_order,
+		SELECT id, collection_id, parent_id, type, name, description, sort_order,
 		       method, url, params, path_variables, headers, auth, body_type, raw_type,
 		       body_content, graphql_query, graphql_variables, body_form_data,
 		       pre_request_script, post_response_script, examples
@@ -1092,7 +1093,7 @@ func loadActiveCollectionItemsInTx(ctx context.Context, tx pgx.Tx, collectionID 
 		var it domain.CollectionItem
 		var typeStr string
 		if err := rows.Scan(
-			&it.ID, &it.CollectionID, &it.ParentID, &typeStr, &it.Name, &it.SortOrder,
+			&it.ID, &it.CollectionID, &it.ParentID, &typeStr, &it.Name, &it.Description, &it.SortOrder,
 			&it.Method, &it.URL, &it.Params, &it.PathVariables, &it.Headers, &it.Auth, &it.BodyType, &it.RawType,
 			&it.BodyContent, &it.GraphQLQuery, &it.GraphQLVariables, &it.BodyFormData,
 			&it.PreRequestScript, &it.PostResponseScript, &it.Examples,
@@ -1153,6 +1154,7 @@ type clonedItemRow struct {
 	newParentID        *uuid.UUID
 	itemType           domain.ItemType
 	name               string
+	description        *string
 	sortOrder          int
 	method             *string
 	url                *string
@@ -1238,6 +1240,7 @@ func buildClonedCollectionTree(
 				newParentID:        newParentID,
 				itemType:           ch.Type,
 				name:               name,
+				description:        ch.Description,
 				sortOrder:          ch.SortOrder,
 				method:             ch.Method,
 				url:                ch.URL,
@@ -1296,6 +1299,7 @@ func buildClonedSubtree(
 		newParentID:        targetParentID,
 		itemType:           rootItem.Type,
 		name:               newRootName,
+		description:        rootItem.Description,
 		sortOrder:          rootSortOrder,
 		method:             rootItem.Method,
 		url:                rootItem.URL,
@@ -1342,6 +1346,7 @@ func buildClonedSubtree(
 				newParentID:        &pid,
 				itemType:           ch.Type,
 				name:               validName,
+				description:        ch.Description,
 				sortOrder:          ch.SortOrder,
 				method:             ch.Method,
 				url:                ch.URL,
@@ -1408,6 +1413,7 @@ func flattenImportDuplicateItems(items []DuplicateImportItem) ([]clonedItemRow, 
 				newParentID:        parentID,
 				itemType:           itemType,
 				name:               validName,
+				description:        it.Description,
 				sortOrder:          sortOrder,
 				method:             it.Method,
 				url:                it.URL,
@@ -1453,17 +1459,17 @@ func insertClonedItemsInTx(
 	}
 	const insertQuery = `
 		INSERT INTO collection_items (
-			id, collection_id, parent_id, type, name, sort_order,
+			id, collection_id, parent_id, type, name, description, sort_order,
 			method, url, params, path_variables, headers, auth, body_type, raw_type,
 			body_content, graphql_query, graphql_variables, body_form_data,
 			pre_request_script, post_response_script, examples, version, last_modified_by,
 			created_at, updated_at
 		) VALUES (
-			$1, $2, $3, $4, $5, $6,
-			$7, $8, $9, $10, $11, $12, $13, $14,
-			$15, $16, $17, $18,
-			$19, $20, $21::jsonb, 1, $22,
-			$23, $23
+			$1, $2, $3, $4, $5, $6, $7,
+			$8, $9, $10, $11, $12, $13, $14, $15,
+			$16, $17, $18, $19,
+			$20, $21, $22::jsonb, 1, $23,
+			$24, $24
 		)
 	`
 	for _, row := range rows {
@@ -1472,7 +1478,7 @@ func insertClonedItemsInTx(
 			exArg = string(row.examples)
 		}
 		if _, err := tx.Exec(ctx, insertQuery,
-			row.newID, collectionID, row.newParentID, string(row.itemType), row.name, row.sortOrder,
+			row.newID, collectionID, row.newParentID, string(row.itemType), row.name, row.description, row.sortOrder,
 			row.method, row.url, row.params, row.pathVariables, row.headers, row.auth, row.bodyType, row.rawType,
 			row.bodyContent, row.graphqlQuery, row.graphqlVariables, row.bodyFormData,
 			row.preRequestScript, row.postResponseScript, exArg, userID, now,

@@ -395,6 +395,7 @@ function cloneApiRequest(
   return {
     id: newId,
     name: newName,
+    ...(request.description !== undefined ? { description: String(request.description) } : {}),
     method: request.method || 'GET',
     url: String(request.url ?? ''),
     params: cloneKeyValuePairs(request.params, generateId),
@@ -430,6 +431,7 @@ function cloneItemNode(
     return {
       id: newItemId,
       name: finalName,
+      ...(item.description !== undefined ? { description: String(item.description) } : {}),
       type: 'folder',
       items: (item.items || []).map((child) =>
         cloneItemNode(child, null, timestamp, generateId, sanitizeForCloud),
@@ -455,11 +457,18 @@ function cloneItemNode(
     ? cloneSavedExamplesList(item.examples, true)
     : [];
 
+  const clonedReq = cloneApiRequest(sourceReq, newItemId, finalName, timestamp, generateId, sanitizeForCloud);
+  const resolvedDesc = clonedReq.description ?? item.description;
+  if (resolvedDesc !== undefined && clonedReq.description === undefined) {
+    clonedReq.description = String(resolvedDesc);
+  }
+
   return {
     id: newItemId,
     name: finalName,
+    ...(resolvedDesc !== undefined ? { description: String(resolvedDesc) } : {}),
     type: 'request',
-    request: cloneApiRequest(sourceReq, newItemId, finalName, timestamp, generateId, sanitizeForCloud),
+    request: clonedReq,
     examples: clonedExamples,
     exampleSummaries: buildExampleSummariesFromExamples(clonedExamples),
     exampleCount: clonedExamples?.length ?? 0,
@@ -768,6 +777,7 @@ export function formatImportDuplicateCollectionPayload(col: Collection): {
       return {
         type: 'folder',
         name: item.name,
+        description: item.description || '',
         sort_order: sortOrder,
         items: (item.items || []).map((child, idx) => formatItem(child, idx)),
       };
@@ -777,6 +787,7 @@ export function formatImportDuplicateCollectionPayload(col: Collection): {
     return {
       type: 'request',
       name: item.name,
+      description: req?.description ?? item.description ?? '',
       sort_order: sortOrder,
       method: req?.method || 'GET',
       url: req?.url || '',

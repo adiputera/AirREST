@@ -42,6 +42,8 @@ import {
   getDisplayExampleSummaries,
   getItemExampleCount,
   hasUnloadedCollectionExamples,
+  makeCollectionTabId,
+  makeFolderTabId,
   MAX_SAVED_EXAMPLE_NAME_RUNES,
   validateSavedExampleName,
 } from '../lib/examples';
@@ -179,6 +181,8 @@ interface FolderItemProps {
   openFolders: Record<string, boolean>;
   onToggleFolder: (folderId: string, item: CollectionItem) => void;
   onOpenFolder: (folderId: string) => void;
+  onOpenFolderTab?: (collectionId: string, folderId: string) => void;
+  selectedContainerTabId?: string | null;
   onExpandAllInFolder: (item: CollectionItem) => void;
   onCollapseAllInFolder: (item: CollectionItem) => void;
   isSearching: boolean;
@@ -213,6 +217,8 @@ const FolderItem: React.FC<FolderItemProps> = ({
   openFolders,
   onToggleFolder,
   onOpenFolder,
+  onOpenFolderTab,
+  selectedContainerTabId,
   onExpandAllInFolder,
   onCollapseAllInFolder,
   isSearching,
@@ -494,7 +500,10 @@ const FolderItem: React.FC<FolderItemProps> = ({
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            onClick={() => onToggleFolder(item.id, item)}
+            onClick={() => {
+              if (!isOpen) onOpenFolder(item.id);
+              onOpenFolderTab?.(collectionId, item.id);
+            }}
             className={`group relative flex items-center gap-1.5 py-1 px-2 rounded-md transition text-xs font-medium ${
               isForbidden
                 ? 'cursor-not-allowed bg-rose-500/10 text-rose-500 dark:text-rose-300'
@@ -502,6 +511,8 @@ const FolderItem: React.FC<FolderItemProps> = ({
                 ? 'opacity-40 bg-element cursor-grabbing'
                 : dropPosition === 'inside'
                 ? 'bg-sky-500/20 ring-1 ring-sky-400/60 text-tx-primary cursor-pointer'
+                : selectedContainerTabId === makeFolderTabId(collectionId, item.id)
+                ? 'bg-sky-500/15 text-tx-primary ring-1 ring-sky-500/30 cursor-pointer'
                 : 'hover:bg-hover text-tx-secondary hover:text-tx-primary cursor-pointer'
             }`}
             style={{ paddingLeft: `${Math.max(level * 12, 8)}px` }}
@@ -516,11 +527,22 @@ const FolderItem: React.FC<FolderItemProps> = ({
                 <div className="w-1.5 h-1.5 rounded-full bg-sky-400 -ml-0.5" />
               </div>
             )}
-            {isOpen ? (
-              <ChevronDown className="h-3.5 w-3.5 text-tx-muted shrink-0" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5 text-tx-muted shrink-0" />
-            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleFolder(item.id, item);
+              }}
+              aria-label={isOpen ? `Collapse ${item.name}` : `Expand ${item.name}`}
+              title={isOpen ? 'Collapse folder' : 'Expand folder'}
+              className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-tx-muted hover:bg-element hover:text-tx-primary transition cursor-pointer"
+            >
+              {isOpen ? (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+              )}
+            </button>
             {isOpen ? (
               <FolderOpen className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400 shrink-0" />
             ) : (
@@ -807,6 +829,8 @@ const FolderItem: React.FC<FolderItemProps> = ({
                 openFolders={openFolders}
                 onToggleFolder={onToggleFolder}
                 onOpenFolder={onOpenFolder}
+                onOpenFolderTab={onOpenFolderTab}
+                selectedContainerTabId={selectedContainerTabId}
                 onExpandAllInFolder={onExpandAllInFolder}
                 onCollapseAllInFolder={onCollapseAllInFolder}
                 isSearching={isSearching}
@@ -1229,6 +1253,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
   const loadCollectionDetails = useApiStore((state) => state.loadCollectionDetails);
   const selectedExample = useApiStore((state) => state.selectedExample);
   const selectSavedExample = useApiStore((state) => state.selectSavedExample);
+  const openCollectionTab = useApiStore((state) => state.openCollectionTab);
+  const openFolderTab = useApiStore((state) => state.openFolderTab);
+  const selectedContainerTabId = useApiStore((state) => state.selectedContainerTabId);
   const loadItemExamples = useApiStore((state) => state.loadItemExamples);
   const hydrateCollectionExamples = useApiStore((state) => state.hydrateCollectionExamples);
   const renameSavedExample = useApiStore((state) => state.renameSavedExample);
@@ -2282,17 +2309,39 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
                         </div>
                       ) : (
                         <div
-                          onClick={() => toggleCollectionCollapse(col)}
-                          className="flex items-center justify-between px-2 py-1 rounded-md hover:bg-hover cursor-pointer transition select-none group"
+                          onClick={() => {
+                            if (isCollapsed) {
+                              setCollapsedCollections((prev) => ({
+                                ...prev,
+                                [col.id]: false,
+                              }));
+                            }
+                            openCollectionTab(col.id);
+                            onClose?.();
+                          }}
+                          className={`flex items-center justify-between px-2 py-1 rounded-md cursor-pointer transition select-none group ${
+                            selectedContainerTabId === makeCollectionTabId(col.id)
+                              ? 'bg-sky-500/15 ring-1 ring-sky-500/30'
+                              : 'hover:bg-hover'
+                          }`}
                         >
                           <div className="flex items-center gap-1.5 min-w-0 flex-1 mr-1">
-                            <div className="text-tx-muted group-hover:text-tx-secondary transition shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleCollectionCollapse(col);
+                              }}
+                              aria-label={isCollapsed ? `Expand ${col.name}` : `Collapse ${col.name}`}
+                              title={isCollapsed ? 'Expand collection' : 'Collapse collection'}
+                              className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-tx-muted hover:bg-element hover:text-tx-primary transition cursor-pointer"
+                            >
                               {isCollapsed ? (
                                 <ChevronRight className="h-3.5 w-3.5" />
                               ) : (
                                 <ChevronDown className="h-3.5 w-3.5" />
                               )}
-                            </div>
+                            </button>
                             {isCollapsed ? (
                               <Folder className="h-4 w-4 text-amber-500 dark:text-amber-400 shrink-0" />
                             ) : (
@@ -2635,6 +2684,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
                                 openFolders={openFolders}
                                 onToggleFolder={handleToggleFolder}
                                 onOpenFolder={handleOpenFolder}
+                                onOpenFolderTab={(colId, fId) => {
+                                  openFolderTab(colId, fId);
+                                  onClose?.();
+                                }}
+                                selectedContainerTabId={selectedContainerTabId}
                                 onExpandAllInFolder={handleExpandAllInFolder}
                                 onCollapseAllInFolder={handleCollapseAllInFolder}
                                 isSearching={!!trimmedQuery}

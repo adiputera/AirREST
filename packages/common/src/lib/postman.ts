@@ -120,7 +120,7 @@ interface PostmanRequestObject {
   header?: PostmanHeader[];
   url?: string | PostmanUrlObject;
   body?: PostmanRequestBody;
-  description?: string;
+  description?: PostmanDescription;
   auth?: PostmanAuth;
 }
 
@@ -135,6 +135,7 @@ interface PostmanEvent {
 interface PostmanRawItem {
   id?: string;
   name?: string;
+  description?: PostmanDescription;
   item?: PostmanRawItem[]; // Folder
   request?: PostmanRequestObject | string;
   event?: PostmanEvent[];
@@ -694,9 +695,11 @@ export function convertPostmanItem(
     } else if (item.response !== undefined && item.response !== null && !Array.isArray(item.response)) {
       recordSkippedExample(exampleImportSummary, 'Folders cannot contain saved examples.');
     }
+    const folderDesc = normalizePostmanDescription(item.description);
     return {
       id: resolvedId,
       name: item.name || 'Unnamed Folder',
+      ...(folderDesc !== undefined && folderDesc !== '' ? { description: folderDesc } : {}),
       type: 'folder',
       items: (item.item || []).map((child) => convertPostmanItem(child, folderAuth, depth + 1, exampleImportSummary, seenIds)),
     };
@@ -912,9 +915,15 @@ export function convertPostmanItem(
     }
   }
 
+  const requestDescription =
+    normalizePostmanDescription(rawReq.description) ??
+    normalizePostmanDescription(item.description) ??
+    '';
+
   const apiRequest: ApiRequest = {
     id: resolvedId,
     name: item.name || 'Untitled Request',
+    description: requestDescription,
     method: safeMethod,
     url: rawUrl,
     params,
@@ -940,6 +949,7 @@ export function convertPostmanItem(
   return {
     id: resolvedId,
     name: item.name || 'Untitled Request',
+    ...(requestDescription ? { description: requestDescription } : {}),
     type: 'request',
     request: apiRequest,
     examples,
@@ -1003,6 +1013,7 @@ function itemToPostmanJson(item: CollectionItem): PostmanRawItem {
   if (item.type === 'folder') {
     return {
       name: item.name,
+      ...(item.description ? { description: item.description } : {}),
       item: (item.items || []).map(itemToPostmanJson),
     };
   }
@@ -1198,6 +1209,8 @@ function itemToPostmanJson(item: CollectionItem): PostmanRawItem {
   const postmanUrl = buildPostmanUrl(req.url, req.params, req.pathVariables);
   const exportedExamples = (item.examples || []).map(stripInternalExampleFieldsForPostman);
 
+  const exportedDescription = req.description ?? item.description ?? '';
+
   return {
     name: req.name || item.name,
     request: {
@@ -1206,6 +1219,7 @@ function itemToPostmanJson(item: CollectionItem): PostmanRawItem {
       url: postmanUrl,
       body,
       auth,
+      ...(exportedDescription ? { description: exportedDescription } : {}),
     },
     response: exportedExamples,
     event: event.length > 0 ? event : undefined,

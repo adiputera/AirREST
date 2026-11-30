@@ -93,6 +93,9 @@ func (s *DuplicateService) ImportDuplicateCollection(
 	if err := ValidateName(col.Name); err != nil {
 		return nil, err
 	}
+	if err := ValidateDescription(col.Description); err != nil {
+		return nil, err
+	}
 	col.Name = strings.TrimSpace(col.Name)
 
 	// Validate item/depth limits and every item payload before touching DB.
@@ -166,6 +169,7 @@ func validateAndConvertImportDuplicateItems(items []ImportItemRequest) ([]postgr
 		out = append(out, postgres.DuplicateImportItem{
 			Type:               itemType,
 			Name:               strings.TrimSpace(it.Name),
+			Description:        it.Description,
 			SortOrder:          it.SortOrder,
 			Method:             it.Method,
 			URL:                it.URL,

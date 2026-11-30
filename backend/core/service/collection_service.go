@@ -129,6 +129,9 @@ func (s *CollectionService) CreateCollection(ctx context.Context, user *domain.U
 	if err := ValidateName(c.Name); err != nil {
 		return err
 	}
+	if err := ValidateDescription(c.Description); err != nil {
+		return err
+	}
 
 	if c.MinRole == "" {
 		c.MinRole = domain.ProjectRoleReader
@@ -269,6 +272,8 @@ func (s *CollectionService) UpdateCollection(ctx context.Context, user *domain.U
 	}
 	if c.Description == nil {
 		c.Description = existing.Description
+	} else if err := ValidateDescription(c.Description); err != nil {
+		return nil, err
 	}
 	if c.MinRole == "" {
 		c.MinRole = existing.MinRole
@@ -530,6 +535,9 @@ func (s *CollectionService) UpdateItem(ctx context.Context, user *domain.User, i
 		}
 	}
 
+	if item.Description == nil {
+		item.Description = existing.Description
+	}
 	item.CollectionID = existing.CollectionID
 	item.CreatedAt = existing.CreatedAt
 	item.LastModifiedBy = &user.ID

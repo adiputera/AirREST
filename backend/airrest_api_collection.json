@@ -1147,7 +1147,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"collection_id\": \"{{collectionId}}\",\n  \"type\": \"request\",\n  \"name\": \"Sample HTTPBin Request\",\n  \"method\": \"GET\",\n  \"url\": \"https://httpbin.org/get?user=tester&tag=api\",\n  \"sort_order\": 0,\n  \"params\": [],\n  \"path_variables\": [],\n  \"headers\": [],\n  \"body_type\": \"none\"\n}"
+              "raw": "{\n  \"collection_id\": \"{{collectionId}}\",\n  \"type\": \"request\",\n  \"name\": \"Sample HTTPBin Request\",\n  \"description\": \"Fetches request metadata from httpbin.org.\",\n  \"method\": \"GET\",\n  \"url\": \"https://httpbin.org/get?user=tester&tag=api\",\n  \"sort_order\": 0,\n  \"params\": [],\n  \"path_variables\": [],\n  \"headers\": [],\n  \"body_type\": \"none\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/items",
@@ -1202,7 +1202,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"base_version\": 1,\n  \"item\": {\n    \"name\": \"Updated HTTPBin Request\",\n    \"method\": \"GET\",\n    \"url\": \"https://httpbin.org/get?user=tester&tag=api\"\n  }\n}"
+              "raw": "{\n  \"base_version\": 1,\n  \"item\": {\n    \"type\": \"request\",\n    \"name\": \"Updated HTTPBin Request\",\n    \"description\": \"Updated Markdown documentation for this endpoint.\",\n    \"method\": \"GET\",\n    \"url\": \"https://httpbin.org/get?user=tester&tag=api\"\n  }\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/items/{{itemId}}",

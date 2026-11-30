@@ -486,6 +486,7 @@ interface CollectionItem {
   parent_id?: string | null; // UUID of parent folder or null if root
   type: 'folder' | 'request';
   name: string;
+  description?: string | null; // Optional Markdown description (max 65536 bytes, valid UTF-8, dangerous HTML/script tags & executable URIs rejected with HTTP 400)
   sort_order: number;
   method?: string; // 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | etc.
   url?: string;

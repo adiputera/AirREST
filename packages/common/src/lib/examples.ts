@@ -5,6 +5,7 @@ import type {
   AuthConfig,
   Collection,
   CollectionItem,
+  OpenContainerTab,
   OpenExampleTab,
   OpenPerformanceTab,
   PendingExampleIntent,
@@ -15,6 +16,19 @@ import type {
 
 export const EXAMPLE_TAB_ID_PREFIX = 'example:';
 export const PERF_TAB_ID_PREFIX = 'perf:';
+export const CONTAINER_TAB_ID_PREFIX = 'container:';
+
+export function makeCollectionTabId(collectionId: string): string {
+  return `${CONTAINER_TAB_ID_PREFIX}collection:${collectionId}`;
+}
+
+export function makeFolderTabId(collectionId: string, folderId: string): string {
+  return `${CONTAINER_TAB_ID_PREFIX}folder:${collectionId}:${folderId}`;
+}
+
+export function isContainerTabId(id: string | null | undefined): boolean {
+  return typeof id === 'string' && id.startsWith(CONTAINER_TAB_ID_PREFIX);
+}
 
 export function makeExampleTabId(selection: {
   collectionId: string;
@@ -42,16 +56,18 @@ export function isPerformanceTabId(id: string | null | undefined): boolean {
 export type OrderedVisualTab<TRequestTab extends { id: string } = { id: string }> =
   | { kind: 'request'; id: string; tab: TRequestTab }
   | { kind: 'example'; id: string; exampleTab: OpenExampleTab }
-  | { kind: 'performance'; id: string; performanceTab: OpenPerformanceTab };
+  | { kind: 'performance'; id: string; performanceTab: OpenPerformanceTab }
+  | { kind: 'container'; id: string; containerTab: OpenContainerTab };
 
 /**
- * Resolves the ordered list of request, example, and performance tabs for TabBar rendering and adjacent focus selection.
+ * Resolves the ordered list of request, example, performance, and container tabs for TabBar rendering and adjacent focus selection.
  */
 export function buildOrderedVisualTabs<TRequestTab extends { id: string }>(
   tabs: readonly TRequestTab[] = [],
   openExampleTabs: readonly OpenExampleTab[] = [],
   tabOrder: readonly string[] = [],
   openPerformanceTabs: readonly OpenPerformanceTab[] = [],
+  openContainerTabs: readonly OpenContainerTab[] = [],
 ): OrderedVisualTab<TRequestTab>[] {
   const requestMap = new Map<string, TRequestTab>();
   for (const tab of tabs) {
@@ -69,6 +85,12 @@ export function buildOrderedVisualTabs<TRequestTab extends { id: string }>(
   for (const perfTab of openPerformanceTabs) {
     if (perfTab?.id && !perfMap.has(perfTab.id)) {
       perfMap.set(perfTab.id, perfTab);
+    }
+  }
+  const containerMap = new Map<string, OpenContainerTab>();
+  for (const cTab of openContainerTabs) {
+    if (cTab?.id && !containerMap.has(cTab.id)) {
+      containerMap.set(cTab.id, cTab);
     }
   }
 
@@ -93,6 +115,12 @@ export function buildOrderedVisualTabs<TRequestTab extends { id: string }>(
     if (perfTab) {
       seen.add(id);
       ordered.push({ kind: 'performance', id, performanceTab: perfTab });
+      continue;
+    }
+    const containerTab = containerMap.get(id);
+    if (containerTab) {
+      seen.add(id);
+      ordered.push({ kind: 'container', id, containerTab });
     }
   }
 
@@ -117,6 +145,13 @@ export function buildOrderedVisualTabs<TRequestTab extends { id: string }>(
     }
   }
 
+  for (const containerTab of openContainerTabs) {
+    if (containerTab?.id && !seen.has(containerTab.id)) {
+      seen.add(containerTab.id);
+      ordered.push({ kind: 'container', id: containerTab.id, containerTab });
+    }
+  }
+
   return ordered;
 }
 
@@ -125,8 +160,9 @@ export function syncVisualTabOrder(
   openExampleTabs: readonly OpenExampleTab[] = [],
   tabOrder: readonly string[] = [],
   openPerformanceTabs: readonly OpenPerformanceTab[] = [],
+  openContainerTabs: readonly OpenContainerTab[] = [],
 ): string[] {
-  return buildOrderedVisualTabs(tabs, openExampleTabs, tabOrder, openPerformanceTabs).map((entry) => entry.id);
+  return buildOrderedVisualTabs(tabs, openExampleTabs, tabOrder, openPerformanceTabs, openContainerTabs).map((entry) => entry.id);
 }
 
 export interface ActivePerfRunController {

@@ -41,6 +41,7 @@ type ReplaceFlatItem struct {
 	ParentID           *uuid.UUID
 	Type               domain.ItemType
 	Name               string
+	Description        *string
 	SortOrder          int
 	Method             *string
 	URL                *string
@@ -159,7 +160,7 @@ func (r *CollectionRepository) PatchItemExamples(
 		var item domain.CollectionItem
 		var typeStr string
 		err = tx.QueryRow(ctx, `
-			SELECT id, collection_id, parent_id, type, name, sort_order,
+			SELECT id, collection_id, parent_id, type, name, description, sort_order,
 			       method, url, params, path_variables, headers, auth, body_type, raw_type,
 			       body_content, graphql_query, graphql_variables, body_form_data,
 			       pre_request_script, post_response_script, examples, version, last_modified_by,
@@ -168,7 +169,7 @@ func (r *CollectionRepository) PatchItemExamples(
 			WHERE id = $1
 			FOR UPDATE
 		`, itemID).Scan(
-			&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.SortOrder,
+			&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.Description, &item.SortOrder,
 			&item.Method, &item.URL, &item.Params, &item.PathVariables, &item.Headers, &item.Auth, &item.BodyType, &item.RawType,
 			&item.BodyContent, &item.GraphQLQuery, &item.GraphQLVariables, &item.BodyFormData,
 			&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version, &item.LastModifiedBy,
@@ -508,17 +509,17 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 
 	const upsertQuery = `
 		INSERT INTO collection_items (
-			id, collection_id, parent_id, type, name, sort_order,
+			id, collection_id, parent_id, type, name, description, sort_order,
 			method, url, params, path_variables, headers, auth, body_type, raw_type,
 			body_content, graphql_query, graphql_variables, body_form_data,
 			pre_request_script, post_response_script, examples, version, last_modified_by,
 			created_at, updated_at
 		) VALUES (
-			$1, $2, $3, $4, $5, $6,
-			$7, $8, $9, $10, $11, $12, $13, $14,
-			$15, $16, $17, $18,
-			$19, $20, $21::jsonb, 1, $22,
-			$23, $23
+			$1, $2, $3, $4, $5, $6, $7,
+			$8, $9, $10, $11, $12, $13, $14, $15,
+			$16, $17, $18, $19,
+			$20, $21, $22::jsonb, 1, $23,
+			$24, $24
 		)
 		ON CONFLICT (id) DO UPDATE SET
 			collection_id = EXCLUDED.collection_id,
@@ -526,6 +527,7 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 			type = EXCLUDED.type,
 			deleted_at = NULL,
 			name = EXCLUDED.name,
+			description = EXCLUDED.description,
 			sort_order = EXCLUDED.sort_order,
 			method = EXCLUDED.method,
 			url = EXCLUDED.url,
@@ -554,7 +556,7 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 			exArg = string(item.Examples)
 		}
 		res, err := tx.Exec(ctx, upsertQuery,
-			item.ID, collectionID, item.ParentID, string(item.Type), item.Name, item.SortOrder,
+			item.ID, collectionID, item.ParentID, string(item.Type), item.Name, item.Description, item.SortOrder,
 			item.Method, item.URL, item.Params, item.PathVariables, item.Headers, item.Auth,
 			item.BodyType, item.RawType, item.BodyContent, item.GraphQLQuery,
 			item.GraphQLVariables, item.BodyFormData, item.PreRequestScript,

@@ -864,6 +864,8 @@ test('D3 (P2): Multi-runtime isolation with production runtime and store instanc
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts', sandbox);
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts', sandbox);
+      if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts', sandbox);
+      if (id.includes('chainStorage')) return { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
       if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts', sandbox);
       if (id.includes('useApiStore')) return runModule('../packages/common/src/store/useApiStore.ts', sandbox);
       if (id.includes('runtime')) return runModule('../packages/common/src/runtime.ts', sandbox);
@@ -1079,6 +1081,8 @@ test('V1 (P1): Cross-origin refresh isolation - separate origins do not join or 
         if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
         if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
         if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
+      if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
+      if (id.includes('chainStorage')) return { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
       if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts');
         if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts');
         if (id.includes('useApiStore')) return runModule('../packages/common/src/store/useApiStore.ts');
@@ -1217,6 +1221,8 @@ test('V2 (P2): Retried 401 after silent token rotation evicts the rotated token 
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
+      if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
+      if (id.includes('chainStorage')) return { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
       if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts');
       if (id.includes('jwt')) return runModule('../packages/common/src/lib/jwt.ts');
       if (id.includes('requestDiff')) return runModule('../packages/common/src/lib/requestDiff.ts');
@@ -1406,6 +1412,8 @@ test('V5 (P2): runtime.dispose() aborts in-flight request signals and prevents l
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
+      if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
+      if (id.includes('chainStorage')) return { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
       if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts');
       if (id.includes('jwt')) return runModule('../packages/common/src/lib/jwt.ts');
       if (id.includes('requestDiff')) return runModule('../packages/common/src/lib/requestDiff.ts');
@@ -1544,6 +1552,8 @@ test('R2 (P2): debounced environment cloud sync pending in transport is aborted 
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
+      if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
+      if (id.includes('chainStorage')) return { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
       if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts');
       if (id.includes('jwt')) return runModule('../packages/common/src/lib/jwt.ts');
       if (id.includes('requestDiff')) return runModule('../packages/common/src/lib/requestDiff.ts');
@@ -1691,6 +1701,8 @@ export async function setupRuntimeModules(customStorage = null) {
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
+      if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
+      if (id.includes('chainStorage')) return { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
       if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts');
       if (id.includes('jwt')) return runModule('../packages/common/src/lib/jwt.ts');
       if (id.includes('requestDiff')) return runModule('../packages/common/src/lib/requestDiff.ts');

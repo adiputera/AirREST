@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"math"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -36,6 +38,80 @@ func newValidationError(field, message string) error {
 		Field:   field,
 		Message: message,
 	}
+}
+
+const (
+	MaxDescriptionBytes = 64 * 1024
+)
+
+var (
+	dangerousHTMLTagRe = regexp.MustCompile(`(?i)<\s*/?\s*(?:script|iframe|object|embed|applet|svg|math|style|link|meta|base|form|input|button|textarea|select|img|audio|video|source|frameset|frame|portal|template|noscript|body|head|html)(?:[\s/>]|$)`)
+	dangerousEventAttrRe = regexp.MustCompile(`(?i)<[a-z][a-z0-9:-]*[^>]*[\s/](?:on[a-z]{2,}|srcdoc)\s*=`)
+	dangerousURISchemeRe = regexp.MustCompile(`(?i)(?:^|[\s("'<\[=])(?:java|vb)script\s*:`)
+	dangerousDataURIRe   = regexp.MustCompile(`(?i)(?:^|[\s("'<\[=])data\s*:\s*(?:text/html|image/svg\+xml|application/xhtml\+xml|text/javascript|application/javascript)`)
+)
+
+func stripASCIIControlChars(input string) string {
+	var b strings.Builder
+	b.Grow(len(input))
+	for i := 0; i < len(input); i++ {
+		c := input[i]
+		if c < 0x20 || c == 0x7f {
+			continue
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
+}
+
+func containsDangerousDescriptionPayload(candidate string) (bool, string) {
+	if dangerousHTMLTagRe.MatchString(candidate) {
+		return true, "description must not contain dangerous HTML or script tags"
+	}
+	if dangerousEventAttrRe.MatchString(candidate) {
+		return true, "description must not contain inline HTML event handlers"
+	}
+	// Check both original and control-character-stripped strings so obfuscations like java\tscript: are caught.
+	if dangerousURISchemeRe.MatchString(candidate) || dangerousURISchemeRe.MatchString(stripASCIIControlChars(candidate)) {
+		return true, "description must not contain javascript: or vbscript: URIs"
+	}
+	if dangerousDataURIRe.MatchString(candidate) || dangerousDataURIRe.MatchString(stripASCIIControlChars(candidate)) {
+		return true, "description must not contain executable data: URIs"
+	}
+	return false, ""
+}
+
+// ValidateDescription validates collection and item Markdown descriptions against UTF-8 validity,
+// NUL bytes, max byte length (64 KiB), and dangerous HTML/XSS payloads, normalizing CRLF/CR to LF.
+func ValidateDescription(desc *string) error {
+	if desc == nil {
+		return nil
+	}
+	raw := *desc
+	if !utf8.ValidString(raw) {
+		return newValidationError("description", "description contains invalid UTF-8")
+	}
+	if strings.ContainsRune(raw, '\x00') {
+		return newValidationError("description", "description must not contain NUL bytes")
+	}
+	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	if len(normalized) > MaxDescriptionBytes {
+		return newValidationError("description", fmt.Sprintf("description exceeds maximum size of %d bytes", MaxDescriptionBytes))
+	}
+
+	if bad, msg := containsDangerousDescriptionPayload(normalized); bad {
+		return newValidationError("description", msg)
+	}
+	decoded := html.UnescapeString(normalized)
+	if decoded != normalized {
+		if bad, msg := containsDangerousDescriptionPayload(decoded); bad {
+			return newValidationError("description", msg)
+		}
+	}
+
+	*desc = normalized
+	return nil
 }
 
 // ValidateName validates collection and item names against UTF-8 validity, emptiness, and the 150-rune limit.
@@ -312,6 +388,9 @@ func ValidateCollectionItem(item *domain.CollectionItem) error {
 	if err := validateName(item.Name); err != nil {
 		return err
 	}
+	if err := ValidateDescription(item.Description); err != nil {
+		return err
+	}
 	if err := validateType(item.Type); err != nil {
 		return err
 	}
@@ -354,6 +433,9 @@ func ValidateImportItem(item *ImportItemRequest) error {
 		return newValidationError("item", "item cannot be nil")
 	}
 	if err := validateName(item.Name); err != nil {
+		return err
+	}
+	if err := ValidateDescription(item.Description); err != nil {
 		return err
 	}
 	itemType := domain.ItemType(item.Type)

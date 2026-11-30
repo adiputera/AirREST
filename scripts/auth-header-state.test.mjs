@@ -91,6 +91,7 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
   });
 
   const noop = () => {};
+  const markdownRenderer = transpileRun('../packages/common/src/lib/markdownRenderer.ts', require);
   const modules = {
     storage: { appStorage },
     blobManager: { revokeBlobUrl: noop, revokeBlobUrls: noop },
@@ -100,6 +101,8 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
     examples,
     urlParams,
     requestDiff,
+    markdownRenderer,
+    chainStorage: { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} },
     scriptRunner: {
       executePreRequestScript:
         preScriptImpl ||

@@ -52,6 +52,7 @@ export interface AuthConfig {
 export interface ApiRequest {
   id: string;
   name: string;
+  description?: string;
   method: HttpMethod;
   url: string;
   params: KeyValuePair[];
@@ -151,9 +152,17 @@ export interface OpenExampleTab {
   exampleId: string;
 }
 
+export interface OpenContainerTab {
+  id: string;
+  kind: 'collection' | 'folder';
+  collectionId: string;
+  folderId?: string;
+}
+
 export interface CollectionItem {
   id: string;
   name: string;
+  description?: string;
   type: 'folder' | 'request';
   request?: ApiRequest;
   items?: CollectionItem[];

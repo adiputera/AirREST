@@ -344,6 +344,9 @@ func (s *CollectionService) ReplaceCollection(
 		return nil, err
 	}
 	req.Collection.Name = trimmedName
+	if err := ValidateDescription(req.Collection.Description); err != nil {
+		return nil, err
+	}
 	if err := validateImport([]ImportCollectionRequest{req.Collection}); err != nil {
 		return nil, err
 	}
@@ -379,6 +382,7 @@ func (s *CollectionService) ReplaceCollection(
 				ParentID:           parentID,
 				Type:               itemType,
 				Name:               strings.TrimSpace(it.Name),
+				Description:        it.Description,
 				SortOrder:          sortOrder,
 				Method:             it.Method,
 				URL:                it.URL,

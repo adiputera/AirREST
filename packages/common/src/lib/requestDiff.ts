@@ -84,6 +84,7 @@ function normalizeAuth(auth?: AuthConfig) {
 export function normalizeRequestForDiff(req: ApiRequest) {
   return {
     name: String(req?.name ?? '').trim(),
+    description: String(req?.description ?? '').trim(),
     method: req?.method || 'GET',
     url: String(req?.url ?? '').trim(),
     params: normalizeKeyValue(req?.params),
@@ -117,6 +118,7 @@ export function isBlankRequest(req?: ApiRequest | null): boolean {
 
   return (
     isDefaultName &&
+    norm.description === '' &&
     norm.method === 'GET' &&
     norm.url === '' &&
     norm.bodyContent === '' &&
@@ -204,6 +206,73 @@ export function findSavedFolderInCollections(
   }
 
   return null;
+}
+
+export interface ItemBreadcrumbSegment {
+  kind: 'collection' | 'folder';
+  id: string;
+  collectionId: string;
+  name: string;
+}
+
+/**
+ * Resolves the ancestor breadcrumb chain (Collection -> Parent Folder -> ...) for a folder or request item.
+ * If `includeSelf` is true and `itemId` is a folder, the folder itself is included as the final segment.
+ */
+export function findItemBreadcrumbPath(
+  collections: Collection[],
+  itemId: string,
+  options?: { collectionId?: string; includeSelf?: boolean },
+): ItemBreadcrumbSegment[] {
+  if (!itemId || !Array.isArray(collections)) return [];
+  const includeSelf = Boolean(options?.includeSelf);
+
+  const candidates = options?.collectionId
+    ? collections.filter((c) => c && c.id === options.collectionId)
+    : collections;
+
+  for (const col of candidates) {
+    if (!col) continue;
+    const walk = (
+      items: CollectionItem[] = [],
+      ancestors: ItemBreadcrumbSegment[],
+    ): ItemBreadcrumbSegment[] | null => {
+      for (const item of items) {
+        if (!item) continue;
+        if (item.type === 'request') {
+          if (item.id === itemId || item.request?.id === itemId) {
+            return ancestors;
+          }
+        } else if (item.type === 'folder') {
+          const folderSegment: ItemBreadcrumbSegment = {
+            kind: 'folder',
+            id: item.id,
+            collectionId: col.id,
+            name: item.name,
+          };
+          if (item.id === itemId) {
+            return includeSelf ? [...ancestors, folderSegment] : ancestors;
+          }
+          if (Array.isArray(item.items) && item.items.length > 0) {
+            const found = walk(item.items, [...ancestors, folderSegment]);
+            if (found) return found;
+          }
+        }
+      }
+      return null;
+    };
+
+    const rootSegment: ItemBreadcrumbSegment = {
+      kind: 'collection',
+      id: col.id,
+      collectionId: col.id,
+      name: col.name,
+    };
+    const found = walk(col.items || [], [rootSegment]);
+    if (found) return found;
+  }
+
+  return [];
 }
 
 /**

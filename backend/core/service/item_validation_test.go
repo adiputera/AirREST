@@ -274,3 +274,79 @@ func TestEnvironmentValidationHelpers(t *testing.T) {
 		t.Fatalf("expected valid variables array of objects to pass, got: %v", err)
 	}
 }
+
+func TestValidateDescription_XSSAndFormatting(t *testing.T) {
+	// Valid Markdown documentation inputs (including benign angle brackets & placeholders)
+	validCases := []string{
+		"",
+		"# Users API\r\n\r\nReturns `List<User>` when `limit < 100 && offset >= 0`.\nUse `<base_url>/api/v1/users/<user_id>`.\n\n> Note: requires Bearer token.\n\n| Field | Type |\n| --- | --- |\n| id | string |\n\n[API Docs](https://example.com/docs) & [Support](mailto:support@example.com)",
+		"```json\n{\"status\": \"ok\", \"count\": 3}\n```",
+	}
+	for i, tc := range validCases {
+		val := tc
+		if err := ValidateDescription(&val); err != nil {
+			t.Fatalf("valid case %d failed unexpectedly: %v", i, err)
+		}
+		if tc != "" && val[0] == '#' && len(val) > 0 && (val == tc) {
+			t.Fatalf("expected CRLF normalization in valid case %d", i)
+		}
+	}
+
+	// Dangerous HTML tags, event handlers, URI schemes, obfuscations, NUL bytes, and size limits must be rejected
+	rejectedCases := []struct {
+		name    string
+		payload string
+	}{
+		{"script tag", "Hello <script>alert(1)</script>"},
+		{"uppercase script", "Hello <SCRIPT src='https://evil.example/x.js'></SCRIPT>"},
+		{"closing script", "Hello </script>"},
+		{"iframe tag", "<iframe src='https://evil.example'></iframe>"},
+		{"img onerror", "<img src=x onerror=alert(1)>"},
+		{"svg onload", "<svg/onload=alert(1)>"},
+		{"object tag", "<object data='evil.swf'></object>"},
+		{"embed tag", "<embed src='evil.swf'>"},
+		{"style tag", "<style>body{display:none}</style>"},
+		{"form tag", "<form action='https://evil.example'><input name='t'></form>"},
+		{"base tag", "<base href='https://evil.example/'>"},
+		{"inline event on benign tag", "<div onclick=\"alert(1)\">click</div>"},
+		{"inline event slash", "<a/onmouseover=alert(1)>hover</a>"},
+		{"srcdoc attribute", "<x srcdoc='<p>hi</p>'>"},
+		{"javascript link", "[click](javascript:alert(1))"},
+		{"mixed-case javascript", "[click](JaVaScRiPt:alert(1))"},
+		{"tab-obfuscated javascript", "[click](java\tscript:alert(1))"},
+		{"newline-obfuscated javascript", "[click](java\nscript:alert(1))"},
+		{"entity-encoded javascript", "[click](&#106;avascript:alert(1))"},
+		{"entity-encoded script tag", "&#x3c;script&#x3e;alert(1)&#x3c;/script&#x3e;"},
+		{"vbscript uri", "[click](vbscript:msgbox(1))"},
+		{"data html uri", "[click](data:text/html,<p>evil</p>)"},
+		{"data svg uri", "[click](data:image/svg+xml;base64,PHN2Zz4=)"},
+		{"nul byte", "hello\x00world"},
+		{"invalid utf8", string([]byte{0xff, 0xfe, 0xfd})},
+		{"oversized description", string(make([]byte, MaxDescriptionBytes+1))},
+	}
+
+	for _, tc := range rejectedCases {
+		val := tc.payload
+		if err := ValidateDescription(&val); !errors.Is(err, ErrInvalidItemPayload) {
+			t.Fatalf("case %q: expected ErrInvalidItemPayload, got: %v", tc.name, err)
+		}
+
+		item := &domain.CollectionItem{
+			Name:        "Test Item",
+			Type:        domain.ItemTypeFolder,
+			Description: strPtr(tc.payload),
+		}
+		if err := ValidateCollectionItem(item); !errors.Is(err, ErrInvalidItemPayload) {
+			t.Fatalf("ValidateCollectionItem case %q: expected ErrInvalidItemPayload, got: %v", tc.name, err)
+		}
+
+		imp := &ImportItemRequest{
+			Name:        "Test Import Item",
+			Type:        "request",
+			Description: strPtr(tc.payload),
+		}
+		if err := ValidateImportItem(imp); !errors.Is(err, ErrInvalidItemPayload) {
+			t.Fatalf("ValidateImportItem case %q: expected ErrInvalidItemPayload, got: %v", tc.name, err)
+		}
+	}
+}

@@ -5755,6 +5755,14 @@
             "type": "string",
             "example": "Login API"
           },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional Markdown description for the folder or request (max 65536 bytes, valid UTF-8, dangerous HTML/XSS payloads rejected with 400).",
+            "example": "Authenticates a user and returns JWT tokens."
+          },
           "sort_order": {
             "type": "integer",
             "example": 0
@@ -6247,6 +6255,14 @@
           "name": {
             "type": "string",
             "example": "Get Users List"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional Markdown description for the folder or request (max 65536 bytes, valid UTF-8, dangerous HTML/XSS payloads rejected with 400).",
+            "example": "Lists paginated users."
           },
           "sort_order": {
             "type": "integer",
@@ -7399,6 +7415,14 @@
           "name": {
             "type": "string",
             "example": "Login API"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional Markdown description for the folder or request (max 65536 bytes, valid UTF-8, dangerous HTML/XSS payloads rejected with 400).",
+            "example": "Authenticates a user and returns JWT tokens."
           },
           "sort_order": {
             "type": "integer",

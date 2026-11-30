@@ -1170,10 +1170,16 @@ export async function reorderCollectionItems(
 }
 
 function formatImportItem(item: any, includeExamples = true): any {
+  const itemType = item.type || 'request';
+  const resolvedDescription =
+    itemType === 'request'
+      ? (item.request?.description ?? item.description ?? '')
+      : (item.description ?? '');
   const formatted: any = {
     id: item.id,
-    type: item.type || 'request',
+    type: itemType,
     name: item.name,
+    description: typeof resolvedDescription === 'string' ? resolvedDescription : '',
     method: item.request?.method || 'GET',
     url: item.request?.url || '',
     params: item.request?.params || [],

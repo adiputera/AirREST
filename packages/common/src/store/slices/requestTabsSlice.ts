@@ -3,6 +3,7 @@ import type {
   ApiResponse,
   HistoryItem,
   KeyValuePair,
+  OpenContainerTab,
   OpenExampleTab,
   OpenPerformanceTab,
   RequestTab,
@@ -17,6 +18,7 @@ import {
   getActiveChainedRunState,
   getActiveFunctionalRunState,
   getActivePerformanceRun,
+  isContainerTabId,
   isExampleTabId,
   isPerformanceTabId,
   makeExampleTabId,
@@ -67,6 +69,7 @@ export type RequestTabsSlice = Pick<
   | 'setGraphqlVariables'
   | 'setPreRequestScript'
   | 'setPostResponseScript'
+  | 'setRequestDescription'
   | 'updateFormDataItem'
   | 'addFormDataItem'
   | 'removeFormDataItem'
@@ -107,6 +110,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         activeResponse: state.tabResponses?.[activeTabId] || null,
         selectedExample: null,
         selectedPerformanceTabId: null,
+        selectedContainerTabId: null,
         tabRevealRevision: state.tabRevealRevision + 1,
         canUndoActiveRequest: (tabUndoHistory[activeTabId]?.past?.length ?? 0) > 0,
         canRedoActiveRequest: (tabUndoHistory[activeTabId]?.future?.length ?? 0) > 0,
@@ -118,6 +122,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
       const newReq: ApiRequest = {
         id: generateId(),
         name: initial?.name || 'Untitled Request',
+        description: initial?.description || '',
         method: initial?.method || 'GET',
         url,
         params: initial?.params?.length ? initial.params : parseQueryParamsFromUrl(url),
@@ -144,7 +149,8 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         activeResponse: null,
         selectedExample: null,
         selectedPerformanceTabId: null,
-        tabOrder: [...syncVisualTabOrder(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs), newReq.id],
+        selectedContainerTabId: null,
+        tabOrder: [...syncVisualTabOrder(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs, state.openContainerTabs), newReq.id],
         tabRevealRevision: state.tabRevealRevision + 1,
         canUndoActiveRequest: false,
         canRedoActiveRequest: false,
@@ -152,8 +158,16 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
     },
 
     closeTab: (id) => {
+      if (isContainerTabId(id)) {
+        get().closeContainerTab(id);
+        return;
+      }
       if (isPerformanceTabId(id)) {
         get().closePerformanceTab(id);
+        return;
+      }
+      if (isExampleTabId(id)) {
+        get().closeExampleTab(id);
         return;
       }
       let aborted = false;
@@ -189,16 +203,17 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         const nextTabResponses = { ...(state.tabResponses || {}) };
         delete nextTabResponses[id];
 
-        const ordered = buildOrderedVisualTabs(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs);
+        const ordered = buildOrderedVisualTabs(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs, state.openContainerTabs);
         const closingVisualIndex = ordered.findIndex((entry) => entry.kind === 'request' && entry.id === id);
         const remainingOrdered = ordered.filter((entry) => entry.id !== id);
         const nextTabOrder = remainingOrdered.map((entry) => entry.id);
         const filteredTabs = state.tabs.filter((t) => t.id !== id);
 
-        const wasRequestTabActive = !state.selectedExample && !state.selectedPerformanceTabId && state.activeTabId === id;
+        const wasRequestTabActive = !state.selectedExample && !state.selectedPerformanceTabId && !state.selectedContainerTabId && state.activeTabId === id;
         let newActiveId = state.activeTabId;
         let nextSelectedExample = state.selectedExample;
         let nextSelectedPerfId = state.selectedPerformanceTabId;
+        let nextSelectedContainerId = state.selectedContainerTabId;
         let nextRevealRevision = state.tabRevealRevision;
 
         if (wasRequestTabActive) {
@@ -210,6 +225,13 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             newActiveId = '';
             nextSelectedExample = null;
             nextSelectedPerfId = null;
+            nextSelectedContainerId = null;
+          } else if (adj.kind === 'container') {
+            nextSelectedContainerId = adj.id;
+            nextSelectedExample = null;
+            nextSelectedPerfId = null;
+            newActiveId = filteredTabs[0]?.id || '';
+            nextRevealRevision += 1;
           } else if (adj.kind === 'example') {
             nextSelectedExample = {
               collectionId: adj.exampleTab.collectionId,
@@ -217,17 +239,20 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
               exampleId: adj.exampleTab.exampleId,
             };
             nextSelectedPerfId = null;
+            nextSelectedContainerId = null;
             newActiveId = filteredTabs[0]?.id || '';
             nextRevealRevision += 1;
           } else if (adj.kind === 'performance') {
             nextSelectedPerfId = adj.id;
             nextSelectedExample = null;
+            nextSelectedContainerId = null;
             newActiveId = filteredTabs[0]?.id || '';
             nextRevealRevision += 1;
           } else {
             newActiveId = adj.id;
             nextSelectedExample = null;
             nextSelectedPerfId = null;
+            nextSelectedContainerId = null;
             nextRevealRevision += 1;
           }
         } else if (state.activeTabId === id) {
@@ -243,6 +268,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           tabResponses: nextTabResponses,
           selectedExample: nextSelectedExample,
           selectedPerformanceTabId: nextSelectedPerfId,
+          selectedContainerTabId: nextSelectedContainerId,
           tabOrder: nextTabOrder,
           tabRevealRevision: nextRevealRevision,
           canUndoActiveRequest: newActiveId ? (tabUndoHistory[newActiveId]?.past?.length ?? 0) > 0 : false,
@@ -253,6 +279,69 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
     },
 
     closeOtherTabs: (id) => {
+      if (isContainerTabId(id)) {
+        const currentContainer = (get().openContainerTabs || []).find((c) => c.id === id);
+        if (!currentContainer) return;
+        void stopActivePerformanceRun?.();
+        clearPerformanceDataRowsHook?.();
+        clearFunctionalSessionHook?.();
+        clearChainedSessionHook?.();
+        void stopFunctionalRunHook?.();
+        void stopChainedRunHook?.();
+        if (refs.activeRequestOperation) {
+          refs.activeRequestOperation.controller.abort();
+          refs.activeRequestOperation = null;
+          refs.activeRequestTabId = null;
+        }
+        for (const key of Object.keys(tabUndoHistory)) delete tabUndoHistory[key];
+        for (const key of Object.keys(undoTypingTimers)) {
+          clearTimeout(undoTypingTimers[key]);
+          delete undoTypingTimers[key];
+        }
+        set((state) => {
+          revokeUnreferencedResponses(
+            [state.activeResponse, ...Object.values(state.tabResponses || {})],
+            [],
+            [
+              state.history,
+              ...Object.values(state.scopeCache || {}).map((e) => e.history),
+              ...Object.values(state.offlineScopeCache || {}).map((e) => e.history),
+            ],
+          );
+          const nextDrafts: Record<string, string> = {};
+          if (id in (state.containerDescriptionDrafts || {})) {
+            nextDrafts[id] = state.containerDescriptionDrafts[id];
+          }
+          const nextSections: Record<string, 'description' | 'requests'> = {};
+          if (id in (state.containerActiveSectionById || {})) {
+            nextSections[id] = state.containerActiveSectionById[id];
+          }
+          return {
+            tabs: [],
+            activeTabId: '',
+            activeResponse: null,
+            tabResponses: {},
+            openExampleTabs: [],
+            openPerformanceTabs: [],
+            openContainerTabs: [currentContainer],
+            containerDescriptionDrafts: nextDrafts,
+            containerActiveSectionById: nextSections,
+            tabOrder: [currentContainer.id],
+            selectedExample: null,
+            selectedPerformanceTabId: null,
+            selectedContainerTabId: currentContainer.id,
+            performanceReports: {},
+            functionalReports: {},
+            chainedReports: {},
+            tabRevealRevision: state.tabRevealRevision + 1,
+            isLoading: false,
+            canUndoActiveRequest: false,
+            canRedoActiveRequest: false,
+          };
+        });
+        return;
+      }
+
       if (isPerformanceTabId(id)) {
         const currentPerf = (get().openPerformanceTabs || []).find((p) => p.id === id);
         if (!currentPerf) return;
@@ -322,9 +411,13 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             tabResponses: {},
             openExampleTabs: [],
             openPerformanceTabs: [currentPerf],
+            openContainerTabs: [],
+            containerDescriptionDrafts: {},
+            containerActiveSectionById: {},
             tabOrder: [currentPerf.id],
             selectedExample: null,
             selectedPerformanceTabId: currentPerf.id,
+            selectedContainerTabId: null,
             performanceReports: nextPerformanceReports,
             functionalReports: nextFunctionalReports,
             chainedReports: nextChainedReports,
@@ -397,6 +490,9 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             tabResponses: {},
             openExampleTabs: [currentExample],
             openPerformanceTabs: [],
+            openContainerTabs: [],
+            containerDescriptionDrafts: {},
+            containerActiveSectionById: {},
             tabOrder: [currentExample.id],
             selectedExample: {
               collectionId: currentExample.collectionId,
@@ -404,6 +500,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
               exampleId: currentExample.exampleId,
             },
             selectedPerformanceTabId: null,
+            selectedContainerTabId: null,
             performanceReports: nextPerformanceReports,
             functionalReports: nextFunctionalReports,
             chainedReports: nextChainedReports,
@@ -494,9 +591,13 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           tabResponses: nextTabResponses,
           openExampleTabs: [],
           openPerformanceTabs: [],
+          openContainerTabs: [],
+          containerDescriptionDrafts: {},
+          containerActiveSectionById: {},
           tabOrder: [id],
           selectedExample: null,
           selectedPerformanceTabId: null,
+          selectedContainerTabId: null,
           performanceReports: nextPerformanceReports,
           functionalReports: nextFunctionalReports,
           chainedReports: nextChainedReports,
@@ -547,9 +648,13 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           tabResponses: {},
           openExampleTabs: [],
           openPerformanceTabs: [],
+          openContainerTabs: [],
+          containerDescriptionDrafts: {},
+          containerActiveSectionById: {},
           tabOrder: [],
           selectedExample: null,
           selectedPerformanceTabId: null,
+          selectedContainerTabId: null,
           performanceReports: {},
           functionalReports: {},
           chainedReports: {},
@@ -562,7 +667,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
 
     closeTabsToRight: (id) => {
       set((state) => {
-        const ordered = buildOrderedVisualTabs(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs);
+        const ordered = buildOrderedVisualTabs(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs, state.openContainerTabs);
         const pivotIndex = ordered.findIndex((entry) => entry.id === id);
         if (pivotIndex === -1) return state;
 
@@ -576,6 +681,18 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         const remainingPerformanceTabs = keptEntries
           .filter((entry): entry is { kind: 'performance'; id: string; performanceTab: OpenPerformanceTab } => entry.kind === 'performance')
           .map((entry) => entry.performanceTab);
+        const remainingContainerTabs = keptEntries
+          .filter((entry): entry is { kind: 'container'; id: string; containerTab: OpenContainerTab } => entry.kind === 'container')
+          .map((entry) => entry.containerTab);
+        const remainingContainerIds = new Set(remainingContainerTabs.map((c) => c.id));
+        const nextContainerDrafts: Record<string, string> = {};
+        for (const [cid, draft] of Object.entries(state.containerDescriptionDrafts || {})) {
+          if (remainingContainerIds.has(cid)) nextContainerDrafts[cid] = draft;
+        }
+        const nextContainerSections: Record<string, 'description' | 'requests'> = {};
+        for (const [cid, section] of Object.entries(state.containerActiveSectionById || {})) {
+          if (remainingContainerIds.has(cid)) nextContainerSections[cid] = section;
+        }
         const remainingOrder = keptEntries.map((entry) => entry.id);
         const remainingRequestIds = new Set(remainingTabs.map((t) => t.id));
         const remainingPerfIds = new Set(remainingPerformanceTabs.map((p) => p.id));
@@ -640,11 +757,13 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           shouldResetLoading = true;
         }
 
-        const currentVisualId = state.selectedPerformanceTabId
-          ? state.selectedPerformanceTabId
-          : state.selectedExample
-            ? makeExampleTabId(state.selectedExample)
-            : state.activeTabId;
+        const currentVisualId = state.selectedContainerTabId
+          ? state.selectedContainerTabId
+          : state.selectedPerformanceTabId
+            ? state.selectedPerformanceTabId
+            : state.selectedExample
+              ? makeExampleTabId(state.selectedExample)
+              : state.activeTabId;
         const wasCurrentVisualClosed = !keptEntries.some((entry) => entry.id === currentVisualId);
         const pivotEntry = keptEntries[pivotIndex];
 
@@ -653,23 +772,31 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           : (remainingTabs[0]?.id || '');
         let nextSelectedExample = state.selectedExample;
         let nextSelectedPerfId = state.selectedPerformanceTabId;
+        let nextSelectedContainerId = state.selectedContainerTabId;
         let nextRevealRevision = state.tabRevealRevision;
 
         if (wasCurrentVisualClosed) {
           nextRevealRevision += 1;
-          if (pivotEntry.kind === 'example') {
+          if (pivotEntry.kind === 'container') {
+            nextSelectedContainerId = pivotEntry.id;
+            nextSelectedExample = null;
+            nextSelectedPerfId = null;
+          } else if (pivotEntry.kind === 'example') {
             nextSelectedExample = {
               collectionId: pivotEntry.exampleTab.collectionId,
               itemId: pivotEntry.exampleTab.itemId,
               exampleId: pivotEntry.exampleTab.exampleId,
             };
             nextSelectedPerfId = null;
+            nextSelectedContainerId = null;
           } else if (pivotEntry.kind === 'performance') {
             nextSelectedPerfId = pivotEntry.id;
             nextSelectedExample = null;
+            nextSelectedContainerId = null;
           } else {
             nextSelectedExample = null;
             nextSelectedPerfId = null;
+            nextSelectedContainerId = null;
             nextActiveId = pivotEntry.id;
           }
         }
@@ -700,12 +827,16 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           tabResponses: nextTabResponses,
           openExampleTabs: remainingExampleTabs,
           openPerformanceTabs: remainingPerformanceTabs,
+          openContainerTabs: remainingContainerTabs,
+          containerDescriptionDrafts: nextContainerDrafts,
+          containerActiveSectionById: nextContainerSections,
           tabOrder: remainingOrder,
           performanceReports: nextPerformanceReports,
           functionalReports: nextFunctionalReports,
           chainedReports: nextChainedReports,
           selectedExample: nextSelectedExample,
           selectedPerformanceTabId: nextSelectedPerfId,
+          selectedContainerTabId: nextSelectedContainerId,
           tabRevealRevision: nextRevealRevision,
           canUndoActiveRequest: nextActiveId ? (tabUndoHistory[nextActiveId]?.past?.length ?? 0) > 0 : false,
           canRedoActiveRequest: nextActiveId ? (tabUndoHistory[nextActiveId]?.future?.length ?? 0) > 0 : false,
@@ -733,7 +864,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         const index = state.tabs.findIndex((t) => t.id === id);
         const newTabs = [...state.tabs];
         newTabs.splice(index + 1, 0, duplicatedTab);
-        const currentOrder = syncVisualTabOrder(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs);
+        const currentOrder = syncVisualTabOrder(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs, state.openContainerTabs);
         const orderIdx = currentOrder.indexOf(id);
         const nextOrder = [...currentOrder];
         if (orderIdx >= 0) {
@@ -747,6 +878,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           activeResponse: null,
           selectedExample: null,
           selectedPerformanceTabId: null,
+          selectedContainerTabId: null,
           tabOrder: nextOrder,
           tabRevealRevision: state.tabRevealRevision + 1,
           canUndoActiveRequest: false,
@@ -1150,6 +1282,24 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           tabs: state.tabs.map((tab) => {
             if (tab.id !== state.activeTabId) return tab;
             return { ...tab, postResponseScript, updatedAt: Date.now() };
+          }),
+          canUndoActiveRequest: (tabUndoHistory[state.activeTabId]?.past?.length ?? 0) > 0,
+          canRedoActiveRequest: (tabUndoHistory[state.activeTabId]?.future?.length ?? 0) > 0,
+        };
+      });
+    },
+
+    setRequestDescription: (description, isDiscrete?: boolean) => {
+      set((state) => {
+        const currentTab = state.tabs.find((t) => t.id === state.activeTabId);
+        if (currentTab && (currentTab.description || '') !== description) {
+          const isTyping = isDiscrete ? false : Math.abs(description.length - (currentTab.description || '').length) <= 1;
+          pushTabSnapshot(currentTab.id, currentTab, isTyping);
+        }
+        return {
+          tabs: state.tabs.map((tab) => {
+            if (tab.id !== state.activeTabId) return tab;
+            return { ...tab, description, updatedAt: Date.now() };
           }),
           canUndoActiveRequest: (tabUndoHistory[state.activeTabId]?.past?.length ?? 0) > 0,
           canRedoActiveRequest: (tabUndoHistory[state.activeTabId]?.future?.length ?? 0) > 0,
@@ -1867,6 +2017,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             activeResponse: restoredResponse,
             selectedExample: null,
             selectedPerformanceTabId: null,
+            selectedContainerTabId: null,
             tabResponses: nextTabResponses,
             tabRevealRevision: state.tabRevealRevision + 1,
             canUndoActiveRequest: (tabUndoHistory[existingTab.id]?.past?.length ?? 0) > 0,
@@ -1889,7 +2040,8 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           activeResponse: resolvedInitialResponse || null,
           selectedExample: null,
           selectedPerformanceTabId: null,
-          tabOrder: [...syncVisualTabOrder(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs), newTab.id],
+          selectedContainerTabId: null,
+          tabOrder: [...syncVisualTabOrder(state.tabs, state.openExampleTabs, state.tabOrder, state.openPerformanceTabs, state.openContainerTabs), newTab.id],
           tabResponses: nextTabResponses,
           tabRevealRevision: state.tabRevealRevision + 1,
           canUndoActiveRequest: false,

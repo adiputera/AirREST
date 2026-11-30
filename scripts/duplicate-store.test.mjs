@@ -115,6 +115,12 @@ function createStoreHarness({ cloudClientOverrides = {}, storage: customStorageO
   modules.duplicate = loadTsModule('../packages/common/src/lib/duplicate.ts');
   modules.requestDiff = loadTsModule('../packages/common/src/lib/requestDiff.ts');
   modules.treeHelper = loadTsModule('../packages/common/src/lib/treeHelper.ts');
+  modules.markdownRenderer = loadTsModule('../packages/common/src/lib/markdownRenderer.ts');
+  modules.chainStorage = {
+    listSavedChains: async () => [],
+    saveSavedChain: async () => {},
+    deleteSavedChain: async () => {},
+  };
   modules.cloudSyncTransformer = loadTsModule('../packages/common/src/lib/cloudSyncTransformer.ts');
   modules.asyncOperationCoordinator = loadTsModule('../packages/common/src/store/asyncOperationCoordinator.ts');
   modules.scopeCache = loadTsModule('../packages/common/src/workspace/scopeCache.ts');

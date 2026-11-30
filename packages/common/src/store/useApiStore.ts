@@ -578,6 +578,7 @@ export function createApiStore(
     scheduleEnvironmentCloudSync: uninitializedHelper('scheduleEnvironmentCloudSync'),
     isSelectedExampleStillPresent: uninitializedHelper('isSelectedExampleStillPresent'),
     pruneExampleTabsState: uninitializedHelper('pruneExampleTabsState'),
+    pruneContainerTabsState: uninitializedHelper('pruneContainerTabsState'),
     ensureSavedExamplesCapability: uninitializedHelper('ensureSavedExamplesCapability'),
     commitServerItemToStore: uninitializedHelper('commitServerItemToStore'),
     executeExampleIntent: uninitializedHelper('executeExampleIntent'),
@@ -674,9 +675,13 @@ export function createApiStore(
           cloudCacheArchives: emptyCloudCacheArchives(),
           openExampleTabs: [],
           openPerformanceTabs: [],
+          openContainerTabs: [],
           tabOrder: [],
           selectedExample: null,
           selectedPerformanceTabId: null,
+          selectedContainerTabId: null,
+          containerDescriptionDrafts: {},
+          containerActiveSectionById: {},
           performanceReports: {},
           functionalReports: {},
           chainedReports: {},
@@ -1027,8 +1032,12 @@ export function createApiStore(
             }
             state.openExampleTabs = [];
             state.openPerformanceTabs = [];
+            state.openContainerTabs = [];
             state.selectedExample = null;
             state.selectedPerformanceTabId = null;
+            state.selectedContainerTabId = null;
+            state.containerDescriptionDrafts = {};
+            state.containerActiveSectionById = {};
             state.performanceReports = {};
             state.functionalReports = {};
             state.chainedReports = {};

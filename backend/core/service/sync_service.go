@@ -160,7 +160,7 @@ func (s *SyncService) PullDelta(
 	var itemQuery string
 	if workspaceID != nil {
 		itemQuery = `
-			SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.sort_order,
+			SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.description, ci.sort_order,
 			       ci.method, ci.url, ci.params, ci.path_variables, ci.headers, ci.auth, ci.body_type, ci.raw_type,
 			       ci.body_content, ci.graphql_query, ci.graphql_variables, ci.body_form_data,
 			       ci.pre_request_script, ci.post_response_script, ci.examples, ci.version, ci.last_modified_by,
@@ -171,7 +171,7 @@ func (s *SyncService) PullDelta(
 		`
 	} else {
 		itemQuery = `
-			SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.sort_order,
+			SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.description, ci.sort_order,
 			       ci.method, ci.url, ci.params, ci.path_variables, ci.headers, ci.auth, ci.body_type, ci.raw_type,
 			       ci.body_content, ci.graphql_query, ci.graphql_variables, ci.body_form_data,
 			       ci.pre_request_script, ci.post_response_script, ci.examples, ci.version, ci.last_modified_by,
@@ -193,7 +193,7 @@ func (s *SyncService) PullDelta(
 		var typeStr string
 		var colMinRole domain.ProjectRole
 		if err := itemRows.Scan(
-			&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.SortOrder,
+			&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.Description, &item.SortOrder,
 			&item.Method, &item.URL, &item.Params, &item.PathVariables, &item.Headers, &item.Auth, &item.BodyType, &item.RawType,
 			&item.BodyContent, &item.GraphQLQuery, &item.GraphQLVariables, &item.BodyFormData,
 			&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version, &item.LastModifiedBy,
@@ -586,6 +586,7 @@ type ImportItemRequest struct {
 	ParentID           *string                `json:"parent_id,omitempty"`
 	Type               string                 `json:"type"`
 	Name               string                 `json:"name"`
+	Description        *string                `json:"description,omitempty"`
 	SortOrder          int                    `json:"sort_order"`
 	Method             *string                `json:"method,omitempty"`
 	URL                *string                `json:"url,omitempty"`
@@ -631,8 +632,11 @@ func (s *SyncService) ImportBatchWithSummary(ctx context.Context, user *domain.U
 	if err := validateImport(collections); err != nil {
 		return nil, err
 	}
-	for _, colReq := range collections {
-		if err := ValidateName(colReq.Name); err != nil {
+	for i := range collections {
+		if err := ValidateName(collections[i].Name); err != nil {
+			return nil, err
+		}
+		if err := ValidateDescription(collections[i].Description); err != nil {
 			return nil, err
 		}
 	}
@@ -818,17 +822,17 @@ func (s *SyncService) insertImportItems(
 
 		insertItemQuery := `
 			INSERT INTO collection_items (
-				id, collection_id, parent_id, type, name, sort_order,
+				id, collection_id, parent_id, type, name, description, sort_order,
 				method, url, params, path_variables, headers, auth, body_type, raw_type,
 				body_content, graphql_query, graphql_variables, body_form_data,
 				pre_request_script, post_response_script, examples, version, last_modified_by,
 				created_at, updated_at
 			) VALUES (
-				$1, $2, $3, $4, $5, $6,
-				$7, $8, $9, $10, $11, $12, $13, $14,
-				$15, $16, $17, $18,
-				$19, $20, $21::jsonb, 1, $22,
-				$23, $23
+				$1, $2, $3, $4, $5, $6, $7,
+				$8, $9, $10, $11, $12, $13, $14, $15,
+				$16, $17, $18, $19,
+				$20, $21, $22::jsonb, 1, $23,
+				$24, $24
 			)
 			ON CONFLICT (id) DO UPDATE SET
 				collection_id = EXCLUDED.collection_id,
@@ -836,6 +840,7 @@ func (s *SyncService) insertImportItems(
 				type = EXCLUDED.type,
 				deleted_at = NULL,
 				name = EXCLUDED.name,
+				description = EXCLUDED.description,
 				sort_order = EXCLUDED.sort_order,
 				method = EXCLUDED.method,
 				url = EXCLUDED.url,
@@ -851,7 +856,7 @@ func (s *SyncService) insertImportItems(
 				body_form_data = EXCLUDED.body_form_data,
 				pre_request_script = EXCLUDED.pre_request_script,
 				post_response_script = EXCLUDED.post_response_script,
-				examples = CASE WHEN $24 THEN EXCLUDED.examples ELSE collection_items.examples END,
+				examples = CASE WHEN $25 THEN EXCLUDED.examples ELSE collection_items.examples END,
 				version = collection_items.version + 1,
 				last_modified_by = EXCLUDED.last_modified_by,
 				updated_at = EXCLUDED.updated_at
@@ -861,7 +866,7 @@ func (s *SyncService) insertImportItems(
 
 		var savedVersion int64
 		err = tx.QueryRow(ctx, insertItemQuery,
-			itemID, colID, parentID, itemType, strings.TrimSpace(itemReq.Name), itemReq.SortOrder,
+			itemID, colID, parentID, itemType, strings.TrimSpace(itemReq.Name), itemReq.Description, itemReq.SortOrder,
 			itemReq.Method, itemReq.URL, itemReq.Params, itemReq.PathVariables, itemReq.Headers, itemReq.Auth,
 			itemReq.BodyType, itemReq.RawType, itemReq.BodyContent, itemReq.GraphQLQuery,
 			itemReq.GraphQLVariables, itemReq.BodyFormData, itemReq.PreRequestScript,

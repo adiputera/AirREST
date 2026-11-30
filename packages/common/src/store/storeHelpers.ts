@@ -71,6 +71,7 @@ export function generateId(): string {
 export const defaultRequest: ApiRequest = {
   id: 'req-default-1',
   name: 'New Request',
+  description: '',
   method: 'GET',
   url: '',
   params: [{ id: 'p1', key: '', value: '', enabled: true }],
@@ -94,6 +95,7 @@ export function createInitialTab(): ApiRequest {
   return {
     id: generateId(),
     name: 'New Request',
+    description: '',
     method: 'GET',
     url: '',
     params: [{ id: generateId(), key: '', value: '', enabled: true }],
@@ -120,7 +122,7 @@ export function hasLiveFile(value: unknown): value is File {
 }
 
 export function isRequestIdentical(a: ApiRequest, b: ApiRequest): boolean {
-  if (a.name !== b.name || a.method !== b.method || a.url !== b.url) return false;
+  if (a.name !== b.name || (a.description || '') !== (b.description || '') || a.method !== b.method || a.url !== b.url) return false;
   if (a.bodyType !== b.bodyType || a.rawType !== b.rawType || a.bodyContent !== b.bodyContent) return false;
   if (a.graphqlQuery !== b.graphqlQuery || a.graphqlVariables !== b.graphqlVariables) return false;
   if (a.preRequestScript !== b.preRequestScript || a.postResponseScript !== b.postResponseScript) return false;

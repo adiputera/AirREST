@@ -50,6 +50,7 @@ type CollectionItem struct {
 	ParentID                  *uuid.UUID            `json:"parent_id,omitempty"`
 	Type                      ItemType              `json:"type"`
 	Name                      string                `json:"name"`
+	Description               *string               `json:"description,omitempty"`
 	SortOrder                 int                   `json:"sort_order"`
 	Method                    *string               `json:"method,omitempty"`
 	URL                       *string               `json:"url,omitempty"`
