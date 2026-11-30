@@ -60,7 +60,8 @@ func validateEnvironmentMinRole(minRole domain.ProjectRole) error {
 	}
 }
 
-func validateEnvironmentVariables(vars *json.RawMessage) error {
+// ValidateVariablesArray validates that an optional JSON payload is a JSON array of variable objects.
+func ValidateVariablesArray(vars *json.RawMessage) error {
 	if vars == nil {
 		return nil
 	}
@@ -79,6 +80,10 @@ func validateEnvironmentVariables(vars *json.RawMessage) error {
 		}
 	}
 	return nil
+}
+
+func validateEnvironmentVariables(vars *json.RawMessage) error {
+	return ValidateVariablesArray(vars)
 }
 
 // Create creates a new environment in a workspace or project

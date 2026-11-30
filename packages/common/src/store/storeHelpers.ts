@@ -18,6 +18,7 @@ import {
 } from '../lib/examples';
 import { parsePathVariablesFromUrl } from '../lib/urlParams';
 import { buildEnvironmentsFromDelta } from '../lib/cloudSyncTransformer';
+import { mergeVariablesPreservingCurrentValues, sanitizeVariablesForUpstreamList } from '../lib/variables';
 import { DEFAULT_OFFLINE_WORKSPACE_ID, type ApiStoreState } from './storeTypes';
 
 export const FEATURE_POLICY_TTL_MS = 30 * 60 * 1000;
@@ -377,13 +378,7 @@ export const withReconcileRequiredIntent = (
 });
 
 export function sanitizeVariablesForUpstream(vars: EnvironmentVariable[]) {
-  return (vars || []).map((v) => ({
-    id: v.id,
-    key: v.key,
-    value: v.initialValue ?? v.value ?? '',
-    initialValue: v.initialValue ?? v.value ?? '',
-    enabled: v.enabled !== false,
-  }));
+  return sanitizeVariablesForUpstreamList(vars);
 }
 
 export function getRemoteEnvironment(data: unknown): Environment | null {
@@ -394,9 +389,14 @@ export function getRemoteEnvironment(data: unknown): Environment | null {
 export function preserveCurrentValues(remote: Environment, local: Environment): Environment {
   return {
     ...remote,
-    variables: remote.variables.map((variable) => {
-      const localVariable = local.variables.find((item) => item.key.trim() === variable.key.trim());
-      return localVariable ? { ...variable, currentValue: localVariable.currentValue } : variable;
-    }),
+    variables: mergeVariablesPreservingCurrentValues(remote.variables, local.variables),
+  };
+}
+
+export function preserveCollectionCurrentValues(remote: Collection, local?: Collection): Collection {
+  if (!local) return remote;
+  return {
+    ...remote,
+    variables: mergeVariablesPreservingCurrentValues(remote.variables, local.variables),
   };
 }

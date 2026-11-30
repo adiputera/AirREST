@@ -37,7 +37,7 @@ import {
 import { useApiStore, type SelectedSavedExample } from '../store/useApiStore';
 import { CollectionItem, ApiRequest, Collection, RunnerMode, SavedChain } from '../types/api';
 import { MethodBadge } from './MethodBadge';
-import { exportPostmanCollection } from '../lib/postman';
+import { ExportModal, ExportModalTarget } from './ExportModal';
 import {
   getDisplayExampleSummaries,
   getItemExampleCount,
@@ -198,6 +198,7 @@ interface FolderItemProps {
   onRequestMove: (item: CollectionItem, collectionId: string) => void;
   onRequestMoveFolder?: (item: CollectionItem, collectionId: string) => void;
   onRequestDuplicateItem?: (item: CollectionItem, collectionId: string, trigger?: HTMLElement | null) => void;
+  onRequestExportItem?: (item: CollectionItem, collectionId: string) => void;
   onRunPerformanceFolder?: (folder: CollectionItem, collectionId: string, runnerMode?: RunnerMode) => void;
   draggedItem: DraggedItemState | null;
   setDraggedItem: (item: DraggedItemState | null) => void;
@@ -208,6 +209,7 @@ interface FolderItemProps {
     position: 'before' | 'after' | 'inside'
   ) => void;
   canEdit?: boolean;
+  canExport?: boolean;
 }
 
 const FolderItem: React.FC<FolderItemProps> = ({
@@ -234,11 +236,13 @@ const FolderItem: React.FC<FolderItemProps> = ({
   onRequestMove,
   onRequestMoveFolder,
   onRequestDuplicateItem,
+  onRequestExportItem,
   onRunPerformanceFolder,
   draggedItem,
   setDraggedItem,
   onReorderItem,
   canEdit = true,
+  canExport = true,
 }) => {
   const isOpen = isSearching ? true : !!openFolders[item.id];
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -699,6 +703,21 @@ const FolderItem: React.FC<FolderItemProps> = ({
                       </button>
                       <button
                         type="button"
+                        disabled={!canExport}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!canExport) return;
+                          setIsMenuOpen(false);
+                          onRequestExportItem?.(item, collectionId);
+                        }}
+                        title={!canExport ? 'Export is disabled by Hub policy' : undefined}
+                        className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <Download className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
+                        <span>Export Folder</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           setIsMenuOpen(false);
@@ -846,11 +865,13 @@ const FolderItem: React.FC<FolderItemProps> = ({
                 onRequestMove={onRequestMove}
                 onRequestMoveFolder={onRequestMoveFolder}
                 onRequestDuplicateItem={onRequestDuplicateItem}
+                onRequestExportItem={onRequestExportItem}
                 onRunPerformanceFolder={onRunPerformanceFolder}
                 draggedItem={draggedItem}
                 setDraggedItem={setDraggedItem}
                 onReorderItem={onReorderItem}
                 canEdit={canEdit}
+                canExport={canExport}
               />
             ))}
           </div>
@@ -986,7 +1007,7 @@ const FolderItem: React.FC<FolderItemProps> = ({
       >
         {item.name}
       </span>
-      {canEdit && (
+      {(canEdit || canExport) && (
         <div
           className={`items-center gap-0.5 transition shrink-0 ${
             isMenuOpen ? 'flex' : 'hidden max-md:flex group-hover:flex group-focus-within:flex'
@@ -999,7 +1020,7 @@ const FolderItem: React.FC<FolderItemProps> = ({
             onClick={(e) => {
               e.stopPropagation();
               if (!isMenuOpen) {
-                setOpenUpward(calculateOpenUpward(buttonRef.current, 140));
+                setOpenUpward(calculateOpenUpward(buttonRef.current, 175));
               }
               setIsMenuOpen(!isMenuOpen);
             }}
@@ -1025,56 +1046,79 @@ const FolderItem: React.FC<FolderItemProps> = ({
                   openUpward ? 'bottom-full mb-1 origin-bottom-right' : 'top-full mt-1 origin-top-right'
                 } z-50 w-40 rounded-lg border border-line bg-card p-1 shadow-xl animate-in fade-in zoom-in-95 duration-100`}
               >
+                {canEdit && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsMenuOpen(false);
+                        setIsEditing(true);
+                        setEditingName(item.name);
+                      }}
+                      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition"
+                    >
+                      <Pencil className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
+                      <span>Rename Request</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsMenuOpen(false);
+                        onRequestMove(item, collectionId);
+                      }}
+                      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-amber-500 transition"
+                    >
+                      <FolderInput className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
+                      <span>Move Request</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsMenuOpen(false);
+                        onRequestDuplicateItem?.(item, collectionId, buttonRef.current);
+                      }}
+                      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition"
+                    >
+                      <Copy className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
+                      <span>Duplicate Request</span>
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
+                  disabled={!canExport}
                   onClick={(e) => {
                     e.stopPropagation();
+                    if (!canExport) return;
                     setIsMenuOpen(false);
-                    setIsEditing(true);
-                    setEditingName(item.name);
+                    onRequestExportItem?.(item, collectionId);
                   }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition"
+                  title={!canExport ? 'Export is disabled by Hub policy' : undefined}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  <Pencil className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                  <span>Rename Request</span>
+                  <Download className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
+                  <span>Export Request</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsMenuOpen(false);
-                    onRequestMove(item, collectionId);
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-amber-500 transition"
-                >
-                  <FolderInput className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
-                  <span>Move Request</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsMenuOpen(false);
-                    onRequestDuplicateItem?.(item, collectionId, buttonRef.current);
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition"
-                >
-                  <Copy className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                  <span>Duplicate Request</span>
-                </button>
-                <div className="my-1 border-t border-line" />
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsMenuOpen(false);
-                    onRequestDelete(item);
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-rose-500 hover:bg-rose-500/10 transition"
-                >
-                  <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-                  <span>Delete Request</span>
-                </button>
+                {canEdit && (
+                  <>
+                    <div className="my-1 border-t border-line" />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsMenuOpen(false);
+                        onRequestDelete(item);
+                      }}
+                      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-rose-500 hover:bg-rose-500/10 transition"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                      <span>Delete Request</span>
+                    </button>
+                  </>
+                )}
               </div>
             </>
           )}
@@ -1397,6 +1441,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
   const [collapsedCollections, setCollapsedCollections] = useState<Record<string, boolean>>({});
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [expandedExampleItems, setExpandedExampleItems] = useState<Record<string, boolean>>({});
+  const [exportModalTarget, setExportModalTarget] = useState<ExportModalTarget | null>(null);
   const [exampleToDelete, setExampleToDelete] = useState<{
     collectionId: string;
     itemId: string;
@@ -1836,29 +1881,61 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
         }
         exportTarget = hydrated.collection;
       }
-      const json = exportPostmanCollection(exportTarget);
-      const filename = `${exportTarget.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-postman-v2.1.json`;
-      const adapter = runtimeAdapter;
-
-      if (adapter?.saveFile) {
-        await adapter.saveFile(filename, json, {
-          filters: [{ name: 'Postman Collection', extensions: ['json'] }],
-          mimeType: 'application/json',
-        });
-        return;
-      }
-
-      const blob = new Blob([json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExportModalTarget({ kind: 'collection', collection: exportTarget });
     } catch (err) {
       console.error('Failed to export collection', err);
       setCollectionActionError(
         err instanceof Error ? err.message : 'Failed to export collection.'
+      );
+    }
+  };
+
+  const handleExportItem = async (item: CollectionItem, collectionId: string) => {
+    try {
+      if (workspaceMode === 'cloud') {
+        const policy = await refreshFeaturePolicy(true);
+        if (!policy?.flags['collection.export']) {
+          setCollectionActionError('Collection export is disabled or feature policy is unavailable.');
+          return;
+        }
+      }
+      const fallbackCol = collections.find((c) => c.id === collectionId);
+      let exportCol = fallbackCol ? resolveUnprunedCollection(collectionId, fallbackCol) : undefined;
+      if (exportCol?.isPartial) {
+        if (workspaceMode === 'cloud') {
+          const detailResult = await loadCollectionDetails(exportCol.id);
+          if (!detailResult.success || !detailResult.collection) {
+            setCollectionActionError(
+              detailResult.error || 'Cannot export item: failed to load full collection details.'
+            );
+            return;
+          }
+          exportCol = detailResult.collection;
+        } else {
+          setCollectionActionError('Cannot export from a partially loaded collection.');
+          return;
+        }
+      }
+      const resolvedItem =
+        (exportCol ? findUnprunedCollectionItem(exportCol.items || [], item.id) : undefined) ||
+        resolveUnprunedItem(collectionId, item);
+      if (resolvedItem.type === 'folder') {
+        setExportModalTarget({
+          kind: 'folder',
+          folder: resolvedItem,
+          collection: exportCol,
+        });
+      } else if (resolvedItem.request) {
+        setExportModalTarget({
+          kind: 'request',
+          request: resolvedItem.request,
+          itemName: resolvedItem.name,
+        });
+      }
+    } catch (err) {
+      console.error('Failed to prepare item export', err);
+      setCollectionActionError(
+        err instanceof Error ? err.message : 'Failed to export item.'
       );
     }
   };
@@ -2737,6 +2814,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
                                     trigger,
                                   })
                                 }
+                                onRequestExportItem={(targetItem, colId) => {
+                                  void handleExportItem(targetItem, colId);
+                                }}
                                 onRunPerformanceFolder={(targetFolder, colId, mode) => {
                                   void handleRunPerformanceFolder(targetFolder, colId, mode);
                                 }}
@@ -2744,6 +2824,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
                                 setDraggedItem={setDraggedItem}
                                 onReorderItem={reorderItem}
                                 canEdit={canEditCol}
+                                canExport={isExportEnabled}
                               />
                             ))
                           )}
@@ -3097,6 +3178,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
       <ImportModal
         isOpen={isImportOpen}
         onClose={() => setIsImportOpen(false)}
+      />
+
+      <ExportModal
+        isOpen={Boolean(exportModalTarget)}
+        onClose={() => setExportModalTarget(null)}
+        target={exportModalTarget}
       />
 
       <ConfirmModal

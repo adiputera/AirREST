@@ -1024,7 +1024,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"workspace_id\": \"{{workspaceId}}\",\n  \"name\": \"New Collection\",\n  \"description\": \"API testing suite\"\n}"
+              "raw": "{\n  \"workspace_id\": \"{{workspaceId}}\",\n  \"name\": \"New Collection\",\n  \"description\": \"API testing suite\",\n  \"variables\": [\n    {\n      \"id\": \"cv1\",\n      \"key\": \"baseUrl\",\n      \"value\": \"https://httpbin.org\",\n      \"initialValue\": \"https://httpbin.org\",\n      \"enabled\": true\n    }\n  ]\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/collections",
@@ -1258,7 +1258,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Updated Collection Name\",\n  \"base_version\": 1\n}"
+              "raw": "{\n  \"name\": \"Updated Collection Name\",\n  \"variables\": [\n    {\n      \"id\": \"cv1\",\n      \"key\": \"baseUrl\",\n      \"value\": \"https://httpbin.org\",\n      \"initialValue\": \"https://httpbin.org\",\n      \"enabled\": true\n    }\n  ],\n  \"base_version\": 1\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/collections/{{collectionId}}",

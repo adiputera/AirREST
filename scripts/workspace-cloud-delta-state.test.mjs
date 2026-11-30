@@ -33,9 +33,22 @@ function loadCloudDeltaState() {
     exports: requestDiff,
     require: (id) => id.includes('examples') ? examplesExports : {},
   });
+  const variables = {};
+  vm.runInNewContext(compile('../packages/common/src/lib/variables.ts'), {
+    exports: variables,
+    crypto,
+    JSON,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Math,
+  });
   vm.runInNewContext(compile('../packages/common/src/workspace/cloudDeltaState.ts'), {
     exports,
-    require: (id) => id.includes('requestDiff') ? requestDiff : id.includes('scopeCache') ? cacheExports : snapshotExports,
+    require: (id) => id.includes('requestDiff') ? requestDiff : id.includes('scopeCache') ? cacheExports : id.includes('variables') ? variables : snapshotExports,
   });
   return exports;
 }

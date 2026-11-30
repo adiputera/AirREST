@@ -66,7 +66,8 @@ AirREST is a complete API testing studio that runs directly inside Google Chrome
 - **Binary Upload (`bodyType = 'binary'`)**: Drag-and-drop dropzone for raw files (images, PDFs, archives, firmware) displaying file name, size, and MIME type.
 
 ### 3. 📁 Postman v2.1 Collection Support & Management
-- **Full Schema Interoperability**: Imports and exports collections following the Postman Collection v2.1.0 schema.
+- **Full Schema Interoperability**: Imports and exports collections following the Postman Collection v2.1.0 schema, alongside VS Code REST Client & JetBrains HTTP Client **`.http` / `.rest`** files and **`http-client.env.json` / `.private.env.json`** environments (`httpFile.ts`, `httpEnv.ts`, `ExportModal.tsx`).
+- **Unified Export Modal & `.http` Quick Copy (`ExportModal.tsx`, `RequestEditor.tsx`)**: Export any **Collection** (`Postman v2.1 .json` or `.http` / `.rest`), **Folder** (`.http` / `.rest`), **Request** (`.http` / `.rest`), or **Environment** (`Postman Environment .json` or `http-client.env.json` single/all) with live preview, clipboard copy, and native/browser file save—strictly writing `Initial Value`s only and never leaking local `Current Value` secrets—plus a 1-click **`.http`** copy button beside **`cURL`** in the Request toolbar.
 - **Hierarchy Preservation**: Retains nested folders, headers, query parameters, authorization settings, request payloads, and pre-request/test scripts.
 - **Flexible Import Methods**: Import files via drag-and-drop or direct JSON text paste.
 - **Duplicate Name Resolution**: Detects matching collection names during import and offers **Import as Copy** (with new UUIDs) or **Replace** (updates existing items in place).
@@ -121,7 +122,8 @@ AirREST is a complete API testing studio that runs directly inside Google Chrome
   - Quick double-click reset to restore the default width (`288px`).
   - Full keyboard accessibility (<kbd>ArrowLeft</kbd> / <kbd>ArrowRight</kbd> to adjust, <kbd>Home</kbd> / <kbd>Enter</kbd> to reset) with ARIA separator role.
 
-### 4. 🌍 Environment Variables & Dynamic Templating
+### 4. 🌍 Environment, Collection Variables & Dynamic Templating
+- **Collection-Level Variables & Precedence**: Define collection-scoped variables in any Collection tab's **Variables** subtab (`Initial Value` synced upstream & exported vs. local-session `Current Value`), round-tripped via Postman Collection v2.1 `variable[]` arrays and resolved with Postman-standard precedence (`Collection < Environment < Iteration Data < Local Script Variables`).
 - **Environment Switcher**: Quick-switch between environments (e.g., Localhost, Development, Staging, Production) from the header dropdown.
 - **Postman Environment Import & Export**: Import and export standard Postman environment files with duplicate resolution and a visual variable differences breakdown (`+Added`, `~Modified`, `-Removed`, `Same`).
 - **Variable Interpolation & Instant `{{` Autocomplete**: Use `{{variableName}}` across request URLs, headers, query parameters, path variables, authentication fields, form-data, visual payload builder fields, raw JSON/XML CodeMirror editors, and GraphQL/text bodies. Typing `{{` immediately opens a floating autocomplete dropdown listing active environment variables (with live resolved value previews and scope badges), fallback workspace variables, and built-in dynamic variables (`{{$guid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`) with automatic `}}` closing.
@@ -188,7 +190,7 @@ Scripts are executed in a sandboxed, isolated environment tailored to each runti
 
 #### 📚 Script API Reference
 
-##### Environment & Variable Management (`pm.environment` & `pm.variables`)
+##### Environment & Variable Management (`pm.environment`, `pm.collectionVariables` & `pm.variables`)
 | API Method | Description |
 |---|---|
 | `pm.environment.get(key)` | Retrieves the string value of a variable from the active environment. |
@@ -196,7 +198,10 @@ Scripts are executed in a sandboxed, isolated environment tailored to each runti
 | `pm.environment.unset(key)` | Removes a variable from the active environment. |
 | `pm.environment.has(key)` | Returns `true` if the variable exists in the active environment. |
 | `pm.environment.toObject()` | Returns a copy of all active environment variables as a key-value object. |
-| `pm.variables.get(key)` | Retrieves a runtime variable, falling back to environment variables if not found. |
+| `pm.collectionVariables.get(key)` | Retrieves the string value of a variable from the owning collection. |
+| `pm.collectionVariables.set(key, value)` | Updates the owning collection variable's local `Current Value` without altering its shared `Initial Value`. |
+| `pm.collectionVariables.unset(key)` / `.has(key)` / `.clear()` / `.toObject()` | Removes, checks, clears, or snapshots owning collection variables in local session state. |
+| `pm.variables.get(key)` | Retrieves a runtime variable using standard precedence: `Local > Iteration Data > Environment > Collection`. |
 | `pm.variables.set(key, value)` | Sets a temporary runtime variable scoped to the current execution. |
 | `pm.variables.toObject()` | Returns a copy of all runtime variables as a key-value object. |
 
@@ -313,7 +318,7 @@ pm.request.url.query.upsert({
 - **Tab & Keyboard Indentation**: Full code editor support for `Tab` (2-space indent), `Shift+Tab` (outdent), and native Undo/Redo preservation.
 - **Active Script Indicators**: Tabs display badge indicators when a script is configured.
 - **Visual Response Feedback**:
-  - 🟢 **Green Alert Banner**: Displays real-time confirmation when environment variables are updated (e.g., `Environment Variables Updated: {{token}}`).
+  - 🟢 **Alert Banners**: Displays real-time confirmation when environment variables (`Environment Variables Updated: {{token}}`) or collection variables (`Collection Variables Updated: {{token}}`) are updated.
   - 🔴 **Red Alert Banner**: Displays clear error messages when assertions fail or scripts encounter runtime errors.
 
 ### 8. 📊 Response Inspector

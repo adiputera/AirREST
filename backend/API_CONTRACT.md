@@ -337,17 +337,17 @@ In addition to enums, the Frontend relies on specific primitive types and relati
 ### 7. Collections & Collection Items
 - `GET /api/v1/collections?workspace_id={id}&project_id={id}&include_items={bool}` *(Auth)* — List collections (filtered by `min_role`). Defaults to lightweight collection metadata (`include_items=false`) without items to prevent serverless payload overflows (`FUNCTION_RESPONSE_PAYLOAD_TOO_LARGE`). Clients fetch each collection's items 1-by-1 via `GET /api/v1/collections/{id}`. Collection list/detail JSON may be gzip encoded when the client accepts it; responses set `Vary: Accept-Encoding` and `Cache-Control: private, no-store`. Identity responses are capped at 4 MiB, gzip responses at 3,000,000 bytes, and decoded serialization at 16 MiB. An accepted-but-oversized response returns `413 RESPONSE_PAYLOAD_TOO_LARGE`; excluding both identity and gzip returns `406 NOT_ACCEPTABLE`.
 - `POST /api/v1/collections` *(Auth)* — Create collection.
-  - Payload: `{ "workspace_id"?: UUID, "project_id"?: UUID, "name": string, "description"?: string, "min_role"?: ProjectRole }`
+  - Payload: `{ "workspace_id"?: UUID, "project_id"?: UUID, "name": string, "description"?: string, "variables"?: EnvironmentVariable[], "min_role"?: ProjectRole }`
 - `GET /api/v1/collections/{id}` *(Auth)* — Get collection with flat `items` array ordered by `sort_order` (hierarchy reconstructed via `parent_id`); response may be gzip encoded as above.
-- `PUT /api/v1/collections/{id}` *(Auth)* — Update collection metadata (`name`, `description`, `min_role`; enforces `base_version` OCC).
-  - Payload: `{ "name"?: string, "description"?: string, "min_role"?: ProjectRole, "base_version": int64 }`
+- `PUT /api/v1/collections/{id}` *(Auth)* — Update collection metadata (`name`, `description`, `variables`, `min_role`; enforces `base_version` OCC). Omitting `variables` preserves existing server variables for backward compatibility.
+  - Payload: `{ "name"?: string, "description"?: string, "variables"?: EnvironmentVariable[], "min_role"?: ProjectRole, "base_version": int64 }`
 - `DELETE /api/v1/collections/{id}` *(Auth)* — Soft delete collection (tombstone). Requires both existing RBAC/min-role checks and global `collection.delete`; a disabled feature returns `403 FEATURE_DISABLED`.
 - `POST /api/v1/collections/{id}/move` *(Auth)* — Move collection across scopes. Personal/offline sources may move into a project; a project collection cannot move into a personal workspace. Requires both existing RBAC/min-role checks and global `collection.move`; a disabled feature returns `403 FEATURE_DISABLED`. Locks the source collection `FOR UPDATE` and verifies expected source scope/min-role consistency (`404` if missing, `409` on concurrent move/conflict).
   - Payload: `{ "target_workspace_id"?: UUID, "target_project_id"?: UUID }`
 - `POST /api/v1/collections/{id}/duplicate` *(Auth)* — Atomically duplicate a collection into a target workspace or project (`201`). Requires `collection:write` and `min_role` access on source, plus `collection:write` on target. Supports `personal → personal`, `personal → project`, and `project → project` (including cross-team); `project → personal` is forbidden (`403`). Clamps `min_role` to `targetRole` when `targetRole < source.min_role`. Does not depend on `collection:move` or `collection.move` feature policy.
   - Payload: `{ "operation_id": UUID, "target_workspace_id"?: UUID, "target_project_id"?: UUID }`
 - `POST /api/v1/collections/import-duplicate` *(Auth)* — Idempotent offline-to-cloud collection duplicate upload (`201`, `min_role = 'reader'`). Accepts identity JSON up to 4 MiB or one `Content-Encoding: gzip` member up to 3,000,000 bytes and 16 MiB decoded.
-  - Payload: `{ "operation_id": UUID, "target_workspace_id"?: UUID, "target_project_id"?: UUID, "collection": { "name": string, "description"?: string, "items": ImportItemRequest[] } }`
+  - Payload: `{ "operation_id": UUID, "target_workspace_id"?: UUID, "target_project_id"?: UUID, "collection": { "name": string, "description"?: string, "variables"?: EnvironmentVariable[], "items": ImportItemRequest[] } }`
 - `PUT /api/v1/collections/{id}/reorder` *(Auth)* — Batch reorder items and folder parentage (also accessible via contract alias `PUT /api/v1/collections/{id}/items/reorder`; response supports gzip negotiation).
   - Payload: `{ "items": [{ "id": UUID, "parent_id": UUID|null, "sort_order": int }] }`
 - `POST /api/v1/items` *(Auth)* — Create request or folder item.
@@ -369,9 +369,9 @@ In addition to enums, the Frontend relies on specific primitive types and relati
   - Payload: `{ "name"?: string, "variables"?: EnvironmentVariable[], "min_role"?: ProjectRole, "base_version": int64 }` (`base_version` must be at least `1`).
 - `DELETE /api/v1/environments/{id}` *(Auth)* — Soft delete environment (tombstone).
 - **Initial Value vs. Current Value Protocol**:
-  - The `variables` stored in backend environments represent the shared **Initial Value** (`value` / `initial_value`).
-  - The client extension tracks a session-local **Current Value** (`currentValue`). Variable interpolation prioritizes `currentValue`. Dynamic script execution (`pm.environment.set()`) and token extractions mutate `currentValue` locally and do NOT push to the upstream backend.
-  - Changes to upstream only occur when the user manually modifies an Initial Value or performs "Persist All" via the Environment Modal.
+  - The `variables` stored in backend environments and collections represent the shared **Initial Value** (`value` / `initial_value`).
+  - The client tracks a session-local **Current Value** (`currentValue`). Variable interpolation prioritizes `currentValue` and follows Postman precedence (`Collection < Environment < Iteration Data < Local`). Dynamic script execution (`pm.environment.set()`, `pm.collectionVariables.set()`) and token extractions mutate `currentValue` locally and do NOT push to the upstream backend.
+  - Changes to upstream only occur when the user manually modifies an Initial Value or performs "Persist All" via the Environment Modal or Collection Variables tab.
 
 ### 9. Stateless Delta Sync & Batch Operations
 - `GET /api/v1/sync/pull?workspace_id={id}&since={timestamp}` (or `project_id`, never both) *(Auth)*
@@ -467,6 +467,7 @@ interface Collection {
   project_id?: string | null;
   name: string;
   description?: string | null;
+  variables?: EnvironmentVariable[];
   min_role: 'admin' | 'maintainer' | 'contributor' | 'reader';
   version: number; // int64 OCC counter
   created_by: string; // UUID

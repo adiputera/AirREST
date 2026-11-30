@@ -438,6 +438,8 @@ export async function executePerfHttpStep(
 export interface ExecutePreRunSetupResult {
   success: boolean;
   variables: Record<string, string>;
+  environmentVariables?: Record<string, string>;
+  collectionVariables?: Record<string, string>;
   setupResults: PerformanceSetupStepResult[];
   error?: string;
 }
@@ -455,9 +457,11 @@ export async function executePreRunSetup(
     adapter?: PlatformAdapter;
     scriptExecutor?: ScriptExecutor;
     network: PerformanceNetworkOptions;
+    collectionVariables?: Record<string, string>;
   }
 ): Promise<ExecutePreRunSetupResult> {
   let envVars: Record<string, string> = { ...initialVariables };
+  let colVars: Record<string, string> = { ...(options.collectionVariables || {}) };
   let localVars: Record<string, string> = {};
   const setupResults: PerformanceSetupStepResult[] = [];
 
@@ -465,7 +469,8 @@ export async function executePreRunSetup(
     if (options.signal.aborted) {
       return {
         success: false,
-        variables: envVars,
+        variables: { ...colVars, ...envVars },
+        collectionVariables: colVars,
         setupResults,
         error: 'Performance test cancelled during Pre-run Setup.',
       };
@@ -474,15 +479,17 @@ export async function executePreRunSetup(
     let reqToRun = item.request;
     const preScript = reqToRun.preRequestScript || '';
     const postScript = reqToRun.postResponseScript || '';
-    const beforeKeys = { ...envVars };
+    const beforeKeys = { ...colVars, ...envVars };
 
     if (preScript.trim()) {
       const preRes = await executePreRequestScript(preScript, envVars, localVars, {
         signal: options.signal,
         scriptExecutor: options.scriptExecutor,
         request: toScriptRequest(reqToRun),
+        collectionVariables: colVars,
       });
       envVars = { ...preRes.environment };
+      colVars = { ...(preRes.collectionVariables ?? colVars) };
       localVars = { ...preRes.variables };
       if (!preRes.success) {
         setupResults.push({
@@ -498,7 +505,8 @@ export async function executePreRunSetup(
         });
         return {
           success: false,
-          variables: envVars,
+          variables: { ...colVars, ...envVars },
+          collectionVariables: colVars,
           setupResults,
           error: `Pre-run setup "${item.name}" failed in pre-request script: ${preRes.error || 'Unknown error'}`,
         };
@@ -506,7 +514,7 @@ export async function executePreRunSetup(
       reqToRun = applyScriptMutatedRequest(reqToRun, preRes.mutatedRequest);
     }
 
-    const mergedVars = { ...envVars, ...localVars };
+    const mergedVars = { ...colVars, ...envVars, ...localVars };
     const httpRes = await executePerfHttpStep(
       reqToRun,
       mergedVars,
@@ -530,7 +538,8 @@ export async function executePreRunSetup(
       });
       return {
         success: false,
-        variables: envVars,
+        variables: { ...colVars, ...envVars },
+        collectionVariables: colVars,
         setupResults,
         error: `Pre-run setup "${item.name}" failed (${httpRes.errorMessage || httpRes.statusText}).`,
       };
@@ -550,8 +559,10 @@ export async function executePreRunSetup(
         signal: options.signal,
         scriptExecutor: options.scriptExecutor,
         request: toScriptRequest(reqToRun),
+        collectionVariables: colVars,
       });
       envVars = { ...postRes.environment };
+      colVars = { ...(postRes.collectionVariables ?? colVars) };
       localVars = { ...postRes.variables };
       if (!postRes.success) {
         setupResults.push({
@@ -567,7 +578,8 @@ export async function executePreRunSetup(
         });
         return {
           success: false,
-          variables: envVars,
+          variables: { ...colVars, ...envVars },
+          collectionVariables: colVars,
           setupResults,
           error: `Pre-run setup "${item.name}" failed in post-response script: ${postRes.error || 'Unknown error'}`,
         };
@@ -576,7 +588,7 @@ export async function executePreRunSetup(
 
     // Track which variables were created or modified by this setup step
     const updatedKeys: string[] = [];
-    for (const [k, v] of Object.entries(envVars)) {
+    for (const [k, v] of Object.entries({ ...colVars, ...envVars })) {
       if (beforeKeys[k] !== v) updatedKeys.push(k);
     }
     for (const k of Object.keys(localVars)) {
@@ -598,7 +610,9 @@ export async function executePreRunSetup(
 
   return {
     success: true,
-    variables: { ...envVars, ...localVars },
+    variables: { ...colVars, ...envVars, ...localVars },
+    environmentVariables: { ...envVars, ...localVars },
+    collectionVariables: colVars,
     setupResults,
   };
 }
@@ -799,6 +813,7 @@ export interface StartPerformanceRunParams {
   dataRows?: Array<Record<string, string>>;
   thresholds?: PerformanceThresholdConfig;
   initialVariables: Record<string, string>;
+  initialCollectionVariables?: Record<string, string>;
   adapter?: PlatformAdapter;
   onUpdate: (report: PerformanceRunReport) => void;
   onFinish: (report: PerformanceRunReport) => void;
@@ -1062,15 +1077,18 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
   // Execute asynchronously so startPerformanceTest returns immediately with started: true
   void (async () => {
     try {
-      let runVariables = { ...params.initialVariables };
+      let runEnvVars = { ...params.initialVariables };
+      let runColVars = { ...(params.initialCollectionVariables || {}) };
+      let runVariables = { ...runColVars, ...runEnvVars };
       let setupResults: PerformanceSetupStepResult[] = [];
 
       if (params.executionMode === 'pre_run_setup' && setupItems.length > 0) {
-        const setupOutcome = await executePreRunSetup(setupItems, runVariables, {
+        const setupOutcome = await executePreRunSetup(setupItems, runEnvVars, {
           signal: abortController.signal,
           adapter,
           scriptExecutor: adapter?.perfScriptExecutor || adapter?.scriptExecutor,
           network: effectiveNetwork,
+          collectionVariables: runColVars,
         });
         setupResults = setupOutcome.setupResults;
         baseReport.setupResults = setupResults;
@@ -1088,6 +1106,8 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
           params.onFinish(failedReport);
           return;
         }
+        runEnvVars = setupOutcome.environmentVariables ?? setupOutcome.variables;
+        runColVars = setupOutcome.collectionVariables ?? runColVars;
         runVariables = setupOutcome.variables;
       }
 
@@ -1106,6 +1126,8 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
 
       const sharedBaseVarsRef = {
         current: { ...runVariables },
+        env: { ...runEnvVars },
+        collectionVariables: { ...runColVars },
         version: 0,
       };
       const autoStopTracker = createAutoStopTracker(params.thresholds);
@@ -1148,17 +1170,20 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
         refreshStats.attempts += 1;
 
         try {
-          const outcome = await executePreRunSetup(setupItems, { ...sharedBaseVarsRef.current }, {
+          const outcome = await executePreRunSetup(setupItems, { ...sharedBaseVarsRef.env }, {
             signal: abortController.signal,
             adapter,
             scriptExecutor: adapter?.perfScriptExecutor || adapter?.scriptExecutor,
             network: effectiveNetwork,
+            collectionVariables: { ...sharedBaseVarsRef.collectionVariables },
           });
           if (outcome.success) {
             consecutiveRefreshFailures = 0;
             last401RefreshAttemptAt = Date.now();
             runVariables = outcome.variables;
             sharedBaseVarsRef.current = { ...outcome.variables };
+            sharedBaseVarsRef.env = { ...(outcome.environmentVariables ?? outcome.variables) };
+            sharedBaseVarsRef.collectionVariables = { ...(outcome.collectionVariables ?? sharedBaseVarsRef.collectionVariables) };
             sharedBaseVarsRef.version += 1;
             refreshStats.successes += 1;
             refreshStats.lastRefreshedAt = Date.now();
@@ -1376,7 +1401,12 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
 async function runJsPerformanceEngine(params: {
   baseReport: PerformanceRunReport;
   loopItems: PerformanceRequestDescriptor[];
-  sharedBaseVarsRef: { current: Record<string, string>; version: number };
+  sharedBaseVarsRef: {
+    current: Record<string, string>;
+    env?: Record<string, string>;
+    collectionVariables?: Record<string, string>;
+    version: number;
+  };
   loadProfile: LoadProfileConfig;
   network: PerformanceNetworkOptions;
   dataReadMode: PerformanceDataFileReadMode;
@@ -1546,14 +1576,16 @@ async function runJsPerformanceEngine(params: {
     const vuIndex = nextVuIndex++;
     const promise = (async () => {
       // Isolated per-VU variable state cloned from run snapshot
-      let vuEnv: Record<string, string> = { ...sharedBaseVarsRef.current };
+      let vuEnv: Record<string, string> = { ...(sharedBaseVarsRef.env ?? sharedBaseVarsRef.current) };
+      let vuColVars: Record<string, string> = { ...(sharedBaseVarsRef.collectionVariables ?? {}) };
       let vuVars: Record<string, string> = {};
       let seenBaseVersion = sharedBaseVarsRef.version;
       let vuIteration = 0;
 
       while (!vuCtrl.signal.aborted && !signal.aborted && performance.now() < runDeadlinePerf) {
         if (sharedBaseVarsRef.version !== seenBaseVersion) {
-          vuEnv = { ...sharedBaseVarsRef.current };
+          vuEnv = { ...(sharedBaseVarsRef.env ?? sharedBaseVarsRef.current) };
+          vuColVars = { ...(sharedBaseVarsRef.collectionVariables ?? {}) };
           seenBaseVersion = sharedBaseVarsRef.version;
         }
 
@@ -1584,8 +1616,10 @@ async function runJsPerformanceEngine(params: {
               scriptExecutor: adapter?.perfScriptExecutor || adapter?.scriptExecutor,
               request: toScriptRequest(reqToRun),
               iterationData: iterationRow,
+              collectionVariables: vuColVars,
             });
             vuEnv = { ...preRes.environment };
+            vuColVars = { ...(preRes.collectionVariables ?? vuColVars) };
             vuVars = { ...preRes.variables };
             if (!preRes.success) {
               recordOutcome(item, 0, 0, true, {
@@ -1601,8 +1635,8 @@ async function runJsPerformanceEngine(params: {
           }
 
           const mergedVars = iterationRow
-            ? { ...vuEnv, ...iterationRow, ...vuVars }
-            : { ...vuEnv, ...vuVars };
+            ? { ...vuColVars, ...vuEnv, ...iterationRow, ...vuVars }
+            : { ...vuColVars, ...vuEnv, ...vuVars };
           const res = await executePerfHttpStep(reqToRun, mergedVars, vuCtrl.signal, adapter, network, hasPost);
 
           if (vuCtrl.signal.aborted && res.errorCategory === 'cancelled') {
@@ -1649,9 +1683,11 @@ async function runJsPerformanceEngine(params: {
                 scriptExecutor: adapter?.perfScriptExecutor || adapter?.scriptExecutor,
                 request: toScriptRequest(reqToRun),
                 iterationData: iterationRow,
+                collectionVariables: vuColVars,
               }
             );
             vuEnv = { ...postRes.environment };
+            vuColVars = { ...(postRes.collectionVariables ?? vuColVars) };
             vuVars = { ...postRes.variables };
             if (!postRes.success && !finalIsError) {
               finalIsError = true;

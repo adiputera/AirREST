@@ -911,3 +911,44 @@ test('Gate P2B: QuickJS sandbox structured pm.test, Chai subset, legacy tests[],
   assert.equal(nullNextRes.success, true, nullNextRes.error);
   assert.equal(nullNextRes.nextRequest, null);
 });
+
+test('Gate COLVARS: QuickJS sandbox supports pm.collectionVariables and lookup precedence', async () => {
+  const res = await runScriptInQuickJS({
+    script: `
+      pm.test('collection variables CRUD and precedence', () => {
+        pm.expect(pm.collectionVariables.get('host')).to.equal('https://col.example.com');
+        pm.expect(pm.variables.get('host')).to.equal('https://env.example.com');
+        pm.expect(pm.variables.get('colOnly')).to.equal('from-col');
+        pm.expect(pm.variables.get('dataOnly')).to.equal('from-data');
+        pm.expect(pm.variables.get('localOnly')).to.equal('from-local');
+      });
+      pm.collectionVariables.set('colToken', 'quickjs-col-tok');
+      pm.collectionVariables.unset('removeMe');
+      pm.test('isolated from environment', () => {
+        pm.expect(pm.environment.has('colToken')).to.equal(false);
+        pm.expect(pm.collectionVariables.has('removeMe')).to.equal(false);
+        pm.expect(pm.collectionVariables.toObject().colToken).to.equal('quickjs-col-tok');
+      });
+    `,
+    collectionVariables: { host: 'https://col.example.com', colOnly: 'from-col', removeMe: 'bye' },
+    environment: { host: 'https://env.example.com' },
+    iterationData: { dataOnly: 'from-data' },
+    variables: { localOnly: 'from-local' },
+  });
+
+  assert.equal(res.success, true, res.error);
+  assert.equal(res.collectionVariables.colToken, 'quickjs-col-tok');
+  assert.equal(res.collectionVariables.colOnly, 'from-col');
+  assert.equal(Object.prototype.hasOwnProperty.call(res.collectionVariables, 'removeMe'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(res.environment, 'colToken'), false);
+  assert.equal(res.testResults.every((t) => t.passed), true);
+
+  const cleared = await runScriptInQuickJS({
+    script: `pm.collectionVariables.clear();`,
+    collectionVariables: { a: '1', b: '2' },
+    environment: {},
+    variables: {},
+  });
+  assert.equal(cleared.success, true, cleared.error);
+  assert.deepEqual(JSON.parse(JSON.stringify(cleared.collectionVariables)), {});
+});

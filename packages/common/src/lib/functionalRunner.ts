@@ -106,11 +106,17 @@ export interface StartFunctionalRunParams {
   dataFileMeta?: PerformanceDataFileMeta;
   dataRows?: Array<Record<string, string>>;
   initialVariables: Record<string, string>;
+  /** Optional initial collection variables scoped to the target collection. */
+  initialCollectionVariables?: Record<string, string>;
   /** Optional initial local variables (e.g. pm.variables snapshot from prior run on Re-run Failed). */
   initialLocalVariables?: Record<string, string>;
   adapter?: PlatformAdapter;
   onCommitEnvironmentUpdates?: (
     finalEnv: Record<string, string>,
+    unsetKeys: string[]
+  ) => string[];
+  onCommitCollectionVariableUpdates?: (
+    updates: Record<string, string>,
     unsetKeys: string[]
   ) => string[];
   onUpdate: (report: FunctionalRunReport) => void;
@@ -348,6 +354,7 @@ export async function startFunctionalRun(
     };
     const scriptExecutor = params.adapter?.scriptExecutor;
     let runEnv: Record<string, string> = { ...params.initialVariables };
+    let runColVars: Record<string, string> = { ...(params.initialCollectionVariables || {}) };
     let runVars: Record<string, string> = { ...(params.initialLocalVariables || {}) };
     let completedIterations = 0;
     let stopReason: string | undefined;
@@ -447,8 +454,9 @@ export async function startFunctionalRun(
           let nextReqDirective: string | null | undefined;
           let mergedTestResults: ScriptTestResult[] = [];
 
-          // Effective overlay matching pm.variables.get precedence: runVars > dataRow > runEnv
+          // Effective overlay matching pm.variables.get precedence: runVars > dataRow > runEnv > runColVars
           const buildEffectiveVars = (): Record<string, string> => ({
+            ...runColVars,
             ...runEnv,
             ...(dataRow || {}),
             ...runVars,
@@ -460,8 +468,10 @@ export async function startFunctionalRun(
               scriptExecutor,
               request: toScriptRequest(reqToRun),
               iterationData: dataRow,
+              collectionVariables: runColVars,
             });
             runEnv = { ...preRes.environment };
+            runColVars = { ...(preRes.collectionVariables ?? runColVars) };
             runVars = { ...preRes.variables };
             if (preRes.testResults?.length) {
               mergedTestResults = [...mergedTestResults, ...preRes.testResults];
@@ -546,8 +556,10 @@ export async function startFunctionalRun(
               scriptExecutor,
               request: toScriptRequest(reqToRun),
               iterationData: dataRow,
+              collectionVariables: runColVars,
             });
             runEnv = { ...postRes.environment };
+            runColVars = { ...(postRes.collectionVariables ?? runColVars) };
             runVars = { ...postRes.variables };
             if (postRes.testResults?.length) {
               mergedTestResults = [...mergedTestResults, ...postRes.testResults];
@@ -688,25 +700,40 @@ export async function startFunctionalRun(
         saveFunctionalRunEnvSnapshot(runId, params.tabId, runEnv, runVars);
       }
 
-      // Do NOT commit partial variable updates to Active Environment when user manually clicked Stop
-      let updatedEnvVars: string[] | undefined;
-      if (!stoppedByUser && effectiveConfig.keepVariableValues && params.onCommitEnvironmentUpdates) {
+      const computeDiff = (initialMap: Record<string, string>, finalMap: Record<string, string>) => {
         const changedUpdates: Record<string, string> = {};
-        for (const [k, v] of Object.entries(runEnv)) {
-          if (
-            !Object.prototype.hasOwnProperty.call(params.initialVariables, k) ||
-            params.initialVariables[k] !== v
-          ) {
+        for (const [k, v] of Object.entries(finalMap)) {
+          if (!Object.prototype.hasOwnProperty.call(initialMap, k) || initialMap[k] !== v) {
             changedUpdates[k] = v;
           }
         }
-        const unsetKeys = Object.keys(params.initialVariables).filter(
-          (k) => !Object.prototype.hasOwnProperty.call(runEnv, k)
+        const unsetKeys = Object.keys(initialMap).filter(
+          (k) => !Object.prototype.hasOwnProperty.call(finalMap, k)
         );
-        if (Object.keys(changedUpdates).length > 0 || unsetKeys.length > 0) {
-          const committed = params.onCommitEnvironmentUpdates(changedUpdates, unsetKeys);
-          if (committed.length > 0) {
-            updatedEnvVars = committed;
+        return { changedUpdates, unsetKeys };
+      };
+
+      // Do NOT commit partial variable updates to Active Environment / Collection when user manually clicked Stop
+      let updatedEnvVars: string[] | undefined;
+      let updatedCollectionVars: string[] | undefined;
+      if (!stoppedByUser && effectiveConfig.keepVariableValues) {
+        if (params.onCommitEnvironmentUpdates) {
+          const { changedUpdates, unsetKeys } = computeDiff(params.initialVariables, runEnv);
+          if (Object.keys(changedUpdates).length > 0 || unsetKeys.length > 0) {
+            const committed = params.onCommitEnvironmentUpdates(changedUpdates, unsetKeys);
+            if (committed.length > 0) {
+              updatedEnvVars = committed;
+            }
+          }
+        }
+        if (params.onCommitCollectionVariableUpdates) {
+          const baseCol = params.initialCollectionVariables || {};
+          const { changedUpdates, unsetKeys } = computeDiff(baseCol, runColVars);
+          if (Object.keys(changedUpdates).length > 0 || unsetKeys.length > 0) {
+            const committedCol = params.onCommitCollectionVariableUpdates(changedUpdates, unsetKeys);
+            if (committedCol.length > 0) {
+              updatedCollectionVars = committedCol;
+            }
           }
         }
       }
@@ -722,6 +749,7 @@ export async function startFunctionalRun(
         finishedAt: Date.now(),
         durationMs: Math.max(0, Date.now() - startedAt),
         ...(updatedEnvVars ? { updatedEnvVars } : {}),
+        ...(updatedCollectionVars ? { updatedCollectionVars } : {}),
       });
       clearRunIfCurrent();
       params.onFinish(finalReport);

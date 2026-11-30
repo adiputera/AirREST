@@ -220,6 +220,7 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
     theme: { applyTheme: noop },
     storeContext: { StoreContext: {} },
   };
+  modules.variables = transpileRun('../packages/common/src/lib/variables.ts', () => ({}));
 
   const storeSubmoduleCache = new Map();
   const resolveModule = (id, callerAbsPath) => {

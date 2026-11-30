@@ -329,6 +329,14 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
           </span>
         </div>
       )}
+      {report.updatedCollectionVars && report.updatedCollectionVars.length > 0 && (
+        <div className="mx-4 mt-2 flex items-center gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-[11px] text-indigo-700 dark:text-indigo-300 shrink-0">
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            Committed to Collection Variables: <strong>{report.updatedCollectionVars.join(', ')}</strong>
+          </span>
+        </div>
+      )}
 
       {/* Split Pane: Timeline Left, Inspector Right */}
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">

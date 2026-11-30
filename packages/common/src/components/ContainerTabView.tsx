@@ -14,7 +14,11 @@ import {
   List,
   Lock,
   Plus,
+  RotateCcw,
   Search,
+  Sliders,
+  Trash2,
+  UploadCloud,
   X,
 } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';
@@ -104,6 +108,11 @@ export const ContainerTabView: React.FC = () => {
   const createFolder = useApiStore((state) => state.createFolder);
   const createRequestInCollection = useApiStore((state) => state.createRequestInCollection);
   const openRequestInTab = useApiStore((state) => state.openRequestInTab);
+  const addCollectionVariable = useApiStore((state) => state.addCollectionVariable);
+  const updateCollectionVariable = useApiStore((state) => state.updateCollectionVariable);
+  const removeCollectionVariable = useApiStore((state) => state.removeCollectionVariable);
+  const resetCollectionCurrentValues = useApiStore((state) => state.resetCollectionCurrentValues);
+  const persistCollectionCurrentValues = useApiStore((state) => state.persistCollectionCurrentValues);
 
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameInput, setRenameInput] = useState('');
@@ -112,6 +121,9 @@ export const ContainerTabView: React.FC = () => {
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [draftKeys, setDraftKeys] = useState<Record<string, string>>({});
+  const [draftInitialValues, setDraftInitialValues] = useState<Record<string, string>>({});
+  const [varNotice, setVarNotice] = useState<string | null>(null);
 
   const containerTab = useMemo(
     () => (openContainerTabs || []).find((tab) => tab.id === selectedContainerTabId) || null,
@@ -138,6 +150,9 @@ export const ContainerTabView: React.FC = () => {
     setIsCreatingFolder(false);
     setNewFolderName('');
     setSaveError(null);
+    setDraftKeys({});
+    setDraftInitialValues({});
+    setVarNotice(null);
   }, [selectedContainerTabId]);
 
   if (!containerTab) return null;
@@ -178,8 +193,11 @@ export const ContainerTabView: React.FC = () => {
   const hasDraft = Object.prototype.hasOwnProperty.call(containerDescriptionDrafts || {}, containerTab.id);
   const currentDescription = hasDraft ? containerDescriptionDrafts[containerTab.id] : savedDescription;
   const isDirty = hasDraft && currentDescription !== savedDescription;
-  const activeSection: 'description' | 'requests' =
-    (containerActiveSectionById || {})[containerTab.id] || 'description';
+  const rawSection = (containerActiveSectionById || {})[containerTab.id] || 'description';
+  const activeSection: 'description' | 'requests' | 'variables' =
+    isFolder && rawSection === 'variables' ? 'description' : rawSection;
+  const collectionVariables = collection.variables || [];
+  const canEditCurrentVars = !collection.isPartial && !collection._needsMoveReconciliation;
 
   const childItems = isFolder ? (folderItem!.items || []) : (collection.items || []);
   const counts = countTreeItems(childItems);
@@ -494,12 +512,315 @@ export const ContainerTabView: React.FC = () => {
               {counts.requests}
             </span>
           </button>
+
+          {!isFolder && (
+            <button
+              type="button"
+              onClick={() => setContainerActiveSection(containerTab.id, 'variables')}
+              className={`flex items-center gap-1.5 border-b-2 pb-2 transition cursor-pointer ${
+                activeSection === 'variables'
+                  ? 'border-indigo-500 font-semibold text-tx-primary'
+                  : 'border-transparent hover:text-tx-secondary'
+              }`}
+            >
+              <Sliders className="h-3.5 w-3.5" />
+              <span>Variables</span>
+              {collectionVariables.length > 0 && (
+                <span className="rounded-full border border-indigo-500/20 bg-indigo-500/10 px-1.5 text-[10px] text-indigo-600 dark:text-indigo-400">
+                  {collectionVariables.length}
+                </span>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
       {/* Inner Tab Content */}
       <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
-        {activeSection === 'description' ? (
+        {activeSection === 'variables' && !isFolder ? (
+          <div className="mx-auto flex max-w-5xl flex-col gap-3">
+            {varNotice && (
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-700 dark:text-emerald-300">
+                {varNotice}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-tx-muted">
+                <span className="font-semibold text-sky-600 dark:text-sky-300">Initial Value</span> syncs to cloud &amp; exports.{' '}
+                <span className="font-semibold text-amber-600 dark:text-amber-300">Current Value</span> stays local (used in requests &amp; scripts; overridden by Active Environment).
+              </p>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={!canEditCurrentVars || collectionVariables.length === 0}
+                  onClick={() => {
+                    setDraftKeys({});
+                    setDraftInitialValues({});
+                    resetCollectionCurrentValues(collection.id);
+                    setVarNotice('Reset all current values to initial values');
+                    setTimeout(() => setVarNotice(null), 2500);
+                  }}
+                  className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-[11px] font-medium text-tx-muted hover:bg-hover hover:text-tx-primary disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                  title="Reset all current values in this collection to their initial values"
+                >
+                  <RotateCcw className="h-3 w-3 text-sky-500 dark:text-sky-400" />
+                  <span>Reset All</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!canEdit || collectionVariables.length === 0}
+                  onClick={() => {
+                    setDraftKeys({});
+                    setDraftInitialValues({});
+                    persistCollectionCurrentValues(collection.id);
+                    setVarNotice('Persisted all current values to initial values');
+                    setTimeout(() => setVarNotice(null), 2500);
+                  }}
+                  className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-[11px] font-medium text-tx-muted hover:bg-hover hover:text-tx-primary disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                  title={!canEdit ? 'Read-only in cloud scope' : 'Copy all current values to initial values and sync to cloud'}
+                >
+                  <UploadCloud className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
+                  <span>Persist All</span>
+                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => addCollectionVariable(collection.id)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500 px-3 py-1 text-xs font-semibold text-white shadow-xs hover:bg-indigo-400 transition cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add Variable</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {collectionVariables.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line bg-card/20 px-6 py-10 text-center">
+                <p className="text-xs font-medium text-tx-primary">No collection variables yet</p>
+                <p className="mt-1 text-[11.5px] text-tx-muted">
+                  Store collection-scoped base URLs, default headers, or tokens shared across requests in &ldquo;{collection.name}&rdquo;.
+                </p>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => addCollectionVariable(collection.id)}
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-400 transition cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add Variable</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-line bg-card/30">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-line bg-element text-tx-muted">
+                    <tr>
+                      <th className="w-10 px-3 py-2 text-center">Use</th>
+                      <th className="w-44 px-3 py-2 font-medium">Variable Name</th>
+                      <th className="px-3 py-2 font-medium">
+                        <div className="flex items-center gap-1.5">
+                          <span>Initial Value</span>
+                          <span className="rounded border border-sky-500/20 bg-sky-500/10 px-1 py-0.5 text-[9px] font-normal text-sky-600 dark:text-sky-400">
+                            Synced to Cloud
+                          </span>
+                        </div>
+                      </th>
+                      <th className="px-3 py-2 font-medium">
+                        <div className="flex items-center gap-1.5">
+                          <span>Current Value</span>
+                          <span className="rounded border border-amber-500/20 bg-amber-500/10 px-1 py-0.5 text-[9px] font-normal text-amber-600 dark:text-amber-300">
+                            Local Session
+                          </span>
+                        </div>
+                      </th>
+                      <th className="w-20 px-2 py-2 text-center font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {collectionVariables.map((v) => {
+                      const savedKey = v.key ?? '';
+                      const savedInitial = v.initialValue ?? v.value ?? '';
+                      const currentVal = v.currentValue !== undefined ? v.currentValue : savedInitial;
+                      const draftKey = draftKeys[v.id];
+                      const draftInitial = draftInitialValues[v.id];
+                      const displayedKey = draftKey !== undefined ? draftKey : savedKey;
+                      const displayedInitialVal = draftInitial !== undefined ? draftInitial : savedInitial;
+                      const isKeyDirty = draftKey !== undefined && draftKey !== savedKey;
+                      const isInitialDirty = draftInitial !== undefined && draftInitial !== savedInitial;
+                      const isRowDirty = isKeyDirty || isInitialDirty;
+
+                      const clearRowDrafts = () => {
+                        setDraftKeys((prev) => {
+                          const next = { ...prev };
+                          delete next[v.id];
+                          return next;
+                        });
+                        setDraftInitialValues((prev) => {
+                          const next = { ...prev };
+                          delete next[v.id];
+                          return next;
+                        });
+                      };
+
+                      const handleSaveRow = () => {
+                        if (!canEdit || !isRowDirty) return;
+                        const nextUpdates: Partial<typeof v> = {};
+                        if (isKeyDirty) nextUpdates.key = displayedKey;
+                        if (isInitialDirty) {
+                          nextUpdates.initialValue = displayedInitialVal;
+                          nextUpdates.value = displayedInitialVal;
+                        }
+                        clearRowDrafts();
+                        updateCollectionVariable(collection.id, v.id, nextUpdates);
+                      };
+
+                      return (
+                        <tr key={v.id} className="group hover:bg-hover transition">
+                          <td className="px-3 py-1.5 text-center">
+                            <input
+                              type="checkbox"
+                              checked={v.enabled !== false}
+                              disabled={!canEdit}
+                              onChange={(e) =>
+                                updateCollectionVariable(collection.id, v.id, {
+                                  enabled: e.target.checked,
+                                })
+                              }
+                              className="h-3.5 w-3.5 rounded border-line bg-card text-indigo-500 accent-indigo-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="text"
+                              value={displayedKey}
+                              disabled={!canEdit}
+                              onChange={(e) =>
+                                setDraftKeys((prev) => ({ ...prev, [v.id]: e.target.value }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveRow();
+                                if (e.key === 'Escape') clearRowDrafts();
+                              }}
+                              placeholder="variableKey"
+                              className="w-full rounded bg-transparent px-2 py-1 font-mono text-xs text-tx-primary placeholder-tx-faint focus:bg-card focus:outline-none focus:ring-1 focus:ring-indigo-500/50 disabled:cursor-not-allowed disabled:opacity-70"
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                value={displayedInitialVal}
+                                disabled={!canEdit}
+                                onChange={(e) =>
+                                  setDraftInitialValues((prev) => ({ ...prev, [v.id]: e.target.value }))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') handleSaveRow();
+                                  if (e.key === 'Escape') clearRowDrafts();
+                                }}
+                                placeholder="Shared initial value..."
+                                className="min-w-0 flex-1 rounded bg-transparent px-2 py-1 font-mono text-xs text-sky-700 dark:text-sky-300 placeholder-tx-faint focus:bg-card focus:outline-none focus:ring-1 focus:ring-sky-500/50 disabled:cursor-not-allowed disabled:opacity-70"
+                              />
+                              <button
+                                type="button"
+                                disabled={!isRowDirty || !canEdit}
+                                onClick={handleSaveRow}
+                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded transition ${
+                                  isRowDirty
+                                    ? 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 hover:bg-emerald-500/25 border border-emerald-500/40 cursor-pointer shadow-xs'
+                                    : 'text-tx-faint opacity-30 cursor-not-allowed'
+                                }`}
+                                title={isRowDirty ? 'Save variable (syncs to cloud) [Enter]' : 'No unsaved changes'}
+                                aria-label="Save variable"
+                              >
+                                <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!isRowDirty || !canEdit}
+                                onClick={clearRowDrafts}
+                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded transition ${
+                                  isRowDirty
+                                    ? 'bg-rose-500/15 text-rose-500 dark:text-rose-400 hover:bg-rose-500/25 border border-rose-500/40 cursor-pointer shadow-xs'
+                                    : 'text-tx-faint opacity-30 cursor-not-allowed'
+                                }`}
+                                title={isRowDirty ? 'Cancel changes [Esc]' : 'No unsaved changes'}
+                                aria-label="Cancel changes"
+                              >
+                                <X className="h-3.5 w-3.5 stroke-[2.5]" />
+                              </button>
+                            </div>
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="text"
+                              value={currentVal}
+                              disabled={!canEditCurrentVars}
+                              onChange={(e) =>
+                                updateCollectionVariable(collection.id, v.id, {
+                                  currentValue: e.target.value,
+                                })
+                              }
+                              placeholder="Local value..."
+                              className="w-full rounded bg-transparent px-2 py-1 font-mono text-xs text-amber-600 dark:text-amber-300 placeholder-tx-faint focus:bg-card focus:outline-none focus:ring-1 focus:ring-amber-500/50 disabled:cursor-not-allowed disabled:opacity-70"
+                            />
+                          </td>
+                          <td className="px-2 py-1.5 text-center">
+                            <div className="flex items-center justify-center gap-1">
+                              <button
+                                type="button"
+                                disabled={!canEditCurrentVars}
+                                onClick={() =>
+                                  updateCollectionVariable(collection.id, v.id, {
+                                    currentValue: savedInitial,
+                                  })
+                                }
+                                className="rounded p-1 text-tx-muted hover:bg-hover hover:text-sky-500 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
+                                title="Reset Current Value to Initial Value"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!canEdit}
+                                onClick={() => {
+                                  clearRowDrafts();
+                                  updateCollectionVariable(collection.id, v.id, {
+                                    initialValue: currentVal,
+                                    value: currentVal,
+                                  });
+                                }}
+                                className="rounded p-1 text-tx-muted hover:bg-hover hover:text-emerald-500 disabled:opacity-20 disabled:cursor-not-allowed transition cursor-pointer"
+                                title={!canEdit ? 'Read-only in cloud scope' : 'Persist Current Value to Initial Value (syncs to cloud)'}
+                              >
+                                <UploadCloud className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!canEdit}
+                                onClick={() => {
+                                  clearRowDrafts();
+                                  removeCollectionVariable(collection.id, v.id);
+                                }}
+                                className="rounded p-1 text-tx-muted opacity-60 hover:bg-hover hover:text-rose-500 group-hover:opacity-100 disabled:opacity-20 disabled:cursor-not-allowed transition cursor-pointer"
+                                title={!canEdit ? 'Read-only in cloud scope' : 'Delete variable'}
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ) : activeSection === 'description' ? (
           <div className="mx-auto max-w-4xl">
             {saveError && (
               <div

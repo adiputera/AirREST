@@ -1,4 +1,4 @@
-import { Environment } from '../types/api';
+import { Environment, EnvironmentVariable } from '../types/api';
 
 export type AutocompleteInputMode = 'variable-only' | 'header-name' | 'none';
 
@@ -35,6 +35,7 @@ export interface VariableSuggestionItem {
   insertValue: string;
   resolvedValue: string;
   scope: string;
+  scopeKind?: 'environment' | 'collection' | 'inactive-env' | 'builtin';
   isBuiltin: boolean;
   isActiveEnv: boolean;
   matchTier: 1 | 2 | 3;
@@ -478,7 +479,11 @@ export function getVariableSuggestions(
   query: string,
   environments: readonly Environment[] = [],
   activeEnvironmentId: string | null = null,
-  options?: { limit?: number }
+  options?: {
+    limit?: number;
+    collectionVariables?: readonly EnvironmentVariable[];
+    collectionName?: string;
+  }
 ): VariableSuggestionItem[] {
   const limit = options?.limit ?? 30;
   const trimmedQuery = String(query ?? '').trim().toLowerCase();
@@ -507,6 +512,7 @@ export function getVariableSuggestions(
         insertValue: `{{${varName}}}`,
         resolvedValue: effVal,
         scope: `${activeEnv.name}`,
+        scopeKind: 'environment',
         isBuiltin: false,
         isActiveEnv: true,
       });
@@ -516,7 +522,39 @@ export function getVariableSuggestions(
   const seenVarNames = new Set<string>(activeVarItems.keys());
   const rawItems: Omit<VariableSuggestionItem, 'matchTier'>[] = Array.from(activeVarItems.values());
 
-  // 2. Fallback variables from other environments in current workspace (last-win within each env)
+  // 2. Owning Collection enabled variables (second precedence after Active Environment)
+  if (Array.isArray(options?.collectionVariables) && options.collectionVariables.length > 0) {
+    const colItems = new Map<string, Omit<VariableSuggestionItem, 'matchTier'>>();
+    for (const v of options.collectionVariables) {
+      if (!v || v.enabled === false) continue;
+      const varName = String(v.key ?? '').trim();
+      if (!varName || builtinVarNames.has(varName) || seenVarNames.has(varName)) continue;
+
+      const effVal =
+        v.currentValue !== undefined && v.currentValue !== null && v.currentValue !== ''
+          ? String(v.currentValue)
+          : String(v.initialValue ?? v.value ?? '');
+
+      colItems.set(varName, {
+        kind: 'variable',
+        key: `collection:${varName}`,
+        varName,
+        label: `{{${varName}}}`,
+        insertValue: `{{${varName}}}`,
+        resolvedValue: effVal,
+        scope: options?.collectionName ? `Collection: ${options.collectionName}` : 'Collection',
+        scopeKind: 'collection',
+        isBuiltin: false,
+        isActiveEnv: false,
+      });
+    }
+    for (const [varName, item] of colItems.entries()) {
+      seenVarNames.add(varName);
+      rawItems.push(item);
+    }
+  }
+
+  // 3. Fallback variables from other environments in current workspace (last-win within each env)
   for (const env of environments || []) {
     if (!env || env.id === activeEnvironmentId || !Array.isArray(env.variables)) continue;
     const envItems = new Map<string, Omit<VariableSuggestionItem, 'matchTier'>>();
@@ -538,6 +576,7 @@ export function getVariableSuggestions(
         insertValue: `{{${varName}}}`,
         resolvedValue: effVal,
         scope: activeEnv ? `${env.name} (inactive)` : `${env.name} (not active)`,
+        scopeKind: 'inactive-env',
         isBuiltin: false,
         isActiveEnv: false,
       });
@@ -548,7 +587,7 @@ export function getVariableSuggestions(
     }
   }
 
-  // 3. Built-in dynamic variables
+  // 4. Built-in dynamic variables
   for (const builtin of BUILTIN_DYNAMIC_VARIABLES) {
     if (seenVarNames.has(builtin.varName)) continue;
     seenVarNames.add(builtin.varName);
@@ -560,6 +599,7 @@ export function getVariableSuggestions(
       insertValue: `{{${builtin.varName}}}`,
       resolvedValue: builtin.description,
       scope: 'Dynamic Variable',
+      scopeKind: 'builtin',
       isBuiltin: true,
       isActiveEnv: false,
     });
@@ -586,11 +626,18 @@ export function getVariableSuggestions(
     }
   }
 
+  const getScopeRank = (item: VariableSuggestionItem): number => {
+    if (item.scopeKind === 'environment' || item.isActiveEnv) return 0;
+    if (item.scopeKind === 'collection') return 1;
+    if (item.isBuiltin || item.scopeKind === 'builtin') return 3;
+    return 2;
+  };
+
   matched.sort((a, b) => {
-    // When user typed a query, rank by matchTier first, then activeEnv -> inactiveEnv -> builtin
+    // Rank by matchTier first, then activeEnv -> collection -> inactiveEnv -> builtin
     if (a.matchTier !== b.matchTier) return a.matchTier - b.matchTier;
-    if (a.isActiveEnv !== b.isActiveEnv) return a.isActiveEnv ? -1 : 1;
-    if (a.isBuiltin !== b.isBuiltin) return a.isBuiltin ? 1 : -1;
+    const rankDiff = getScopeRank(a) - getScopeRank(b);
+    if (rankDiff !== 0) return rankDiff;
     return a.varName.localeCompare(b.varName);
   });
 

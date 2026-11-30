@@ -1,6 +1,7 @@
 import { Collection, CollectionItem, Environment, EnvironmentVariable, ApiRequest, FormDataItem, SavedExample, SavedExampleSummary } from '../types/api';
 import { buildExampleSummariesFromExamples, cloneSavedExamplesList, cloneSavedExampleSummaries } from './examples';
 import { parsePathVariablesFromUrl } from './urlParams';
+import { normalizeVariablesArray } from './variables';
 
 
 /**
@@ -14,6 +15,7 @@ export function buildCollectionFromDetails(bc: any): Collection {
     id: bc.id,
     name: bc.name,
     description: bc.description || '',
+    variables: normalizeVariablesArray(bc.variables),
     items: nestedItems,
     version: typeof bc.version === 'number' ? bc.version : undefined,
     minRole: bc.min_role || 'reader',

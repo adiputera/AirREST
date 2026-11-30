@@ -42,6 +42,7 @@ export type RuntimeCloudBindings = Pick<
   | 'updateScopeEnvironment'
   | 'deleteScopeEnvironment'
   | 'deleteScopeCollection'
+  | 'updateScopeCollection'
   | 'updateScopeCollectionPermission'
   | 'deleteScopeItem'
   | 'moveScopeCollection'
@@ -78,6 +79,7 @@ export interface StoreSliceCollections {
   pendingEnvEditedWhileCreating: Set<string>;
   collectionSaveSyncRevisions: Map<string, number>;
   collectionSaveSyncQueues: Map<string, Promise<void>>;
+  collectionVarSyncDebounceTimers: Record<string, ReturnType<typeof setTimeout>>;
   pendingReorderBaseSnapshots: Map<string, { items: CollectionItem[]; syncStatus?: Collection['_syncStatus'] }>;
   movingCollections: Map<string, symbol>;
   duplicatingCollections: Map<string, symbol>;

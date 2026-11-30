@@ -28,10 +28,24 @@ function loadDuplicateModule() {
     TextEncoder,
     TextDecoder,
   });
+  const variablesExports = {};
+  vm.runInNewContext(compile('../packages/common/src/lib/variables.ts'), {
+    exports: variablesExports,
+    require: () => ({}),
+    crypto,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    JSON,
+    Math,
+  }, { filename: 'packages/common/src/lib/variables.ts' });
   const exports = {};
   vm.runInNewContext(compile('../packages/common/src/lib/duplicate.ts'), {
     exports,
-    require: (id) => (id.includes('examples') ? examplesExports : {}),
+    require: (id) => (id.includes('examples') ? examplesExports : id.includes('variables') ? variablesExports : {}),
     crypto,
     Set,
     Array,

@@ -257,14 +257,24 @@ export interface ApiStoreState {
   selectedPerformanceTabId: string | null;
   selectedContainerTabId: string | null;
   containerDescriptionDrafts: Record<string, string>;
-  containerActiveSectionById: Record<string, 'description' | 'requests'>;
+  containerActiveSectionById: Record<string, 'description' | 'requests' | 'variables'>;
   openCollectionTab: (collectionId: string) => void;
   openFolderTab: (collectionId: string, folderId: string) => void;
   selectContainerTab: (tabId: string | null) => void;
   closeContainerTab: (tabId: string) => void;
   setContainerDescriptionDraft: (tabId: string, draft: string | undefined) => void;
-  setContainerActiveSection: (tabId: string, section: 'description' | 'requests') => void;
+  setContainerActiveSection: (tabId: string, section: 'description' | 'requests' | 'variables') => void;
   updateCollectionDescription: (collectionId: string, description: string) => { success: boolean; error?: string };
+  addCollectionVariable: (collectionId: string) => void;
+  updateCollectionVariable: (collectionId: string, varId: string, updates: Partial<EnvironmentVariable>) => void;
+  removeCollectionVariable: (collectionId: string, varId: string) => void;
+  resetCollectionCurrentValues: (collectionId: string) => void;
+  persistCollectionCurrentValues: (collectionId: string) => void;
+  applyCollectionVariableMutations: (
+    collectionId: string,
+    updates: Record<string, string>,
+    unsetKeys?: string[]
+  ) => string[];
   updateItemDescription: (collectionId: string, itemId: string, description: string) => { success: boolean; error?: string };
   setRequestDescription: (description: string, isDiscrete?: boolean) => void;
   performanceReports: Record<string, PerformanceRunReport>;

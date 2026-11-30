@@ -588,7 +588,7 @@ test('C4-C7: form-data file @filename, API key #fragment, cURL parser (-d/-b/--j
   const reqEditorSrc = fs.readFileSync(new URL('../packages/common/src/components/RequestEditor.tsx', import.meta.url), 'utf8');
   const appSrc = fs.readFileSync(new URL('../packages/common/src/App.tsx', import.meta.url), 'utf8');
   assert.match(reqEditorSrc, /const handleCopyCurl = async \(\) =>/);
-  assert.match(reqEditorSrc, /await navigator\.clipboard\.writeText\(curlCmd\)/);
+  assert.match(reqEditorSrc, /await navigator\.clipboard\.writeText\(/);
   assert.match(reqEditorSrc, /execCommand\('copy'\)/);
   assert.match(reqEditorSrc, /copyCurlError/);
   assert.match(appSrc, /if \(!isEditing\)\s*\{\s*const parsedCurl = tryParseCurlCommand/);

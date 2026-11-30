@@ -136,13 +136,15 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
         if (!event.source || event.source !== window.parent) return;
         if (!isValidOrigin(event.origin)) return;
         if (!event.data || typeof event.data !== 'object') return;
-        const { id, script, request, response, environment = {}, variables = {}, iterationData = {} } = event.data;
+        const { id, script, request, response, environment = {}, collectionVariables = {}, variables = {}, iterationData = {} } = event.data;
         if (!id || !script) return;
 
         const currentEnv = createNullPrototypeMap(environment);
+        const currentCollectionVars = createNullPrototypeMap(collectionVariables);
         const currentVars = createNullPrototypeMap(variables);
         const currentIterationData = createNullPrototypeMap(iterationData);
         const safeInitialEnv = toSafePlainObject(currentEnv);
+        const safeInitialCollectionVars = toSafePlainObject(currentCollectionVars);
         const safeInitialVars = toSafePlainObject(currentVars);
         const replyPort = event.ports && event.ports.length > 0 ? event.ports[0] : null;
 
@@ -749,11 +751,35 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
               return res;
             }
           },
+          collectionVariables: {
+            get: function (k) {
+              return _hasOwn.call(currentCollectionVars, k) ? currentCollectionVars[k] : undefined;
+            },
+            set: function (k, v) {
+              if (isForbiddenKey(k)) return;
+              currentCollectionVars[k] = String(v);
+            },
+            unset: function (k) { delete currentCollectionVars[k]; },
+            has: function (k) { return _hasOwn.call(currentCollectionVars, k); },
+            clear: function () {
+              for (const key of _objectKeys(currentCollectionVars)) {
+                delete currentCollectionVars[key];
+              }
+            },
+            toObject: function () {
+              const res = {};
+              for (const key of _objectKeys(currentCollectionVars)) {
+                res[key] = currentCollectionVars[key];
+              }
+              return res;
+            }
+          },
           variables: {
             get: function (k) {
               if (_hasOwn.call(currentVars, k)) return currentVars[k];
               if (_hasOwn.call(currentIterationData, k)) return currentIterationData[k];
               if (_hasOwn.call(currentEnv, k)) return currentEnv[k];
+              if (_hasOwn.call(currentCollectionVars, k)) return currentCollectionVars[k];
               return undefined;
             },
             set: function (k, v) {
@@ -956,6 +982,7 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
               success: false,
               error: 'Script output payload exceeded the 2 MiB size limit.',
               environment: safeInitialEnv,
+              collectionVariables: safeInitialCollectionVars,
               variables: safeInitialVars
             };
           }
@@ -1011,6 +1038,7 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             id: id,
             success: true,
             environment: toSafePlainObject(currentEnv),
+            collectionVariables: toSafePlainObject(currentCollectionVars),
             variables: toSafePlainObject(currentVars),
             mutatedRequest: mutatedRequest
           };
@@ -1040,6 +1068,7 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             success: false,
             error: errorMessage,
             environment: toSafePlainObject(currentEnv),
+            collectionVariables: toSafePlainObject(currentCollectionVars),
             variables: toSafePlainObject(currentVars)
           };
           if (collectedTestResults.length > 0) {

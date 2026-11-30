@@ -1,16 +1,35 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
 import vm from 'node:vm';
 
 function loadCloudSyncCollections() {
+  const varsSrc = ts.transpileModule(
+    fs.readFileSync(new URL('../packages/common/src/lib/variables.ts', import.meta.url), 'utf8'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
+  ).outputText;
+  const variables = {};
+  vm.runInNewContext(varsSrc, {
+    exports: variables,
+    crypto,
+    JSON,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Math,
+  });
+
   const source = ts.transpileModule(
     fs.readFileSync(new URL('../packages/common/src/workspace/cloudSyncCollections.ts', import.meta.url), 'utf8'),
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
   ).outputText;
   const exports = {};
-  vm.runInNewContext(source, { exports, Date });
+  vm.runInNewContext(source, { exports, require: (id) => (id.includes('variables') ? variables : {}), Date });
   return exports;
 }
 

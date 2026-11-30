@@ -80,6 +80,7 @@ export interface ScriptInput {
   request?: ScriptRequest;
   response?: ScriptResponse;
   environment: Record<string, string>;
+  collectionVariables?: Record<string, string>;
   variables: Record<string, string>;
   iterationData?: Record<string, string>;
 }
@@ -87,6 +88,7 @@ export interface ScriptInput {
 export interface ScriptResult {
   success: boolean;
   environment: Record<string, string>;
+  collectionVariables?: Record<string, string>;
   variables: Record<string, string>;
   error?: string;
   mutatedRequest?: ScriptMutatedRequest;

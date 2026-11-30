@@ -41,10 +41,12 @@ import { METHOD_COLORS } from './MethodBadge';
 import { SaveToCollectionModal } from './SaveToCollectionModal';
 import { useBackHandler } from '../lib/backNavigation';
 import { generateCurlCommand, tryParseCurlCommand } from '../lib/curl';
+import { exportRequestAsHttp } from '../lib/httpFile';
 import { VariableInput } from './VariableInput';
 import { VariableTextarea } from './VariableTextarea';
 import { interpolateVariables } from '../lib/fetcher';
 import { analyzeHeadersForEditor, interpolateStaticVariables } from '../lib/authHeaders';
+import { buildVariableMap, findCollectionContainingItem, resolveEffectiveVariables } from '../lib/variables';
 import { beautifyXml, beautifyGraphQL, beautifyJson } from '../lib/formatters';
 import {
   isRequestModified,
@@ -182,6 +184,9 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [copyCurlError, setCopyCurlError] = useState<string | null>(null);
   const copiedCurlTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [copiedHttp, setCopiedHttp] = useState(false);
+  const [copyHttpError, setCopyHttpError] = useState<string | null>(null);
+  const copiedHttpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isUrlEncodedBulkEdit, setIsUrlEncodedBulkEdit] = useState(false);
   const [urlEncodedBulkText, setUrlEncodedBulkText] = useState('');
   const [justSaved, setJustSaved] = useState(false);
@@ -439,19 +444,13 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
 
   if (!currentTab) return null;
 
-  // Active environment variable map for cURL generation
+  // Effective variable map (Collection < Environment) for header previews & cURL generation
   const activeEnv = environments.find((e) => e.id === activeEnvironmentId);
-  const envVarsMap: Record<string, string> = {};
-  if (activeEnv) {
-    activeEnv.variables.forEach((v) => {
-      if (v.enabled && v.key.trim()) {
-        const effVal = v.currentValue !== undefined && v.currentValue !== ''
-          ? v.currentValue
-          : (v.initialValue ?? v.value ?? '');
-        envVarsMap[v.key.trim()] = effVal;
-      }
-    });
-  }
+  const owningCollection = findCollectionContainingItem(collections, currentTab.id);
+  const envVarsMap = resolveEffectiveVariables({
+    collectionVariables: buildVariableMap(owningCollection?.variables),
+    environmentVariables: buildVariableMap(activeEnv?.variables),
+  });
 
   const headersAnalysis = analyzeHeadersForEditor(
     Array.isArray(currentTab?.headers) ? currentTab.headers : [],
@@ -498,6 +497,35 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
     });
   }
 
+  const copyTextWithFallback = async (text: string): Promise<boolean> => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // fallback below
+      }
+    }
+    if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        return document.execCommand('copy');
+      } catch {
+        return false;
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+    return false;
+  };
+
   const handleCopyCurl = async () => {
     if (copiedCurlTimerRef.current) {
       clearTimeout(copiedCurlTimerRef.current);
@@ -507,34 +535,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
     setCopiedCurl(false);
     try {
       const curlCmd = generateCurlCommand(currentTab, envVarsMap);
-      let copied = false;
-
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        try {
-          await navigator.clipboard.writeText(curlCmd);
-          copied = true;
-        } catch {
-          copied = false;
-        }
-      }
-
-      if (!copied && typeof document !== 'undefined' && typeof document.execCommand === 'function') {
-        const ta = document.createElement('textarea');
-        ta.value = curlCmd;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        ta.style.left = '-9999px';
-        document.body.appendChild(ta);
-        ta.select();
-        try {
-          copied = document.execCommand('copy');
-        } catch {
-          copied = false;
-        } finally {
-          document.body.removeChild(ta);
-        }
-      }
+      const copied = await copyTextWithFallback(curlCmd);
 
       if (copied) {
         setCopiedCurl(true);
@@ -555,6 +556,40 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
       copiedCurlTimerRef.current = setTimeout(() => {
         setCopyCurlError(null);
         copiedCurlTimerRef.current = null;
+      }, 2400);
+    }
+  };
+
+  const handleCopyHttp = async () => {
+    if (copiedHttpTimerRef.current) {
+      clearTimeout(copiedHttpTimerRef.current);
+      copiedHttpTimerRef.current = null;
+    }
+    setCopyHttpError(null);
+    setCopiedHttp(false);
+    try {
+      const httpSnippet = exportRequestAsHttp(currentTab, { includeSeparator: false });
+      const copied = await copyTextWithFallback(httpSnippet);
+
+      if (copied) {
+        setCopiedHttp(true);
+        copiedHttpTimerRef.current = setTimeout(() => {
+          setCopiedHttp(false);
+          copiedHttpTimerRef.current = null;
+        }, 2000);
+      } else {
+        setCopyHttpError('Clipboard unavailable');
+        copiedHttpTimerRef.current = setTimeout(() => {
+          setCopyHttpError(null);
+          copiedHttpTimerRef.current = null;
+        }, 2400);
+      }
+    } catch (e) {
+      console.error('Failed to generate .http snippet', e);
+      setCopyHttpError('Failed to copy .http');
+      copiedHttpTimerRef.current = setTimeout(() => {
+        setCopyHttpError(null);
+        copiedHttpTimerRef.current = null;
       }, 2400);
     }
   };
@@ -897,6 +932,32 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     <>
                       <Copy className="h-3 w-3 text-sky-500 dark:text-sky-400" />
                       <span>cURL</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleCopyHttp();
+                  }}
+                  className="flex items-center gap-1.5 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                  title={copyHttpError || 'Copy active request as .http snippet'}
+                >
+                  {copiedHttp ? (
+                    <>
+                      <Check className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
+                      <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
+                    </>
+                  ) : copyHttpError ? (
+                    <>
+                      <AlertCircle className="h-3 w-3 text-rose-500 dark:text-rose-400" />
+                      <span className="text-rose-600 dark:text-rose-400">{copyHttpError}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Code2 className="h-3 w-3 text-sky-500 dark:text-sky-400" />
+                      <span>.http</span>
                     </>
                   )}
                 </button>
@@ -2031,6 +2092,15 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     >
                       + Get Env Var
                     </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleInsertPreScriptSnippet('pm.collectionVariables.set("key", "value");')
+                      }
+                      className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/20 transition"
+                    >
+                      + Set Col Var
+                    </button>
                   </div>
                 </div>
 
@@ -2042,13 +2112,13 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                       onChange: (val) => setPreRequestScript(val),
                     })
                   }
-                  placeholder="// JavaScript code executed before sending request:\n// pm.environment.set('token', 'sample_bearer_token');\n// pm.variables.set('reqId', 'req_' + Date.now());"
+                  placeholder="// JavaScript code executed before sending request:\n// pm.environment.set('token', 'sample_bearer_token');\n// pm.collectionVariables.set('baseUrl', 'https://example.com');\n// pm.variables.set('reqId', 'req_' + Date.now());"
                   rows={8}
                   className="w-full flex-1 min-h-[140px] rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500 transition resize-y"
                 />
 
                 <p className="text-[11px] text-tx-muted leading-relaxed shrink-0">
-                  Use <code className="text-violet-500 dark:text-violet-400">pm.environment.set(key, value)</code> to dynamically update variables before sending. Code runs in an isolated sandbox.
+                  Use <code className="text-violet-500 dark:text-violet-400">pm.environment.set(key, value)</code> or <code className="text-indigo-500 dark:text-indigo-400">pm.collectionVariables.set(key, value)</code> to dynamically update variables before sending. Code runs in an isolated sandbox.
                 </p>
               </div>
             )}
@@ -2089,6 +2159,17 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                       type="button"
                       onClick={() =>
                         handleInsertPostScriptSnippet(
+                          `const res = pm.response.json();\nconst token = res.token || res.access_token || res.data?.token;\nif (token) {\n  pm.collectionVariables.set("token", token);\n}`
+                        )
+                      }
+                      className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/20 transition font-medium"
+                    >
+                      + Save to Col Var
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleInsertPostScriptSnippet(
                           `if (pm.response.code !== 200) {\n  throw new Error("Expected status 200, got " + pm.response.code);\n}`
                         )
                       }
@@ -2107,13 +2188,13 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                       onChange: (val) => setPostResponseScript(val),
                     })
                   }
-                  placeholder="// JavaScript executed after response is received:\n// const data = pm.response.json();\n// pm.environment.set('token', data.token);\n// if (pm.response.code !== 200) throw new Error('Status failed');"
+                  placeholder="// JavaScript executed after response is received:\n// const data = pm.response.json();\n// pm.environment.set('token', data.token);\n// pm.collectionVariables.set('itemId', data.id);\n// if (pm.response.code !== 200) throw new Error('Status failed');"
                   rows={8}
                   className="w-full flex-1 min-h-[140px] rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 transition resize-y"
                 />
 
                 <p className="text-[11px] text-tx-muted leading-relaxed shrink-0">
-                  Use <code className="text-emerald-500 dark:text-emerald-400">pm.response.json()</code> to inspect payload and <code className="text-emerald-500 dark:text-emerald-400">pm.environment.set(&apos;token&apos;, token)</code> to automatically persist tokens or IDs. Subsequent requests will immediately use <code className="text-sky-500 dark:text-sky-400">&#123;&#123;token&#125;&#125;</code> in Headers or Auth!
+                  Use <code className="text-emerald-500 dark:text-emerald-400">pm.response.json()</code> to inspect payload and <code className="text-emerald-500 dark:text-emerald-400">pm.environment.set(&apos;token&apos;, token)</code> or <code className="text-indigo-500 dark:text-indigo-400">pm.collectionVariables.set(&apos;token&apos;, token)</code> to automatically persist tokens or IDs. Subsequent requests will immediately use <code className="text-sky-500 dark:text-sky-400">&#123;&#123;token&#125;&#125;</code> in Headers or Auth!
                 </p>
               </div>
             )}

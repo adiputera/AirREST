@@ -655,7 +655,7 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
         }
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        let sanitizedPayload: { name: string; description?: string; items: any[] };
+        let sanitizedPayload: { name: string; description?: string; variables?: any[]; items: any[] };
         try {
           const sanitizedCol = duplicateCollectionTree(sourceCol, {
             sameContainer: false,
@@ -1064,6 +1064,14 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
             const preservedTarget = existingTarget
               ? {
                 ...refreshedTargetCol!,
+                variables: existingTarget.variables
+                  ? refreshedTargetCol!.variables?.map((rv) => {
+                      const lv = existingTarget.variables?.find(
+                        (v) => v.id === rv.id || (rv.key.trim() !== '' && v.key.trim() === rv.key.trim()),
+                      );
+                      return lv && lv.currentValue !== undefined ? { ...rv, currentValue: lv.currentValue } : rv;
+                    })
+                  : refreshedTargetCol!.variables,
                 items: preserveHydratedItemExamples(refreshedTargetCol!.items || [], existingTarget.items || []),
               }
               : refreshedTargetCol!;

@@ -1,4 +1,4 @@
-import type { ApiRequest, Collection, CollectionItem, RequestTab } from '../../types/api';
+import type { ApiRequest, Collection, CollectionItem, EnvironmentVariable, RequestTab } from '../../types/api';
 import type { ImportTargetBinding } from '../../lib/importBatch';
 import { CloudApiError, normalizeCloudApiUrl } from '../../lib/cloudApi';
 import { buildCollectionFromDetails } from '../../lib/cloudSyncTransformer';
@@ -33,8 +33,11 @@ import {
   createInitialTab,
   generateId,
   matchesImportTarget,
+  preserveCollectionCurrentValues,
   prunePendingExampleIntentsForTarget,
+  sanitizeVariablesForUpstream,
 } from '../storeHelpers';
+import { applyVariableUpdatesToCurrentValues } from '../../lib/variables';
 import type { StoreSliceContext } from '../sliceContext';
 
 export type CollectionCrudMoveSlice = Pick<
@@ -43,6 +46,12 @@ export type CollectionCrudMoveSlice = Pick<
   | 'createCollectionAsync'
   | 'renameCollection'
   | 'updateCollectionDescription'
+  | 'addCollectionVariable'
+  | 'updateCollectionVariable'
+  | 'removeCollectionVariable'
+  | 'resetCollectionCurrentValues'
+  | 'persistCollectionCurrentValues'
+  | 'applyCollectionVariableMutations'
   | 'updateItemDescription'
   | 'createFolder'
   | 'createRequestInCollection'
@@ -71,6 +80,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
     fetchScopeCollections: fetchScopeCollectionsForRuntime,
     fetchCollectionById: fetchCollectionByIdForRuntime,
     deleteScopeCollection,
+    updateScopeCollection,
     updateScopeCollectionPermission,
     deleteScopeItem,
     moveScopeCollection,
@@ -83,6 +93,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
     pendingReorderBaseSnapshots,
     collectionSaveSyncRevisions,
     collectionSaveSyncQueues,
+    collectionVarSyncDebounceTimers,
     tabUndoHistory,
     undoTypingTimers,
   } = collections;
@@ -224,6 +235,111 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
 
   helpers.commitItemMove = commitItemMove;
 
+  function scheduleCollectionVariablesCloudSync(collectionId: string) {
+    if (isOfflineOnly || refs.isStoreDisposed) return;
+    if (collectionVarSyncDebounceTimers[collectionId]) {
+      clearTimeout(collectionVarSyncDebounceTimers[collectionId]);
+      delete collectionVarSyncDebounceTimers[collectionId];
+    }
+
+    const revision = (collectionSaveSyncRevisions.get(collectionId) ?? 0) + 1;
+    collectionSaveSyncRevisions.set(collectionId, revision);
+
+    collectionVarSyncDebounceTimers[collectionId] = setTimeout(() => {
+      delete collectionVarSyncDebounceTimers[collectionId];
+      if (refs.isStoreDisposed) return;
+      const { workspaceMode, cloudConfig } = get();
+      if (workspaceMode !== 'cloud' || !isCloudSessionActive(cloudConfig) || !cloudConfig.activeScope) return;
+      const scope = cloudConfig.activeScope;
+
+      void enqueueCollectionSyncTask(collectionId, scope, async (operation, generation) => {
+        try {
+          const liveState = get();
+          if (liveState.workspaceMode !== 'cloud' || !isCloudSessionActive(liveState.cloudConfig)) return;
+          const currentCol = liveState.collections.find((c) => c.id === collectionId);
+          if (!currentCol || currentCol.isPartial || currentCol._needsMoveReconciliation) return;
+
+          const syncStartedAt = currentCol.updatedAt;
+          const liveCloud = liveState.cloudConfig;
+          let nextVersion: number | undefined;
+
+          if (typeof currentCol.version === 'number' && currentCol.version >= 1) {
+            const updated = await updateScopeCollection(
+              liveCloud.apiUrl,
+              liveCloud.token,
+              collectionId,
+              {
+                name: currentCol.name,
+                description: currentCol.description || '',
+                variables: sanitizeVariablesForUpstream(currentCol.variables || []),
+                base_version: currentCol.version,
+              },
+              liveCloud.refreshToken,
+              operation.controller.signal,
+            );
+            if (updated && typeof updated.version === 'number') {
+              nextVersion = updated.version;
+            }
+          } else {
+            await batchImportToScope(
+              liveCloud.apiUrl,
+              liveCloud.token,
+              scope,
+              [cloneCollectionPreservingAttachments(currentCol)],
+              liveCloud.refreshToken,
+              operation.controller.signal,
+              { includeExamples: false },
+            );
+          }
+
+          if (
+            !isAsyncOperationCurrent(operation) ||
+            generation !== refs.collectionSaveSyncGeneration ||
+            collectionSaveSyncRevisions.get(collectionId) !== revision ||
+            get().cloudConfig.activeScope?.id !== scope.id ||
+            get().cloudConfig.activeScope?.type !== scope.type
+          ) {
+            return;
+          }
+
+          set((state) => ({
+            collections: state.collections.map((candidate) =>
+              candidate.id === collectionId
+                ? {
+                    ...candidate,
+                    ...(typeof nextVersion === 'number' ? { version: nextVersion } : {}),
+                    _syncStatus: candidate.updatedAt > syncStartedAt ? 'pending' : 'synced',
+                  }
+                : candidate,
+            ),
+          }));
+        } catch (err: unknown) {
+          if (
+            operation.controller.signal.aborted ||
+            !isAsyncOperationCurrent(operation) ||
+            generation !== refs.collectionSaveSyncGeneration ||
+            collectionSaveSyncRevisions.get(collectionId) !== revision
+          ) {
+            return;
+          }
+          const message =
+            err instanceof CloudApiError && err.status === 409
+              ? 'Collection variables conflict with a newer server version. Sync to resolve.'
+              : err instanceof Error
+                ? err.message
+                : 'Failed to sync collection variables to cloud';
+          set((state) => ({
+            collections: state.collections.map((candidate) =>
+              candidate.id === collectionId ? { ...candidate, _syncStatus: 'pending' } : candidate,
+            ),
+            syncStatus: 'error',
+            syncError: message,
+          }));
+        }
+      });
+    }, 800);
+  }
+
   return {
     createCollection: (name, description = '') => {
       const { workspaceMode, cloudConfig } = get();
@@ -239,6 +355,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         id: generateId(),
         name: name.trim() || 'New Collection',
         description: description.trim(),
+        variables: [],
         items: [],
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -285,6 +402,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         id: generateId(),
         name: validatedName,
         description: description.trim(),
+        variables: [],
         items: [],
         createdAt: now,
         updatedAt: now,
@@ -529,6 +647,222 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         }
       }
       return { success: true };
+    },
+
+    addCollectionVariable: (collectionId) => {
+      const { workspaceMode, cloudConfig, collections: storeCols } = get();
+      if (movingCollections.has(collectionId) || duplicatingCollections.has(collectionId)) {
+        return;
+      }
+      const col = storeCols.find((c) => c.id === collectionId);
+      if (!col || col._needsMoveReconciliation || col.isPartial) return;
+      if (!canModifyCollection(col.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)) {
+        console.warn(`User lacks permission to modify variables in collection "${col.name}"`);
+        return;
+      }
+
+      const shouldSync =
+        !isOfflineOnly &&
+        workspaceMode === 'cloud' &&
+        isCloudSessionActive(cloudConfig) &&
+        Boolean(cloudConfig.activeScope);
+      if (shouldSync) {
+        pendingReorderBaseSnapshots.delete(collectionId);
+      }
+
+      const newVar: EnvironmentVariable = {
+        id: generateId(),
+        key: '',
+        value: '',
+        initialValue: '',
+        currentValue: '',
+        enabled: true,
+      };
+      set((state) => ({
+        collections: state.collections.map((c) =>
+          c.id === collectionId
+            ? {
+                ...c,
+                ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
+                variables: [...(c.variables || []), newVar],
+                updatedAt: Date.now(),
+              }
+            : c,
+        ),
+      }));
+
+      if (shouldSync) {
+        scheduleCollectionVariablesCloudSync(collectionId);
+      }
+    },
+
+    updateCollectionVariable: (collectionId, varId, updates) => {
+      const updateKeys = Object.keys(updates);
+      const isOnlyCurrentValue = updateKeys.length === 1 && updateKeys[0] === 'currentValue';
+      const { workspaceMode, cloudConfig, collections: storeCols } = get();
+      const col = storeCols.find((c) => c.id === collectionId);
+      if (!col) return;
+
+      if (!isOnlyCurrentValue) {
+        if (movingCollections.has(collectionId) || duplicatingCollections.has(collectionId)) return;
+        if (col._needsMoveReconciliation || col.isPartial) return;
+        if (!canModifyCollection(col.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)) {
+          console.warn(`User lacks permission to modify variables in collection "${col.name}"`);
+          return;
+        }
+      }
+
+      const shouldSync =
+        !isOnlyCurrentValue &&
+        !isOfflineOnly &&
+        workspaceMode === 'cloud' &&
+        isCloudSessionActive(cloudConfig) &&
+        Boolean(cloudConfig.activeScope);
+      if (shouldSync) {
+        pendingReorderBaseSnapshots.delete(collectionId);
+      }
+
+      set((state) => ({
+        collections: state.collections.map((c) => {
+          if (c.id !== collectionId) return c;
+          return {
+            ...c,
+            ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
+            variables: (c.variables || []).map((v) => {
+              if (v.id !== varId) return v;
+              const next = { ...v, ...updates };
+              if (updates.initialValue !== undefined) {
+                next.value = updates.initialValue;
+              }
+              return next;
+            }),
+            updatedAt: Date.now(),
+          };
+        }),
+      }));
+
+      if (shouldSync) {
+        scheduleCollectionVariablesCloudSync(collectionId);
+      }
+    },
+
+    removeCollectionVariable: (collectionId, varId) => {
+      const { workspaceMode, cloudConfig, collections: storeCols } = get();
+      if (movingCollections.has(collectionId) || duplicatingCollections.has(collectionId)) return;
+      const col = storeCols.find((c) => c.id === collectionId);
+      if (!col || col._needsMoveReconciliation || col.isPartial) return;
+      if (!canModifyCollection(col.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)) {
+        console.warn(`User lacks permission to modify variables in collection "${col.name}"`);
+        return;
+      }
+
+      const shouldSync =
+        !isOfflineOnly &&
+        workspaceMode === 'cloud' &&
+        isCloudSessionActive(cloudConfig) &&
+        Boolean(cloudConfig.activeScope);
+      if (shouldSync) {
+        pendingReorderBaseSnapshots.delete(collectionId);
+      }
+
+      set((state) => ({
+        collections: state.collections.map((c) =>
+          c.id === collectionId
+            ? {
+                ...c,
+                ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
+                variables: (c.variables || []).filter((v) => v.id !== varId),
+                updatedAt: Date.now(),
+              }
+            : c,
+        ),
+      }));
+
+      if (shouldSync) {
+        scheduleCollectionVariablesCloudSync(collectionId);
+      }
+    },
+
+    resetCollectionCurrentValues: (collectionId) => {
+      set((state) => ({
+        collections: state.collections.map((c) => {
+          if (c.id !== collectionId) return c;
+          return {
+            ...c,
+            variables: (c.variables || []).map((v) => ({
+              ...v,
+              currentValue: v.initialValue ?? v.value ?? '',
+            })),
+            updatedAt: Date.now(),
+          };
+        }),
+      }));
+    },
+
+    persistCollectionCurrentValues: (collectionId) => {
+      const { workspaceMode, cloudConfig, collections: storeCols } = get();
+      if (movingCollections.has(collectionId) || duplicatingCollections.has(collectionId)) return;
+      const col = storeCols.find((c) => c.id === collectionId);
+      if (!col || col._needsMoveReconciliation || col.isPartial) return;
+      if (!canModifyCollection(col.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)) {
+        console.warn(`User lacks permission to modify variables in collection "${col.name}"`);
+        return;
+      }
+
+      const shouldSync =
+        !isOfflineOnly &&
+        workspaceMode === 'cloud' &&
+        isCloudSessionActive(cloudConfig) &&
+        Boolean(cloudConfig.activeScope);
+      if (shouldSync) {
+        pendingReorderBaseSnapshots.delete(collectionId);
+      }
+
+      set((state) => ({
+        collections: state.collections.map((c) => {
+          if (c.id !== collectionId) return c;
+          return {
+            ...c,
+            ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
+            variables: (c.variables || []).map((v) => {
+              const effective = v.currentValue ?? v.initialValue ?? v.value ?? '';
+              return {
+                ...v,
+                initialValue: effective,
+                value: effective,
+              };
+            }),
+            updatedAt: Date.now(),
+          };
+        }),
+      }));
+
+      if (shouldSync) {
+        scheduleCollectionVariablesCloudSync(collectionId);
+      }
+    },
+
+    applyCollectionVariableMutations: (collectionId, updates, unsetKeys = []) => {
+      if (!collectionId) return [];
+      const hasUpdates = Object.keys(updates).length > 0;
+      const hasUnsets = unsetKeys.length > 0;
+      if (!hasUpdates && !hasUnsets) return [];
+
+      let changedKeys: string[] = [];
+      set((state) => ({
+        collections: state.collections.map((col) => {
+          if (col.id !== collectionId) return col;
+          const res = applyVariableUpdatesToCurrentValues(col.variables, updates, unsetKeys, generateId);
+          changedKeys = res.changedKeys;
+          if (changedKeys.length === 0) return col;
+          return {
+            ...col,
+            variables: res.variables,
+            updatedAt: Date.now(),
+          };
+        }),
+      }));
+      return changedKeys;
     },
 
     updateItemDescription: (collectionId, itemId, rawDescription) => {
@@ -2698,7 +3032,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
               if (c._syncStatus === 'pending') return c;
               const hydratedItems = preserveHydratedItemExamples(built.items || [], c.items || []);
               return {
-                ...built,
+                ...preserveCollectionCurrentValues(built, c),
                 items: hydratedItems,
                 ...(c._needsMoveReconciliation ? { _needsMoveReconciliation: true } : {}),
               };

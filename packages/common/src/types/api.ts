@@ -94,6 +94,7 @@ export interface ApiResponse {
   scriptError?: string;
   scriptErrorStage?: ScriptErrorStage;
   updatedEnvVars?: string[];
+  updatedCollectionVars?: string[];
   timestamp: number;
   contentType?: string;
   /** Raw Content-Type response header including charset/parameters or comma-joined values. */
@@ -181,6 +182,7 @@ export interface Collection {
   id: string;
   name: string;
   description?: string;
+  variables?: EnvironmentVariable[];
   items: CollectionItem[];
   version?: number;
   minRole?: ProjectRole;
@@ -339,7 +341,7 @@ export interface PendingDuplicateIntent {
   targetCollectionId?: string;
   targetCollectionName?: string;
   targetParentId?: string | null;
-  sanitizedPayload?: { name: string; description?: string; items: any[] };
+  sanitizedPayload?: { name: string; description?: string; variables?: any[]; items: any[] };
   createdAt: number;
   status: 'pending' | 'reconcile_required';
   lastError?: string;
@@ -514,6 +516,7 @@ export interface FunctionalRunReport {
   stepsTruncated?: boolean;
   totalStepsRecorded?: number;
   updatedEnvVars?: string[];
+  updatedCollectionVars?: string[];
   stopReason?: string;
   captureBudgetExhausted?: boolean;
 }
@@ -651,7 +654,8 @@ export type ChainedVariableSource =
   | 'script_env'
   | 'data_row'
   | 'chain_initial'
-  | 'environment';
+  | 'environment'
+  | 'collection';
 
 export interface ChainedResolvedInputTrace {
   key: string;
@@ -756,6 +760,7 @@ export interface ChainedRunReport {
   stepsTruncated?: boolean;
   totalStepsRecorded?: number;
   updatedEnvVars?: string[];
+  updatedCollectionVars?: string[];
   stopReason?: string;
   earlyExitReason?: string;
   captureBudgetExhausted?: boolean;

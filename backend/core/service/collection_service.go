@@ -132,6 +132,9 @@ func (s *CollectionService) CreateCollection(ctx context.Context, user *domain.U
 	if err := ValidateDescription(c.Description); err != nil {
 		return err
 	}
+	if err := ValidateVariablesArray(c.Variables); err != nil {
+		return err
+	}
 
 	if c.MinRole == "" {
 		c.MinRole = domain.ProjectRoleReader
@@ -273,6 +276,11 @@ func (s *CollectionService) UpdateCollection(ctx context.Context, user *domain.U
 	if c.Description == nil {
 		c.Description = existing.Description
 	} else if err := ValidateDescription(c.Description); err != nil {
+		return nil, err
+	}
+	if c.Variables == nil {
+		c.Variables = existing.Variables
+	} else if err := ValidateVariablesArray(c.Variables); err != nil {
 		return nil, err
 	}
 	if c.MinRole == "" {

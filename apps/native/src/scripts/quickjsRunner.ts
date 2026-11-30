@@ -323,12 +323,13 @@ export async function runQuickJsGuest(
         }
 
         // Safe envelope serialization that operates entirely on primitive strings
-        function safeSerializeEnvelope(success, error, env, vars, mutatedReq, testResults, hasNextReq, nextReqVal) {
+        function safeSerializeEnvelope(success, error, env, colVars, vars, mutatedReq, testResults, hasNextReq, nextReqVal) {
           const envJson = safeSerializeMap(env);
+          const colVarsJson = safeSerializeMap(colVars);
           const varsJson = safeSerializeMap(vars);
 
-          if (_getUtf8ByteLength(envJson) > 1048576 || _getUtf8ByteLength(varsJson) > 1048576) {
-            return '{"success":false,"error":"Output environment or variables exceeded 1 MiB boundary","environment":{},"variables":{}}';
+          if (_getUtf8ByteLength(envJson) > 1048576 || _getUtf8ByteLength(colVarsJson) > 1048576 || _getUtf8ByteLength(varsJson) > 1048576) {
+            return '{"success":false,"error":"Output environment, collectionVariables, or variables exceeded 1 MiB boundary","environment":{},"collectionVariables":{},"variables":{}}';
           }
 
           const mutJson = safeSerializeMutatedReq(mutatedReq);
@@ -339,13 +340,13 @@ export async function runQuickJsGuest(
             : '';
 
           if (success) {
-            return '{"success":true,"environment":' + envJson + ',"variables":' + varsJson + ',"mutatedRequest":' + mutJson + testsField + nextReqField + '}';
+            return '{"success":true,"environment":' + envJson + ',"collectionVariables":' + colVarsJson + ',"variables":' + varsJson + ',"mutatedRequest":' + mutJson + testsField + nextReqField + '}';
           } else {
             let errStr = _String(error || '');
             if (_getUtf8ByteLength(errStr) > 32768) {
               errStr = _truncateUtf8(errStr, 32768);
             }
-            return '{"success":false,"error":' + _JSON_stringify(errStr) + ',"environment":' + envJson + ',"variables":' + varsJson + testsField + nextReqField + '}';
+            return '{"success":false,"error":' + _JSON_stringify(errStr) + ',"environment":' + envJson + ',"collectionVariables":' + colVarsJson + ',"variables":' + varsJson + testsField + nextReqField + '}';
           }
         }
 
@@ -973,8 +974,10 @@ export async function runQuickJsGuest(
         globalThis.__runAirrestScript = function(payloadJson) {
           const payload = _JSON_parse(payloadJson);
           const initialEnv = _Object_assign({}, payload.environment || {});
+          const initialColVars = _Object_assign({}, payload.collectionVariables || {});
           const initialVars = _Object_assign({}, payload.variables || {});
           const currentEnv = _Object_assign({}, payload.environment || {});
+          const currentCollectionVars = _Object_assign({}, payload.collectionVariables || {});
           const currentVars = _Object_assign({}, payload.variables || {});
           const currentIterationData = _Object_assign({}, payload.iterationData || {});
           const response = payload.response;
@@ -994,13 +997,43 @@ export async function runQuickJsGuest(
               has: function(k) { return _Reflect_apply(_Object_prototype_hasOwnProperty, currentEnv, [k]); },
               toObject: function() { return _Object_assign({}, currentEnv); }
             },
+            collectionVariables: {
+              get: function(k) {
+                return _Reflect_apply(_Object_prototype_hasOwnProperty, currentCollectionVars, [k])
+                  ? currentCollectionVars[k]
+                  : undefined;
+              },
+              set: function(k, v) {
+                if (isForbiddenKey(k)) return;
+                currentCollectionVars[k] = _String(v);
+              },
+              unset: function(k) { delete currentCollectionVars[k]; },
+              has: function(k) { return _Reflect_apply(_Object_prototype_hasOwnProperty, currentCollectionVars, [k]); },
+              clear: function() {
+                const keys = _Object_keys(currentCollectionVars);
+                for (let i = 0; i < keys.length; i++) {
+                  delete currentCollectionVars[keys[i]];
+                }
+              },
+              toObject: function() {
+                const res = {};
+                const keys = _Object_keys(currentCollectionVars);
+                for (let i = 0; i < keys.length; i++) {
+                  const k = keys[i];
+                  if (!isForbiddenKey(k)) res[k] = currentCollectionVars[k];
+                }
+                return res;
+              }
+            },
             variables: {
               get: function(k) {
                 if (currentVars[k] !== undefined) return currentVars[k];
                 if (_Reflect_apply(_Object_prototype_hasOwnProperty, currentIterationData, [k]) && !isForbiddenKey(k)) {
                   return currentIterationData[k];
                 }
-                return currentEnv[k];
+                if (_Reflect_apply(_Object_prototype_hasOwnProperty, currentEnv, [k])) return currentEnv[k];
+                if (_Reflect_apply(_Object_prototype_hasOwnProperty, currentCollectionVars, [k])) return currentCollectionVars[k];
+                return undefined;
               },
               set: function(k, v) {
                 if (isForbiddenKey(k)) return;
@@ -1221,7 +1254,7 @@ export async function runQuickJsGuest(
               headers: pm.request.headers.all(),
             } : null;
 
-            return safeSerializeEnvelope(true, null, currentEnv, currentVars, mutatedReq, collectedTestResults, nextRequestSet, nextRequestTarget);
+            return safeSerializeEnvelope(true, null, currentEnv, currentCollectionVars, currentVars, mutatedReq, collectedTestResults, nextRequestSet, nextRequestTarget);
           } catch (err) {
             throw err;
           }
@@ -1351,6 +1384,7 @@ export async function runQuickJsGuest(
     const payloadString = JSON.stringify({
       script: input.script,
       environment: input.environment || {},
+      collectionVariables: input.collectionVariables || {},
       variables: input.variables || {},
       iterationData: input.iterationData || {},
       request: input.request,

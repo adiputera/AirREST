@@ -149,6 +149,14 @@ export interface PostmanExampleImportSummary {
   skippedReasons: string[];
 }
 
+interface PostmanVariableItem {
+  id?: string;
+  key?: string;
+  value?: unknown;
+  type?: string;
+  disabled?: boolean;
+}
+
 interface PostmanCollectionSchema {
   info?: {
     _postman_id?: string;
@@ -158,6 +166,7 @@ interface PostmanCollectionSchema {
   };
   item?: PostmanRawItem[];
   auth?: PostmanAuth;
+  variable?: PostmanVariableItem[];
 }
 
 function normalizePostmanDescription(raw: unknown): string | undefined {
@@ -989,12 +998,27 @@ export function importPostmanCollectionWithSummary(jsonString: string): {
     convertPostmanItem(item, collectionAuth, 0, exampleImportSummary, seenIds),
   );
 
+  const variables = (Array.isArray(parsed.variable) ? parsed.variable : [])
+    .filter((v): v is PostmanVariableItem => Boolean(v && typeof v === 'object'))
+    .map((v) => {
+      const val = v.value !== undefined && v.value !== null ? String(v.value) : '';
+      return {
+        id: v.id ? String(v.id) : generateId(),
+        key: String(v.key ?? ''),
+        value: val,
+        initialValue: val,
+        currentValue: val,
+        enabled: v.disabled !== true,
+      };
+    });
+
   return {
     collection: {
       id: generateId(),
       name,
       description,
       items,
+      ...(variables.length > 0 ? { variables } : {}),
       createdAt: Date.now(),
       updatedAt: Date.now(),
     },
@@ -1383,6 +1407,17 @@ export function exportPostmanCollection(collection: Collection): string {
   if (hasUnloadedCollectionExamples(collection)) {
     throw new Error('Cannot export collection before all saved examples are loaded from cloud.');
   }
+  const exportedVariables: PostmanVariableItem[] = (collection.variables || [])
+    .filter((v) => v && String(v.key ?? '').trim() !== '')
+    .map((v) => ({
+      id: v.id,
+      key: String(v.key),
+      // Only export shared Initial Value; never export local-session Current Value
+      value: String(v.initialValue ?? v.value ?? ''),
+      type: 'string',
+      ...(v.enabled === false ? { disabled: true } : {}),
+    }));
+
   const postmanFormat: PostmanCollectionSchema = {
     info: {
       _postman_id: collection.id,
@@ -1391,6 +1426,7 @@ export function exportPostmanCollection(collection: Collection): string {
       schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
     },
     item: (collection.items || []).map(itemToPostmanJson),
+    ...(exportedVariables.length > 0 ? { variable: exportedVariables } : {}),
   };
 
   return JSON.stringify(postmanFormat, null, 2);

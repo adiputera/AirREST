@@ -15,6 +15,7 @@ import {
   buildExampleSummariesFromExamples,
   cloneSavedExamplesList,
 } from './examples';
+import { normalizeVariablesArray, sanitizeVariablesForUpstreamList } from './variables';
 
 export const MAX_DUPLICATE_NAME_RUNES = 150;
 export const MAX_DUPLICATE_ITEMS = 5000;
@@ -502,10 +503,19 @@ export function duplicateCollectionTree(
     cloneItemNode(item, null, timestamp, generateId, sanitizeForCloud),
   );
 
+  const clonedVariables = Array.isArray(source.variables)
+    ? normalizeVariablesArray(source.variables, generateId).map((v) => ({
+        ...v,
+        id: generateId(),
+        ...(sanitizeForCloud ? { currentValue: v.initialValue ?? v.value ?? '' } : {}),
+      }))
+    : undefined;
+
   return {
     id: generateId(),
     name: newCollectionName,
     ...(source.description !== undefined ? { description: source.description } : {}),
+    ...(clonedVariables ? { variables: clonedVariables } : {}),
     items: clonedItems,
     ...(sanitizeForCloud
       ? { minRole: 'reader' as const }
@@ -770,6 +780,7 @@ export function getOwnedPendingDuplicateIntents(
 export function formatImportDuplicateCollectionPayload(col: Collection): {
   name: string;
   description: string;
+  variables?: any[];
   items: any[];
 } {
   const formatItem = (item: CollectionItem, sortOrder: number): any => {
@@ -816,6 +827,7 @@ export function formatImportDuplicateCollectionPayload(col: Collection): {
   return {
     name: col.name,
     description: col.description || '',
+    variables: sanitizeVariablesForUpstreamList(col.variables),
     items: (col.items || []).map((item, idx) => formatItem(item, idx)),
   };
 }

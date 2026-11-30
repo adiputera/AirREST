@@ -10,6 +10,7 @@ import {
   applyAutocompleteSuggestion,
 } from '../lib/autocomplete';
 import { AutocompletePortal, AutocompleteAnchorRect } from './AutocompletePortal';
+import { findCollectionContainingItem } from '../lib/variables';
 
 export interface VariableTextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
   value: string;
@@ -33,6 +34,12 @@ export const VariableTextarea: React.FC<VariableTextareaProps> = ({
 }) => {
   const environments = useApiStore((state) => state.environments);
   const activeEnvironmentId = useApiStore((state) => state.activeEnvironmentId);
+  const collections = useApiStore((state) => state.collections);
+  const activeTabId = useApiStore((state) => state.activeTabId);
+  const owningCollection = useMemo(
+    () => findCollectionContainingItem(collections, activeTabId),
+    [collections, activeTabId]
+  );
   const generatedId = useId();
   const listboxId = `var-textarea-ac-${generatedId}`;
 
@@ -129,8 +136,11 @@ export const VariableTextarea: React.FC<VariableTextareaProps> = ({
 
   const acSuggestions: AutocompleteSuggestionItem[] = useMemo(() => {
     if (!acContext) return [];
-    return getVariableSuggestions(acContext.query, environments, activeEnvironmentId);
-  }, [acContext, environments, activeEnvironmentId]);
+    return getVariableSuggestions(acContext.query, environments, activeEnvironmentId, {
+      collectionVariables: owningCollection?.variables,
+      collectionName: owningCollection?.name,
+    });
+  }, [acContext, environments, activeEnvironmentId, owningCollection]);
 
   const isAutocompleteOpen = Boolean(
     enableVariableAutocomplete && acContext && acSuggestions.length > 0 && !readOnly && !disabled

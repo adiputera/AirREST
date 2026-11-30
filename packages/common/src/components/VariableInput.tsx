@@ -14,6 +14,7 @@ import {
   applyAutocompleteSuggestion,
 } from '../lib/autocomplete';
 import { AutocompletePortal, AutocompleteAnchorRect } from './AutocompletePortal';
+import { buildVariableMap, findCollectionContainingItem } from '../lib/variables';
 
 export interface VariableToken {
   text: string;
@@ -136,6 +137,8 @@ export const VariableInput: React.FC<VariableInputProps> = ({
 }) => {
   const environments = useApiStore((state) => state.environments);
   const activeEnvironmentId = useApiStore((state) => state.activeEnvironmentId);
+  const collections = useApiStore((state) => state.collections);
+  const activeTabId = useApiStore((state) => state.activeTabId);
   const generatedId = useId();
   const listboxId = `var-input-ac-${generatedId}`;
 
@@ -157,26 +160,26 @@ export const VariableInput: React.FC<VariableInputProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
 
-  // Active environment variable map
+  // Active environment & owning collection variable maps (Environment overrides Collection)
   const activeEnv = useMemo(
     () => environments.find((e) => e.id === activeEnvironmentId),
     [environments, activeEnvironmentId]
   );
 
-  const envVarsMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    if (activeEnv) {
-      for (const v of (activeEnv.variables || [])) {
-        if (v && v.enabled && String(v.key ?? '').trim()) {
-          const effVal = v.currentValue !== undefined && v.currentValue !== null && v.currentValue !== ''
-            ? String(v.currentValue)
-            : String(v.initialValue ?? v.value ?? '');
-          map[String(v.key).trim()] = effVal;
-        }
-      }
-    }
-    return map;
-  }, [activeEnv]);
+  const owningCollection = useMemo(
+    () => findCollectionContainingItem(collections, activeTabId),
+    [collections, activeTabId]
+  );
+
+  const envVarsMap = useMemo(() => buildVariableMap(activeEnv?.variables), [activeEnv]);
+  const collectionVarsMap = useMemo(
+    () => buildVariableMap(owningCollection?.variables),
+    [owningCollection]
+  );
+  const effectiveVarsMap = useMemo(
+    () => ({ ...collectionVarsMap, ...envVarsMap }),
+    [collectionVarsMap, envVarsMap]
+  );
 
   const safeValue = typeof value === 'string' ? value : '';
   const lastInternalValueRef = useRef(safeValue);
@@ -196,7 +199,7 @@ export const VariableInput: React.FC<VariableInputProps> = ({
     }
   }, [readOnly, disabled, autocompleteMode]);
 
-  const tokens = useMemo(() => tokenizeVariables(safeValue, envVarsMap), [safeValue, envVarsMap]);
+  const tokens = useMemo(() => tokenizeVariables(safeValue, effectiveVarsMap), [safeValue, effectiveVarsMap]);
 
   const isAnchorRectVisible = useCallback((rect: { left: number; right: number; top: number; bottom: number }) => {
     if (typeof window === 'undefined' || typeof window.innerHeight !== 'number' || typeof window.innerWidth !== 'number') {
@@ -285,12 +288,15 @@ export const VariableInput: React.FC<VariableInputProps> = ({
     if (acContext.kind === 'header') {
       return getHeaderSuggestions(acContext.query);
     }
-    const suggestions = getVariableSuggestions(acContext.query, environments, activeEnvironmentId);
+    const suggestions = getVariableSuggestions(acContext.query, environments, activeEnvironmentId, {
+      collectionVariables: owningCollection?.variables,
+      collectionName: owningCollection?.name,
+    });
     if (!isPasswordMasked) {
       return suggestions;
     }
     return suggestions.map((item) => (item.isBuiltin ? item : { ...item, resolvedValue: '' }));
-  }, [acContext, environments, activeEnvironmentId, isPasswordMasked]);
+  }, [acContext, environments, activeEnvironmentId, owningCollection, isPasswordMasked]);
 
   const isAutocompleteOpen = Boolean(
     autocompleteMode !== 'none' && acContext && acSuggestions.length > 0 && !readOnly && !disabled
@@ -414,14 +420,23 @@ export const VariableInput: React.FC<VariableInputProps> = ({
         const isResolved = span.getAttribute('data-resolved') === 'true';
         const resolvedValue = span.getAttribute('data-resolved-val') || '';
         const isBuiltin = varName.startsWith('$');
+        const hasInEnv = Object.prototype.hasOwnProperty.call(envVarsMap, varName);
+        const hasInCol = Object.prototype.hasOwnProperty.call(collectionVarsMap, varName);
 
         let scope = 'Unresolved Variable';
         if (isBuiltin) {
           scope = 'Postman Dynamic Variable';
+        } else if (isResolved && hasInEnv) {
+          const baseEnvLabel = activeEnv ? `${activeEnv.name} Environment` : 'Active Environment';
+          scope = hasInCol ? `${baseEnvLabel} (overrides Collection)` : baseEnvLabel;
+        } else if (isResolved && hasInCol) {
+          scope = owningCollection?.name ? `Collection · ${owningCollection.name}` : 'Collection Variables';
         } else if (isResolved) {
           scope = activeEnv ? `${activeEnv.name} Environment` : 'Active Environment';
         } else {
-          scope = activeEnv ? `Not defined in "${activeEnv.name}"` : 'No Active Environment';
+          scope = activeEnv
+            ? `Not defined in "${activeEnv.name}" or Collection`
+            : 'Not defined in Active Environment or Collection';
         }
 
         // Determine placement: prefer top unless near the top viewport edge
@@ -729,8 +744,11 @@ export const VariableInput: React.FC<VariableInputProps> = ({
 
             <div className="space-y-1 font-mono text-[11px]">
               {(() => {
-                const matchedVar = activeEnv?.variables
-                  ?.filter((v) => v && v.enabled && String(v.key ?? '').trim() === hoveredVar.varName)
+                const sourceList = Object.prototype.hasOwnProperty.call(envVarsMap, hoveredVar.varName)
+                  ? activeEnv?.variables
+                  : owningCollection?.variables;
+                const matchedVar = sourceList
+                  ?.filter((v) => v && v.enabled !== false && String(v.key ?? '').trim() === hoveredVar.varName)
                   .at(-1);
                 const rawInitial = matchedVar?.initialValue ?? matchedVar?.value;
                 if (rawInitial !== undefined && rawInitial !== null) {
@@ -761,7 +779,7 @@ export const VariableInput: React.FC<VariableInputProps> = ({
 
             {!hoveredVar.isResolved && (
               <div className="mt-2 text-[10px] text-tx-muted border-t border-line pt-1.5 font-sans leading-relaxed">
-                Add this variable in the <span className="text-sky-600 dark:text-sky-400 font-semibold">Environments</span> modal or extract it in tests with <code className="text-emerald-600 dark:text-emerald-400 font-mono">pm.environment.set(&apos;{hoveredVar.varName}&apos;, ...)</code>.
+                Add this variable in <span className="text-sky-600 dark:text-sky-400 font-semibold">Environments</span> or <span className="text-indigo-600 dark:text-indigo-400 font-semibold">Collection Variables</span>, or extract it via <code className="text-emerald-600 dark:text-emerald-400 font-mono">pm.environment.set</code> / <code className="text-indigo-600 dark:text-indigo-400 font-mono">pm.collectionVariables.set</code>.
               </div>
             )}
           </div>,

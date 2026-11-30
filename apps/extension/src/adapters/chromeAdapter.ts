@@ -97,6 +97,7 @@ export const chromeScriptExecutor: ScriptExecutor = {
         ...options,
         request: input.request,
         iterationData: input.iterationData,
+        collectionVariables: input.collectionVariables,
       }
     );
   },
@@ -147,13 +148,22 @@ export const chromeAdapter: PlatformAdapter = {
   openFiles: async (options) => {
     const files = await pickBrowserFiles(options, true);
     if (files.length === 0) return [];
-    const requireJson = Boolean(
-      options?.filters?.length &&
-      options.filters.every((filter) =>
-        filter.extensions.every((ext) => ext.replace(/^\./, '').toLowerCase() === 'json')
-      )
+    const allowedExtensions = options?.filters?.length
+      ? Array.from(
+          new Set(
+            options.filters.flatMap((filter) =>
+              filter.extensions.map((ext) => ext.replace(/^\./, '').toLowerCase()).filter(Boolean)
+            )
+          )
+        )
+      : [];
+    if (allowedExtensions.length === 1 && allowedExtensions[0] === 'json') {
+      return readBrowserFiles(files, { requireJsonExtension: true });
+    }
+    return readBrowserFiles(
+      files,
+      allowedExtensions.length > 0 ? { allowedExtensions } : undefined
     );
-    return readBrowserFiles(files, requireJson ? { requireJsonExtension: true } : undefined);
   },
   hasHostPermission,
   requestHostPermission,

@@ -5563,6 +5563,12 @@
             ],
             "example": "User authentication and tokens"
           },
+          "variables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentVariable"
+            }
+          },
           "min_role": {
             "$ref": "#/components/schemas/ProjectRole"
           },
@@ -6361,6 +6367,12 @@
               "null"
             ]
           },
+          "variables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentVariable"
+            }
+          },
           "items": {
             "type": "array",
             "items": {
@@ -6626,6 +6638,12 @@
             "type": "string",
             "example": "Order placement endpoints"
           },
+          "variables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentVariable"
+            }
+          },
           "min_role": {
             "$ref": "#/components/schemas/ProjectRole"
           }
@@ -6644,6 +6662,12 @@
           "description": {
             "type": "string",
             "example": "Updated description"
+          },
+          "variables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentVariable"
+            }
           },
           "min_role": {
             "$ref": "#/components/schemas/ProjectRole"
@@ -6725,6 +6749,12 @@
               "string",
               "null"
             ]
+          },
+          "variables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentVariable"
+            }
           },
           "items": {
             "type": "array",

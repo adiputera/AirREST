@@ -27,6 +27,7 @@ import {
   applyAutocompleteSuggestion,
 } from '../../lib/autocomplete';
 import { AutocompletePortal, AutocompleteAnchorRect } from '../AutocompletePortal';
+import { findCollectionContainingItem } from '../../lib/variables';
 
 export interface CodeEditorHandle {
   foldAll: () => void;
@@ -257,6 +258,12 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
     const themeMode = useApiStore((state) => state.theme || 'system');
     const environments = useApiStore((state) => state.environments);
     const activeEnvironmentId = useApiStore((state) => state.activeEnvironmentId);
+    const collections = useApiStore((state) => state.collections);
+    const activeTabId = useApiStore((state) => state.activeTabId);
+    const owningCollection = useMemo(
+      () => findCollectionContainingItem(collections, activeTabId),
+      [collections, activeTabId]
+    );
     const isDark = resolveTheme(themeMode) === 'dark';
 
     // Autocomplete state for {{...}} variables inside CodeMirror
@@ -266,8 +273,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
 
     const acSuggestions: AutocompleteSuggestionItem[] = useMemo(() => {
       if (!acContext) return [];
-      return getVariableSuggestions(acContext.query, environments, activeEnvironmentId);
-    }, [acContext, environments, activeEnvironmentId]);
+      return getVariableSuggestions(acContext.query, environments, activeEnvironmentId, {
+        collectionVariables: owningCollection?.variables,
+        collectionName: owningCollection?.name,
+      });
+    }, [acContext, environments, activeEnvironmentId, owningCollection]);
 
     const isAutocompleteOpen = Boolean(
       !readOnly && enableVariableAutocomplete && acContext && acAnchorRect && acSuggestions.length > 0

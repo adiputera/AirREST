@@ -27,6 +27,7 @@ self.onmessage = async (e: MessageEvent<ScriptWorkerRequest>) => {
         success: false,
         error: err instanceof Error ? err.message : String(err),
         environment: { ...(req.input.environment || {}) },
+        collectionVariables: { ...(req.input.collectionVariables || {}) },
         variables: { ...(req.input.variables || {}) },
       },
     };

@@ -16,6 +16,7 @@ import (
 type ImportDuplicateCollectionPayload struct {
 	Name        string              `json:"name"`
 	Description *string             `json:"description,omitempty"`
+	Variables   *json.RawMessage    `json:"variables,omitempty"`
 	Items       []ImportItemRequest `json:"items,omitempty"`
 }
 
@@ -96,6 +97,9 @@ func (s *DuplicateService) ImportDuplicateCollection(
 	if err := ValidateDescription(col.Description); err != nil {
 		return nil, err
 	}
+	if err := ValidateVariablesArray(col.Variables); err != nil {
+		return nil, err
+	}
 	col.Name = strings.TrimSpace(col.Name)
 
 	// Validate item/depth limits and every item payload before touching DB.
@@ -146,7 +150,7 @@ func (s *DuplicateService) ImportDuplicateCollection(
 		return nil, err
 	}
 
-	return s.repo.ImportDuplicateCollection(ctx, user, targetWorkspaceID, targetProjectID, operationID, fingerprint, col.Name, col.Description, converted)
+	return s.repo.ImportDuplicateCollection(ctx, user, targetWorkspaceID, targetProjectID, operationID, fingerprint, col.Name, col.Description, col.Variables, converted)
 }
 
 func validateAndConvertImportDuplicateItems(items []ImportItemRequest) ([]postgres.DuplicateImportItem, error) {

@@ -335,8 +335,8 @@ test('UI & adapter contracts: multi-file input, checklist preview, Skip conflict
   assert.match(importModalSrc, /batchImportedIdsRef/);
 
   assert.match(appSrc, /isStrictPostmanImportJson/);
-  assert.match(appSrc, /isJsonCandidateFile/);
-  assert.match(appSrc, /Drop Postman \.json files to import/);
+  assert.match(appSrc, /isImportCandidateFile/);
+  assert.match(appSrc, /Drop \.json, \.http, or \.rest files to import/);
   assert.match(appSrc, /<ImportModal[\s\S]*?initialFiles=\{globalImportFiles\}/);
 
   assert.match(chromeAdapterSrc, /openFiles:\s*async/);
@@ -717,8 +717,16 @@ test('F01 & F02 ImportModal component harness: close/scope-switch cancellation, 
     './urlParams': urlParamsMod,
     './examples': examplesMod,
   });
+  const authHeadersMod = loadReal('packages/common/src/lib/authHeaders.ts');
+  const httpEnvMod = loadReal('packages/common/src/lib/httpEnv.ts');
+  const httpFileMod = loadReal('packages/common/src/lib/httpFile.ts', {
+    './authHeaders': authHeadersMod,
+    './urlParams': urlParamsMod,
+  });
   const importBatchMod = loadReal('packages/common/src/lib/importBatch.ts', {
     './postman': postmanMod,
+    './httpEnv': httpEnvMod,
+    './httpFile': httpFileMod,
     './reportShare': reportShareMod,
   });
   const requestDiffMod = loadReal('packages/common/src/lib/requestDiff.ts', {
@@ -812,6 +820,8 @@ test('F01 & F02 ImportModal component harness: close/scope-switch cancellation, 
       '../store/storeContext': { useStoreContext: () => activeStore },
       '../lib/curl': { parseCurlCommand: () => ({}) },
       '../lib/postman': postmanMod,
+      '../lib/httpFile': httpFileMod,
+      '../lib/httpEnv': httpEnvMod,
       '../lib/importBatch': importBatchMod,
       '../lib/requestDiff': requestDiffMod,
       './MethodBadge': { MethodBadge: () => null },

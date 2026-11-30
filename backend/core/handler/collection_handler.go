@@ -24,18 +24,20 @@ func NewCollectionHandler(collectionService *service.CollectionService) *Collect
 }
 
 type CreateCollectionRequest struct {
-	WorkspaceID *string `json:"workspace_id,omitempty"`
-	ProjectID   *string `json:"project_id,omitempty"`
-	Name        string  `json:"name"`
-	Description *string `json:"description,omitempty"`
-	MinRole     *string `json:"min_role,omitempty"`
+	WorkspaceID *string          `json:"workspace_id,omitempty"`
+	ProjectID   *string          `json:"project_id,omitempty"`
+	Name        string           `json:"name"`
+	Description *string          `json:"description,omitempty"`
+	Variables   *json.RawMessage `json:"variables,omitempty"`
+	MinRole     *string          `json:"min_role,omitempty"`
 }
 
 type UpdateCollectionRequest struct {
-	Name        string  `json:"name"`
-	Description *string `json:"description,omitempty"`
-	MinRole     *string `json:"min_role,omitempty"`
-	BaseVersion int64   `json:"base_version"`
+	Name        string           `json:"name"`
+	Description *string          `json:"description,omitempty"`
+	Variables   *json.RawMessage `json:"variables,omitempty"`
+	MinRole     *string          `json:"min_role,omitempty"`
+	BaseVersion int64            `json:"base_version"`
 }
 
 type MoveCollectionRequest struct {
@@ -105,6 +107,7 @@ func (h *CollectionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		ProjectID:   projID,
 		Name:        req.Name,
 		Description: req.Description,
+		Variables:   req.Variables,
 		MinRole:     minRole,
 	}
 
@@ -153,6 +156,7 @@ func (h *CollectionHandler) Update(w http.ResponseWriter, r *http.Request) {
 		ID:          id,
 		Name:        req.Name,
 		Description: req.Description,
+		Variables:   req.Variables,
 	}
 	if req.MinRole != nil && *req.MinRole != "" {
 		col.MinRole = domain.ProjectRole(*req.MinRole)

@@ -116,6 +116,16 @@ import {
   SavedExampleSummary,
 } from '../types/api';
 
+function sanitizeCollectionVariablesForUpstream(vars: Collection['variables']) {
+  return (vars || []).map((v) => ({
+    id: v.id,
+    key: v.key,
+    value: v.initialValue ?? v.value ?? '',
+    initialValue: v.initialValue ?? v.value ?? '',
+    enabled: v.enabled !== false,
+  }));
+}
+
 export interface TokenRefreshCallback {
   (tokens: { token: string; refreshToken: string; expiresAt?: string; previousRefreshToken?: string }): void;
 }
@@ -918,6 +928,7 @@ export async function batchImportToScope(
     id: c.id,
     name: c.name,
     description: c.description || '',
+    variables: sanitizeCollectionVariablesForUpstream(c.variables),
     items: (c.items || []).map((item) => formatImportItem(item, includeExamples)),
   }));
 
@@ -1019,6 +1030,7 @@ export interface DuplicateItemReceipt {
 export interface ImportDuplicateCollectionBody {
   name: string;
   description?: string;
+  variables?: any[];
   items: any[];
 }
 
@@ -1351,6 +1363,7 @@ export async function replaceScopeCollection(
     collection: {
       name: collection.name,
       description: collection.description || '',
+      variables: sanitizeCollectionVariablesForUpstream(collection.variables),
       ...(collection.minRole ? { min_role: collection.minRole } : {}),
       items: (collection.items || []).map((item) => formatImportItem(item, true)),
     },
@@ -1496,6 +1509,42 @@ export async function deleteScopeCollection(
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new CloudApiError(extractError(json, 'Failed to delete collection', res.status), res.status, extractErrorCode(json));
+  }
+  return unwrapData<any>(json);
+}
+
+export async function updateScopeCollection(
+  apiUrl: string,
+  token: string | undefined,
+  collectionId: string,
+  updates: {
+    name?: string;
+    description?: string;
+    variables?: any[];
+    min_role?: ProjectRole;
+    base_version: number;
+  },
+  refreshToken?: string,
+  signal?: AbortSignal,
+  client = defaultCloudClientState,
+) {
+  const res = await fetchWithAuth(`/api/v1/collections/${collectionId}`, {
+    method: 'PUT',
+    apiUrl,
+    token,
+    refreshToken,
+    signal,
+    body: JSON.stringify(updates),
+  }, client);
+
+  const json = await safeJson(res);
+  if (!res.ok) {
+    throw new CloudApiError(
+      extractError(json, 'Failed to update collection', res.status),
+      res.status,
+      extractErrorCode(json),
+      json?.data,
+    );
   }
   return unwrapData<any>(json);
 }
@@ -1726,6 +1775,14 @@ export function createCloudClient(config: CloudClientConfig = {}) {
       deleteScopeEnvironment(apiUrl, token, envId, refreshToken, signal, state),
     deleteScopeCollection: (apiUrl: string, token: string | undefined, collectionId: string, refreshToken?: string, signal?: AbortSignal) =>
       deleteScopeCollection(apiUrl, token, collectionId, refreshToken, signal, state),
+    updateScopeCollection: (
+      apiUrl: string,
+      token: string | undefined,
+      collectionId: string,
+      updates: { name?: string; description?: string; variables?: any[]; min_role?: ProjectRole; base_version: number },
+      refreshToken?: string,
+      signal?: AbortSignal,
+    ) => updateScopeCollection(apiUrl, token, collectionId, updates, refreshToken, signal, state),
     updateScopeCollectionPermission: (apiUrl: string, token: string | undefined, collectionId: string, minRole: ProjectRole, baseVersion: number, refreshToken?: string, signal?: AbortSignal) =>
       updateScopeCollectionPermission(apiUrl, token, collectionId, minRole, baseVersion, refreshToken, signal, state),
     deleteScopeItem: (apiUrl: string, token: string | undefined, itemId: string, refreshToken?: string, signal?: AbortSignal) =>

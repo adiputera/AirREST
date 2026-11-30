@@ -87,12 +87,14 @@ function loadUiComponents(envVariables = []) {
     '../lib/autocomplete': autocomplete,
   });
 
+  const variablesMod = compileTsModule('../packages/common/src/lib/variables.ts', {});
   const VariableInputMod = compileTsModule('../packages/common/src/components/VariableInput.tsx', {
     react: React,
     'react-dom': require('react-dom'),
     'lucide-react': lucideReact,
     '../store/useApiStore': { useApiStore: mockStoreHook },
     '../lib/autocomplete': autocomplete,
+    '../lib/variables': variablesMod,
     './AutocompletePortal': AutocompletePortalMod,
   });
 

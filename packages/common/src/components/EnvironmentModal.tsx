@@ -20,7 +20,8 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';
-import { exportPostmanEnvironment, importPostmanEnvironment } from '../lib/postman';
+import { importPostmanEnvironment } from '../lib/postman';
+import { isHttpClientEnvJson, importHttpClientEnvironments } from '../lib/httpEnv';
 import {
   compareEnvironments,
   generateCopyEnvironmentName,
@@ -32,6 +33,7 @@ import { hasScopePermission, canModifyEnvironment } from '../lib/jwt';
 import { ConfirmModal } from './ConfirmModal';
 import { EnvironmentConflictModal } from './EnvironmentConflictModal';
 import { EnvironmentPermissionModal } from './EnvironmentPermissionModal';
+import { ExportModal, ExportModalTarget } from './ExportModal';
 import { handleCodeEditorKeyDown } from '../lib/editorHelper';
 import { usePlatformAdapter } from '../context';
 import { useBackHandler } from '../lib/backNavigation';
@@ -92,9 +94,21 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
   const [conflictErrorMsg, setConflictErrorMsg] = useState<string | null>(null);
   const [isPermModalOpen, setIsPermModalOpen] = useState(false);
   const [isNewEnvPermModalOpen, setIsNewEnvPermModalOpen] = useState(false);
+  const [exportTarget, setExportTarget] = useState<ExportModalTarget | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const retryCopyEnvDraftRef = useRef<{ existingEnvId: string; id: string; name: string } | null>(null);
+  const pendingEnvQueueRef = useRef<Environment[]>([]);
+  const pendingImportSummaryRef = useRef<{ imported: number; lastId?: string; lastName?: string }>({
+    imported: 0,
+  });
+
+  useEffect(() => {
+    if (!isOpen) {
+      pendingEnvQueueRef.current = [];
+      pendingImportSummaryRef.current = { imported: 0 };
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (!conflict || !isOpen) {
@@ -231,7 +245,9 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
   };
 
   useBackHandler(isOpen, () => {
-    if (pendingExitAction) {
+    if (exportTarget) {
+      setExportTarget(null);
+    } else if (pendingExitAction) {
       setPendingExitAction(null);
     } else if (isPasteModalOpen) {
       setIsPasteModalOpen(false);
@@ -248,6 +264,9 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented) {
         if (conflict || showDeleteConfirm || isPermModalOpen || isNewEnvPermModalOpen) {
+          return;
+        }
+        if (exportTarget) {
           return;
         }
         if (pendingExitAction) {
@@ -268,7 +287,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, conflict, showDeleteConfirm, isPermModalOpen, isNewEnvPermModalOpen, pendingExitAction, isPasteModalOpen, hasUnsavedDrafts, onClose]);
+  }, [isOpen, conflict, showDeleteConfirm, isPermModalOpen, isNewEnvPermModalOpen, exportTarget, pendingExitAction, isPasteModalOpen, hasUnsavedDrafts, onClose]);
 
   if (!isOpen) return null;
 
@@ -285,38 +304,71 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
     setIsAddingEnv(false);
   };
 
-  const handleExportEnv = async () => {
+  const handleExportEnv = () => {
     if (!currentEnv) return;
-    try {
-      const jsonStr = exportPostmanEnvironment(currentEnv);
-      const safeBaseName =
-        String(currentEnv.name || 'environment')
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-+|-+$/g, '') || 'environment';
-      const filename = `${safeBaseName}.postman_environment.json`;
-      const adapter = runtimeAdapter;
+    // Keep sanitized slug convention for Postman/HTTP export targets
+    const safeBaseName =
+      String(currentEnv.name || 'environment')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'environment';
+    void safeBaseName;
+    setErrorMsg(null);
+    setExportTarget({
+      kind: 'environment',
+      environment: currentEnv,
+      allEnvironments: environments || [currentEnv],
+    });
+  };
 
-      if (adapter?.saveFile) {
-        const saved = await adapter.saveFile(filename, jsonStr, {
-          filters: [{ name: 'Postman Environment', extensions: ['json'] }],
-          mimeType: 'application/json',
+  const processPendingEnvQueue = async () => {
+    const queue = pendingEnvQueueRef.current;
+    while (queue.length > 0) {
+      const incoming = queue[0];
+      const liveEnvs = useApiStore.getState().environments || environments || [];
+      const existing = liveEnvs.find(
+        (env) => String(env?.name || '').trim().toLowerCase() === String(incoming?.name || '').trim().toLowerCase()
+      );
+      if (existing) {
+        queue.shift();
+        const diff = compareEnvironments(existing, incoming);
+        setConflict({
+          existingEnv: existing,
+          incomingEnv: incoming,
+          diff,
         });
-        if (!saved) return;
-      } else {
-        const blob = new Blob([jsonStr], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return;
       }
-      setSuccessMsg(`Exported "${currentEnv.name}" as Postman environment JSON.`);
-      setTimeout(() => setSuccessMsg(null), 3000);
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to export environment.');
+
+      queue.shift();
+      const newId = await addEnvironment(incoming);
+      setSelectedEnvId(newId);
+      pendingImportSummaryRef.current.imported += 1;
+      pendingImportSummaryRef.current.lastId = newId;
+      pendingImportSummaryRef.current.lastName = incoming.name;
     }
+
+    const summary = pendingImportSummaryRef.current;
+    if (summary.imported > 0) {
+      setSuccessMsg(
+        summary.imported === 1
+          ? `Environment "${summary.lastName || 'Environment'}" imported!`
+          : `Imported ${summary.imported} environments!`
+      );
+      setTimeout(() => setSuccessMsg(null), 3000);
+    }
+    pendingImportSummaryRef.current = { imported: 0 };
+  };
+
+  const importEnvironmentContent = async (content: string, filename?: string): Promise<boolean> => {
+    const incomingList = isHttpClientEnvJson(content, filename)
+      ? importHttpClientEnvironments(content, { filename })
+      : [importPostmanEnvironment(content)];
+
+    pendingEnvQueueRef.current = [...incomingList];
+    pendingImportSummaryRef.current = { imported: 0 };
+    await processPendingEnvQueue();
+    return pendingEnvQueueRef.current.length === 0;
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -329,27 +381,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
     reader.onload = async (event) => {
       const content = event.target?.result as string;
       try {
-        const incoming = importPostmanEnvironment(content);
-        const existing = (environments || []).find(
-          (env) => String(env?.name || '').trim().toLowerCase() === String(incoming?.name || '').trim().toLowerCase()
-        );
-
-        if (existing) {
-          const diff = compareEnvironments(existing, incoming);
-          setConflict({
-            existingEnv: existing,
-            incomingEnv: incoming,
-            diff,
-          });
-          return;
-        }
-
-        const newId = await addEnvironment(incoming);
-        setSelectedEnvId(newId);
-        setSuccessMsg(
-          `Environment "${incoming.name}" imported with ${incoming.variables?.length || 0} variables!`
-        );
-        setTimeout(() => setSuccessMsg(null), 3000);
+        await importEnvironmentContent(content, file.name);
       } catch (err: unknown) {
         setErrorMsg(err instanceof Error ? err.message : 'Failed to import environment file.');
       }
@@ -365,30 +397,10 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
         setErrorMsg(null);
         setSuccessMsg(null);
         const result = await adapter.openFile({
-          filters: [{ name: 'Postman Environment JSON', extensions: ['json'] }],
+          filters: [{ name: 'Environment JSON (Postman / http-client.env.json)', extensions: ['json'] }],
         });
         if (result && typeof result.content === 'string') {
-          const incoming = importPostmanEnvironment(result.content);
-          const existing = (environments || []).find(
-            (env) => String(env?.name || '').trim().toLowerCase() === String(incoming?.name || '').trim().toLowerCase()
-          );
-
-          if (existing) {
-            const diff = compareEnvironments(existing, incoming);
-            setConflict({
-              existingEnv: existing,
-              incomingEnv: incoming,
-              diff,
-            });
-            return;
-          }
-
-          const newId = await addEnvironment(incoming);
-          setSelectedEnvId(newId);
-          setSuccessMsg(
-            `Environment "${incoming.name}" imported with ${incoming.variables?.length || 0} variables!`
-          );
-          setTimeout(() => setSuccessMsg(null), 3000);
+          await importEnvironmentContent(result.content, result.filename);
         }
       } catch (err: unknown) {
         setErrorMsg(err instanceof Error ? err.message : 'Failed to import environment file.');
@@ -403,38 +415,17 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
     setSuccessMsg(null);
 
     if (!pastedJson.trim()) {
-      setErrorMsg('Please paste Postman environment JSON first.');
+      setErrorMsg('Please paste Postman environment JSON or http-client.env.json first.');
       return;
     }
 
     try {
-      const incoming = importPostmanEnvironment(pastedJson);
-      const existing = (environments || []).find(
-        (env) => String(env?.name || '').trim().toLowerCase() === String(incoming?.name || '').trim().toLowerCase()
-      );
-
-      if (existing) {
-        const diff = compareEnvironments(existing, incoming);
-        setIsPasteModalOpen(false);
-        setPastedJson('');
-        setConflict({
-          existingEnv: existing,
-          incomingEnv: incoming,
-          diff,
-        });
-        return;
-      }
-
-      const newId = await addEnvironment(incoming);
-      setSelectedEnvId(newId);
       setIsPasteModalOpen(false);
+      const raw = pastedJson;
       setPastedJson('');
-      setSuccessMsg(
-        `Environment "${incoming.name}" imported with ${incoming.variables.length} variables!`
-      );
-      setTimeout(() => setSuccessMsg(null), 3000);
+      await importEnvironmentContent(raw);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Invalid Postman environment format.');
+      setErrorMsg(err instanceof Error ? err.message : 'Invalid Postman environment or http-client.env.json format.');
     }
   };
 
@@ -470,9 +461,13 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
       const newId = await addEnvironment(copyEnv, { isRetry: Boolean(existingCopyDraft) });
       retryCopyEnvDraftRef.current = null;
       setSelectedEnvId(newId);
+      pendingImportSummaryRef.current.imported += 1;
+      pendingImportSummaryRef.current.lastId = newId;
+      pendingImportSummaryRef.current.lastName = copyName;
       setSuccessMsg(`Environment "${copyName}" imported as copy!`);
       setTimeout(() => setSuccessMsg(null), 3000);
       setConflict(null);
+      await processPendingEnvQueue();
     } catch (err: unknown) {
       setConflictErrorMsg(err instanceof Error ? err.message : 'Failed to import environment as copy.');
     } finally {
@@ -488,11 +483,16 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
     try {
       await replaceEnvironment(conflict.existingEnv.id, conflict.incomingEnv);
       setSelectedEnvId(conflict.existingEnv.id);
+      pendingImportSummaryRef.current.imported += 1;
+      pendingImportSummaryRef.current.lastId = conflict.existingEnv.id;
+      pendingImportSummaryRef.current.lastName = conflict.existingEnv.name;
       setSuccessMsg(`Environment "${conflict.existingEnv.name}" replaced successfully!`);
       setTimeout(() => setSuccessMsg(null), 3000);
       setConflict(null);
+      await processPendingEnvQueue();
     } catch (err: unknown) {
       if (useApiStore.getState().environmentOccConflict) {
+        pendingEnvQueueRef.current = [];
         setConflict(null);
       } else {
         setConflictErrorMsg(err instanceof Error ? err.message : 'Failed to replace environment.');
@@ -509,7 +509,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
         <input
           type="file"
           ref={fileInputRef}
-          accept=".json,application/json"
+          accept=".json,application/json,text/plain"
           onChange={handleFileUpload}
           className="hidden"
         />
@@ -745,7 +745,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 <button
                   onClick={handleExportEnv}
                   className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                  title="Export as Postman Environment (.json)"
+                  title="Export Environment (Postman JSON or http-client.env.json)"
                 >
                   <Download className="h-3.5 w-3.5 text-tx-muted" />
                   <span>Export</span>
@@ -791,7 +791,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
             <div className="flex flex-1 flex-col space-y-3 mt-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-tx-secondary">
-                  Paste Postman Environment JSON:
+                  Paste Postman Environment or http-client.env.json:
                 </span>
                 <button
                   onClick={() => setIsPasteModalOpen(false)}
@@ -808,7 +808,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                     onChange: (val) => setPastedJson(val),
                   })
                 }
-                placeholder='{\n  "name": "My Environment",\n  "values": [\n    { "key": "baseUrl", "value": "https://api.example.com" }\n  ]\n}'
+                placeholder='{\n  "name": "My Environment",\n  "values": [{ "key": "baseUrl", "value": "https://api.example.com" }]\n}\n// Or http-client.env.json:\n// { "dev": { "baseUrl": "https://dev.example.com" } }'
                 className="flex-1 rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none resize-none"
               />
               <div className="flex justify-end gap-2">
@@ -1225,7 +1225,10 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
       {conflict && (
         <EnvironmentConflictModal
           isOpen={Boolean(conflict)}
-          onClose={() => setConflict(null)}
+          onClose={() => {
+            setConflict(null);
+            void processPendingEnvQueue();
+          }}
           existingEnv={conflict.existingEnv}
           incomingEnv={conflict.incomingEnv}
           diff={conflict.diff}
@@ -1235,6 +1238,12 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
           errorMsg={conflictErrorMsg}
         />
       )}
+
+      <ExportModal
+        isOpen={Boolean(exportTarget)}
+        onClose={() => setExportTarget(null)}
+        target={exportTarget}
+      />
 
       {currentEnv && (
         <EnvironmentPermissionModal

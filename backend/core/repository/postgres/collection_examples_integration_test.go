@@ -168,6 +168,7 @@ func TestCollectionExamplesRepository_PatchPaginationAndReplace(t *testing.T) {
 		colVer,
 		"Replaced Col",
 		nil,
+		nil,
 		[]ReplaceFlatItem{
 			{
 				ID:        req1ID,
@@ -198,13 +199,13 @@ func TestCollectionExamplesRepository_PatchPaginationAndReplace(t *testing.T) {
 	}
 
 	// Replay with same operation_id + fingerprint must return same receipt without error.
-	replayedReceipt, err := repo.ReplaceCollectionAtomic(ctx, userID, colID, replaceOpID, "fp-replace-1", colVer, "Replaced Col", nil, nil, nil)
+	replayedReceipt, err := repo.ReplaceCollectionAtomic(ctx, userID, colID, replaceOpID, "fp-replace-1", colVer, "Replaced Col", nil, nil, nil, nil)
 	if err != nil || replayedReceipt.Version != receipt.Version {
 		t.Fatalf("replace replay failed: err=%v receipt=%+v", err, replayedReceipt)
 	}
 
 	// Different fingerprint with same operation_id must fail with ErrVersionConflict.
-	if _, err := repo.ReplaceCollectionAtomic(ctx, userID, colID, replaceOpID, "fp-replace-other", colVer, "Replaced Col", nil, nil, nil); !errors.Is(err, ErrVersionConflict) {
+	if _, err := repo.ReplaceCollectionAtomic(ctx, userID, colID, replaceOpID, "fp-replace-other", colVer, "Replaced Col", nil, nil, nil, nil); !errors.Is(err, ErrVersionConflict) {
 		t.Fatalf("expected ErrVersionConflict for mismatched replace fingerprint, got %v", err)
 	}
 

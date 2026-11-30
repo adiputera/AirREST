@@ -1,5 +1,6 @@
 import type { ActiveScope, RequestTab, Collection, Environment, HistoryItem, SyncStatus } from '../types/api';
 import { findSavedRequestInCollections } from '../lib/requestDiff';
+import { mergeVariablesPreservingCurrentValues } from '../lib/variables';
 import { getScopeCacheKey } from './scopeCache';
 import { snapshotWorkspaceResources, type WorkspaceScopeSnapshot } from './scopeSnapshot';
 
@@ -64,15 +65,24 @@ export function retainPendingCloudEnvironments(
 
 /** Builds the cache and UI state from data already fetched by a cloud sync. */
 export function prepareCloudDeltaState(input: CloudDeltaStateInput): CloudDeltaState {
+  const currentColById = new Map((input.currentCollections || []).map((c) => [c.id, c]));
+  const collections = (input.collections || []).map((col) => {
+    const localCol = currentColById.get(col.id);
+    if (!localCol) return col;
+    return {
+      ...col,
+      variables: mergeVariablesPreservingCurrentValues(col.variables, localCol.variables),
+    };
+  });
   const tabs = input.tabs.map((tab) => {
-    if (findSavedRequestInCollections(input.collections, tab.id)) {
+    if (findSavedRequestInCollections(collections, tab.id)) {
       if (!tab.deletedFromCollection) return tab;
       const restoredTab = { ...tab };
       delete restoredTab.deletedFromCollection;
       return restoredTab;
     }
     const previous = findSavedRequestInCollections(input.currentCollections, tab.id);
-    if (!previous || input.collections.some((collection) => collection.id === previous.collection.id && collection.isPartial)) {
+    if (!previous || collections.some((collection) => collection.id === previous.collection.id && collection.isPartial)) {
       return tab;
     }
     return { ...tab, deletedFromCollection: previous.collection.name };
@@ -90,7 +100,7 @@ export function prepareCloudDeltaState(input: CloudDeltaStateInput): CloudDeltaS
     [scopeKey]: {
       ...input.scopeCache[scopeKey],
       ...snapshotWorkspaceResources({
-        collections: input.collections,
+        collections,
         environments,
         activeEnvironmentId,
         tabs,
@@ -101,7 +111,7 @@ export function prepareCloudDeltaState(input: CloudDeltaStateInput): CloudDeltaS
   };
   const hasPartialCollections = input.partialCollectionCount > 0;
   return {
-    collections: input.collections,
+    collections,
     tabs,
     environments,
     activeEnvironmentId,

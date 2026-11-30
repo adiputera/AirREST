@@ -182,6 +182,7 @@ export function getSandboxIframe(): Promise<HTMLIFrameElement> {
 export interface ScriptExecutionResult {
   success: boolean;
   environment: Record<string, string>;
+  collectionVariables?: Record<string, string>;
   variables: Record<string, string>;
   error?: string;
   mutatedRequest?: ScriptMutatedRequest;
@@ -202,12 +203,14 @@ export async function executePreRequestScript(
     scriptExecutor?: ScriptExecutor;
     request?: ScriptRequest;
     iterationData?: Record<string, string>;
+    collectionVariables?: Record<string, string>;
   }
 ): Promise<ScriptExecutionResult> {
   if (!script || !script.trim()) {
     return {
       success: true,
       environment,
+      ...(options?.collectionVariables ? { collectionVariables: options.collectionVariables } : {}),
       variables,
     };
   }
@@ -215,7 +218,14 @@ export async function executePreRequestScript(
   const executor = options?.scriptExecutor || injectedScriptExecutor;
   if (executor) {
     return executor.execute(
-      { script, request: options?.request, environment, variables, iterationData: options?.iterationData },
+      {
+        script,
+        request: options?.request,
+        environment,
+        ...(options?.collectionVariables ? { collectionVariables: options.collectionVariables } : {}),
+        variables,
+        iterationData: options?.iterationData,
+      },
       { signal: options?.signal, timeoutMs: options?.timeoutMs }
     );
   }
@@ -237,12 +247,14 @@ export async function executePostResponseScript(
     scriptExecutor?: ScriptExecutor;
     request?: ScriptRequest;
     iterationData?: Record<string, string>;
+    collectionVariables?: Record<string, string>;
   }
 ): Promise<ScriptExecutionResult> {
   if (!script || !script.trim()) {
     return {
       success: true,
       environment,
+      ...(options?.collectionVariables ? { collectionVariables: options.collectionVariables } : {}),
       variables,
     };
   }
@@ -254,6 +266,7 @@ export async function executePostResponseScript(
         script,
         request: options?.request,
         environment,
+        ...(options?.collectionVariables ? { collectionVariables: options.collectionVariables } : {}),
         variables,
         iterationData: options?.iterationData,
         response: {
@@ -276,13 +289,21 @@ export async function runScriptInSandbox(
   response: ApiResponse | undefined,
   environment: Record<string, string>,
   variables: Record<string, string>,
-  options?: { signal?: AbortSignal; timeoutMs?: number; request?: ScriptRequest; iterationData?: Record<string, string> }
+  options?: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    request?: ScriptRequest;
+    iterationData?: Record<string, string>;
+    collectionVariables?: Record<string, string>;
+  }
 ): Promise<ScriptExecutionResult> {
+  const fallbackColVars = options?.collectionVariables ? { ...options.collectionVariables } : undefined;
   if (options?.signal?.aborted) {
     return {
       success: false,
       error: 'Script execution aborted.',
       environment,
+      ...(fallbackColVars ? { collectionVariables: fallbackColVars } : {}),
       variables,
     };
   }
@@ -298,6 +319,7 @@ export async function runScriptInSandbox(
       timeMs: response.timeMs,
     } : undefined,
     environment,
+    ...(fallbackColVars ? { collectionVariables: fallbackColVars } : {}),
     variables,
     iterationData: options?.iterationData,
   };
@@ -308,6 +330,7 @@ export async function runScriptInSandbox(
       success: false,
       error: validation.error || 'Invalid script input.',
       environment,
+      ...(fallbackColVars ? { collectionVariables: fallbackColVars } : {}),
       variables,
     };
   }
@@ -426,6 +449,7 @@ export async function runScriptInSandbox(
         request: scriptInput.request,
         response: scriptInput.response,
         environment,
+        collectionVariables: scriptInput.collectionVariables || {},
         variables,
         iterationData: scriptInput.iterationData,
       };

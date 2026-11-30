@@ -1,9 +1,11 @@
-import type { Collection } from '../types/api';
+import type { Collection, EnvironmentVariable } from '../types/api';
+import { normalizeVariablesArray } from '../lib/variables';
 
 export interface CloudCollectionMetadata {
   id: string;
   name: string;
   description?: string;
+  variables?: EnvironmentVariable[];
   min_role?: Collection['minRole'];
   version?: number;
   created_at?: string;
@@ -46,6 +48,11 @@ export function createPartialCloudCollection(
     id: metadata.id,
     name: metadata.name,
     description: metadata.description || '',
+    ...(existing?.variables
+      ? { variables: existing.variables }
+      : metadata.variables
+        ? { variables: normalizeVariablesArray(metadata.variables) }
+        : {}),
     items: existing?.items || [],
     minRole: metadata.min_role || existing?.minRole || 'reader',
     version: existing?.version,

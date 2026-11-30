@@ -104,3 +104,19 @@ test('collection item description schema stays synchronized across OpenAPI and A
   assert.ok(openapi.components.schemas.ImportItemRequest?.properties?.description, 'ImportItemRequest.description missing in OpenAPI');
   assert.match(contract, /description\?: string \| null;/);
 });
+
+test('collection variables schema stays synchronized across OpenAPI and API_CONTRACT', () => {
+  const openapi = JSON.parse(fs.readFileSync(new URL('../backend/openapi.json', import.meta.url), 'utf8'));
+  const contract = fs.readFileSync(new URL('../backend/API_CONTRACT.md', import.meta.url), 'utf8');
+
+  for (const schemaName of [
+    'Collection',
+    'CreateCollectionRequest',
+    'UpdateCollectionRequest',
+    'ImportCollectionRequest',
+    'ImportDuplicateCollectionPayload',
+  ]) {
+    assert.ok(openapi.components.schemas[schemaName]?.properties?.variables, `${schemaName}.variables missing in OpenAPI`);
+  }
+  assert.match(contract, /variables\?: EnvironmentVariable\[\];/);
+});

@@ -236,12 +236,17 @@ function loadDuplicateDeps(storeState, overrides = {}) {
     new Function('module', 'exports', 'require', transpileTsx('packages/common/src/lib/examples.ts'))(m, m.exports, () => ({}));
     return m.exports;
   })();
+  const variables = (() => {
+    const m = { exports: {} };
+    new Function('module', 'exports', transpileTsx('packages/common/src/lib/variables.ts'))(m, m.exports);
+    return m.exports;
+  })();
   const duplicate = (() => {
     const m = { exports: {} };
     new Function('module', 'exports', 'require', transpileTsx('packages/common/src/lib/duplicate.ts'))(
       m,
       m.exports,
-      (id) => (id.includes('examples') ? examples : require(id)),
+      (id) => (id.includes('examples') ? examples : id.includes('variables') ? variables : require(id)),
     );
     return m.exports;
   })();
@@ -352,7 +357,7 @@ test('E01/E02 Sidebar source wires Duplicate Collection, Folder, and Request men
   // Folder & Request duplicate menus sit inside canEdit gates
   const folderMenuMatch = sidebarSrc.match(/\{canEdit && \(\s*<>([\s\S]*?)<span>Duplicate Folder<\/span>/);
   assert.ok(folderMenuMatch, 'Duplicate Folder must be gated by canEdit');
-  const reqMenuMatch = sidebarSrc.match(/\{canEdit && \(\s*<div[\s\S]*?<span>Duplicate Request<\/span>/);
+  const reqMenuMatch = sidebarSrc.match(/\{canEdit && \(\s*<>[\s\S]*?<span>Duplicate Request<\/span>/);
   assert.ok(reqMenuMatch, 'Duplicate Request must be gated by canEdit');
 
   // Keyboard focus & mobile touch visibility on 3-dots trigger wrappers

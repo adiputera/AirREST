@@ -172,7 +172,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
     for (const [id, draft] of Object.entries(state.containerDescriptionDrafts || {})) {
       if (keptIds.has(id)) nextDrafts[id] = draft;
     }
-    const nextSections: Record<string, 'description' | 'requests'> = {};
+    const nextSections: Record<string, 'description' | 'requests' | 'variables'> = {};
     for (const [id, section] of Object.entries(state.containerActiveSectionById || {})) {
       if (keptIds.has(id)) nextSections[id] = section;
     }

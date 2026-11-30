@@ -126,5 +126,22 @@ func TestDuplicateHandlers_InputAndPayloadValidation(t *testing.T) {
 		if err := json.Unmarshal(rr2.Body.Bytes(), &resp); err != nil || resp.Success || resp.Code != "BAD_REQUEST" {
 			t.Fatalf("unexpected error envelope: %s", rr2.Body.String())
 		}
+
+		badVarsPayload := `{
+			"operation_id":"` + uuid.NewString() + `",
+			"target_workspace_id":"` + uuid.NewString() + `",
+			"collection":{
+				"name":"Bad Vars Col",
+				"variables":{"key":"not-an-array"},
+				"items":[]
+			}
+		}`
+		req3 := httptest.NewRequest(http.MethodPost, "/api/v1/collections/import-duplicate", bytes.NewBufferString(badVarsPayload))
+		req3 = req3.WithContext(context.WithValue(req3.Context(), middleware.UserContextKey, user))
+		rr3 := httptest.NewRecorder()
+		h.ImportDuplicateCollection(rr3, req3)
+		if rr3.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for invalid collection variables, got %d (%s)", rr3.Code, rr3.Body.String())
+		}
 	})
 }

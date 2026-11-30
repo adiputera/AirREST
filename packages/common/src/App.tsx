@@ -22,10 +22,16 @@ import { OpenedFileResult } from './types/platform';
 import {
   evaluateWindowFileDrop,
   isEditableTarget,
-  isJsonCandidateFile,
+  isImportCandidateFile,
   isStrictPostmanImportJson,
   readBrowserFiles,
 } from './lib/importBatch';
+import {
+  isSingleHttpRequestSnippet,
+  isStrictHttpFileText,
+  parseHttpFile,
+} from './lib/httpFile';
+import { isHttpClientEnvJson } from './lib/httpEnv';
 import { isStrictAirrestReportJson } from './lib/reportShare';
 import {
   queueInitialRequestEditorSection,
@@ -66,7 +72,11 @@ export const App: React.FC = () => {
   const refreshFeaturePolicy = activeStore((state) => state.refreshFeaturePolicy);
   const theme = activeStore((state) => state.theme || 'system');
   const hasInitialPulledRef = useRef(false);
-  const [curlPasteNotice, setCurlPasteNotice] = useState<{ method: string; url: string } | null>(null);
+  const [curlPasteNotice, setCurlPasteNotice] = useState<{
+    method: string;
+    url: string;
+    title?: string;
+  } | null>(null);
   const curlPasteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [globalImportFiles, setGlobalImportFiles] = useState<OpenedFileResult[] | null>(null);
   const [isWindowFileDragActive, setIsWindowFileDragActive] = useState(false);
@@ -88,11 +98,11 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     let isDisposed = false;
-    const showCurlToast = (method: string, url: string) => {
+    const showCurlToast = (method: string, url: string, title?: string) => {
       if (curlPasteTimerRef.current) {
         clearTimeout(curlPasteTimerRef.current);
       }
-      setCurlPasteNotice({ method, url });
+      setCurlPasteNotice({ method, url, title });
       curlPasteTimerRef.current = setTimeout(() => {
         setCurlPasteNotice(null);
         curlPasteTimerRef.current = null;
@@ -114,12 +124,14 @@ export const App: React.FC = () => {
         return;
       }
 
-      // 1. Pasted .json file(s) from OS file explorer
-      const pastedJsonFiles = Array.from(event.clipboardData?.files || []).filter(isJsonCandidateFile);
-      if (pastedJsonFiles.length > 0) {
+      // 1. Pasted .json / .http / .rest file(s) from OS file explorer
+      const pastedCandidateFiles = Array.from(event.clipboardData?.files || []).filter(
+        isImportCandidateFile
+      );
+      if (pastedCandidateFiles.length > 0) {
         event.preventDefault();
         event.stopPropagation();
-        void readBrowserFiles(pastedJsonFiles).then((opened) => {
+        void readBrowserFiles(pastedCandidateFiles).then((opened) => {
           if (isDisposed || hasOpenBlockingModal() || activeStore.getState().isSwitchingWorkspace) return;
           if (opened.length > 0) {
             setGlobalImportFiles(opened);
@@ -165,11 +177,52 @@ export const App: React.FC = () => {
         }
       }
 
-      // 3. Pasted Postman Collection, Environment, or AirREST Report JSON text (only outside editable inputs/editors)
-      if (!isEditing && (isStrictPostmanImportJson(pastedText) || isStrictAirrestReportJson(pastedText))) {
+      // 3. Pasted Postman Collection, Environment, AirREST Report, or http-client.env.json text
+      if (
+        !isEditing &&
+        (isStrictPostmanImportJson(pastedText) ||
+          isStrictAirrestReportJson(pastedText) ||
+          isHttpClientEnvJson(pastedText))
+      ) {
         event.preventDefault();
         event.stopPropagation();
         setGlobalImportFiles([{ filename: 'pasted.json', content: pastedText }]);
+        return;
+      }
+
+      // 4. Pasted .http / .rest text outside editable inputs
+      if (!isEditing && isStrictHttpFileText(pastedText)) {
+        event.preventDefault();
+        event.stopPropagation();
+
+        if (isSingleHttpRequestSnippet(pastedText)) {
+          const parsedHttp = parseHttpFile(pastedText, { filename: 'pasted.http' });
+          const firstReq = parsedHttp.collection.items.find(
+            (item) => item.type === 'request' && item.request
+          )?.request;
+          if (firstReq) {
+            const { id: _discardId, ...reqPayload } = firstReq;
+            const targetSection = resolveInitialCurlSection(reqPayload);
+            createTab(reqPayload);
+            const newTabId = activeStore.getState().activeTabId;
+            if (newTabId) {
+              queueInitialRequestEditorSection(newTabId, targetSection);
+            }
+            try {
+              localStorage.setItem('airrest:request_config_collapsed', 'false');
+            } catch {
+              // ignore
+            }
+            showCurlToast(
+              reqPayload.method || 'GET',
+              reqPayload.url || '',
+              'Opened .http as New Request'
+            );
+            return;
+          }
+        }
+
+        setGlobalImportFiles([{ filename: 'pasted.http', content: pastedText }]);
       }
     };
 
@@ -236,7 +289,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      void readBrowserFiles(decision.files, { requireJsonExtension: true }).then((opened) => {
+      void readBrowserFiles(decision.files, { allowedExtensions: ['json', 'http', 'rest'] }).then((opened) => {
         if (isDisposed || hasOpenBlockingModal() || activeStore.getState().isSwitchingWorkspace) return;
         if (opened.length > 0) {
           setGlobalImportFiles(opened);
@@ -666,7 +719,7 @@ export const App: React.FC = () => {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 font-semibold text-tx-primary">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400 shrink-0" />
-                <span>Opened cURL as New Request</span>
+                <span>{curlPasteNotice.title || 'Opened cURL as New Request'}</span>
               </div>
               <div className="mt-0.5 truncate font-mono text-[11px] text-tx-muted">
                 <span className="font-bold text-sky-500 dark:text-sky-400">{curlPasteNotice.method}</span>{' '}
@@ -687,10 +740,10 @@ export const App: React.FC = () => {
               </div>
               <div>
                 <p className="text-sm font-semibold text-tx-primary">
-                  Drop Postman .json files to import
+                  Drop .json, .http, or .rest files to import
                 </p>
                 <p className="mt-1 text-xs text-tx-muted">
-                  Collections and Environments will open in a checklist preview
+                  Collections, HTTP files, and Environments will open in a checklist preview
                 </p>
               </div>
             </div>

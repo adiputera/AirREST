@@ -342,6 +342,8 @@ const ANDROID_EXTENSION_TO_MIME: Record<string, string> = {
   '.md': 'text/markdown',
   '.yaml': 'application/yaml',
   '.yml': 'application/yaml',
+  '.http': 'text/plain',
+  '.rest': 'text/plain',
   '.txt': 'text/plain',
   '.wasm': 'application/wasm',
   '.mp3': 'audio/mpeg',
@@ -377,6 +379,7 @@ export function dialogFilters(options?: FileOptions & { mimeType?: string }): Fi
         const lower = extension.toLowerCase();
         if (lower === 'json') return 'application/json';
         if (lower === 'csv') return 'text/csv';
+        if (lower === 'http' || lower === 'rest') return 'text/plain';
         return extension;
       }),
     }));

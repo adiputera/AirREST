@@ -78,6 +78,7 @@ import {
   exportPerformanceTimeSeriesCsv,
 } from '../../lib/perfReportExporter';
 import { getPlatformPerformanceLimits } from '../../lib/loadProfileMath';
+import { buildVariableMap, findCollectionContainingItem } from '../../lib/variables';
 import { RunSequencePanel } from './RunSequencePanel';
 import { LoadProfileEditor } from './LoadProfileEditor';
 import { FunctionalConfigPanel } from './FunctionalConfigPanel';
@@ -119,6 +120,7 @@ export const PerformanceTabView: React.FC = () => {
   const removeChainedReport = activeStore((s) => s.removeChainedReport);
   const upsertSavedChain = activeStore((s) => s.upsertSavedChain);
   const applyEnvironmentVariableUpdates = activeStore((s) => s.applyEnvironmentVariableUpdates);
+  const applyCollectionVariableMutations = activeStore((s) => s.applyCollectionVariableMutations);
 
   const tab: OpenPerformanceTab | undefined = useMemo(
     () => (openPerformanceTabs || []).find((p) => p.id === selectedPerformanceTabId),
@@ -331,12 +333,18 @@ export const PerformanceTabView: React.FC = () => {
 
   const resolveActiveEnvVariables = (): Record<string, string> => {
     const activeEnv = environments.find((e) => e.id === activeEnvironmentId);
-    const out: Record<string, string> = {};
-    for (const v of activeEnv?.variables || []) {
-      if (!v || !v.enabled || !v.key?.trim()) continue;
-      out[v.key.trim()] = v.currentValue ?? v.value ?? v.initialValue ?? '';
-    }
-    return out;
+    return buildVariableMap(activeEnv?.variables);
+  };
+
+  const resolveCollectionContext = () => {
+    const col =
+      sourceCollection ||
+      findCollectionContainingItem(collections, tab.sourceId) ||
+      (chainSteps[0]?.collectionId ? collections.find((c) => c.id === chainSteps[0].collectionId) || null : null);
+    return {
+      collectionId: col?.id || null,
+      collectionVariables: buildVariableMap(col?.variables),
+    };
   };
 
   const handleStartRun = async () => {
@@ -366,6 +374,7 @@ export const PerformanceTabView: React.FC = () => {
     }
 
     const initialVariables = resolveActiveEnvVariables();
+    const { collectionVariables: initialCollectionVariables } = resolveCollectionContext();
     const targetBinding = captureImportTarget(activeStore.getState());
     const capturedScopeKey = scopeKey;
     const capturedTabId = tab.id;
@@ -390,6 +399,7 @@ export const PerformanceTabView: React.FC = () => {
       dataRows: dataRowsInMemory,
       thresholds: tab.thresholds,
       initialVariables,
+      initialCollectionVariables,
       adapter: adapter || undefined,
       onUpdate: (liveReport) => {
         if (!isRunStillBound()) return;
@@ -460,6 +470,7 @@ export const PerformanceTabView: React.FC = () => {
     }
 
     const baseEnvVariables = resolveActiveEnvVariables();
+    const { collectionId: capturedColId, collectionVariables: initialCollectionVariables } = resolveCollectionContext();
     const chainedSnapshot =
       onlyItemIds && options?.sourceReportId
         ? getFunctionalRunVariablesSnapshot(options.sourceReportId)
@@ -488,11 +499,16 @@ export const PerformanceTabView: React.FC = () => {
       dataFileMeta: tab.dataFile,
       dataRows: dataRowsInMemory,
       initialVariables,
+      initialCollectionVariables,
       initialLocalVariables: chainedSnapshot?.vars,
       adapter: adapter || undefined,
       onCommitEnvironmentUpdates: (updates, unsetKeys) => {
         if (!capturedEnvId || !isRunStillBound()) return [];
         return applyEnvironmentVariableUpdates(updates, unsetKeys, capturedEnvId);
+      },
+      onCommitCollectionVariableUpdates: (updates, unsetKeys) => {
+        if (!capturedColId || !isRunStillBound()) return [];
+        return applyCollectionVariableMutations(capturedColId, updates, unsetKeys);
       },
       onUpdate: (liveReport) => {
         if (!isRunStillBound()) return;
@@ -551,6 +567,7 @@ export const PerformanceTabView: React.FC = () => {
     }
 
     const baseEnvVariables = resolveActiveEnvVariables();
+    const { collectionId: capturedColId, collectionVariables: initialCollectionVariables } = resolveCollectionContext();
     const targetBinding = captureImportTarget(activeStore.getState());
     const capturedScopeKey = scopeKey;
     const capturedEnvId = activeEnvironmentId;
@@ -576,10 +593,15 @@ export const PerformanceTabView: React.FC = () => {
       dataFileMeta: tab.dataFile,
       dataRows: dataRowsInMemory,
       initialEnvironmentVariables: baseEnvVariables,
+      initialCollectionVariables,
       adapter: adapter || undefined,
       onCommitEnvironmentUpdates: (updates, unsetKeys) => {
         if (!capturedEnvId || !isRunStillBound()) return [];
         return applyEnvironmentVariableUpdates(updates, unsetKeys, capturedEnvId);
+      },
+      onCommitCollectionVariableUpdates: (updates, unsetKeys) => {
+        if (!capturedColId || !isRunStillBound()) return [];
+        return applyCollectionVariableMutations(capturedColId, updates, unsetKeys);
       },
       onUpdate: (liveReport) => {
         if (!isRunStillBound()) return;

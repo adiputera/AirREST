@@ -4,6 +4,7 @@ export type { ScriptInput, ScriptResult, ScriptRequest, ScriptMutatedRequest, Sc
 export const SCRIPT_LIMITS = {
   MAX_SCRIPT_BYTES: 256 * 1024, // 256 KiB
   MAX_SERIALIZED_ENV_BYTES: 1024 * 1024, // 1 MiB
+  MAX_SERIALIZED_COLLECTION_VARS_BYTES: 1024 * 1024, // 1 MiB
   MAX_SERIALIZED_VARS_BYTES: 1024 * 1024, // 1 MiB
   MAX_SERIALIZED_ITERATION_DATA_BYTES: 512 * 1024, // 512 KiB
   MAX_RESPONSE_BYTES: 2 * 1024 * 1024, // 2 MiB
@@ -98,6 +99,27 @@ export function validateScriptInput(input: ScriptInput): { valid: boolean; error
     }
   }
 
+  if (input.collectionVariables !== undefined) {
+    if (!input.collectionVariables || typeof input.collectionVariables !== 'object' || Array.isArray(input.collectionVariables)) {
+      return { valid: false, error: 'Input collectionVariables must be an object map.' };
+    }
+    for (const [k, v] of Object.entries(input.collectionVariables)) {
+      if (isForbiddenKey(k)) {
+        return { valid: false, error: `Input collectionVariables contains forbidden key "${k}".` };
+      }
+      if (typeof v !== 'string') {
+        return { valid: false, error: `Collection variable key "${k}" must have a string value.` };
+      }
+    }
+    const colVarsBytes = getUtf8ByteLength(JSON.stringify(input.collectionVariables));
+    if (colVarsBytes > SCRIPT_LIMITS.MAX_SERIALIZED_COLLECTION_VARS_BYTES) {
+      return {
+        valid: false,
+        error: `Serialized collectionVariables size exceeded the 1 MiB limit.`,
+      };
+    }
+  }
+
   if (input.variables !== undefined) {
     if (!input.variables || typeof input.variables !== 'object' || Array.isArray(input.variables)) {
       return { valid: false, error: 'Input variables must be an object map.' };
@@ -179,6 +201,7 @@ export function validateScriptInput(input: ScriptInput): { valid: boolean; error
  */
 export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptInput): ScriptResult {
   const fallbackEnv = initialInput?.environment ? { ...initialInput.environment } : {};
+  const fallbackCollectionVars = initialInput?.collectionVariables ? { ...initialInput.collectionVariables } : {};
   const fallbackVars = initialInput?.variables ? { ...initialInput.variables } : {};
 
   if (!rawResult || typeof rawResult !== 'object' || Array.isArray(rawResult)) {
@@ -186,6 +209,7 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
       success: false,
       error: 'Invalid result envelope received from script guest.',
       environment: fallbackEnv,
+      collectionVariables: fallbackCollectionVars,
       variables: fallbackVars,
     };
   }
@@ -197,6 +221,7 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
       success: false,
       error: 'Script result missing boolean success indicator.',
       environment: fallbackEnv,
+      collectionVariables: fallbackCollectionVars,
       variables: fallbackVars,
     };
   }
@@ -248,6 +273,7 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
       success: false,
       error: rawError,
       environment: fallbackEnv,
+      collectionVariables: fallbackCollectionVars,
       variables: fallbackVars,
       ...(sanitizedTestResults ? { testResults: sanitizedTestResults } : {}),
       ...(sanitizedNextRequest !== undefined ? { nextRequest: sanitizedNextRequest } : {}),
@@ -260,6 +286,20 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
       success: false,
       error: 'Script result contains invalid environment format (must be a key-value object).',
       environment: fallbackEnv,
+      collectionVariables: fallbackCollectionVars,
+      variables: fallbackVars,
+    };
+  }
+
+  if (
+    record.collectionVariables !== undefined &&
+    (!record.collectionVariables || typeof record.collectionVariables !== 'object' || Array.isArray(record.collectionVariables))
+  ) {
+    return {
+      success: false,
+      error: 'Script result contains invalid collectionVariables format (must be a key-value object).',
+      environment: fallbackEnv,
+      collectionVariables: fallbackCollectionVars,
       variables: fallbackVars,
     };
   }
@@ -269,6 +309,7 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
       success: false,
       error: 'Script result contains invalid variables format (must be a key-value object).',
       environment: fallbackEnv,
+      collectionVariables: fallbackCollectionVars,
       variables: fallbackVars,
     };
   }
@@ -294,6 +335,33 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
     sanitizedEnv[k] = v;
   }
 
+  const sanitizedCollectionVars: Record<string, string> = {};
+  if (record.collectionVariables !== undefined) {
+    for (const [k, v] of Object.entries(record.collectionVariables as Record<string, unknown>)) {
+      if (isForbiddenKey(k)) {
+        return {
+          success: false,
+          error: `Script result returned forbidden key "${k}" in collectionVariables.`,
+          environment: fallbackEnv,
+          collectionVariables: fallbackCollectionVars,
+          variables: fallbackVars,
+        };
+      }
+      if (typeof v !== 'string') {
+        return {
+          success: false,
+          error: `Collection variable key "${k}" has non-string value. Only string values are allowed.`,
+          environment: fallbackEnv,
+          collectionVariables: fallbackCollectionVars,
+          variables: fallbackVars,
+        };
+      }
+      sanitizedCollectionVars[k] = v;
+    }
+  } else {
+    Object.assign(sanitizedCollectionVars, fallbackCollectionVars);
+  }
+
   const sanitizedVars: Record<string, string> = {};
   for (const [k, v] of Object.entries(record.variables as Record<string, unknown>)) {
     if (isForbiddenKey(k)) {
@@ -301,6 +369,7 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
         success: false,
         error: `Script result returned forbidden key "${k}" in variables.`,
         environment: fallbackEnv,
+        collectionVariables: fallbackCollectionVars,
         variables: fallbackVars,
       };
     }
@@ -309,6 +378,7 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
         success: false,
         error: `Variable key "${k}" has non-string value. Only string values are allowed.`,
         environment: fallbackEnv,
+        collectionVariables: fallbackCollectionVars,
         variables: fallbackVars,
       };
     }
@@ -321,6 +391,18 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
       success: false,
       error: `Output environment size (${(envBytes / (1024 * 1024)).toFixed(2)} MiB) exceeded the 1 MiB limit.`,
       environment: fallbackEnv,
+      collectionVariables: fallbackCollectionVars,
+      variables: fallbackVars,
+    };
+  }
+
+  const colVarsBytes = getUtf8ByteLength(JSON.stringify(sanitizedCollectionVars));
+  if (colVarsBytes > SCRIPT_LIMITS.MAX_SERIALIZED_COLLECTION_VARS_BYTES) {
+    return {
+      success: false,
+      error: `Output collectionVariables size (${(colVarsBytes / (1024 * 1024)).toFixed(2)} MiB) exceeded the 1 MiB limit.`,
+      environment: fallbackEnv,
+      collectionVariables: fallbackCollectionVars,
       variables: fallbackVars,
     };
   }
@@ -331,6 +413,7 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
       success: false,
       error: `Output variables size (${(varsBytes / (1024 * 1024)).toFixed(2)} MiB) exceeded the 1 MiB limit.`,
       environment: fallbackEnv,
+      collectionVariables: fallbackCollectionVars,
       variables: fallbackVars,
     };
   }
@@ -364,6 +447,7 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
   return {
     success: true,
     environment: sanitizedEnv,
+    collectionVariables: sanitizedCollectionVars,
     variables: sanitizedVars,
     ...(sanitizedMutatedRequest ? { mutatedRequest: sanitizedMutatedRequest } : {}),
     ...(sanitizedTestResults ? { testResults: sanitizedTestResults } : {}),

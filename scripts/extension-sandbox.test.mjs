@@ -34,6 +34,7 @@ function createSandboxHarness(location) {
       source = parent,
       script = "pm.environment.set('verified', 'yes');",
       environment = {},
+      collectionVariables = {},
       variables = {},
       request,
       iterationData,
@@ -48,6 +49,7 @@ function createSandboxHarness(location) {
           id: 'test-script',
           script,
           environment,
+          collectionVariables,
           variables,
           iterationData,
           request,
@@ -289,4 +291,45 @@ test('EXT-02: sandbox uses captured harness intrinsics even if user script mutat
   assert.equal(portReplies[0].environment.afterTamper, 'safe-value');
   assert.equal(portReplies[0].testResults.length, 1);
   assert.equal(portReplies[0].testResults[0].passed, true);
+});
+
+test('EXT-COLVARS: sandbox supports pm.collectionVariables and pm.variables precedence local > data > env > collection', () => {
+  const harness = createSandboxHarness({ protocol: 'chrome-extension:', hostname: 'example-extension' });
+  const portReplies = [];
+  const mockPort = {
+    postMessage: (data) => portReplies.push(data),
+    close: () => {},
+  };
+  harness.dispatch({
+    origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop',
+    ports: [mockPort],
+    collectionVariables: { sharedHost: 'https://col.example.com', colOnly: 'c-val', dropMe: 'gone' },
+    environment: { sharedHost: 'https://env.example.com', envOnly: 'e-val' },
+    iterationData: { dataOnly: 'd-val' },
+    variables: { localOnly: 'l-val' },
+    script: `
+      pm.test('precedence order', () => {
+        pm.expect(pm.variables.get('localOnly')).to.equal('l-val');
+        pm.expect(pm.variables.get('dataOnly')).to.equal('d-val');
+        pm.expect(pm.variables.get('sharedHost')).to.equal('https://env.example.com');
+        pm.expect(pm.variables.get('colOnly')).to.equal('c-val');
+        pm.expect(pm.collectionVariables.get('sharedHost')).to.equal('https://col.example.com');
+      });
+      pm.collectionVariables.set('token', 'col-token-1');
+      pm.collectionVariables.unset('dropMe');
+      pm.test('isolation from environment', () => {
+        pm.expect(pm.environment.has('token')).to.equal(false);
+        pm.expect(pm.collectionVariables.has('token')).to.equal(true);
+        pm.expect(pm.collectionVariables.has('dropMe')).to.equal(false);
+      });
+    `,
+  });
+
+  assert.equal(portReplies.length, 1);
+  assert.equal(portReplies[0].success, true, portReplies[0].error);
+  assert.equal(portReplies[0].collectionVariables.token, 'col-token-1');
+  assert.equal(portReplies[0].collectionVariables.colOnly, 'c-val');
+  assert.equal(Object.prototype.hasOwnProperty.call(portReplies[0].collectionVariables, 'dropMe'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(portReplies[0].environment, 'token'), false);
+  assert.equal(portReplies[0].testResults.every((t) => t.passed), true);
 });

@@ -125,9 +125,14 @@ export interface StartChainedRunParams {
   dataFileMeta?: PerformanceDataFileMeta;
   dataRows?: Array<Record<string, string>>;
   initialEnvironmentVariables: Record<string, string>;
+  initialCollectionVariables?: Record<string, string>;
   adapter?: PlatformAdapter;
   onCommitEnvironmentUpdates?: (
     finalEnv: Record<string, string>,
+    unsetKeys: string[]
+  ) => string[];
+  onCommitCollectionVariableUpdates?: (
+    updates: Record<string, string>,
     unsetKeys: string[]
   ) => string[];
   onUpdate: (report: ChainedRunReport) => void;
@@ -395,6 +400,22 @@ export async function startChainedRun(
     let runEnv: Record<string, string> = hydratedSnapshot
       ? { ...params.initialEnvironmentVariables, ...hydratedSnapshot.env }
       : { ...params.initialEnvironmentVariables };
+    const initialCollectionVarsBase: Record<string, string> = (() => {
+      if (params.initialCollectionVariables) return { ...params.initialCollectionVariables };
+      const colId = params.sourceType === 'collection' ? params.sourceId : params.steps[0]?.collectionId;
+      const col = params.collections?.find((c) => c.id === colId) || params.collections?.[0];
+      const out: Record<string, string> = {};
+      for (const v of col?.variables || []) {
+        if (!v || v.enabled === false) continue;
+        const k = String(v.key ?? '').trim();
+        if (!k) continue;
+        out[k] = v.currentValue !== undefined && v.currentValue !== null && v.currentValue !== ''
+          ? String(v.currentValue)
+          : String(v.initialValue ?? v.value ?? '');
+      }
+      return out;
+    })();
+    let runColVars: Record<string, string> = { ...initialCollectionVarsBase };
     const runVars: Record<string, string> = hydratedSnapshot ? { ...hydratedSnapshot.vars } : {};
     let chainVars: Record<string, string> = hydratedSnapshot ? { ...hydratedSnapshot.chainVars } : {};
     const secretKeys = new Set<string>([
@@ -502,6 +523,7 @@ export async function startChainedRun(
           }
 
           const buildEffectiveVars = (): Record<string, string> => ({
+            ...runColVars,
             ...runEnv,
             ...initialChainMap,
             ...(dataRow || {}),
@@ -622,6 +644,9 @@ export async function startChainedRun(
             if (Object.prototype.hasOwnProperty.call(runEnv, key)) {
               return { found: true, value: runEnv[key], source: 'environment' };
             }
+            if (Object.prototype.hasOwnProperty.call(runColVars, key)) {
+              return { found: true, value: runColVars[key], source: 'collection' };
+            }
             return { found: false, value: '', source: 'environment' };
           };
 
@@ -659,14 +684,17 @@ export async function startChainedRun(
 
             if (preScript.trim()) {
               const beforeEnv = { ...runEnv };
+              const beforeColVars = { ...runColVars };
               const beforeVars = { ...runVars, ...chainVars };
               const preRes = await executePreRequestScript(preScript, runEnv, beforeVars, {
                 signal: abortController.signal,
                 scriptExecutor,
                 request: toScriptRequest(reqToRun),
                 iterationData: dataRow,
+                collectionVariables: runColVars,
               });
               runEnv = { ...preRes.environment };
+              runColVars = { ...(preRes.collectionVariables ?? runColVars) };
               for (const [k, v] of Object.entries(preRes.variables || {})) {
                 if (beforeVars[k] !== v) {
                   runVars[k] = v;
@@ -678,6 +706,11 @@ export async function startChainedRun(
               }
               for (const [k, v] of Object.entries(runEnv)) {
                 if (beforeEnv[k] !== v && isSensitiveVariableName(k)) {
+                  secretKeys.add(k);
+                }
+              }
+              for (const [k, v] of Object.entries(runColVars)) {
+                if (beforeColVars[k] !== v && isSensitiveVariableName(k)) {
                   secretKeys.add(k);
                 }
               }
@@ -1085,6 +1118,7 @@ export async function startChainedRun(
           const postScript = reqToRun.postResponseScript || '';
           if (!hadTransportFailure && postScript.trim()) {
             const beforeEnv = { ...runEnv };
+            const beforeColVars = { ...runColVars };
             const beforeScriptVars = { ...runVars, ...chainVars };
             const postApiResp: ApiResponse = {
               status: httpRes.status,
@@ -1105,9 +1139,11 @@ export async function startChainedRun(
                 scriptExecutor,
                 request: toScriptRequest(reqToRun),
                 iterationData: dataRow,
+                collectionVariables: runColVars,
               }
             );
             runEnv = { ...postRes.environment };
+            runColVars = { ...(postRes.collectionVariables ?? runColVars) };
 
             for (const [k, v] of Object.entries(postRes.environment || {})) {
               if (beforeEnv[k] !== v) {
@@ -1123,6 +1159,12 @@ export async function startChainedRun(
                   source: 'script_env',
                   matched: true,
                 });
+              }
+            }
+            for (const [k, v] of Object.entries(runColVars)) {
+              if (beforeColVars[k] !== v && isSensitiveVariableName(k)) {
+                secretKeys.add(k);
+                stepRawSecrets[k] = v;
               }
             }
             for (const [k, v] of Object.entries(postRes.variables || {})) {
@@ -1341,6 +1383,28 @@ export async function startChainedRun(
         }
       }
 
+      let updatedCollectionVars: string[] | undefined;
+      if (!stoppedByUser && effectiveConfig.keepVariableValues && params.onCommitCollectionVariableUpdates) {
+        const colUpdates: Record<string, string> = {};
+        for (const [k, v] of Object.entries(runColVars)) {
+          if (
+            !Object.prototype.hasOwnProperty.call(initialCollectionVarsBase, k) ||
+            initialCollectionVarsBase[k] !== v
+          ) {
+            colUpdates[k] = v;
+          }
+        }
+        const colUnsetKeys = Object.keys(initialCollectionVarsBase).filter(
+          (k) => !Object.prototype.hasOwnProperty.call(runColVars, k)
+        );
+        if (Object.keys(colUpdates).length > 0 || colUnsetKeys.length > 0) {
+          const committedCol = params.onCommitCollectionVariableUpdates(colUpdates, colUnsetKeys);
+          if (committedCol.length > 0) {
+            updatedCollectionVars = committedCol;
+          }
+        }
+      }
+
       const finalStatus = stoppedByUser
         ? 'stopped'
         : stopReason || stepsErrored > 0 || stepsFailed > 0
@@ -1352,6 +1416,7 @@ export async function startChainedRun(
         finishedAt: Date.now(),
         durationMs: Math.max(0, Date.now() - startedAt),
         ...(updatedEnvVars ? { updatedEnvVars } : {}),
+        ...(updatedCollectionVars ? { updatedCollectionVars } : {}),
       });
       clearRunIfCurrent();
       params.onFinish(finalReport);

@@ -1,5 +1,6 @@
 import type { Collection } from '../types/api';
 import { preserveHydratedItemExamples } from '../lib/examples';
+import { mergeVariablesPreservingCurrentValues } from '../lib/variables';
 import {
   createPartialCloudCollection,
   isPendingCloudCollection,
@@ -86,7 +87,11 @@ export async function pullCloudCollections<Detail extends CloudCollectionDetail>
         const built = { ...input.buildCollection(detail), _syncStatus: 'synced' as const };
         collections.push(
           existing
-            ? { ...built, items: preserveHydratedItemExamples(built.items || [], existing.items || []) }
+            ? {
+                ...built,
+                variables: mergeVariablesPreservingCurrentValues(built.variables, existing.variables),
+                items: preserveHydratedItemExamples(built.items || [], existing.items || []),
+              }
             : built,
         );
       }

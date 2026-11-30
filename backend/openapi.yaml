@@ -3640,6 +3640,10 @@ components:
         description:
           type: [string, 'null']
           example: 'User authentication and tokens'
+        variables:
+          type: array
+          items:
+            $ref: '#/components/schemas/EnvironmentVariable'
         min_role:
           $ref: '#/components/schemas/ProjectRole'
         version:
@@ -4161,6 +4165,10 @@ components:
           example: 'Demo API'
         description:
           type: [string, 'null']
+        variables:
+          type: array
+          items:
+            $ref: '#/components/schemas/EnvironmentVariable'
         items:
           type: array
           items:
@@ -4351,6 +4359,10 @@ components:
         description:
           type: string
           example: 'Order placement endpoints'
+        variables:
+          type: array
+          items:
+            $ref: '#/components/schemas/EnvironmentVariable'
         min_role:
           $ref: '#/components/schemas/ProjectRole'
 
@@ -4365,6 +4377,10 @@ components:
         description:
           type: string
           example: 'Updated description'
+        variables:
+          type: array
+          items:
+            $ref: '#/components/schemas/EnvironmentVariable'
         min_role:
           $ref: '#/components/schemas/ProjectRole'
         base_version:
@@ -4412,6 +4428,10 @@ components:
           maxLength: 150
         description:
           type: [string, 'null']
+        variables:
+          type: array
+          items:
+            $ref: '#/components/schemas/EnvironmentVariable'
         items:
           type: array
           items:

@@ -476,6 +476,8 @@ test('F07: password-masked VariableInput + AutocompletePortal hides active and i
     '../lib/autocomplete': acMod,
   });
 
+  const varsSrc = fs.readFileSync(path.resolve(__dirname, '../packages/common/src/lib/variables.ts'), 'utf-8');
+  const varsMod = loadCjs(compileCjs(varsSrc, 'variables.ts'), {});
   const varInputMod = loadCjs(compileCjs(varInputSrc, 'VariableInput.tsx'), {
     react: fakeReact,
     'react-dom': { createPortal: (el) => el },
@@ -484,6 +486,7 @@ test('F07: password-masked VariableInput + AutocompletePortal hides active and i
       useApiStore: (selector) => selector(mockStoreState),
     },
     '../lib/autocomplete': acMod,
+    '../lib/variables': varsMod,
     './AutocompletePortal': portalMod,
   });
 
@@ -655,6 +658,12 @@ test('A1 & A2: nested JSON/brace-aware replacement and external value sync (Undo
       environments: [{ id: 'e1', name: 'Dev', variables: [{ id: 'v1', key: 'baseUrl', initialValue: 'https://api.test', currentValue: 'https://api.test', enabled: true }] }],
       activeEnvironmentId: 'e1',
     };
+    const varsMod = (() => {
+      const m = { exports: {} };
+      const varsSrc = fs.readFileSync(path.resolve(__dirname, '../packages/common/src/lib/variables.ts'), 'utf-8');
+      new Function('exports', 'module', compileCjs(varsSrc, 'variables.ts'))(m.exports, m);
+      return m.exports;
+    })();
     const compMod = (() => {
       const m = { exports: {} };
       new Function('require', 'module', 'exports', 'window', 'document', compileCjs(componentSrc, filename))(
@@ -664,6 +673,7 @@ test('A1 & A2: nested JSON/brace-aware replacement and external value sync (Undo
           if (id === 'lucide-react') return new Proxy({}, { get: () => () => null });
           if (id === '../store/useApiStore') return { useApiStore: (sel) => sel(mockStoreState) };
           if (id === '../lib/autocomplete') return acMod;
+          if (id === '../lib/variables') return varsMod;
           if (id === './AutocompletePortal') return portalMod;
           return extraMocks[id] ?? require(id);
         },
@@ -839,6 +849,10 @@ test('A3-A6: CodeEditor/PayloadBuilder Escape, Tab/Shift+Tab/Ctrl+Enter, last-wi
     const autocompleteSrc = fs.readFileSync(path.resolve(__dirname, '../packages/common/src/lib/autocomplete.ts'), 'utf-8');
     new Function('exports', 'require', 'module', compileCjs(autocompleteSrc, 'autocomplete.ts'))(autocompleteMod, () => ({}), { exports: autocompleteMod });
 
+    const varsMod = {};
+    const varsSrc = fs.readFileSync(path.resolve(__dirname, '../packages/common/src/lib/variables.ts'), 'utf-8');
+    new Function('exports', 'require', 'module', compileCjs(varsSrc, 'variables.ts'))(varsMod, () => ({}), { exports: varsMod });
+
     const compMod = {};
     new Function('exports', 'require', 'module', compileCjs(componentSrc, filename))(compMod, (spec) => {
       if (spec === 'react') return fakeReact;
@@ -847,6 +861,7 @@ test('A3-A6: CodeEditor/PayloadBuilder Escape, Tab/Shift+Tab/Ctrl+Enter, last-wi
       if (spec.includes('useApiStore')) return { useApiStore: (sel) => sel(storeState) };
       if (spec.includes('fetcher')) return { tokenizeVariables: (v) => [{ text: v, isVariable: false }] };
       if (spec.includes('autocomplete')) return autocompleteMod;
+      if (spec.includes('variables')) return varsMod;
       if (spec.includes('AutocompletePortal')) return portalMod;
       throw new Error(`Unexpected dep ${spec}`);
     }, { exports: compMod });

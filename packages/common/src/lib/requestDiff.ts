@@ -359,6 +359,15 @@ export interface CollectionDiffSummary {
   modified: CollectionRequestDiff[];
   removed: CollectionRequestDiff[];
   unchangedCount: number;
+  variableDiff?: {
+    hasDifferences: boolean;
+    totalExisting: number;
+    totalIncoming: number;
+    added: EnvironmentVariableDiff[];
+    modified: EnvironmentVariableDiff[];
+    removed: EnvironmentVariableDiff[];
+    unchangedCount: number;
+  };
 }
 
 export function compareCollections(
@@ -437,7 +446,12 @@ export function compareCollections(
     }
   }
 
-  const hasDifferences = added.length > 0 || modified.length > 0 || removed.length > 0;
+  const variableDiff = compareVariableArrays(existingCol.variables || [], incomingCol.variables || []);
+  const hasDifferences =
+    added.length > 0 ||
+    modified.length > 0 ||
+    removed.length > 0 ||
+    variableDiff.hasDifferences;
 
   return {
     existingName: existingCol.name,
@@ -449,6 +463,7 @@ export function compareCollections(
     modified,
     removed,
     unchangedCount,
+    variableDiff,
   };
 }
 
@@ -528,6 +543,9 @@ export function cloneCollectionWithNewIds(col: Collection, newName: string): Col
     id: newColId,
     name: newName,
     items: cloneItems(col.items || []),
+    ...(Array.isArray(col.variables)
+      ? { variables: col.variables.map((v) => ({ ...v, id: makeUUID() })) }
+      : {}),
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
@@ -647,13 +665,13 @@ export interface EnvironmentDiffSummary {
 }
 
 /**
- * Compares two environments variable-by-variable and produces a summary of additions, modifications, and removals.
+ * Compares two variable arrays by key (case-sensitive first, then case-insensitive) and returns diff stats.
  */
-export function compareEnvironments(
-  existingEnv: Environment,
-  incomingEnv: Environment
-): EnvironmentDiffSummary {
-  const existingVars = (existingEnv.variables || [])
+export function compareVariableArrays(
+  existingList: readonly EnvironmentVariable[] = [],
+  incomingList: readonly EnvironmentVariable[] = []
+): Omit<EnvironmentDiffSummary, 'existingName' | 'incomingName'> {
+  const existingVars = (existingList || [])
     .filter((v) => v && String(v.key ?? '').trim() !== '')
     .map((v) => ({
       id: v.id,
@@ -662,7 +680,7 @@ export function compareEnvironments(
       enabled: v.enabled !== false,
     }));
 
-  const incomingVars = (incomingEnv.variables || [])
+  const incomingVars = (incomingList || [])
     .filter((v) => v && String(v.key ?? '').trim() !== '')
     .map((v) => ({
       id: v.id,
@@ -732,8 +750,6 @@ export function compareEnvironments(
   const hasDifferences = added.length > 0 || modified.length > 0 || removed.length > 0;
 
   return {
-    existingName: existingEnv.name,
-    incomingName: incomingEnv.name,
     hasDifferences,
     totalExisting: existingVars.length,
     totalIncoming: incomingVars.length,
@@ -741,6 +757,21 @@ export function compareEnvironments(
     modified,
     removed,
     unchangedCount,
+  };
+}
+
+/**
+ * Compares two environments variable-by-variable and produces a summary of additions, modifications, and removals.
+ */
+export function compareEnvironments(
+  existingEnv: Environment,
+  incomingEnv: Environment
+): EnvironmentDiffSummary {
+  const diff = compareVariableArrays(existingEnv.variables || [], incomingEnv.variables || []);
+  return {
+    existingName: existingEnv.name,
+    incomingName: incomingEnv.name,
+    ...diff,
   };
 }
 

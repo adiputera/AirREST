@@ -25,6 +25,7 @@ import {
   updateScopeEnvironment as legacyUpdateScopeEnvironment,
   deleteScopeEnvironment as legacyDeleteScopeEnvironment,
   deleteScopeCollection as legacyDeleteScopeCollection,
+  updateScopeCollection as legacyUpdateScopeCollection,
   updateScopeCollectionPermission as legacyUpdateScopeCollectionPermission,
   deleteScopeItem as legacyDeleteScopeItem,
   moveScopeCollection as legacyMoveScopeCollection,
@@ -166,6 +167,7 @@ export function createApiStore(
     updateScopeEnvironment: options.cloudClient?.updateScopeEnvironment ?? legacyUpdateScopeEnvironment,
     deleteScopeEnvironment: options.cloudClient?.deleteScopeEnvironment ?? legacyDeleteScopeEnvironment,
     deleteScopeCollection: options.cloudClient?.deleteScopeCollection ?? legacyDeleteScopeCollection,
+    updateScopeCollection: options.cloudClient?.updateScopeCollection ?? legacyUpdateScopeCollection,
     updateScopeCollectionPermission: options.cloudClient?.updateScopeCollectionPermission ?? legacyUpdateScopeCollectionPermission,
     deleteScopeItem: options.cloudClient?.deleteScopeItem ?? legacyDeleteScopeItem,
     moveScopeCollection: options.cloudClient?.moveScopeCollection ?? legacyMoveScopeCollection,
@@ -205,6 +207,7 @@ export function createApiStore(
     pendingEnvEditedWhileCreating: new Set(),
     collectionSaveSyncRevisions: new Map(),
     collectionSaveSyncQueues: new Map(),
+    collectionVarSyncDebounceTimers: {},
     pendingReorderBaseSnapshots: new Map(),
     movingCollections: new Map(),
     duplicatingCollections: new Map(),
@@ -528,6 +531,10 @@ export function createApiStore(
     }
     for (const id of Object.keys(collections.envSyncQueued)) {
       delete collections.envSyncQueued[id];
+    }
+    for (const id of Object.keys(collections.collectionVarSyncDebounceTimers)) {
+      clearTimeout(collections.collectionVarSyncDebounceTimers[id]);
+      delete collections.collectionVarSyncDebounceTimers[id];
     }
     for (const timer of collections.pendingTimers) {
       clearTimeout(timer);

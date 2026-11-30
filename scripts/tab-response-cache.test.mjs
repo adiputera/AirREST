@@ -326,6 +326,11 @@ function loadStore({ executeApiRequest = async () => ({ status: 200, statusText:
   }).outputText, { exports: markdownRenderer, URL, TextEncoder });
   modules.markdownRenderer = markdownRenderer;
   modules.chainStorage = { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
+  const variables = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/variables.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: variables, crypto: { randomUUID: () => 'var-uuid' }, JSON, Set, Array, Object, String, Number, Boolean, Math });
+  modules.variables = variables;
   modules.urlParams = loadUrlParamsModule();
   modules.cloudDeltaState = loadWorkspaceModule('cloudDeltaState');
   modules.scopeSnapshot.snapshotWorkspaceResources = loadWorkspaceModule('scopeSnapshot').snapshotWorkspaceResources;
@@ -1482,6 +1487,11 @@ function loadStoreWithRealBlobManager({ executeApiRequest, productPolicy } = {})
   }).outputText, { exports: markdownRenderer, URL, TextEncoder });
   modules.markdownRenderer = markdownRenderer;
   modules.chainStorage = { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
+  const variables = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/variables.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: variables, crypto: { randomUUID: () => 'var-uuid' }, JSON, Set, Array, Object, String, Number, Boolean, Math });
+  modules.variables = variables;
   modules.urlParams = loadUrlParamsModule();
   const examplesEx = {};
   vm.runInNewContext(

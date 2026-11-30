@@ -9,8 +9,10 @@ function loadCloudCollectionSync() {
     fs.readFileSync(new URL(filePath, import.meta.url), 'utf8'),
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
   ).outputText;
+  const variables = {};
+  vm.runInNewContext(compile('../packages/common/src/lib/variables.ts'), { exports: variables, crypto, JSON, Set, Array, Object, String, Number, Boolean, Math });
   const syncCollections = {};
-  vm.runInNewContext(compile('../packages/common/src/workspace/cloudSyncCollections.ts'), { exports: syncCollections, Date });
+  vm.runInNewContext(compile('../packages/common/src/workspace/cloudSyncCollections.ts'), { exports: syncCollections, require: (id) => (id.includes('variables') ? variables : {}), Date });
   const examples = {};
   vm.runInNewContext(compile('../packages/common/src/lib/examples.ts'), {
     exports: examples,
@@ -25,7 +27,7 @@ function loadCloudCollectionSync() {
   const exports = {};
   vm.runInNewContext(compile('../packages/common/src/workspace/cloudCollectionSync.ts'), {
     exports,
-    require: (id) => id.includes('cloudSyncCollections') ? syncCollections : id.includes('examples') ? examples : {},
+    require: (id) => id.includes('cloudSyncCollections') ? syncCollections : id.includes('examples') ? examples : id.includes('variables') ? variables : {},
     Date,
     Map,
     Set,

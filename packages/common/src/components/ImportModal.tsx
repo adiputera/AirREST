@@ -42,11 +42,13 @@ import {
   toggleAllImportBatchItems,
   getImportBatchSelectionSummary,
   formatBatchImportSummary,
-  isJsonCandidateFile,
+  isImportCandidateFile,
   readBrowserFiles,
   MAX_IMPORT_FILE_BYTES,
   getImportUtf8ByteLength,
 } from '../lib/importBatch';
+import { isStrictHttpFileText, parseHttpFile } from '../lib/httpFile';
+import { isHttpClientEnvJson, importHttpClientEnvironments } from '../lib/httpEnv';
 import {
   compareCollections,
   generateCopyCollectionName,
@@ -326,7 +328,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
 
     const handleModalFilePaste = (event: ClipboardEvent) => {
       if (event.defaultPrevented) return;
-      const pastedFiles = Array.from(event.clipboardData?.files || []).filter(isJsonCandidateFile);
+      const pastedFiles = Array.from(event.clipboardData?.files || []).filter(isImportCandidateFile);
       if (pastedFiles.length === 0) return;
 
       event.preventDefault();
@@ -413,7 +415,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
     if (files.length === 0) return;
 
     const openGen = modalOpenGenRef.current;
-    const opened = await readBrowserFiles(files, { requireJsonExtension: true });
+    const opened = await readBrowserFiles(files, { allowedExtensions: ['json', 'http', 'rest'] });
     if (
       !isMountedRef.current ||
       !isOpenRef.current ||
@@ -439,7 +441,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
         setErrorMsg(null);
         setSuccessMsg(null);
         const results = await adapter.openFiles({
-          filters: [{ name: 'Postman JSON Files', extensions: ['json'] }],
+          filters: [{ name: 'Import Files', extensions: ['json', 'http', 'rest'] }],
         });
         if (
           !isMountedRef.current ||
@@ -464,7 +466,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
         setErrorMsg(null);
         setSuccessMsg(null);
         const result = await adapter.openFile({
-          filters: [{ name: 'Postman JSON Files', extensions: ['json'] }],
+          filters: [{ name: 'Import Files', extensions: ['json', 'http', 'rest'] }],
         });
         if (
           !isMountedRef.current ||
@@ -895,8 +897,108 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
           }, 900);
           return;
         }
+
+        if (isHttpClientEnvJson(jsonText)) {
+          const parsedEnvs = importHttpClientEnvironments(jsonText, { filename: 'http-client.env.json' });
+          if (parsedEnvs.length > 1) {
+            invalidateActiveRun();
+            openFilesIntoReview([{ filename: 'http-client.env.json', content: jsonText }], 'replace');
+            return;
+          }
+          if (parsedEnvs.length === 1) {
+            if (
+              !hasScopePermission(
+                liveState.cloudConfig.activeScope,
+                'env:write',
+                liveState.workspaceMode,
+                liveState.cloudConfig.user?.role
+              )
+            ) {
+              setErrorMsg('Insufficient permission to import environments into this scope (requires env:write).');
+              return;
+            }
+            const incomingEnv = parsedEnvs[0];
+            const existingEnv = liveState.environments.find(
+              (e) =>
+                String(e.name ?? '').trim().toLowerCase() ===
+                String(incomingEnv.name ?? '').trim().toLowerCase()
+            );
+            if (existingEnv) {
+              const diff = compareEnvironments(existingEnv, incomingEnv);
+              setConflict({
+                type: 'environment',
+                existingEnv,
+                incomingEnv,
+                diff,
+              });
+              return;
+            }
+            await addEnvironment(incomingEnv, { target });
+            if (!isRunCurrent(runId, target)) return;
+            setSuccessMsg(`HTTP Client Environment "${incomingEnv.name}" imported and activated!`);
+            clearCloseTimer();
+            closeTimerRef.current = setTimeout(() => {
+              if (!isRunCurrent(runId, target)) return;
+              setJsonText('');
+              handleModalClose();
+            }, 900);
+            return;
+          }
+        }
+
+        if (!jsonText.trim().startsWith('{') && isStrictHttpFileText(jsonText)) {
+          if (
+            !hasScopePermission(
+              liveState.cloudConfig.activeScope,
+              'collection:write',
+              liveState.workspaceMode,
+              liveState.cloudConfig.user?.role
+            )
+          ) {
+            setErrorMsg('Insufficient permission to import collections into this scope (requires collection:write).');
+            return;
+          }
+          const { collection: incomingCol, requestCount, warnings } = parseHttpFile(jsonText, {
+            filename: 'pasted.http',
+          });
+          if (requestCount === 0) {
+            invalidateActiveRun();
+            setErrorMsg('No valid HTTP requests found in pasted .http content.');
+            return;
+          }
+          const existingCol = liveState.collections.find(
+            (c) =>
+              String(c.name ?? '').trim().toLowerCase() ===
+              String(incomingCol.name ?? '').trim().toLowerCase()
+          );
+          if (existingCol) {
+            const diff = compareCollections(existingCol, incomingCol);
+            setConflict({
+              type: 'collection',
+              existingCol,
+              incomingCol,
+              diff,
+            });
+            return;
+          }
+          await addCollection(incomingCol, { target });
+          if (!isRunCurrent(runId, target)) return;
+          const warnNote =
+            warnings.length > 0
+              ? ` (${warnings.length} warning${warnings.length === 1 ? '' : 's'}: ${warnings[0]})`
+              : '';
+          setSuccessMsg(`HTTP Collection "${incomingCol.name}" imported (${requestCount} requests)!${warnNote}`);
+          clearCloseTimer();
+          closeTimerRef.current = setTimeout(() => {
+            if (!isRunCurrent(runId, target)) return;
+            setJsonText('');
+            handleModalClose();
+          }, 900);
+          return;
+        }
+
         invalidateActiveRun();
-        setErrorMsg('Unrecognized JSON format. Expected a Postman Collection, Environment, or AirREST Report JSON.');
+        setErrorMsg('Unrecognized format. Expected a Postman Collection, Environment, AirREST Report JSON, or .http/.rest content.');
         return;
       }
 
@@ -1322,7 +1424,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".json,application/json"
+          accept=".json,.http,.rest,application/json,text/plain"
           onChange={handleFileUpload}
           onClick={(e) => e.stopPropagation()}
           className="hidden"
@@ -1741,6 +1843,47 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 </div>
               </div>
 
+              {conflict.diff.variableDiff &&
+                (conflict.diff.variableDiff.hasDifferences ||
+                  conflict.diff.variableDiff.totalExisting > 0 ||
+                  conflict.diff.variableDiff.totalIncoming > 0) && (
+                <div className="mt-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
+                      <span>Collection Variable Differences</span>
+                      <span className="text-[11px] font-normal text-zinc-500">
+                        ({conflict.diff.variableDiff.added.length +
+                          conflict.diff.variableDiff.modified.length +
+                          conflict.diff.variableDiff.removed.length}{' '}
+                        changes detected)
+                      </span>
+                    </span>
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      {conflict.diff.variableDiff.added.length > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-400 border border-emerald-500/20">
+                          +{conflict.diff.variableDiff.added.length} Added
+                        </span>
+                      )}
+                      {conflict.diff.variableDiff.modified.length > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 font-medium text-amber-400 border border-amber-500/20">
+                          ~{conflict.diff.variableDiff.modified.length} Modified
+                        </span>
+                      )}
+                      {conflict.diff.variableDiff.removed.length > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-rose-500/10 px-2 py-0.5 font-medium text-rose-400 border border-rose-500/20">
+                          -{conflict.diff.variableDiff.removed.length} Removed
+                        </span>
+                      )}
+                      {conflict.diff.variableDiff.unchangedCount > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-zinc-850 px-2 py-0.5 font-medium text-zinc-400 border border-zinc-750">
+                          {conflict.diff.variableDiff.unchangedCount} Same
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Explanation Options */}
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
@@ -1952,13 +2095,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                         {isCollection && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">
                             <FolderGit2 className="h-3 w-3" />
-                            <span>Collection</span>
+                            <span>{item.sourceFormat === 'http' ? 'Collection (.http)' : 'Collection'}</span>
                           </span>
                         )}
                         {isEnvironment && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-300">
                             <Globe className="h-3 w-3" />
-                            <span>Environment</span>
+                            <span>{item.sourceFormat === 'http-env' ? 'HTTP Env' : 'Environment'}</span>
                           </span>
                         )}
                         {isPerfReport && (
@@ -2007,6 +2150,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                             title={item.skippedExamplesReasons?.join('; ')}
                           >
                             {item.skippedExamplesCount} invalid example{item.skippedExamplesCount === 1 ? '' : 's'} skipped
+                          </span>
+                        )}
+                        {item.importWarnings && item.importWarnings.length > 0 && (
+                          <span
+                            className="text-amber-600 dark:text-amber-400"
+                            title={item.importWarnings.join('\n')}
+                          >
+                            {item.importWarnings.length} warning{item.importWarnings.length === 1 ? '' : 's'}
                           </span>
                         )}
                         {item.filename !== item.name && (
@@ -2125,7 +2276,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 }`}
               >
                 <FileJson className="h-4 w-4 text-sky-500 dark:text-sky-400" />
-                <span>Collection, Environment, or Report (.json)</span>
+                <span>Collection, HTTP File, Env, or Report</span>
               </button>
 
               <button
@@ -2172,17 +2323,17 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   <div className="flex items-center gap-2">
                       <FileJson className="h-5 w-5 text-sky-500 dark:text-sky-400" />
                     <span className="text-xs font-medium text-tx-secondary">
-                      Choose or drag Collection, Environment, or .airrest-report.json files
+                      Choose or drag .json, .http, or .rest files
                     </span>
                   </div>
                   <span className="text-[11px] text-tx-faint">
-                    Supports selecting multiple files at once or pasting .json files
+                    Supports Postman JSON, VS Code / JetBrains .http / .rest, http-client.env.json, and .airrest-report.json
                   </span>
                 </div>
 
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-tx-secondary">
-                    Or paste Collection, Environment, or AirREST Report JSON directly:
+                    Or paste JSON (.json / http-client.env.json) or .http / .rest content directly:
                   </label>
                   <textarea
                     value={jsonText}
@@ -2192,7 +2343,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                         onChange: (val) => setJsonText(val),
                       })
                     }
-                    placeholder='Paste Postman Collection JSON, Environment JSON, or AirREST Report (.airrest-report.json). Auto-detected!'
+                    placeholder='Paste Postman JSON, http-client.env.json, AirREST Report JSON, or .http/.rest requests. Auto-detected!'
                     className="h-44 w-full rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition resize-none"
                   />
                 </div>

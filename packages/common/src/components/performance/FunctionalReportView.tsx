@@ -492,6 +492,17 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
             </span>
           </div>
         )}
+        {report.updatedCollectionVars && report.updatedCollectionVars.length > 0 && (
+          <div className="flex items-center gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs text-indigo-700 dark:text-indigo-300">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>
+              Updated Collection Variables:{' '}
+              <span className="font-mono font-semibold">
+                {report.updatedCollectionVars.map((k) => `{{${k}}}`).join(', ')}
+              </span>
+            </span>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
           <div className="rounded-xl border border-line bg-card px-3 py-2">

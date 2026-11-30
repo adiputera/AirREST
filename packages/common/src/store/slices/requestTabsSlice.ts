@@ -30,6 +30,13 @@ import {
 import { executeApiRequest } from '../../lib/fetcher';
 import { executePostResponseScript, executePreRequestScript } from '../../lib/scriptRunner';
 import {
+  applyVariableUpdatesToCurrentValues,
+  buildVariableMap,
+  diffVariableMapChanges,
+  findCollectionContainingItem,
+  resolveEffectiveVariables,
+} from '../../lib/variables';
+import {
   buildUrlWithParams,
   parsePathVariablesFromUrl,
   parseQueryParamsFromUrl,
@@ -312,7 +319,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           if (id in (state.containerDescriptionDrafts || {})) {
             nextDrafts[id] = state.containerDescriptionDrafts[id];
           }
-          const nextSections: Record<string, 'description' | 'requests'> = {};
+          const nextSections: Record<string, 'description' | 'requests' | 'variables'> = {};
           if (id in (state.containerActiveSectionById || {})) {
             nextSections[id] = state.containerActiveSectionById[id];
           }
@@ -689,7 +696,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         for (const [cid, draft] of Object.entries(state.containerDescriptionDrafts || {})) {
           if (remainingContainerIds.has(cid)) nextContainerDrafts[cid] = draft;
         }
-        const nextContainerSections: Record<string, 'description' | 'requests'> = {};
+        const nextContainerSections: Record<string, 'description' | 'requests' | 'variables'> = {};
         for (const [cid, section] of Object.entries(state.containerActiveSectionById || {})) {
           if (remainingContainerIds.has(cid)) nextContainerSections[cid] = section;
         }
@@ -1588,19 +1595,11 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
 
       let pendingResponseCleanup: { blobUrl?: string; rawBodyId?: string } | null = null;
       try {
-        // 1. Collect current active environment variables
+        // 1. Collect active environment and owning collection variables
         const activeEnv = state.environments.find((e) => e.id === state.activeEnvironmentId);
-        const envVarsMap: Record<string, string> = {};
-        if (activeEnv) {
-          activeEnv.variables.forEach((v) => {
-            if (v.enabled && v.key.trim() !== '') {
-              const effVal = v.currentValue !== undefined && v.currentValue !== ''
-                ? v.currentValue
-                : (v.initialValue ?? v.value ?? '');
-              envVarsMap[v.key.trim()] = effVal;
-            }
-          });
-        }
+        const envVarsMap = buildVariableMap(activeEnv?.variables);
+        const owningCollection = findCollectionContainingItem(state.collections, activeReq.id);
+        const colVarsMap = buildVariableMap(owningCollection?.variables);
 
         // Construct script request snapshot
         const scriptRequest: ScriptRequest = {
@@ -1621,7 +1620,12 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           activeReq.preRequestScript || '',
           envVarsMap,
           {},
-          { signal: operation.controller.signal, scriptExecutor: boundAdapter?.scriptExecutor, request: scriptRequest }
+          {
+            signal: operation.controller.signal,
+            scriptExecutor: boundAdapter?.scriptExecutor,
+            request: scriptRequest,
+            collectionVariables: colVarsMap,
+          }
         );
 
         if (!isAsyncOperationCurrent(operation)) return;
@@ -1657,44 +1661,44 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           return;
         }
 
-        // Update environment with any modifications made by pm.environment.set() (updates currentValue ONLY without upstream sync)
+        // Update environment with any modifications made by pm.environment (updates currentValue ONLY without upstream sync)
         if (activeEnv) {
-          set((s) => ({
-            environments: s.environments.map((e) => {
-              if (e.id !== activeEnv.id) return e;
-              const updatedVariables = [...e.variables];
-              Object.entries(scriptResult.environment).forEach(([key, val]) => {
-                const existingIdx = updatedVariables.findIndex((v) => v.key.trim() === key);
-                if (existingIdx >= 0) {
-                  updatedVariables[existingIdx] = {
-                    ...updatedVariables[existingIdx],
-                    currentValue: val,
-                  };
-                } else {
-                  updatedVariables.push({
-                    id: generateId(),
-                    key,
-                    value: '',
-                    initialValue: '',
-                    currentValue: val,
-                    enabled: true,
-                  });
-                }
-              });
-              return {
-                ...e,
-                variables: updatedVariables,
-                updatedAt: Date.now(),
-              };
-            }),
-          }));
+          const preEnvDiff = diffVariableMapChanges(envVarsMap, scriptResult.environment);
+          if (Object.keys(preEnvDiff.updates).length > 0 || preEnvDiff.unsetKeys.length > 0) {
+            set((s) => ({
+              environments: s.environments.map((e) => {
+                if (e.id !== activeEnv.id) return e;
+                const { variables: updatedVariables } = applyVariableUpdatesToCurrentValues(
+                  e.variables,
+                  preEnvDiff.updates,
+                  preEnvDiff.unsetKeys,
+                  generateId,
+                );
+                return {
+                  ...e,
+                  variables: updatedVariables,
+                  updatedAt: Date.now(),
+                };
+              }),
+            }));
+          }
         }
 
-        // Merge environment variables and script runtime variables
-        const finalVariables = {
-          ...scriptResult.environment,
-          ...scriptResult.variables,
-        };
+        // Update owning collection with any modifications made by pm.collectionVariables (updates currentValue ONLY)
+        const postPreColVarsMap = scriptResult.collectionVariables ?? colVarsMap;
+        if (owningCollection) {
+          const preColDiff = diffVariableMapChanges(colVarsMap, postPreColVarsMap);
+          if (Object.keys(preColDiff.updates).length > 0 || preColDiff.unsetKeys.length > 0) {
+            get().applyCollectionVariableMutations(owningCollection.id, preColDiff.updates, preColDiff.unsetKeys);
+          }
+        }
+
+        // Resolve variables following precedence: Collection < Environment < Local
+        const finalVariables = resolveEffectiveVariables({
+          collectionVariables: postPreColVarsMap,
+          environmentVariables: scriptResult.environment,
+          localVariables: scriptResult.variables,
+        });
 
         // If the script mutated the request (query params, headers, url):
         let reqToSend = activeReq;
@@ -1763,14 +1767,20 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         let scriptErrorStage: ApiResponse['scriptErrorStage'];
         let postScriptTestResults: ApiResponse['testResults'];
         const updatedKeys: string[] = [];
+        const updatedCollectionKeys: string[] = [];
 
         if (!response.failureKind && activeReq.postResponseScript && activeReq.postResponseScript.trim()) {
           const postScriptResult = await executePostResponseScript(
             activeReq.postResponseScript,
             response,
-            finalVariables,
+            scriptResult.environment,
             scriptResult.variables,
-            { signal: operation.controller.signal, scriptExecutor: boundAdapter?.scriptExecutor, request: scriptRequest }
+            {
+              signal: operation.controller.signal,
+              scriptExecutor: boundAdapter?.scriptExecutor,
+              request: scriptRequest,
+              collectionVariables: postPreColVarsMap,
+            }
           );
 
           if (!isAsyncOperationCurrent(operation)) {
@@ -1784,41 +1794,42 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             postScriptTestResults = postScriptResult.testResults;
           }
 
-          if (postScriptResult.success && activeEnv) {
-            set((s) => ({
-              environments: s.environments.map((e) => {
-                if (e.id !== activeEnv.id) return e;
-                const updatedVariables = [...e.variables];
-                Object.entries(postScriptResult.environment).forEach(([key, val]) => {
-                  const existingIdx = updatedVariables.findIndex((v) => v.key.trim() === key);
-                  if (existingIdx >= 0) {
-                    if (updatedVariables[existingIdx].currentValue !== val) {
-                      updatedKeys.push(key);
-                    }
-                    updatedVariables[existingIdx] = {
-                      ...updatedVariables[existingIdx],
-                      currentValue: val,
+          if (postScriptResult.success) {
+            if (activeEnv) {
+              const postEnvDiff = diffVariableMapChanges(scriptResult.environment, postScriptResult.environment);
+              if (Object.keys(postEnvDiff.updates).length > 0 || postEnvDiff.unsetKeys.length > 0) {
+                set((s) => ({
+                  environments: s.environments.map((e) => {
+                    if (e.id !== activeEnv.id) return e;
+                    const { variables: updatedVariables, changedKeys } = applyVariableUpdatesToCurrentValues(
+                      e.variables,
+                      postEnvDiff.updates,
+                      postEnvDiff.unsetKeys,
+                      generateId,
+                    );
+                    updatedKeys.push(...changedKeys);
+                    return {
+                      ...e,
+                      variables: updatedVariables,
+                      updatedAt: Date.now(),
                     };
-                  } else {
-                    updatedKeys.push(key);
-                    updatedVariables.push({
-                      id: generateId(),
-                      key,
-                      value: '',
-                      initialValue: '',
-                      currentValue: val,
-                      enabled: true,
-                    });
-                  }
-                });
-                return {
-                  ...e,
-                  variables: updatedVariables,
-                  updatedAt: Date.now(),
-                };
-              }),
-            }));
-          } else if (!postScriptResult.success && postScriptResult.error) {
+                  }),
+                }));
+              }
+            }
+            if (owningCollection) {
+              const postColVarsMap = postScriptResult.collectionVariables ?? postPreColVarsMap;
+              const postColDiff = diffVariableMapChanges(postPreColVarsMap, postColVarsMap);
+              if (Object.keys(postColDiff.updates).length > 0 || postColDiff.unsetKeys.length > 0) {
+                const colChanged = get().applyCollectionVariableMutations(
+                  owningCollection.id,
+                  postColDiff.updates,
+                  postColDiff.unsetKeys,
+                );
+                updatedCollectionKeys.push(...colChanged);
+              }
+            }
+          } else if (postScriptResult.error) {
             scriptError = postScriptResult.error;
             scriptErrorStage = 'post-response';
           }
@@ -1830,6 +1841,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           scriptErrorStage,
           testResults: postScriptTestResults,
           updatedEnvVars: updatedKeys.length > 0 ? updatedKeys : undefined,
+          updatedCollectionVars: updatedCollectionKeys.length > 0 ? updatedCollectionKeys : undefined,
           capturedRequest,
         };
 

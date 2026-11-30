@@ -111,14 +111,14 @@ func (s *SyncService) PullDelta(
 	var colParam uuid.UUID
 	if workspaceID != nil {
 		colQuery = `
-			SELECT id, workspace_id, project_id, name, description, min_role, version, created_by, last_modified_by, created_at, updated_at, deleted_at
+			SELECT id, workspace_id, project_id, name, description, variables, min_role, version, created_by, last_modified_by, created_at, updated_at, deleted_at
 			FROM collections
 			WHERE workspace_id = $1 AND updated_at > $2
 		`
 		colParam = *workspaceID
 	} else if projectID != nil {
 		colQuery = `
-			SELECT id, workspace_id, project_id, name, description, min_role, version, created_by, last_modified_by, created_at, updated_at, deleted_at
+			SELECT id, workspace_id, project_id, name, description, variables, min_role, version, created_by, last_modified_by, created_at, updated_at, deleted_at
 			FROM collections
 			WHERE project_id = $1 AND updated_at > $2
 		`
@@ -136,7 +136,7 @@ func (s *SyncService) PullDelta(
 	for colRows.Next() {
 		var c domain.Collection
 		if err := colRows.Scan(
-			&c.ID, &c.WorkspaceID, &c.ProjectID, &c.Name, &c.Description, &c.MinRole,
+			&c.ID, &c.WorkspaceID, &c.ProjectID, &c.Name, &c.Description, &c.Variables, &c.MinRole,
 			&c.Version, &c.CreatedBy, &c.LastModifiedBy, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan collection delta: %w", err)
@@ -578,6 +578,7 @@ type ImportCollectionRequest struct {
 	ID          string              `json:"id"`
 	Name        string              `json:"name"`
 	Description *string             `json:"description,omitempty"`
+	Variables   *json.RawMessage    `json:"variables,omitempty"`
 	Items       []ImportItemRequest `json:"items,omitempty"`
 }
 
@@ -637,6 +638,9 @@ func (s *SyncService) ImportBatchWithSummary(ctx context.Context, user *domain.U
 			return nil, err
 		}
 		if err := ValidateDescription(collections[i].Description); err != nil {
+			return nil, err
+		}
+		if err := ValidateVariablesArray(collections[i].Variables); err != nil {
 			return nil, err
 		}
 	}
@@ -736,11 +740,20 @@ func (s *SyncService) importBatchTxAttempt(ctx context.Context, user *domain.Use
 		seenColIDs[colID] = struct{}{}
 
 		if exists {
-			_, err = tx.Exec(ctx, `UPDATE collections SET name=$2, description=$3, version=version+1, last_modified_by=$4, updated_at=$5 WHERE id=$1`, colID, colName, colReq.Description, user.ID, now)
+			if colReq.Variables != nil {
+				_, err = tx.Exec(ctx, `UPDATE collections SET name=$2, description=$3, variables=$4, version=version+1, last_modified_by=$5, updated_at=$6 WHERE id=$1`, colID, colName, colReq.Description, colReq.Variables, user.ID, now)
+			} else {
+				_, err = tx.Exec(ctx, `UPDATE collections SET name=$2, description=$3, version=version+1, last_modified_by=$4, updated_at=$5 WHERE id=$1`, colID, colName, colReq.Description, user.ID, now)
+			}
 		} else {
+			varsArg := colReq.Variables
+			if varsArg == nil {
+				emptyVars := json.RawMessage("[]")
+				varsArg = &emptyVars
+			}
 			var affected int64
-			res, insertErr := tx.Exec(ctx, `INSERT INTO collections (id, workspace_id, project_id, name, description, min_role, version, created_by, last_modified_by, created_at, updated_at)
-    VALUES ($1,$2,$3,$4,$5,'reader',1,$6,$6,$7,$7) ON CONFLICT (id) DO NOTHING`, colID, workspaceID, projectID, colName, colReq.Description, user.ID, now)
+			res, insertErr := tx.Exec(ctx, `INSERT INTO collections (id, workspace_id, project_id, name, description, variables, min_role, version, created_by, last_modified_by, created_at, updated_at)
+    VALUES ($1,$2,$3,$4,$5,$6,'reader',1,$7,$7,$8,$8) ON CONFLICT (id) DO NOTHING`, colID, workspaceID, projectID, colName, colReq.Description, varsArg, user.ID, now)
 			err = insertErr
 			if err == nil {
 				affected = res.RowsAffected()

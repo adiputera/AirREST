@@ -977,6 +977,17 @@ export const ResponseViewer: React.FC = () => {
             </div>
           </div>
         )}
+        {activeResponse && !isLoading && activeResponse.updatedCollectionVars && activeResponse.updatedCollectionVars.length > 0 && (
+          <div className="mb-4 flex shrink-0 items-center gap-2.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-indigo-600 dark:text-indigo-300">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-indigo-500 dark:text-indigo-400" />
+            <div>
+              <span className="font-semibold">Collection Variables Updated: </span>
+              <span className="font-mono">
+                {activeResponse.updatedCollectionVars.map((k) => `{{${k}}}`).join(', ')}
+              </span>
+            </div>
+          </div>
+        )}
 
         {isLoading ? (
           <div className="my-auto flex shrink-0 flex-col items-center justify-center space-y-3 py-6 text-center">

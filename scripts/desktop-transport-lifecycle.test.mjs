@@ -860,6 +860,7 @@ test('D3 (P2): Multi-runtime isolation with production runtime and store instanc
       if (id.includes('postman')) return runModule('../packages/common/src/lib/postman.ts', sandbox);
       if (id.includes('scriptRunner')) return runModule('../packages/common/src/lib/scriptRunner.ts', sandbox);
       if (id.includes('urlParams')) return runModule('../packages/common/src/lib/urlParams.ts', sandbox);
+      if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts', sandbox);
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts', sandbox);
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts', sandbox);
@@ -1076,6 +1077,8 @@ test('V1 (P1): Cross-origin refresh isolation - separate origins do not join or 
         if (id.includes('postman')) return runModule('../packages/common/src/lib/postman.ts');
         if (id.includes('scriptRunner')) return runModule('../packages/common/src/lib/scriptRunner.ts');
         if (id.includes('urlParams')) return runModule('../packages/common/src/lib/urlParams.ts');
+      if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
+        if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
         if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
         if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
@@ -1217,6 +1220,7 @@ test('V2 (P2): Retried 401 after silent token rotation evicts the rotated token 
       if (id.includes('postman')) return runModule('../packages/common/src/lib/postman.ts');
       if (id.includes('scriptRunner')) return runModule('../packages/common/src/lib/scriptRunner.ts');
       if (id.includes('urlParams')) return runModule('../packages/common/src/lib/urlParams.ts');
+      if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
@@ -1408,6 +1412,7 @@ test('V5 (P2): runtime.dispose() aborts in-flight request signals and prevents l
       if (id.includes('postman')) return runModule('../packages/common/src/lib/postman.ts');
       if (id.includes('scriptRunner')) return runModule('../packages/common/src/lib/scriptRunner.ts');
       if (id.includes('urlParams')) return runModule('../packages/common/src/lib/urlParams.ts');
+      if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
@@ -1548,6 +1553,7 @@ test('R2 (P2): debounced environment cloud sync pending in transport is aborted 
       if (id.includes('postman')) return runModule('../packages/common/src/lib/postman.ts');
       if (id.includes('scriptRunner')) return runModule('../packages/common/src/lib/scriptRunner.ts');
       if (id.includes('urlParams')) return runModule('../packages/common/src/lib/urlParams.ts');
+      if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
@@ -1697,6 +1703,7 @@ export async function setupRuntimeModules(customStorage = null) {
       if (id.includes('postman')) return runModule('../packages/common/src/lib/postman.ts');
       if (id.includes('scriptRunner')) return runModule('../packages/common/src/lib/scriptRunner.ts');
       if (id.includes('urlParams')) return runModule('../packages/common/src/lib/urlParams.ts');
+      if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
