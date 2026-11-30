@@ -57,7 +57,29 @@ AirREST Hub deploys seamlessly to Vercel as a single-page application:
 4. *(Optional)* Set **Environment Variables**: `VITE_API_URL` with your deployed backend URL (e.g. `https://airrest-backend.vercel.app`).
 5. Single-page application route rewrites are pre-configured in `apps/hub/vercel.json`.
 6. Click **Deploy**!
- 
+
+---
+
+## 🐳 Deploying with Docker
+
+Build from the repository root so Hub can resolve the shared `@airrest/common` workspace package:
+
+```bash
+# Build Hub container image (optional VITE_API_URL sets default backend URL,
+# optional VITE_BASE_PATH sets subpath mount such as /hub/ instead of /)
+docker build -f apps/hub/Dockerfile \
+  --build-arg VITE_API_URL=https://api.example.com \
+  --build-arg VITE_BASE_PATH=/hub/ \
+  -t airrest-hub .
+
+# Run Hub container on port 3000 (serves Nginx on port 80)
+docker run -d --name airrest-hub -p 3000:80 airrest-hub
+```
+
+If `apps/hub/.env` or `apps/hub/.env.production` is placed before building, Vite automatically reads `VITE_API_URL` and `VITE_BASE_PATH` from it (and `--build-arg` overrides them when specified).
+
+`apps/hub/nginx.conf` configures SPA fallback routing (`try_files $uri $uri/ /index.html`), subpath `/hub` & `/hub/` internal rewrites (compatible with both rewriting and prefix-forwarding Ingresses), immutable caching for `/assets/`, security headers (`Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`), and a `/healthz` endpoint.
+
 ---
  
 ## 📄 License

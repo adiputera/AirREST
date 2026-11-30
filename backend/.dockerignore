@@ -1,0 +1,25 @@
+# Git & IDE metadata
+.git
+.idea
+.vscode
+.DS_Store
+
+# Local environment secrets & deployment artifacts
+.env
+.env.*
+*.env
+!.env.example
+.vercel
+
+# Precompiled local binaries & test artifacts
+server
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+coverage
+profile.out
+*.log
+*.tmp
+*.bak

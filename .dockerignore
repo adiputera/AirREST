@@ -1,0 +1,38 @@
+# Git & IDE metadata
+.git
+.github
+.vscode
+.idea
+.DS_Store
+
+# Dependencies & build outputs
+node_modules
+**/node_modules
+apps/extension/dist
+apps/extension/dist-offline
+apps/hub/dist
+apps/native/dist
+apps/native/src-tauri/target
+dist
+dist-offline
+build
+out
+
+# Local docs, environment secrets & logs
+docs
+.env
+.env.*
+*.env
+**/.env
+**/.env.*
+!**/.env.example
+!apps/hub/.env
+!apps/hub/.env.production
+*.log
+*.tmp
+*.bak
+
+# Unrelated workspaces / backend for Hub Docker context
+backend
+scripts
+apps/native/src-tauri

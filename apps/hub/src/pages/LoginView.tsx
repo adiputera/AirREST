@@ -55,7 +55,7 @@ export const LoginView: React.FC = () => {
         {/* Brand */}
         <div className="text-center mb-6">
           <img
-            src="/icons/logo-square.png"
+            src={`${import.meta.env.BASE_URL || '/'}icons/logo-square.png`}
             alt="AirREST Logo"
             className="mx-auto mb-3 h-12 w-12 rounded-2xl object-cover shadow-lg shadow-sky-500/25"
           />

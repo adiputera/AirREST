@@ -442,6 +442,10 @@ npm run dev:hub
 
 # Build production bundle (apps/hub/dist/)
 npm run build:hub
+
+# Build and run Hub container image (from repository root)
+docker build -f apps/hub/Dockerfile -t airrest-hub .
+docker run -d -p 3000:80 airrest-hub
 ```
 
 Deploying to Vercel: Import repository into Vercel, set **Root Directory** to `apps/hub`, Framework Preset to **Vite**, and click **Deploy**.
@@ -588,6 +592,8 @@ AirREST is completely backend-agnostic! If you prefer implementing the backend i
 │   └── hub/                      # AirREST Hub web portal (Vite + React 19 + Tailwind CSS v4)
 │       ├── src/                  # Hub pages (Teams, Projects, Superadmin, Connect)
 │       ├── dist/                 # Hub build output
+│       ├── Dockerfile            # Production Nginx container build (build from repo root)
+│       ├── nginx.conf            # SPA routing, security headers & /healthz config
 │       ├── package.json          # Hub dependencies
 │       ├── vercel.json           # Hub Vercel routing configuration
 │       └── vite.config.ts        # Hub Vite configuration
@@ -604,8 +610,9 @@ AirREST is completely backend-agnostic! If you prefer implementing the backend i
     │   ├── repository/           # PostgreSQL queries & migrations
     │   └── service/              # Business logic & Optimistic Concurrency Control
     ├── pkg/                      # Shared packages (hasher, response, token)
+    ├── .dockerignore             # Excludes local .env, .vercel, and precompiled binaries
     ├── .env.example              # Sanitized configuration template
-    ├── docker-compose.yml        # PostgreSQL container setup
+    ├── docker-compose.yml        # PostgreSQL & API container setup
     ├── Dockerfile                # Production container build
     ├── vercel.json               # Vercel serverless rewrite configuration
     ├── openapi.yaml              # Complete OpenAPI 3.1.0 API contract (YAML)
