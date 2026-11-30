@@ -30,6 +30,11 @@ import type {
 import { getFunctionalCapturedExchange } from '../../lib/functionalSessionStore';
 import { MethodBadge } from '../MethodBadge';
 import { SessionOnlyReportBanner } from './SessionOnlyReportBanner';
+import {
+  CloudReportHistoryDropdownContent,
+  CloudReportSyncButton,
+  type CloudReportViewSyncProps,
+} from './CloudReportSyncControls';
 
 interface FunctionalReportViewProps {
   report: FunctionalRunReport;
@@ -54,6 +59,7 @@ interface FunctionalReportViewProps {
   onShareReport?: (report: FunctionalRunReport) => void;
   onImportReportFile?: () => void;
   onAttachToCollection?: (collection: Collection) => void;
+  cloudSync?: CloudReportViewSyncProps<FunctionalRunReport>;
 }
 
 type StepFilter = 'all' | FunctionalStepStatus;
@@ -95,6 +101,7 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
   onShareReport,
   onImportReportFile,
   onAttachToCollection,
+  cloudSync,
 }) => {
   const [statusFilter, setStatusFilter] = useState<StepFilter>('all');
   const [iterFilter, setIterFilter] = useState<number | 'all'>('all');
@@ -280,11 +287,26 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                 <Settings className="h-3.5 w-3.5" />
                 <span>Configure</span>
               </button>
+
+              {cloudSync && (
+                <CloudReportSyncButton
+                  visible={cloudSync.cloudFeatureVisible && cloudSync.cloudMode}
+                  isSynced={cloudSync.isSynced}
+                  isSyncing={cloudSync.isSyncing}
+                  canSync={cloudSync.canSync}
+                  disabledReason={cloudSync.syncDisabledReason}
+                  syncedByName={cloudSync.syncedByName}
+                  syncedAt={cloudSync.syncedAt}
+                  onSync={cloudSync.onSyncToCloud}
+                />
+              )}
             </>
           )}
 
           {/* History Dropdown */}
-          {!isRunning && (recentReports.length > 0 || Boolean(onImportReportFile)) && (
+          {!isRunning &&
+            ((cloudSync ? cloudSync.historyItems.length > 0 || (cloudSync.cloudFeatureVisible && cloudSync.cloudMode) : recentReports.length > 0) ||
+              Boolean(onImportReportFile)) && (
             <div className="relative">
               <button
                 type="button"
@@ -295,80 +317,129 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
               >
                 <History className="h-3.5 w-3.5 text-sky-500" />
-                <span>Runs ({recentReports.length})</span>
+                <span>Runs ({cloudSync ? cloudSync.historyItems.length : recentReports.length})</span>
                 <ChevronDown className="h-3 w-3 opacity-70" />
               </button>
               {historyOpen && (
-                <div className="absolute right-0 z-30 mt-1.5 w-76 rounded-xl border border-line bg-surface p-1.5 shadow-2xl">
-                  {onImportReportFile && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHistoryOpen(false);
-                        onImportReportFile();
-                      }}
-                      className="mb-1.5 flex w-full items-center gap-2 rounded-lg border border-dashed border-sky-500/35 bg-sky-500/5 px-2.5 py-2 text-left text-xs font-medium text-sky-600 dark:text-sky-300 hover:bg-sky-500/15 transition"
-                    >
-                      <Upload className="h-3.5 w-3.5 shrink-0" />
-                      <span>Import Report (.airrest-report.json)...</span>
-                    </button>
-                  )}
-                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-tx-muted">
-                    Saved Functional Runs
-                  </div>
-                  <div className="max-h-64 space-y-1 overflow-y-auto">
-                    {recentReports.length === 0 ? (
-                      <div className="px-2.5 py-3 text-center text-[11px] text-tx-muted">
-                        No saved runs in this workspace yet.
-                      </div>
-                    ) : (
-                      recentReports.map((r) => {
-                        const active = r.id === report.id;
-                        const ok = r.requestsFailed === 0 && r.requestsErrored === 0 && r.testsFailed === 0;
-                        return (
-                          <div
-                            key={r.id}
-                            className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs transition ${
-                              active ? 'bg-emerald-500/15 text-tx-primary' : 'hover:bg-hover text-tx-secondary'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onSelectHistoryReport(r);
-                                setHistoryOpen(false);
-                              }}
-                              className="min-w-0 flex-1 text-left"
-                            >
-                              <div className="flex items-center gap-1.5 truncate font-medium">
+                <>
+                  <div className="fixed inset-0 z-20" onClick={() => setHistoryOpen(false)} />
+                  <div className="absolute right-0 z-30 mt-1.5 w-80 rounded-xl border border-line bg-surface p-1.5 shadow-2xl">
+                    {onImportReportFile && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHistoryOpen(false);
+                          onImportReportFile();
+                        }}
+                        className="mb-1.5 flex w-full items-center gap-2 rounded-lg border border-dashed border-sky-500/35 bg-sky-500/5 px-2.5 py-2 text-left text-xs font-medium text-sky-600 dark:text-sky-300 hover:bg-sky-500/15 transition"
+                      >
+                        <Upload className="h-3.5 w-3.5 shrink-0" />
+                        <span>Import Report (.airrest-report.json)...</span>
+                      </button>
+                    )}
+                    {cloudSync ? (
+                      <div className="max-h-64 overflow-y-auto">
+                        <CloudReportHistoryDropdownContent
+                          title="Saved Functional Runs"
+                          items={cloudSync.historyItems}
+                          activeReportId={report.id}
+                          accentBgClass="bg-emerald-500/15 text-tx-primary"
+                          cloudMode={cloudSync.cloudFeatureVisible && cloudSync.cloudMode}
+                          isLoadingCloud={cloudSync.isLoadingCloudHistory}
+                          loadingReportId={cloudSync.loadingCloudReportId}
+                          cloudError={cloudSync.cloudHistoryError}
+                          onRefreshCloud={cloudSync.onRefreshCloudHistory}
+                          onSelectItem={(item) => {
+                            if (item.localReport) {
+                              setHistoryOpen(false);
+                            }
+                            cloudSync.onSelectHistoryItem(item);
+                          }}
+                          onDeleteItem={(item) => cloudSync.onDeleteHistoryItem(item)}
+                          canDeleteItem={cloudSync.canDeleteHistoryItem}
+                          renderTitle={(item) => {
+                            const summary = item.localReport || item.cloudMeta?.summary_json;
+                            const ok =
+                              (summary?.requestsFailed ?? 0) === 0 &&
+                              (summary?.requestsErrored ?? 0) === 0 &&
+                              (summary?.testsFailed ?? 0) === 0;
+                            return (
+                              <span className="inline-flex items-center gap-1.5 truncate">
                                 <span
                                   className={`h-1.5 w-1.5 shrink-0 rounded-full ${ok ? 'bg-emerald-500' : 'bg-rose-500'}`}
                                 />
-                                <span className="truncate">{r.title}</span>
-                                {r.imported && (
-                                  <span className="shrink-0 rounded border border-violet-500/30 bg-violet-500/10 px-1 py-px text-[9px] font-semibold text-violet-600 dark:text-violet-300">
-                                    Imported
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[10px] text-tx-muted">
-                                {r.testsPassed}/{r.totalTests} tests • {new Date(r.startedAt).toLocaleTimeString()}
-                              </div>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteHistoryReport(r.id)}
-                              className="rounded p-1 text-tx-muted hover:bg-hover hover:text-rose-500"
-                              title="Delete saved run"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          </div>
-                        );
-                      })
+                                <span className="truncate">{item.title}</span>
+                              </span>
+                            );
+                          }}
+                          renderSubtitle={(item) => {
+                            const passed = item.localReport?.testsPassed ?? item.cloudMeta?.summary_json?.testsPassed ?? 0;
+                            const total = item.localReport?.totalTests ?? item.cloudMeta?.summary_json?.totalTests ?? 0;
+                            return `${passed}/${total} tests • ${new Date(item.startedAt).toLocaleTimeString()}`;
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-tx-muted">
+                          Saved Functional Runs
+                        </div>
+                        <div className="max-h-64 space-y-1 overflow-y-auto">
+                          {recentReports.length === 0 ? (
+                            <div className="px-2.5 py-3 text-center text-[11px] text-tx-muted">
+                              No saved runs in this workspace yet.
+                            </div>
+                          ) : (
+                            recentReports.map((r) => {
+                              const active = r.id === report.id;
+                              const ok = r.requestsFailed === 0 && r.requestsErrored === 0 && r.testsFailed === 0;
+                              return (
+                                <div
+                                  key={r.id}
+                                  className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs transition ${
+                                    active ? 'bg-emerald-500/15 text-tx-primary' : 'hover:bg-hover text-tx-secondary'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onSelectHistoryReport(r);
+                                      setHistoryOpen(false);
+                                    }}
+                                    className="min-w-0 flex-1 text-left"
+                                  >
+                                    <div className="flex items-center gap-1.5 truncate font-medium">
+                                      <span
+                                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${ok ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                                      />
+                                      <span className="truncate">{r.title}</span>
+                                      {r.imported && (
+                                        <span className="shrink-0 rounded border border-violet-500/30 bg-violet-500/10 px-1 py-px text-[9px] font-semibold text-violet-600 dark:text-violet-300">
+                                          Imported
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[10px] text-tx-muted">
+                                      {r.testsPassed}/{r.totalTests} tests • {new Date(r.startedAt).toLocaleTimeString()}
+                                    </div>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteHistoryReport(r.id)}
+                                    className="rounded p-1 text-tx-muted hover:bg-hover hover:text-rose-500"
+                                    title="Delete saved run"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </>
                     )}
                   </div>
-                </div>
+                </>
               )}
             </div>
           )}
@@ -442,6 +513,17 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
           )}
         </div>
       </div>
+
+      {cloudSync?.syncError && (
+        <div className="mx-4 mt-3 flex items-center justify-between gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300 shrink-0">
+          <span>{cloudSync.syncError}</span>
+          {cloudSync.onDismissSyncError && (
+            <button type="button" onClick={cloudSync.onDismissSyncError} className="rounded p-0.5 hover:bg-rose-500/20">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {isSessionOnlyImported && (
         <div className="px-4 pt-3 shrink-0">

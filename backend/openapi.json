@@ -53,6 +53,10 @@
       "description": "Key-value environment variables and scoped configuration"
     },
     {
+      "name": "Cloud Reports",
+      "description": "Manual cloud sync, listing, lazy retrieval, and deletion for Performance, Functional, and Chained run reports"
+    },
+    {
       "name": "Stateless Delta Sync",
       "description": "Offline-to-cloud synchronization, delta pulls, batch pushes, and imports"
     },
@@ -3752,6 +3756,394 @@
           }
         },
         "description": "Requires env:delete (maintainer/admin), scope access, and min_role. Workspace owners and superadmins retain access. Contributors cannot delete environments."
+      }
+    },
+    "/api/v1/reports": {
+      "get": {
+        "tags": [
+          "Cloud Reports"
+        ],
+        "summary": "List cloud-synced run report metadata",
+        "description": "Lists lightweight metadata and summary metrics for cloud-synced Performance, Functional, or Chained run reports\nwithin a single workspace or project. Heavy `report_json` payloads are omitted; clients lazy-fetch details via\n`GET /api/v1/reports/{id}`. Project results are filtered by the caller's effective role against each report's\n`min_role` (derived from referenced collections). Response supports `Content-Encoding: gzip`.\n",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CloudReportKind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "chain_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_all",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of accessible cloud report metadata records.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudReportListResponseEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid scope or report kind parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Scope access denied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResponsePayloadTooLarge"
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Cloud Reports"
+        ],
+        "summary": "Manually sync (idempotent upload) a sanitized run report to cloud",
+        "description": "Manually uploads a sanitized Performance, Functional, or Chained run report to a workspace or project.\nRequires workspace ownership or project `collection:write` (`contributor+`) plus `min_role` access on all\nreferenced collections. Rejects `running` reports (`400`) and payloads over `MAX_CLOUD_REPORT_BYTES` (default 4 MiB\nuncompressed / 2 MiB `Content-Encoding: gzip`) with `413 PAYLOAD_TOO_LARGE`. Replaying the same\n`(scope, report_kind, client_report_id)` by the same uploader is idempotent (`200`); collision with another\nuploader returns `409 CONFLICT`. Automatically prunes oldest reports beyond `MAX_CLOUD_REPORTS_PER_SCOPE` (default 50).\n",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncCloudReportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent replay of an existing cloud report uploaded by the same user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudReportMetaResponseEnvelope"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Cloud report stored successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudReportMetaResponseEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid report payload, missing collection reference, or unsupported status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Reader role cannot upload, or caller lacks access to referenced collection min_role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Report with the same client_report_id already exists for another user in this scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "description": "Unsupported request content encoding.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/reports/{id}": {
+      "get": {
+        "tags": [
+          "Cloud Reports"
+        ],
+        "summary": "Fetch full cloud-synced run report detail",
+        "description": "Lazy-loads the full sanitized `report_json` payload and metadata for a single cloud report.\nRequires scope membership and effective role meeting the report's `min_role`. Supports `Content-Encoding: gzip`.\n",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Full cloud report detail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudReportDetailResponseEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid report UUID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Access denied by scope membership or collection min_role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Cloud report not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResponsePayloadTooLarge"
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Cloud Reports"
+        ],
+        "summary": "Delete a cloud-synced run report",
+        "description": "Deletes a cloud report. Workspace owners and superadmins may delete any report in their workspace.\nIn team projects, `reader` is forbidden, `contributor` may delete only reports they uploaded (`created_by == me`),\nand `maintainer` / `admin` may delete any accessible report (`role >= min_role`).\n",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cloud report deleted successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid report UUID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Reader role cannot delete, or contributor attempted to delete another user's report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Cloud report not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
       }
     },
     "/api/v1/sync/pull": {
@@ -7663,6 +8055,269 @@
             "type": "string",
             "format": "password",
             "example": "BrandNewSecurePassword123!"
+          }
+        }
+      },
+      "CloudReportKind": {
+        "type": "string",
+        "enum": [
+          "performance",
+          "functional",
+          "chained"
+        ],
+        "example": "performance"
+      },
+      "CloudReportSourceType": {
+        "type": "string",
+        "enum": [
+          "collection",
+          "folder",
+          "request",
+          "chain"
+        ],
+        "example": "collection"
+      },
+      "CloudReportStatus": {
+        "type": "string",
+        "enum": [
+          "completed",
+          "stopped",
+          "failed"
+        ],
+        "example": "completed"
+      },
+      "SyncCloudReportRequest": {
+        "type": "object",
+        "required": [
+          "client_report_id",
+          "report_kind",
+          "source_type",
+          "source_id",
+          "title",
+          "status",
+          "started_at",
+          "duration_ms",
+          "report_json"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_report_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "report_kind": {
+            "$ref": "#/components/schemas/CloudReportKind"
+          },
+          "source_type": {
+            "$ref": "#/components/schemas/CloudReportSourceType"
+          },
+          "source_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "source_collection_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "chain_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "status": {
+            "$ref": "#/components/schemas/CloudReportStatus"
+          },
+          "imported": {
+            "type": "boolean"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "summary_json": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "report_json": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "CloudReportMeta": {
+        "type": "object",
+        "required": [
+          "id",
+          "client_report_id",
+          "report_kind",
+          "source_type",
+          "source_id",
+          "title",
+          "status",
+          "imported",
+          "min_role",
+          "started_at",
+          "duration_ms",
+          "payload_bytes",
+          "summary_json",
+          "created_by",
+          "created_by_name",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_report_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "report_kind": {
+            "$ref": "#/components/schemas/CloudReportKind"
+          },
+          "source_type": {
+            "$ref": "#/components/schemas/CloudReportSourceType"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "source_collection_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "chain_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CloudReportStatus"
+          },
+          "imported": {
+            "type": "boolean"
+          },
+          "min_role": {
+            "$ref": "#/components/schemas/ProjectRole"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payload_bytes": {
+            "type": "integer"
+          },
+          "summary_json": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CloudReportDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CloudReportMeta"
+          },
+          {
+            "type": "object",
+            "required": [
+              "report_json"
+            ],
+            "properties": {
+              "report_json": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        ]
+      },
+      "CloudReportListResponseEnvelope": {
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudReportMeta"
+            }
+          }
+        }
+      },
+      "CloudReportMetaResponseEnvelope": {
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "data": {
+            "$ref": "#/components/schemas/CloudReportMeta"
+          }
+        }
+      },
+      "CloudReportDetailResponseEnvelope": {
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "data": {
+            "$ref": "#/components/schemas/CloudReportDetail"
           }
         }
       }

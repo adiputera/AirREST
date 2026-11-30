@@ -5,13 +5,17 @@ import type {
   ChainedRunScopeMode,
   ChainStepDefinition,
   ChainVariableExtractor,
+  CloudReportKind,
+  CloudReportListItem,
   FunctionalRunReport,
+  MergedReportHistoryItem,
   OpenPerformanceTab,
   PerformanceRunReport,
+  ProjectRole,
   RunnerMode,
   SavedChain,
 } from '../../types/api';
-import { usePlatformAdapter } from '../../context';
+import { useCloudClient, usePlatformAdapter, useProductPolicy } from '../../context';
 import { useStoreContext } from '../../store/storeContext';
 import { useApiStore } from '../../store/useApiStore';
 import { getActivePerformanceRun, startPerformanceTest, stopActivePerformanceRun } from '../../lib/perfRunner';
@@ -36,7 +40,23 @@ import {
   saveChainedReport,
   saveFunctionalReport,
   savePerfReport,
+  updateChainedReportCloudMeta,
+  updateFunctionalReportCloudMeta,
+  updatePerfReportCloudMeta,
 } from '../../lib/perfStorage';
+import {
+  apiDeleteCloudReport,
+  apiGetCloudReport,
+  apiListCloudReports,
+  apiSyncCloudReport,
+} from '../../lib/cloudApi';
+import {
+  buildCloudReportUploadPayload,
+  canDeleteCloudReport,
+  canSyncReportToCloud,
+  findStaleLocalSyncedReportIds,
+  mergeLocalAndCloudReports,
+} from '../../lib/cloudReports';
 import {
   buildChainStepsFromDescriptors,
   createDefaultChainedRunnerConfig,
@@ -91,11 +111,18 @@ import { PerformanceReportView } from './PerformanceReportView';
 import { FunctionalReportView } from './FunctionalReportView';
 import { ReportImportResolveModal } from './ReportImportResolveModal';
 import { useReportImporter } from './useReportImporter';
+import {
+  CloudReportDeleteModal,
+  type CloudReportViewSyncProps,
+  type PendingCloudDeleteState,
+} from './CloudReportSyncControls';
 
 export const PerformanceTabView: React.FC = () => {
   const contextStore = useStoreContext();
   const activeStore = contextStore || useApiStore;
   const adapter = usePlatformAdapter();
+  const productPolicy = useProductPolicy();
+  const cloudClient = useCloudClient();
   const reportImporter = useReportImporter();
 
   const selectedPerformanceTabId = activeStore((s) => s.selectedPerformanceTabId);
@@ -155,10 +182,226 @@ export const PerformanceTabView: React.FC = () => {
   const baselineFileInputRef = useRef<HTMLInputElement | null>(null);
   const baselineResolverRef = useRef<((res: { report?: PerformanceRunReport; error?: string } | null) => void) | null>(null);
 
+  const cloudFeatureVisible = Boolean(productPolicy.workspace.cloud);
+  const isCloudSession = Boolean(
+    cloudFeatureVisible &&
+      workspaceMode === 'cloud' &&
+      cloudConfig?.apiUrl &&
+      cloudConfig?.token &&
+      cloudConfig?.activeScope &&
+      cloudConfig.activeScope.type !== 'offline_workspace'
+  );
+  const userProjectRole = (
+    cloudConfig?.activeScope?.role && cloudConfig.activeScope.role !== 'owner'
+      ? cloudConfig.activeScope.role
+      : undefined
+  ) as ProjectRole | undefined;
+  const isSuperadmin = cloudConfig?.user?.role === 'superadmin';
+
+  const scopeGenerationRef = useRef(0);
+  const cloudSessionCacheRef = useRef<
+    Map<string, PerformanceRunReport | FunctionalRunReport | ChainedRunReport>
+  >(new Map());
+  const [cloudPerfScopeItems, setCloudPerfScopeItems] = useState<CloudReportListItem[]>([]);
+  const [cloudFuncItems, setCloudFuncItems] = useState<CloudReportListItem[]>([]);
+  const [cloudChainItems, setCloudChainItems] = useState<CloudReportListItem[]>([]);
+  const [cloudAllChainItems, setCloudAllChainItems] = useState<CloudReportListItem[]>([]);
+  const [showAllCloudChains, setShowAllCloudChains] = useState(false);
+  const [isLoadingCloudByKind, setIsLoadingCloudByKind] = useState<Record<CloudReportKind, boolean>>({
+    performance: false,
+    functional: false,
+    chained: false,
+  });
+  const [isLoadingAllCloudChains, setIsLoadingAllCloudChains] = useState(false);
+  const [cloudErrorByKind, setCloudErrorByKind] = useState<Record<CloudReportKind, string | null>>({
+    performance: null,
+    functional: null,
+    chained: null,
+  });
+  const [loadingCloudReportId, setLoadingCloudReportId] = useState<string | null>(null);
+  const [isSyncingByKind, setIsSyncingByKind] = useState<Record<CloudReportKind, boolean>>({
+    performance: false,
+    functional: false,
+    chained: false,
+  });
+  const [syncErrorByKind, setSyncErrorByKind] = useState<Record<CloudReportKind, string | null>>({
+    performance: null,
+    functional: null,
+    chained: null,
+  });
+  const [pendingCloudDelete, setPendingCloudDelete] = useState<PendingCloudDeleteState | null>(null);
+
+  useEffect(() => {
+    scopeGenerationRef.current += 1;
+    cloudSessionCacheRef.current.clear();
+    setCloudPerfScopeItems([]);
+    setCloudFuncItems([]);
+    setCloudChainItems([]);
+    setCloudAllChainItems([]);
+    setShowAllCloudChains(false);
+    setPendingCloudDelete(null);
+    setLoadingCloudReportId(null);
+    setCloudErrorByKind({ performance: null, functional: null, chained: null });
+    setSyncErrorByKind({ performance: null, functional: null, chained: null });
+  }, [scopeKey, cloudConfig?.token]);
+
   useEffect(() => {
     if (!tab) return;
     setInitialItemsCache((prev) => (prev[tab.id] ? prev : { ...prev, [tab.id]: tab.items }));
   }, [tab]);
+
+  const listCloudReportsForSession = async (
+    kind: CloudReportKind,
+    opts: { sourceId?: string; chainId?: string; includeAll?: boolean }
+  ): Promise<CloudReportListItem[]> => {
+    if (!isCloudSession || !cloudConfig?.apiUrl || !cloudConfig?.activeScope) return [];
+    const scope = cloudConfig.activeScope;
+    if (scope.type === 'offline_workspace') return [];
+    return cloudClient
+      ? cloudClient.listCloudReports(
+          cloudConfig.apiUrl,
+          cloudConfig.token,
+          { scope, kind, ...opts },
+          cloudConfig.refreshToken
+        )
+      : apiListCloudReports(
+          cloudConfig.apiUrl,
+          cloudConfig.token,
+          { scope, kind, ...opts },
+          cloudConfig.refreshToken
+        );
+  };
+
+  const reconcileStaleLocalSyncedFlags = async (
+    kind: CloudReportKind,
+    localList: Array<PerformanceRunReport | FunctionalRunReport | ChainedRunReport>,
+    cloudItems: CloudReportListItem[],
+    capturedScopeKey: string,
+    capturedGen: number
+  ) => {
+    const staleIds = findStaleLocalSyncedReportIds(localList, cloudItems);
+    if (staleIds.length === 0) return;
+
+    for (const id of staleIds) {
+      if (scopeGenerationRef.current !== capturedGen) return;
+      if (kind === 'performance') {
+        const updated = await updatePerfReportCloudMeta(capturedScopeKey, id, null);
+        if (updated && scopeGenerationRef.current === capturedGen && activeStore.getState().performanceReports?.[id]) {
+          setPerformanceReport(updated);
+        }
+      } else if (kind === 'functional') {
+        const updated = await updateFunctionalReportCloudMeta(capturedScopeKey, id, null);
+        if (updated && scopeGenerationRef.current === capturedGen && activeStore.getState().functionalReports?.[id]) {
+          setFunctionalReport(updated);
+        }
+      } else {
+        const updated = await updateChainedReportCloudMeta(capturedScopeKey, id, null);
+        if (updated && scopeGenerationRef.current === capturedGen && activeStore.getState().chainedReports?.[id]) {
+          setChainedReport(updated);
+        }
+      }
+    }
+
+    if (scopeGenerationRef.current !== capturedGen) return;
+    if (kind === 'performance') {
+      void listPerfReports(capturedScopeKey).then((list) => {
+        if (scopeGenerationRef.current === capturedGen) setRecentReports(list);
+      });
+    } else if (kind === 'functional') {
+      void listFunctionalReports(capturedScopeKey).then((list) => {
+        if (scopeGenerationRef.current === capturedGen) setRecentFunctionalReports(list);
+      });
+    } else {
+      void listChainedReports(capturedScopeKey).then((list) => {
+        if (scopeGenerationRef.current === capturedGen) setRecentChainedReports(list);
+      });
+    }
+  };
+
+  const refreshCloudHistoryForTab = async (kind: CloudReportKind) => {
+    if (!tab || tab.isSessionOnlyImported || tab.sourceType === 'imported' || !isCloudSession) return;
+    const capturedGen = scopeGenerationRef.current;
+    const capturedScopeKey = scopeKey;
+    const capturedSourceId = tab.sourceId;
+    const capturedChainId = tab.chainId;
+
+    setIsLoadingCloudByKind((prev) => ({ ...prev, [kind]: true }));
+    setCloudErrorByKind((prev) => ({ ...prev, [kind]: null }));
+
+    try {
+      if (kind === 'performance') {
+        const allItems = await listCloudReportsForSession('performance', { includeAll: true });
+        if (scopeGenerationRef.current !== capturedGen) return;
+        setCloudPerfScopeItems(allItems);
+        const tabCloudItems = allItems.filter((item) => item.source_id === capturedSourceId);
+        const localFiltered = (await listPerfReports(capturedScopeKey)).filter(
+          (r) => r.sourceId === capturedSourceId
+        );
+        await reconcileStaleLocalSyncedFlags('performance', localFiltered, tabCloudItems, capturedScopeKey, capturedGen);
+      } else if (kind === 'functional') {
+        const items = await listCloudReportsForSession('functional', { sourceId: capturedSourceId });
+        if (scopeGenerationRef.current !== capturedGen) return;
+        setCloudFuncItems(items);
+        const localFiltered = (await listFunctionalReports(capturedScopeKey)).filter(
+          (r) => r.sourceId === capturedSourceId
+        );
+        await reconcileStaleLocalSyncedFlags('functional', localFiltered, items, capturedScopeKey, capturedGen);
+      } else {
+        const items = await listCloudReportsForSession('chained', {
+          sourceId: capturedSourceId,
+          chainId: capturedChainId,
+        });
+        if (scopeGenerationRef.current !== capturedGen) return;
+        setCloudChainItems(items);
+        const localFiltered = (await listChainedReports(capturedScopeKey)).filter(
+          (r) => (capturedChainId && r.chainId === capturedChainId) || r.sourceId === capturedSourceId
+        );
+        await reconcileStaleLocalSyncedFlags('chained', localFiltered, items, capturedScopeKey, capturedGen);
+      }
+    } catch (err) {
+      if (scopeGenerationRef.current !== capturedGen) return;
+      setCloudErrorByKind((prev) => ({
+        ...prev,
+        [kind]: err instanceof Error ? err.message : 'Failed to load cloud reports.',
+      }));
+    } finally {
+      if (scopeGenerationRef.current === capturedGen) {
+        setIsLoadingCloudByKind((prev) => ({ ...prev, [kind]: false }));
+      }
+    }
+  };
+
+  const refreshAllCloudChainItemsInScope = async () => {
+    if (!isCloudSession) return;
+    const capturedGen = scopeGenerationRef.current;
+    setIsLoadingAllCloudChains(true);
+    try {
+      const items = await listCloudReportsForSession('chained', { includeAll: true });
+      if (scopeGenerationRef.current !== capturedGen) return;
+      setCloudAllChainItems(items);
+    } catch (err) {
+      if (scopeGenerationRef.current !== capturedGen) return;
+      setCloudErrorByKind((prev) => ({
+        ...prev,
+        chained: err instanceof Error ? err.message : 'Failed to load cloud chain reports.',
+      }));
+    } finally {
+      if (scopeGenerationRef.current === capturedGen) {
+        setIsLoadingAllCloudChains(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!tab || tab.isSessionOnlyImported || tab.sourceType === 'imported' || !isCloudSession) return;
+    const activeKind: CloudReportKind =
+      tab.runnerMode === 'functional'
+        ? 'functional'
+        : tab.runnerMode === 'chained'
+          ? 'chained'
+          : 'performance';
+    void refreshCloudHistoryForTab(activeKind);
+  }, [isCloudSession, scopeKey, tab?.id, tab?.runnerMode, tab?.sourceId, tab?.chainId, tab?.isSessionOnlyImported]);
 
   useEffect(() => {
     let cancelled = false;
@@ -198,6 +441,40 @@ export const PerformanceTabView: React.FC = () => {
       (r) => (tab.chainId && r.chainId === tab.chainId) || r.sourceId === tab.sourceId
     );
   }, [recentChainedReports, tab]);
+
+  const tabCloudPerfItems = useMemo(() => {
+    if (!tab || tab.isSessionOnlyImported || tab.sourceType === 'imported') return [];
+    return cloudPerfScopeItems.filter((r) => r.source_id === tab.sourceId);
+  }, [cloudPerfScopeItems, tab]);
+
+  const mergedPerfHistoryItems = useMemo(
+    () => (isCloudSession ? mergeLocalAndCloudReports(tabRecentReports, tabCloudPerfItems) : mergeLocalAndCloudReports(tabRecentReports, [])),
+    [isCloudSession, tabRecentReports, tabCloudPerfItems]
+  );
+
+  const mergedCompareScopePerfItems = useMemo(
+    () => (isCloudSession ? mergeLocalAndCloudReports(recentReports, cloudPerfScopeItems) : mergeLocalAndCloudReports(recentReports, [])),
+    [isCloudSession, recentReports, cloudPerfScopeItems]
+  );
+
+  const mergedFuncHistoryItems = useMemo(
+    () => (isCloudSession ? mergeLocalAndCloudReports(tabRecentFunctionalReports, cloudFuncItems) : mergeLocalAndCloudReports(tabRecentFunctionalReports, [])),
+    [isCloudSession, tabRecentFunctionalReports, cloudFuncItems]
+  );
+
+  const mergedChainHistoryItems = useMemo(
+    () => (isCloudSession ? mergeLocalAndCloudReports(tabRecentChainedReports, cloudChainItems) : mergeLocalAndCloudReports(tabRecentChainedReports, [])),
+    [isCloudSession, tabRecentChainedReports, cloudChainItems]
+  );
+
+  const extraScopeChainHistoryItems = useMemo(() => {
+    if (!isCloudSession) return [];
+    const matchedIds = new Set(mergedChainHistoryItems.map((i) => i.cloudReportId || i.clientReportId));
+    const unmatchedCloud = cloudAllChainItems.filter(
+      (c) => !matchedIds.has(c.id) && !matchedIds.has(c.client_report_id)
+    );
+    return mergeLocalAndCloudReports<ChainedRunReport>([], unmatchedCloud);
+  }, [isCloudSession, mergedChainHistoryItems, cloudAllChainItems]);
 
   if (!tab) return null;
 
@@ -797,6 +1074,372 @@ export const PerformanceTabView: React.FC = () => {
     });
   };
 
+  const fetchAndHydrateCloudReport = async <
+    T extends PerformanceRunReport | FunctionalRunReport | ChainedRunReport
+  >(
+    cloudId: string
+  ): Promise<T | null> => {
+    if (!isCloudSession || !cloudConfig?.apiUrl) return null;
+    const cached = cloudSessionCacheRef.current.get(cloudId);
+    if (cached) return cached as T;
+
+    const capturedGen = scopeGenerationRef.current;
+    const detail = cloudClient
+      ? await cloudClient.getCloudReport<T>(cloudConfig.apiUrl, cloudConfig.token, cloudId, cloudConfig.refreshToken)
+      : await apiGetCloudReport<T>(cloudConfig.apiUrl, cloudConfig.token, cloudId, cloudConfig.refreshToken);
+
+    if (scopeGenerationRef.current !== capturedGen) return null;
+    const hydrated: T = {
+      ...detail.report_json,
+      cloudReportId: detail.id,
+      syncedAt: Date.parse(detail.created_at) || Date.now(),
+      syncedByUserId: detail.created_by,
+      syncedByName: detail.created_by_name,
+    };
+    cloudSessionCacheRef.current.set(detail.id, hydrated);
+    return hydrated;
+  };
+
+  const openReportFromHistoryItem = async (
+    kind: CloudReportKind,
+    item: MergedReportHistoryItem<PerformanceRunReport | FunctionalRunReport | ChainedRunReport>
+  ) => {
+    if (item.localReport) {
+      if (kind === 'performance') {
+        setPerformanceReport(item.localReport as PerformanceRunReport);
+        updatePerformanceTab(tab.id, {
+          viewMode: 'report',
+          viewingReportId: item.localReport.id,
+          isSessionOnlyImported: false,
+          sessionOnlyReason: '',
+        });
+      } else if (kind === 'functional') {
+        setFunctionalReport(item.localReport as FunctionalRunReport);
+        updatePerformanceTab(tab.id, {
+          viewMode: 'report',
+          viewingFunctionalReportId: item.localReport.id,
+          isSessionOnlyImported: false,
+          sessionOnlyReason: '',
+        });
+      } else {
+        setChainedReport(item.localReport as ChainedRunReport);
+        updatePerformanceTab(tab.id, {
+          viewMode: 'report',
+          viewingChainedReportId: item.localReport.id,
+        });
+      }
+      return;
+    }
+
+    if (!item.cloudReportId) return;
+    const capturedGen = scopeGenerationRef.current;
+    setLoadingCloudReportId(item.cloudReportId);
+    setCloudErrorByKind((prev) => ({ ...prev, [kind]: null }));
+    try {
+      const hydrated = await fetchAndHydrateCloudReport(item.cloudReportId);
+      if (!hydrated || scopeGenerationRef.current !== capturedGen) return;
+      if (kind === 'performance') {
+        setPerformanceReport(hydrated as PerformanceRunReport);
+        updatePerformanceTab(tab.id, {
+          viewMode: 'report',
+          viewingReportId: hydrated.id,
+          isSessionOnlyImported: false,
+          sessionOnlyReason: '',
+        });
+      } else if (kind === 'functional') {
+        setFunctionalReport(hydrated as FunctionalRunReport);
+        updatePerformanceTab(tab.id, {
+          viewMode: 'report',
+          viewingFunctionalReportId: hydrated.id,
+          isSessionOnlyImported: false,
+          sessionOnlyReason: '',
+        });
+      } else {
+        setChainedReport(hydrated as ChainedRunReport);
+        updatePerformanceTab(tab.id, {
+          viewMode: 'report',
+          viewingChainedReportId: hydrated.id,
+        });
+      }
+    } catch (err) {
+      if (scopeGenerationRef.current !== capturedGen) return;
+      setCloudErrorByKind((prev) => ({
+        ...prev,
+        [kind]: err instanceof Error ? err.message : 'Failed to load cloud report.',
+      }));
+    } finally {
+      if (scopeGenerationRef.current === capturedGen) {
+        setLoadingCloudReportId(null);
+      }
+    }
+  };
+
+  const handleSyncReportToCloud = async (
+    kind: CloudReportKind,
+    report: PerformanceRunReport | FunctionalRunReport | ChainedRunReport
+  ) => {
+    if (!isCloudSession || !cloudConfig?.apiUrl || !cloudConfig?.activeScope) return;
+    const scope = cloudConfig.activeScope;
+    const check = canSyncReportToCloud({
+      cloudEnabled: cloudFeatureVisible,
+      workspaceMode,
+      activeScope: scope,
+      userRole: userProjectRole,
+      isSuperadmin,
+      status: report.status,
+      isSessionOnlyImported: Boolean(tab.isSessionOnlyImported),
+    });
+    if (!check.allowed) {
+      setSyncErrorByKind((prev) => ({ ...prev, [kind]: check.reason || 'Sync is not allowed.' }));
+      return;
+    }
+
+    const built = buildCloudReportUploadPayload({
+      kind,
+      report,
+      collections,
+      scope,
+    });
+    if (!built.ok) {
+      setSyncErrorByKind((prev) => ({ ...prev, [kind]: built.error }));
+      return;
+    }
+
+    const capturedGen = scopeGenerationRef.current;
+    const capturedScopeKey = scopeKey;
+    setIsSyncingByKind((prev) => ({ ...prev, [kind]: true }));
+    setSyncErrorByKind((prev) => ({ ...prev, [kind]: null }));
+    try {
+      const meta = cloudClient
+        ? await cloudClient.syncCloudReport(cloudConfig.apiUrl, cloudConfig.token, built.payload, cloudConfig.refreshToken)
+        : await apiSyncCloudReport(cloudConfig.apiUrl, cloudConfig.token, built.payload, cloudConfig.refreshToken);
+
+      if (scopeGenerationRef.current !== capturedGen) return;
+
+      const syncMeta = {
+        cloudReportId: meta.id,
+        syncedAt: Date.parse(meta.created_at) || Date.now(),
+        syncedByUserId: meta.created_by,
+        syncedByName: meta.created_by_name,
+      };
+      const updatedReport = { ...report, ...syncMeta };
+      cloudSessionCacheRef.current.set(meta.id, updatedReport);
+
+      if (kind === 'performance') {
+        await updatePerfReportCloudMeta(capturedScopeKey, report.id, syncMeta);
+        setPerformanceReport(updatedReport as PerformanceRunReport);
+        void listPerfReports(capturedScopeKey).then((list) => {
+          if (scopeGenerationRef.current === capturedGen) setRecentReports(list);
+        });
+        setCloudPerfScopeItems((prev) => [meta, ...prev.filter((i) => i.id !== meta.id)]);
+      } else if (kind === 'functional') {
+        await updateFunctionalReportCloudMeta(capturedScopeKey, report.id, syncMeta);
+        setFunctionalReport(updatedReport as FunctionalRunReport);
+        void listFunctionalReports(capturedScopeKey).then((list) => {
+          if (scopeGenerationRef.current === capturedGen) setRecentFunctionalReports(list);
+        });
+        setCloudFuncItems((prev) => [meta, ...prev.filter((i) => i.id !== meta.id)]);
+      } else {
+        await updateChainedReportCloudMeta(capturedScopeKey, report.id, syncMeta);
+        setChainedReport(updatedReport as ChainedRunReport);
+        void listChainedReports(capturedScopeKey).then((list) => {
+          if (scopeGenerationRef.current === capturedGen) setRecentChainedReports(list);
+        });
+        setCloudChainItems((prev) => [meta, ...prev.filter((i) => i.id !== meta.id)]);
+      }
+    } catch (err) {
+      if (scopeGenerationRef.current !== capturedGen) return;
+      setSyncErrorByKind((prev) => ({
+        ...prev,
+        [kind]: err instanceof Error ? err.message : 'Failed to sync report to cloud.',
+      }));
+    } finally {
+      if (scopeGenerationRef.current === capturedGen) {
+        setIsSyncingByKind((prev) => ({ ...prev, [kind]: false }));
+      }
+    }
+  };
+
+  const removeLocalReportCopy = async (kind: CloudReportKind, clientReportId: string, capturedScopeKey: string) => {
+    if (kind === 'performance') {
+      removePerformanceReport?.(clientReportId);
+      await deletePerfReport(clientReportId, capturedScopeKey);
+      const list = await listPerfReports(capturedScopeKey);
+      setRecentReports(list);
+    } else if (kind === 'functional') {
+      removeFunctionalReport?.(clientReportId);
+      await deleteFunctionalReport(clientReportId, capturedScopeKey);
+      const list = await listFunctionalReports(capturedScopeKey);
+      setRecentFunctionalReports(list);
+    } else {
+      removeChainedReport?.(clientReportId);
+      await deleteChainedReport(clientReportId, capturedScopeKey);
+      const list = await listChainedReports(capturedScopeKey);
+      setRecentChainedReports(list);
+    }
+  };
+
+  const clearViewingIfDeleted = (
+    kind: CloudReportKind,
+    item: MergedReportHistoryItem<PerformanceRunReport | FunctionalRunReport | ChainedRunReport>
+  ) => {
+    const matchesActive = (activeId?: string | null) =>
+      Boolean(activeId && (activeId === item.clientReportId || (item.cloudReportId && activeId === item.cloudReportId)));
+    if (kind === 'performance' && matchesActive(tab.viewingReportId)) {
+      updatePerformanceTab(tab.id, { viewMode: 'setup', viewingReportId: undefined });
+    } else if (kind === 'functional' && matchesActive(tab.viewingFunctionalReportId)) {
+      updatePerformanceTab(tab.id, { viewMode: 'setup', viewingFunctionalReportId: undefined });
+    } else if (kind === 'chained' && matchesActive(tab.viewingChainedReportId)) {
+      updatePerformanceTab(tab.id, { viewMode: 'setup', viewingChainedReportId: undefined });
+    }
+  };
+
+  const handleRequestDeleteHistoryItem = (
+    kind: CloudReportKind,
+    item: MergedReportHistoryItem<PerformanceRunReport | FunctionalRunReport | ChainedRunReport>
+  ) => {
+    if (item.origin === 'local') {
+      void removeLocalReportCopy(kind, item.clientReportId, scopeKey).then(() => {
+        clearViewingIfDeleted(kind, item);
+      });
+      return;
+    }
+    const kindLabel = kind === 'performance' ? 'Performance' : kind === 'functional' ? 'Functional' : 'Chained';
+    setPendingCloudDelete({
+      item,
+      kindLabel,
+      isDeleting: false,
+      error: null,
+    });
+  };
+
+  const handleConfirmDeleteCloudAndLocal = async () => {
+    if (!pendingCloudDelete || !isCloudSession || !cloudConfig?.apiUrl) return;
+    const { item } = pendingCloudDelete;
+    const kind = (item.cloudMeta?.report_kind ||
+      (pendingCloudDelete.kindLabel === 'Performance'
+        ? 'performance'
+        : pendingCloudDelete.kindLabel === 'Functional'
+          ? 'functional'
+          : 'chained')) as CloudReportKind;
+    const cloudId = item.cloudReportId;
+    if (!cloudId) return;
+
+    const capturedGen = scopeGenerationRef.current;
+    const capturedScopeKey = scopeKey;
+    setPendingCloudDelete((prev) => (prev ? { ...prev, isDeleting: true, error: null } : null));
+
+    try {
+      if (cloudClient) {
+        await cloudClient.deleteCloudReport(cloudConfig.apiUrl, cloudConfig.token, cloudId, cloudConfig.refreshToken);
+      } else {
+        await apiDeleteCloudReport(cloudConfig.apiUrl, cloudConfig.token, cloudId, cloudConfig.refreshToken);
+      }
+      if (scopeGenerationRef.current !== capturedGen) return;
+
+      cloudSessionCacheRef.current.delete(cloudId);
+      if (item.localReport) {
+        await removeLocalReportCopy(kind, item.clientReportId, capturedScopeKey);
+      }
+      if (kind === 'performance') {
+        setCloudPerfScopeItems((prev) => prev.filter((c) => c.id !== cloudId));
+      } else if (kind === 'functional') {
+        setCloudFuncItems((prev) => prev.filter((c) => c.id !== cloudId));
+      } else {
+        setCloudChainItems((prev) => prev.filter((c) => c.id !== cloudId));
+        setCloudAllChainItems((prev) => prev.filter((c) => c.id !== cloudId));
+      }
+      clearViewingIfDeleted(kind, item);
+      setPendingCloudDelete(null);
+    } catch (err) {
+      if (scopeGenerationRef.current !== capturedGen) return;
+      setPendingCloudDelete((prev) =>
+        prev
+          ? {
+              ...prev,
+              isDeleting: false,
+              error: err instanceof Error ? err.message : 'Failed to delete cloud report.',
+            }
+          : null
+      );
+    }
+  };
+
+  const handleDeleteLocalCopyOnlyFromModal = async () => {
+    if (!pendingCloudDelete) return;
+    const { item } = pendingCloudDelete;
+    const kind = (item.cloudMeta?.report_kind ||
+      (pendingCloudDelete.kindLabel === 'Performance'
+        ? 'performance'
+        : pendingCloudDelete.kindLabel === 'Functional'
+          ? 'functional'
+          : 'chained')) as CloudReportKind;
+    await removeLocalReportCopy(kind, item.clientReportId, scopeKey);
+    clearViewingIfDeleted(kind, item);
+    setPendingCloudDelete(null);
+  };
+
+  const buildCloudSyncProps = <
+    T extends PerformanceRunReport | FunctionalRunReport | ChainedRunReport
+  >(
+    kind: CloudReportKind,
+    report: T,
+    historyItems: MergedReportHistoryItem<T>[]
+  ): CloudReportViewSyncProps<T> => {
+    const syncCheck = canSyncReportToCloud({
+      cloudEnabled: cloudFeatureVisible,
+      workspaceMode,
+      activeScope: cloudConfig?.activeScope,
+      userRole: userProjectRole,
+      isSuperadmin,
+      status: report.status,
+      isSessionOnlyImported: Boolean(tab.isSessionOnlyImported),
+    });
+    const matchedItem = historyItems.find(
+      (i) => i.clientReportId === report.id || (report.cloudReportId && i.cloudReportId === report.cloudReportId)
+    );
+    const isSynced = Boolean(report.cloudReportId || matchedItem?.cloudReportId);
+    return {
+      cloudFeatureVisible,
+      cloudMode: isCloudSession,
+      historyItems,
+      isLoadingCloudHistory: isLoadingCloudByKind[kind],
+      loadingCloudReportId,
+      cloudHistoryError: cloudErrorByKind[kind],
+      isSynced,
+      isSyncing: isSyncingByKind[kind],
+      canSync: syncCheck.allowed,
+      syncDisabledReason: syncCheck.reason,
+      syncError: syncErrorByKind[kind],
+      onDismissSyncError: () => setSyncErrorByKind((prev) => ({ ...prev, [kind]: null })),
+      syncedByName: report.syncedByName || matchedItem?.createdByName,
+      syncedAt: report.syncedAt || matchedItem?.syncedAt,
+      onSyncToCloud: () => void handleSyncReportToCloud(kind, report),
+      onRefreshCloudHistory: () => void refreshCloudHistoryForTab(kind),
+      onSelectHistoryItem: (item) => void openReportFromHistoryItem(kind, item),
+      onDeleteHistoryItem: (item) => handleRequestDeleteHistoryItem(kind, item),
+      canDeleteHistoryItem: (item) => {
+        if (item.origin === 'local') return true;
+        return canDeleteCloudReport({
+          activeScope: cloudConfig?.activeScope,
+          userId: cloudConfig?.user?.id,
+          userRole: userProjectRole,
+          isSuperadmin,
+          createdByUserId: item.createdByUserId,
+        });
+      },
+    };
+  };
+
+  const deleteModalElement = (
+    <CloudReportDeleteModal
+      pending={pendingCloudDelete}
+      onCancel={() => setPendingCloudDelete(null)}
+      onConfirmDeleteCloudAndLocal={() => void handleConfirmDeleteCloudAndLocal()}
+      onDeleteLocalOnly={() => void handleDeleteLocalCopyOnlyFromModal()}
+    />
+  );
+
   const handleBaselineInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -820,56 +1463,82 @@ export const PerformanceTabView: React.FC = () => {
   };
 
   if ((tab.viewMode === 'running' || tab.viewMode === 'report') && isChainedMode && viewingChainedReport) {
+    const isViewingForeignCloudChainReport = Boolean(
+      viewingChainedReport.cloudReportId &&
+        !(tab.chainId && viewingChainedReport.chainId === tab.chainId) &&
+        viewingChainedReport.sourceId !== tab.sourceId
+    );
     return (
-      <ChainedReportView
-        report={viewingChainedReport}
-        recentReports={tabRecentChainedReports}
-        isAnotherRunActive={isAnotherRunActive}
-        onStopRun={() => void stopActiveChainedRun()}
-        onRunAgain={() => void handleStartChained({ runMode: 'all' })}
-        onRunFromStep={(stepId, sourceReportId) =>
-          void handleStartChained({ runMode: 'from', anchorStepId: stepId, sourceReportId })
-        }
-        onAddExtractorToStep={handleAddExtractorFromReport}
-        onBackToSetup={() =>
-          updatePerformanceTab(tab.id, {
-            viewMode: 'setup',
-          })
-        }
-        onSelectHistoryReport={(selected) => {
-          setChainedReport(selected);
-          updatePerformanceTab(tab.id, {
-            viewMode: 'report',
-            viewingChainedReportId: selected.id,
-          });
-        }}
-        onDeleteHistoryReport={(reportId) => {
-          removeChainedReport?.(reportId);
-          void deleteChainedReport(reportId, scopeKey).then(() => {
-            void listChainedReports(scopeKey).then(setRecentChainedReports);
-          });
-        }}
-        onExportHtml={(r) =>
-          void downloadExportArtifact(
-            r,
-            'html',
-            'chained',
-            exportChainedReportHtml(r),
-            'HTML Report',
-            'text/html'
-          )
-        }
-        onExportJson={(r) =>
-          void downloadExportArtifact(
-            r,
-            'json',
-            'chained',
-            exportChainedReportJson(r),
-            'JSON Report',
-            'application/json'
-          )
-        }
-      />
+      <>
+        <ChainedReportView
+          report={viewingChainedReport}
+          recentReports={tabRecentChainedReports}
+          isAnotherRunActive={isAnotherRunActive}
+          isReadOnlyCloudReport={isViewingForeignCloudChainReport}
+          cloudSync={buildCloudSyncProps('chained', viewingChainedReport, mergedChainHistoryItems)}
+          allScopeChainItems={
+            isCloudSession
+              ? {
+                  items: extraScopeChainHistoryItems,
+                  showAll: showAllCloudChains,
+                  isLoading: isLoadingAllCloudChains,
+                  onToggleShowAll: () => {
+                    const next = !showAllCloudChains;
+                    setShowAllCloudChains(next);
+                    if (next) {
+                      void refreshAllCloudChainItemsInScope();
+                    }
+                  },
+                }
+              : undefined
+          }
+          onStopRun={() => void stopActiveChainedRun()}
+          onRunAgain={() => void handleStartChained({ runMode: 'all' })}
+          onRunFromStep={(stepId, sourceReportId) =>
+            void handleStartChained({ runMode: 'from', anchorStepId: stepId, sourceReportId })
+          }
+          onAddExtractorToStep={handleAddExtractorFromReport}
+          onBackToSetup={() =>
+            updatePerformanceTab(tab.id, {
+              viewMode: 'setup',
+            })
+          }
+          onSelectHistoryReport={(selected) => {
+            setChainedReport(selected);
+            updatePerformanceTab(tab.id, {
+              viewMode: 'report',
+              viewingChainedReportId: selected.id,
+            });
+          }}
+          onDeleteHistoryReport={(reportId) => {
+            removeChainedReport?.(reportId);
+            void deleteChainedReport(reportId, scopeKey).then(() => {
+              void listChainedReports(scopeKey).then(setRecentChainedReports);
+            });
+          }}
+          onExportHtml={(r) =>
+            void downloadExportArtifact(
+              r,
+              'html',
+              'chained',
+              exportChainedReportHtml(r),
+              'HTML Report',
+              'text/html'
+            )
+          }
+          onExportJson={(r) =>
+            void downloadExportArtifact(
+              r,
+              'json',
+              'chained',
+              exportChainedReportJson(r),
+              'JSON Report',
+              'application/json'
+            )
+          }
+        />
+        {deleteModalElement}
+      </>
     );
   }
 
@@ -883,6 +1552,7 @@ export const PerformanceTabView: React.FC = () => {
           isSessionOnlyImported={Boolean(tab.isSessionOnlyImported)}
           sessionOnlyReason={tab.sessionOnlyReason}
           availableCollections={collections}
+          cloudSync={buildCloudSyncProps('functional', viewingFunctionalReport, mergedFuncHistoryItems)}
           onStopRun={() => void stopActiveFunctionalRun()}
           onRunAgain={() => void handleStartFunctional()}
           onRerunFailed={(payload) =>
@@ -957,6 +1627,7 @@ export const PerformanceTabView: React.FC = () => {
           prompt={reportImporter.resolvePrompt}
           onResolve={reportImporter.handleResolveChoice}
         />
+        {deleteModalElement}
       </>
     );
   }
@@ -978,6 +1649,13 @@ export const PerformanceTabView: React.FC = () => {
           isSessionOnlyImported={Boolean(tab.isSessionOnlyImported)}
           sessionOnlyReason={tab.sessionOnlyReason}
           availableCollections={collections}
+          cloudSync={buildCloudSyncProps('performance', viewingReport, mergedPerfHistoryItems)}
+          compareScopeItems={mergedCompareScopePerfItems}
+          onLoadCompareBaselineItem={async (item) => {
+            if (item.localReport) return item.localReport;
+            if (!item.cloudReportId) return null;
+            return fetchAndHydrateCloudReport<PerformanceRunReport>(item.cloudReportId);
+          }}
           onStopRun={() => void stopActivePerformanceRun()}
           onRunAgain={() => void handleStartRun()}
           onBackToSetup={() =>
@@ -1057,6 +1735,7 @@ export const PerformanceTabView: React.FC = () => {
           prompt={reportImporter.resolvePrompt}
           onResolve={reportImporter.handleResolveChoice}
         />
+        {deleteModalElement}
       </>
     );
   }
@@ -1230,60 +1909,63 @@ export const PerformanceTabView: React.FC = () => {
           )}
 
           {isChainedMode ? (
-            tabRecentChainedReports.length > 0 && (
+            mergedChainHistoryItems.length > 0 && (
               <button
                 type="button"
+                disabled={Boolean(loadingCloudReportId)}
                 onClick={() => {
-                  const latest = tabRecentChainedReports[0];
+                  const latest = mergedChainHistoryItems[0];
                   if (!latest) return;
-                  setChainedReport(latest);
-                  updatePerformanceTab(tab.id, {
-                    viewMode: 'report',
-                    viewingChainedReportId: latest.id,
-                  });
+                  void openReportFromHistoryItem('chained', latest);
                 }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary disabled:opacity-55 transition"
               >
                 <History className="h-3.5 w-3.5 text-violet-500" />
-                <span>Last Report ({tabRecentChainedReports.length})</span>
+                <span>
+                  {loadingCloudReportId && mergedChainHistoryItems[0]?.cloudReportId === loadingCloudReportId
+                    ? 'Loading Report...'
+                    : `Last Report (${mergedChainHistoryItems.length})`}
+                </span>
               </button>
             )
           ) : isFunctionalMode ? (
-            tabRecentFunctionalReports.length > 0 && (
+            mergedFuncHistoryItems.length > 0 && (
               <button
                 type="button"
+                disabled={Boolean(loadingCloudReportId)}
                 onClick={() => {
-                  const latest = tabRecentFunctionalReports[0];
+                  const latest = mergedFuncHistoryItems[0];
                   if (!latest) return;
-                  setFunctionalReport(latest);
-                  updatePerformanceTab(tab.id, {
-                    viewMode: 'report',
-                    viewingFunctionalReportId: latest.id,
-                  });
+                  void openReportFromHistoryItem('functional', latest);
                 }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary disabled:opacity-55 transition"
               >
                 <History className="h-3.5 w-3.5 text-emerald-500" />
-                <span>Last Report ({tabRecentFunctionalReports.length})</span>
+                <span>
+                  {loadingCloudReportId && mergedFuncHistoryItems[0]?.cloudReportId === loadingCloudReportId
+                    ? 'Loading Report...'
+                    : `Last Report (${mergedFuncHistoryItems.length})`}
+                </span>
               </button>
             )
           ) : (
-            tabRecentReports.length > 0 && (
+            mergedPerfHistoryItems.length > 0 && (
               <button
                 type="button"
+                disabled={Boolean(loadingCloudReportId)}
                 onClick={() => {
-                  const latest = tabRecentReports[0];
+                  const latest = mergedPerfHistoryItems[0];
                   if (!latest) return;
-                  setPerformanceReport(latest);
-                  updatePerformanceTab(tab.id, {
-                    viewMode: 'report',
-                    viewingReportId: latest.id,
-                  });
+                  void openReportFromHistoryItem('performance', latest);
                 }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary disabled:opacity-55 transition"
               >
                 <History className="h-3.5 w-3.5 text-sky-500" />
-                <span>Last Report ({tabRecentReports.length})</span>
+                <span>
+                  {loadingCloudReportId && mergedPerfHistoryItems[0]?.cloudReportId === loadingCloudReportId
+                    ? 'Loading Report...'
+                    : `Last Report (${mergedPerfHistoryItems.length})`}
+                </span>
               </button>
             )
           )}
@@ -1325,6 +2007,13 @@ export const PerformanceTabView: React.FC = () => {
         <div className="mx-4 mt-3 flex items-center gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300 shrink-0">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{startError}</span>
+        </div>
+      )}
+
+      {cloudErrorByKind[runnerMode] && (
+        <div className="mx-4 mt-3 flex items-center gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300 shrink-0">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{cloudErrorByKind[runnerMode]}</span>
         </div>
       )}
 

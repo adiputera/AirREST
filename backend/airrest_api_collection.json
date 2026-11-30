@@ -1316,254 +1316,254 @@
               "mode": "raw",
               "raw": "{\n  \"target_workspace_id\": \"{{workspaceId}}\"\n}"
             },
-              "url": {
-                "raw": "{{baseUrl}}/api/v1/collections/{{collectionId}}/move",
-                "host": [
-                  "{{baseUrl}}"
-                ],
-                "path": [
-                  "api",
-                  "v1",
-                  "collections",
-                  "{{collectionId}}",
-                  "move"
-                ]
-              }
-            }
-          },
-          {
-            "name": "Duplicate Collection",
-            "request": {
-              "method": "POST",
-              "header": [
-                {
-                  "key": "Authorization",
-                  "value": "Bearer {{token}}"
-                },
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/collections/{{collectionId}}/move",
+              "host": [
+                "{{baseUrl}}"
               ],
-              "body": {
-                "mode": "raw",
-                "raw": "{\n  \"operation_id\": \"{{$guid}}\",\n  \"target_workspace_id\": \"{{workspaceId}}\"\n}"
-              },
-              "url": {
-                "raw": "{{baseUrl}}/api/v1/collections/{{collectionId}}/duplicate",
-                "host": [
-                  "{{baseUrl}}"
-                ],
-                "path": [
-                  "api",
-                  "v1",
-                  "collections",
-                  "{{collectionId}}",
-                  "duplicate"
-                ]
-              }
-            }
-          },
-          {
-            "name": "Import Duplicate Collection (Offline to Cloud)",
-            "request": {
-              "method": "POST",
-              "header": [
-                {
-                  "key": "Authorization",
-                  "value": "Bearer {{token}}"
-                },
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
-              ],
-              "body": {
-                "mode": "raw",
-                "raw": "{\n  \"operation_id\": \"{{$guid}}\",\n  \"target_workspace_id\": \"{{workspaceId}}\",\n  \"collection\": {\n    \"name\": \"Product APIs\",\n    \"description\": \"Uploaded offline collection\",\n    \"items\": [\n      {\n        \"type\": \"request\",\n        \"name\": \"Sample Request\",\n        \"sort_order\": 0,\n        \"method\": \"GET\",\n        \"url\": \"https://httpbin.org/get?user=tester&tag=api\"\n      }\n    ]\n  }\n}"
-              },
-              "url": {
-                "raw": "{{baseUrl}}/api/v1/collections/import-duplicate",
-                "host": [
-                  "{{baseUrl}}"
-                ],
-                "path": [
-                  "api",
-                  "v1",
-                  "collections",
-                  "import-duplicate"
-                ]
-              }
-            }
-          },
-          {
-            "name": "Get Collection Examples (Paginated)",
-            "request": {
-              "method": "GET",
-              "header": [
-                {
-                  "key": "Authorization",
-                  "value": "Bearer {{token}}"
-                }
-              ],
-              "url": {
-                "raw": "{{baseUrl}}/api/v1/collections/{{collectionId}}/examples?include_body=false&limit=50",
-                "host": [
-                  "{{baseUrl}}"
-                ],
-                "path": [
-                  "api",
-                  "v1",
-                  "collections",
-                  "{{collectionId}}",
-                  "examples"
-                ],
-                "query": [
-                  {
-                    "key": "include_body",
-                    "value": "false"
-                  },
-                  {
-                    "key": "limit",
-                    "value": "50"
-                  }
-                ]
-              }
-            }
-          },
-          {
-            "name": "Replace Collection (Atomic)",
-            "request": {
-              "method": "POST",
-              "header": [
-                {
-                  "key": "Authorization",
-                  "value": "Bearer {{token}}"
-                },
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
-              ],
-              "body": {
-                "mode": "raw",
-                "raw": "{\n  \"operation_id\": \"{{$guid}}\",\n  \"base_version\": 1,\n  \"collection\": {\n    \"id\": \"{{collectionId}}\",\n    \"name\": \"Replaced API Collection\",\n    \"items\": [\n      {\n        \"id\": \"{{itemId}}\",\n        \"type\": \"request\",\n        \"name\": \"Get example\",\n        \"method\": \"GET\",\n        \"url\": \"https://httpbin.org/get?user=tester&tag=api\",\n        \"examples\": []\n      }\n    ]\n  }\n}"
-              },
-              "url": {
-                "raw": "{{baseUrl}}/api/v1/collections/{{collectionId}}/replace",
-                "host": [
-                  "{{baseUrl}}"
-                ],
-                "path": [
-                  "api",
-                  "v1",
-                  "collections",
-                  "{{collectionId}}",
-                  "replace"
-                ]
-              }
-            }
-          },
-          {
-            "name": "Patch Item Saved Examples (Add/Rename/Delete)",
-            "request": {
-              "method": "PATCH",
-              "header": [
-                {
-                  "key": "Authorization",
-                  "value": "Bearer {{token}}"
-                },
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
-              ],
-              "body": {
-                "mode": "raw",
-                "raw": "{\n  \"operation_id\": \"{{$guid}}\",\n  \"op\": \"add\",\n  \"base_version\": 1,\n  \"example\": {\n    \"id\": \"{{$guid}}\",\n    \"revision\": 1,\n    \"name\": \"200 OK\",\n    \"status\": \"OK\",\n    \"code\": 200,\n    \"header\": [\n      {\n        \"key\": \"Content-Type\",\n        \"value\": \"application/json\"\n      }\n    ],\n    \"cookie\": [],\n    \"body\": \"{\\\"ok\\\":true}\",\n    \"_postman_previewlanguage\": \"json\"\n  }\n}"
-              },
-              "url": {
-                "raw": "{{baseUrl}}/api/v1/items/{{itemId}}/examples",
-                "host": [
-                  "{{baseUrl}}"
-                ],
-                "path": [
-                  "api",
-                  "v1",
-                  "items",
-                  "{{itemId}}",
-                  "examples"
-                ]
-              }
-            }
-          },
-          {
-            "name": "Move Request or Folder",
-            "request": {
-              "method": "POST",
-              "header": [
-                {
-                  "key": "Authorization",
-                  "value": "Bearer {{token}}"
-                },
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
-              ],
-              "body": {
-                "mode": "raw",
-                "raw": "{\n  \"source_collection_id\": \"{{collectionId}}\",\n  \"target_collection_id\": \"{{targetCollectionId}}\",\n  \"target_parent_id\": null\n}"
-              },
-              "url": {
-                "raw": "{{baseUrl}}/api/v1/items/{{itemId}}/move",
-                "host": [
-                  "{{baseUrl}}"
-                ],
-                "path": [
-                  "api",
-                  "v1",
-                  "items",
-                  "{{itemId}}",
-                  "move"
-                ]
-              },
-              "description": "Moves an item and folder descendants atomically within the same workspace or project. Requires collection:write and min_role access to both collections. Preserves content and IDs; increments item and source/target collection versions and timestamps. source_collection_id is the location precondition (409 on a changed location); no base_version field. An identical cross-collection retry at the same destination succeeds. Clients must finish pending saves before moving. Import-batch retains copy semantics and must not be used for moves."
-            }
-          },
-          {
-            "name": "Duplicate Request or Folder",
-            "request": {
-              "method": "POST",
-              "header": [
-                {
-                  "key": "Authorization",
-                  "value": "Bearer {{token}}"
-                },
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
-              ],
-              "body": {
-                "mode": "raw",
-                "raw": "{\n  \"operation_id\": \"{{$guid}}\",\n  \"source_collection_id\": \"{{collectionId}}\",\n  \"target_collection_id\": \"{{targetCollectionId}}\",\n  \"target_parent_id\": null\n}"
-              },
-              "url": {
-                "raw": "{{baseUrl}}/api/v1/items/{{itemId}}/duplicate",
-                "host": [
-                  "{{baseUrl}}"
-                ],
-                "path": [
-                  "api",
-                  "v1",
-                  "items",
-                  "{{itemId}}",
-                  "duplicate"
-                ]
-              }
+              "path": [
+                "api",
+                "v1",
+                "collections",
+                "{{collectionId}}",
+                "move"
+              ]
             }
           }
+        },
+        {
+          "name": "Duplicate Collection",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operation_id\": \"{{$guid}}\",\n  \"target_workspace_id\": \"{{workspaceId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/collections/{{collectionId}}/duplicate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "collections",
+                "{{collectionId}}",
+                "duplicate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Import Duplicate Collection (Offline to Cloud)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operation_id\": \"{{$guid}}\",\n  \"target_workspace_id\": \"{{workspaceId}}\",\n  \"collection\": {\n    \"name\": \"Product APIs\",\n    \"description\": \"Uploaded offline collection\",\n    \"items\": [\n      {\n        \"type\": \"request\",\n        \"name\": \"Sample Request\",\n        \"sort_order\": 0,\n        \"method\": \"GET\",\n        \"url\": \"https://httpbin.org/get?user=tester&tag=api\"\n      }\n    ]\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/collections/import-duplicate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "collections",
+                "import-duplicate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Collection Examples (Paginated)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/collections/{{collectionId}}/examples?include_body=false&limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "collections",
+                "{{collectionId}}",
+                "examples"
+              ],
+              "query": [
+                {
+                  "key": "include_body",
+                  "value": "false"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Replace Collection (Atomic)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operation_id\": \"{{$guid}}\",\n  \"base_version\": 1,\n  \"collection\": {\n    \"id\": \"{{collectionId}}\",\n    \"name\": \"Replaced API Collection\",\n    \"items\": [\n      {\n        \"id\": \"{{itemId}}\",\n        \"type\": \"request\",\n        \"name\": \"Get example\",\n        \"method\": \"GET\",\n        \"url\": \"https://httpbin.org/get?user=tester&tag=api\",\n        \"examples\": []\n      }\n    ]\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/collections/{{collectionId}}/replace",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "collections",
+                "{{collectionId}}",
+                "replace"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Patch Item Saved Examples (Add/Rename/Delete)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operation_id\": \"{{$guid}}\",\n  \"op\": \"add\",\n  \"base_version\": 1,\n  \"example\": {\n    \"id\": \"{{$guid}}\",\n    \"revision\": 1,\n    \"name\": \"200 OK\",\n    \"status\": \"OK\",\n    \"code\": 200,\n    \"header\": [\n      {\n        \"key\": \"Content-Type\",\n        \"value\": \"application/json\"\n      }\n    ],\n    \"cookie\": [],\n    \"body\": \"{\\\"ok\\\":true}\",\n    \"_postman_previewlanguage\": \"json\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/items/{{itemId}}/examples",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "items",
+                "{{itemId}}",
+                "examples"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Move Request or Folder",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source_collection_id\": \"{{collectionId}}\",\n  \"target_collection_id\": \"{{targetCollectionId}}\",\n  \"target_parent_id\": null\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/items/{{itemId}}/move",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "items",
+                "{{itemId}}",
+                "move"
+              ]
+            },
+            "description": "Moves an item and folder descendants atomically within the same workspace or project. Requires collection:write and min_role access to both collections. Preserves content and IDs; increments item and source/target collection versions and timestamps. source_collection_id is the location precondition (409 on a changed location); no base_version field. An identical cross-collection retry at the same destination succeeds. Clients must finish pending saves before moving. Import-batch retains copy semantics and must not be used for moves."
+          }
+        },
+        {
+          "name": "Duplicate Request or Folder",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operation_id\": \"{{$guid}}\",\n  \"source_collection_id\": \"{{collectionId}}\",\n  \"target_collection_id\": \"{{targetCollectionId}}\",\n  \"target_parent_id\": null\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/items/{{itemId}}/duplicate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "items",
+                "{{itemId}}",
+                "duplicate"
+              ]
+            }
+          }
+        }
       ]
     },
     {
@@ -2217,6 +2217,123 @@
               "raw": "{\n  \"base_revision\": 1,\n  \"flags\": {\n    \"collection.move\": true,\n    \"collection.delete\": true,\n    \"collection.export\": true\n  }\n}"
             },
             "description": "Replace all global flags. Read the current policy first and send its revision; stale revisions return 409 CONFLICT."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cloud Reports",
+      "item": [
+        {
+          "name": "List Cloud Reports",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reports?project_id={{projectId}}&kind=performance",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reports"
+              ],
+              "query": [
+                {
+                  "key": "project_id",
+                  "value": "{{projectId}}"
+                },
+                {
+                  "key": "kind",
+                  "value": "performance"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Sync Cloud Report",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"project_id\": \"{{projectId}}\",\n  \"client_report_id\": \"perf_demo_1\",\n  \"report_kind\": \"performance\",\n  \"source_type\": \"collection\",\n  \"source_id\": \"{{collectionId}}\",\n  \"source_collection_id\": \"{{collectionId}}\",\n  \"title\": \"Demo Performance Run\",\n  \"status\": \"completed\",\n  \"imported\": false,\n  \"started_at\": \"2026-11-30T08:00:00Z\",\n  \"duration_ms\": 5000,\n  \"summary_json\": {\n    \"totalRequests\": 100,\n    \"requestsPerSec\": 20,\n    \"errorRatePct\": 0,\n    \"p95Ms\": 42\n  },\n  \"report_json\": {\n    \"id\": \"perf_demo_1\",\n    \"status\": \"completed\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reports"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Cloud Report Detail",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reports/{{reportId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reports",
+                "{{reportId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Cloud Report",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reports/{{reportId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reports",
+                "{{reportId}}"
+              ]
+            }
           }
         }
       ]

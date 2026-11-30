@@ -110,10 +110,14 @@ import {
   CloudProject,
   ActiveScope,
   Collection,
+  CloudReportDetail,
+  CloudReportKind,
+  CloudReportListItem,
   FeaturePolicy,
   ProjectRole,
   SavedExample,
   SavedExampleSummary,
+  SyncCloudReportPayload,
 } from '../types/api';
 
 function sanitizeCollectionVariablesForUpstream(vars: Collection['variables']) {
@@ -235,6 +239,7 @@ export type CloudRequestAuthorizer = (
 
 const IDENTITY_REQUEST_LIMIT = 4 * 1024 * 1024;
 const GZIP_REQUEST_LIMIT = 3_000_000;
+const REPORT_GZIP_REQUEST_LIMIT = 2 * 1024 * 1024;
 const GZIP_DECODED_REQUEST_LIMIT = 16 * 1024 * 1024;
 const GZIP_DECODED_RESPONSE_LIMIT = 16 * 1024 * 1024;
 const GZIP_THRESHOLD = 64 * 1024;
@@ -245,11 +250,12 @@ function supportsGzipRequest(endpoint: string): boolean {
     path === '/api/v1/sync/push' ||
     path === '/api/v1/sync/import-batch' ||
     path === '/api/v1/collections/import-duplicate' ||
+    path === '/api/v1/reports' ||
     /^\/api\/v1\/collections\/[^/]+\/replace$/.test(path)
   );
 }
 
-async function gzipRequestBody(body: string, signal?: AbortSignal): Promise<ArrayBuffer | null> {
+async function gzipRequestBody(body: string, signal?: AbortSignal, maxCompressedBytes = GZIP_REQUEST_LIMIT): Promise<ArrayBuffer | null> {
   if (signal?.aborted) {
     throw new Error('The request was aborted before compression completed.');
   }
@@ -270,7 +276,7 @@ async function gzipRequestBody(body: string, signal?: AbortSignal): Promise<Arra
       const { done, value } = await reader.read();
       if (done) break;
       if (!value) continue;
-      if (total + value.byteLength > GZIP_REQUEST_LIMIT) {
+      if (total + value.byteLength > maxCompressedBytes) {
         await reader.cancel();
         return null;
       }
@@ -293,9 +299,17 @@ async function gzipRequestBody(body: string, signal?: AbortSignal): Promise<Arra
 
 async function prepareRequestBody(endpoint: string, body: BodyInit | null | undefined, signal?: AbortSignal): Promise<{ body: BodyInit | null | undefined; gzip: boolean }> {
   if (typeof body !== 'string') return { body, gzip: false };
+  const path = endpoint.split('?', 1)[0];
+  const isReportUpload = path === '/api/v1/reports';
+  const decodedLimit = isReportUpload ? IDENTITY_REQUEST_LIMIT : GZIP_DECODED_REQUEST_LIMIT;
+  const gzipLimit = isReportUpload ? REPORT_GZIP_REQUEST_LIMIT : GZIP_REQUEST_LIMIT;
   const decodedSize = new TextEncoder().encode(body).byteLength;
-  if (decodedSize > GZIP_DECODED_REQUEST_LIMIT) {
-    throw new Error('This request exceeds the 16 MiB decoded transfer limit.');
+  if (decodedSize > decodedLimit) {
+    throw new Error(
+      isReportUpload
+        ? 'Report exceeds the 4 MiB Cloud Sync limit. Use Export file instead.'
+        : 'This request exceeds the 16 MiB decoded transfer limit.'
+    );
   }
   if (decodedSize < GZIP_THRESHOLD || !supportsGzipRequest(endpoint)) {
     if (decodedSize > IDENTITY_REQUEST_LIMIT) {
@@ -307,10 +321,14 @@ async function prepareRequestBody(endpoint: string, body: BodyInit | null | unde
     if (decodedSize <= IDENTITY_REQUEST_LIMIT) return { body, gzip: false };
     throw new Error('This request is too large for this client because gzip compression is unavailable.');
   }
-  const compressed = await gzipRequestBody(body, signal);
+  const compressed = await gzipRequestBody(body, signal, gzipLimit);
   if (compressed === null) {
-    if (decodedSize <= IDENTITY_REQUEST_LIMIT) return { body, gzip: false };
-    throw new Error('This request exceeds the 3 MB gzip transfer limit.');
+    if (decodedSize <= IDENTITY_REQUEST_LIMIT && !isReportUpload) return { body, gzip: false };
+    throw new Error(
+      isReportUpload
+        ? 'Report exceeds the 2 MiB compressed Cloud Sync limit. Use Export file instead.'
+        : 'This request exceeds the 3 MB gzip transfer limit.'
+    );
   }
   if (compressed.byteLength >= decodedSize && decodedSize <= IDENTITY_REQUEST_LIMIT) {
     return { body, gzip: false };
@@ -1695,6 +1713,128 @@ export async function fetchScopeEnvironments(
   return (Array.isArray(data) ? data : []) as any[];
 }
 
+export interface ListCloudReportsOptions {
+  scope: ActiveScope;
+  kind: CloudReportKind;
+  sourceId?: string;
+  chainId?: string;
+  includeAll?: boolean;
+}
+
+export async function apiListCloudReports(
+  apiUrl: string,
+  token: string | undefined,
+  options: ListCloudReportsOptions,
+  refreshToken?: string,
+  signal?: AbortSignal,
+  client = defaultCloudClientState,
+): Promise<CloudReportListItem[]> {
+  const query = new URLSearchParams();
+  if (options.scope.type === 'workspace') {
+    query.set('workspace_id', options.scope.id);
+  } else {
+    query.set('project_id', options.scope.id);
+  }
+  query.set('kind', options.kind);
+  if (options.sourceId) query.set('source_id', options.sourceId);
+  if (options.chainId) query.set('chain_id', options.chainId);
+  if (options.includeAll) query.set('include_all', 'true');
+
+  const res = await fetchWithAuth(`/api/v1/reports?${query.toString()}`, {
+    apiUrl,
+    token,
+    refreshToken,
+    signal,
+  }, client);
+
+  const json = res.ok ? await readSuccessfulJson(res) : await safeJson(res);
+  if (!res.ok) {
+    throw new Error(extractError(json, 'Failed to list cloud reports', res.status));
+  }
+  const data = unwrapData<unknown>(json);
+  return Array.isArray(data) ? (data as CloudReportListItem[]) : [];
+}
+
+export async function apiGetCloudReport<T = any>(
+  apiUrl: string,
+  token: string | undefined,
+  reportId: string,
+  refreshToken?: string,
+  signal?: AbortSignal,
+  client = defaultCloudClientState,
+): Promise<CloudReportDetail<T>> {
+  const res = await fetchWithAuth(`/api/v1/reports/${encodeURIComponent(reportId)}`, {
+    apiUrl,
+    token,
+    refreshToken,
+    signal,
+  }, client);
+
+  const json = res.ok ? await readSuccessfulJson(res) : await safeJson(res);
+  if (!res.ok) {
+    throw new Error(extractError(json, 'Failed to load cloud report', res.status));
+  }
+  const data = unwrapData<unknown>(json);
+  if (!isRecord(data) || typeof data.id !== 'string' || !isRecord(data.report_json)) {
+    throw new Error('Cloud response contains an invalid report payload.');
+  }
+  return data as unknown as CloudReportDetail<T>;
+}
+
+export async function apiSyncCloudReport(
+  apiUrl: string,
+  token: string | undefined,
+  payload: SyncCloudReportPayload,
+  refreshToken?: string,
+  signal?: AbortSignal,
+  client = defaultCloudClientState,
+): Promise<CloudReportListItem> {
+  const res = await fetchWithAuth('/api/v1/reports', {
+    method: 'PUT',
+    apiUrl,
+    token,
+    refreshToken,
+    body: JSON.stringify(payload),
+    signal,
+  }, client);
+
+  const json = await safeJson(res);
+  if (!res.ok) {
+    throw new Error(extractError(json, 'Failed to sync report to cloud', res.status));
+  }
+  const data = unwrapData<unknown>(json);
+  if (!isRecord(data) || typeof data.id !== 'string') {
+    throw new Error('Cloud response contains an invalid synced report metadata.');
+  }
+  return data as unknown as CloudReportListItem;
+}
+
+export async function apiDeleteCloudReport(
+  apiUrl: string,
+  token: string | undefined,
+  reportId: string,
+  refreshToken?: string,
+  signal?: AbortSignal,
+  client = defaultCloudClientState,
+): Promise<void> {
+  const res = await fetchWithAuth(`/api/v1/reports/${encodeURIComponent(reportId)}`, {
+    method: 'DELETE',
+    apiUrl,
+    token,
+    refreshToken,
+    signal,
+  }, client);
+
+  if (res.status === 404) {
+    // Already removed on server (e.g., pruned or deleted by admin); safe for caller to finish local cleanup.
+    return;
+  }
+  const json = await safeJson(res);
+  if (!res.ok) {
+    throw new Error(extractError(json, 'Failed to delete cloud report', res.status));
+  }
+}
+
 export interface CloudClientConfig {
   enabled?: boolean;
   transport?: CloudTransport | null;
@@ -1787,6 +1927,14 @@ export function createCloudClient(config: CloudClientConfig = {}) {
       updateScopeCollectionPermission(apiUrl, token, collectionId, minRole, baseVersion, refreshToken, signal, state),
     deleteScopeItem: (apiUrl: string, token: string | undefined, itemId: string, refreshToken?: string, signal?: AbortSignal) =>
       deleteScopeItem(apiUrl, token, itemId, refreshToken, signal, state),
+    listCloudReports: (apiUrl: string, token: string | undefined, options: ListCloudReportsOptions, refreshToken?: string, signal?: AbortSignal) =>
+      apiListCloudReports(apiUrl, token, options, refreshToken, signal, state),
+    getCloudReport: <T = any>(apiUrl: string, token: string | undefined, reportId: string, refreshToken?: string, signal?: AbortSignal) =>
+      apiGetCloudReport<T>(apiUrl, token, reportId, refreshToken, signal, state),
+    syncCloudReport: (apiUrl: string, token: string | undefined, payload: SyncCloudReportPayload, refreshToken?: string, signal?: AbortSignal) =>
+      apiSyncCloudReport(apiUrl, token, payload, refreshToken, signal, state),
+    deleteCloudReport: (apiUrl: string, token: string | undefined, reportId: string, refreshToken?: string, signal?: AbortSignal) =>
+      apiDeleteCloudReport(apiUrl, token, reportId, refreshToken, signal, state),
     setTransport: (transport: CloudTransport | null) => {
       state.transport = transport;
     },

@@ -26,11 +26,25 @@ var (
 )
 
 type CollectionRepository struct {
-	pool *pgxpool.Pool
+	pool                    *pgxpool.Pool
+	maxCloudReportsPerScope int
 }
 
 func NewCollectionRepository(pool *pgxpool.Pool) *CollectionRepository {
-	return &CollectionRepository{pool: pool}
+	return &CollectionRepository{pool: pool, maxCloudReportsPerScope: 50}
+}
+
+func (r *CollectionRepository) SetMaxCloudReportsPerScope(limit int) {
+	if limit > 0 {
+		r.maxCloudReportsPerScope = limit
+	}
+}
+
+func (r *CollectionRepository) cloudReportCap() int {
+	if r.maxCloudReportsPerScope > 0 {
+		return r.maxCloudReportsPerScope
+	}
+	return 50
 }
 
 // CreateCollection inserts a collection with version 1
@@ -214,6 +228,10 @@ func (r *CollectionRepository) MoveCollection(ctx context.Context, id uuid.UUID,
 		return fmt.Errorf("failed to update collection items on move: %w", err)
 	}
 
+	if err := syncCloudReportsOnCollectionMoveTx(ctx, tx, id, current.WorkspaceID, current.ProjectID, workspaceID, projectID, r.cloudReportCap()); err != nil {
+		return err
+	}
+
 	return tx.Commit(ctx)
 }
 
@@ -230,17 +248,19 @@ func (r *CollectionRepository) SoftDeleteCollection(ctx context.Context, id uuid
 		return fmt.Errorf("failed to read database timestamp: %w", err)
 	}
 	now = now.UTC()
+	var wsID, projID *uuid.UUID
 	query := `
 		UPDATE collections
 		SET deleted_at = $1, updated_at = $1, last_modified_by = $2, version = version + 1
 		WHERE id = $3 AND deleted_at IS NULL
+		RETURNING workspace_id, project_id
 	`
-	result, err := tx.Exec(ctx, query, now, modifiedBy, id)
+	err = tx.QueryRow(ctx, query, now, modifiedBy, id).Scan(&wsID, &projID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrCollectionNotFound
+	}
 	if err != nil {
 		return fmt.Errorf("failed to soft delete collection: %w", err)
-	}
-	if result.RowsAffected() == 0 {
-		return ErrCollectionNotFound
 	}
 
 	// Also tombstone all items in this collection within the same transaction and propagate error
@@ -253,7 +273,94 @@ func (r *CollectionRepository) SoftDeleteCollection(ctx context.Context, id uuid
 		return fmt.Errorf("failed to soft delete collection items: %w", err)
 	}
 
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM run_reports
+		WHERE source_collection_id = $1
+		  AND workspace_id IS NOT DISTINCT FROM $2
+		  AND project_id IS NOT DISTINCT FROM $3
+	`, id, wsID, projID); err != nil {
+		return fmt.Errorf("failed to delete collection cloud reports: %w", err)
+	}
+
 	return tx.Commit(ctx)
+}
+
+func syncCloudReportsOnCollectionMoveTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	collectionID uuid.UUID,
+	fromWorkspaceID, fromProjectID, toWorkspaceID, toProjectID *uuid.UUID,
+	maxPerScope int,
+) error {
+	sameScopeClass := (fromProjectID != nil && toProjectID != nil) || (fromWorkspaceID != nil && toWorkspaceID != nil)
+	if !sameScopeClass {
+		// Moving across Personal <-> Team boundary leaves existing reports in the origin scope
+		// as detached historical snapshots so personal runs never leak into a team project.
+		if _, err := tx.Exec(ctx, `
+			UPDATE run_reports
+			SET source_collection_id = NULL
+			WHERE source_collection_id = $1
+			  AND workspace_id IS NOT DISTINCT FROM $2
+			  AND project_id IS NOT DISTINCT FROM $3
+		`, collectionID, fromWorkspaceID, fromProjectID); err != nil {
+			return fmt.Errorf("failed to detach cloud reports on cross-scope collection move: %w", err)
+		}
+		return nil
+	}
+
+	var destScopeUUID uuid.UUID
+	var destScopeClause string
+	if toWorkspaceID != nil {
+		destScopeUUID = *toWorkspaceID
+		destScopeClause = "dst.workspace_id = $4"
+	} else if toProjectID != nil {
+		destScopeUUID = *toProjectID
+		destScopeClause = "dst.project_id = $4"
+	} else {
+		return nil
+	}
+
+	kinds := []domain.ReportKind{
+		domain.ReportKindPerformance,
+		domain.ReportKindFunctional,
+		domain.ReportKindChained,
+	}
+	for _, kind := range kinds {
+		lockKey := fmt.Sprintf("run_reports:%s:%s", destScopeUUID.String(), string(kind))
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, lockKey); err != nil {
+			return fmt.Errorf("failed to lock destination report scope: %w", err)
+		}
+	}
+
+	if _, err := tx.Exec(ctx, fmt.Sprintf(`
+		DELETE FROM run_reports src
+		USING run_reports dst
+		WHERE src.source_collection_id = $1
+		  AND src.workspace_id IS NOT DISTINCT FROM $2
+		  AND src.project_id IS NOT DISTINCT FROM $3
+		  AND %s
+		  AND dst.report_kind = src.report_kind
+		  AND dst.client_report_id = src.client_report_id
+	`, destScopeClause), collectionID, fromWorkspaceID, fromProjectID, destScopeUUID); err != nil {
+		return fmt.Errorf("failed to deduplicate cloud reports on collection move: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE run_reports
+		SET workspace_id = $1, project_id = $2
+		WHERE source_collection_id = $3
+		  AND workspace_id IS NOT DISTINCT FROM $4
+		  AND project_id IS NOT DISTINCT FROM $5
+	`, toWorkspaceID, toProjectID, collectionID, fromWorkspaceID, fromProjectID); err != nil {
+		return fmt.Errorf("failed to move cloud reports with collection: %w", err)
+	}
+
+	for _, kind := range kinds {
+		if err := pruneScopeReportsTx(ctx, tx, toWorkspaceID, toProjectID, kind, maxPerScope); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // CreateItem inserts a request or folder and touches parent collection version atomically

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import type {
   Collection,
+  MergedReportHistoryItem,
   PerformanceLatencyMetric,
   PerformanceRunReport,
   PerformanceTimeBucket,
@@ -37,6 +38,12 @@ import {
 import { formatThresholdRuleExpression } from '../../lib/perfThresholds';
 import { MethodBadge } from '../MethodBadge';
 import { SessionOnlyReportBanner } from './SessionOnlyReportBanner';
+import {
+  CloudReportHistoryDropdownContent,
+  CloudReportSyncButton,
+  ReportOriginBadges,
+  type CloudReportViewSyncProps,
+} from './CloudReportSyncControls';
 
 interface PerformanceReportViewProps {
   report: PerformanceRunReport;
@@ -58,6 +65,9 @@ interface PerformanceReportViewProps {
   onShareReport?: (report: PerformanceRunReport) => void;
   onImportReportFile?: () => void;
   onAttachToCollection?: (collection: Collection) => void;
+  cloudSync?: CloudReportViewSyncProps<PerformanceRunReport>;
+  compareScopeItems?: MergedReportHistoryItem<PerformanceRunReport>[];
+  onLoadCompareBaselineItem?: (item: MergedReportHistoryItem<PerformanceRunReport>) => Promise<PerformanceRunReport | null>;
 }
 
 const CHART_W = 960;
@@ -136,6 +146,9 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
   onShareReport,
   onImportReportFile,
   onAttachToCollection,
+  cloudSync,
+  compareScopeItems,
+  onLoadCompareBaselineItem,
 }) => {
   const [activeTab, setActiveTab] = useState<'summary' | 'errors'>('summary');
   const [requestFilterId, setRequestFilterId] = useState<string>('all');
@@ -147,6 +160,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
   const [compareShowAllWorkspace, setCompareShowAllWorkspace] = useState(false);
   const [baselineReport, setBaselineReport] = useState<PerformanceRunReport | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
+  const [loadingBaselineKey, setLoadingBaselineKey] = useState<string | null>(null);
 
   const isRunning = report.status === 'running';
   const activeBaseline = !isRunning && baselineReport && baselineReport.id !== report.id ? baselineReport : null;
@@ -162,13 +176,55 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
     [report, activeBaseline]
   );
 
-  const compareCandidates = useMemo(() => {
-    return recentReports.filter((r) => {
-      if (r.id === report.id) return false;
+  const compareHistoryItems = useMemo<MergedReportHistoryItem<PerformanceRunReport>[]>(() => {
+    const sourcePool: MergedReportHistoryItem<PerformanceRunReport>[] =
+      compareShowAllWorkspace && compareScopeItems
+        ? compareScopeItems
+        : cloudSync
+          ? cloudSync.historyItems
+          : recentReports.map((r) => ({
+              key: `local:${r.id}`,
+              clientReportId: r.id,
+              origin: 'local' as const,
+              startedAt: r.startedAt,
+              title: r.title,
+              status: r.status,
+              imported: Boolean(r.imported),
+              localReport: r,
+            }));
+
+    return sourcePool.filter((item) => {
+      if (item.clientReportId === report.id) return false;
+      if (item.cloudReportId && item.cloudReportId === report.cloudReportId) return false;
       if (compareShowAllWorkspace) return true;
-      return r.sourceId === report.sourceId;
+      const itemSourceId = item.localReport?.sourceId ?? item.cloudMeta?.source_id;
+      return itemSourceId === report.sourceId;
     });
-  }, [recentReports, report.id, report.sourceId, compareShowAllWorkspace]);
+  }, [compareShowAllWorkspace, compareScopeItems, cloudSync, recentReports, report.id, report.cloudReportId, report.sourceId]);
+
+  const handleSelectBaselineCandidate = async (cand: MergedReportHistoryItem<PerformanceRunReport>) => {
+    setCompareError(null);
+    if (cand.localReport) {
+      setBaselineReport(cand.localReport);
+      setCompareMenuOpen(false);
+      return;
+    }
+    if (!onLoadCompareBaselineItem) return;
+    setLoadingBaselineKey(cand.key);
+    try {
+      const loaded = await onLoadCompareBaselineItem(cand);
+      if (loaded) {
+        setBaselineReport(loaded);
+        setCompareMenuOpen(false);
+      } else {
+        setCompareError('Failed to load cloud baseline report.');
+      }
+    } catch (err) {
+      setCompareError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingBaselineKey(null);
+    }
+  };
 
   const engineLabel =
     report.engineMode === 'rust_native'
@@ -559,38 +615,67 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                       </label>
 
                       <div className="max-h-56 overflow-y-auto space-y-1">
-                        {compareCandidates.length === 0 ? (
+                        {compareHistoryItems.length === 0 ? (
                           <div className="px-2 py-3 text-center text-[11px] text-tx-muted">
                             No other runs match this filter.
                           </div>
                         ) : (
-                          compareCandidates.map((cand) => (
-                            <button
-                              key={cand.id}
-                              type="button"
-                              onClick={() => {
-                                setCompareError(null);
-                                setBaselineReport(cand);
-                                setCompareMenuOpen(false);
-                              }}
-                              className={`w-full rounded-lg px-2.5 py-2 text-left text-xs transition ${
-                                activeBaseline?.id === cand.id
-                                  ? 'bg-sky-500/15 text-tx-primary'
-                                  : 'hover:bg-hover text-tx-secondary'
-                              }`}
-                            >
-                              <div className="truncate font-semibold">{cand.title}</div>
-                              <div className="text-[10px] text-tx-muted">
-                                {new Date(cand.startedAt).toLocaleString()} • {cand.configSnapshot.loadProfile.virtualUsers} VUs • {cand.summary.requestsPerSec.toFixed(1)}/s
-                              </div>
-                            </button>
-                          ))
+                          compareHistoryItems.map((cand) => {
+                            const vuCount =
+                              cand.localReport?.configSnapshot.loadProfile.virtualUsers ??
+                              cand.cloudMeta?.summary_json?.virtualUsers ??
+                              0;
+                            const rpsVal =
+                              cand.localReport?.summary.requestsPerSec ??
+                              cand.cloudMeta?.summary_json?.requestsPerSec ??
+                              0;
+                            const isBaselineSelected =
+                              activeBaseline?.id === cand.clientReportId ||
+                              (cand.cloudReportId && activeBaseline?.cloudReportId === cand.cloudReportId);
+                            const isLoadingThis = loadingBaselineKey === cand.key;
+                            return (
+                              <button
+                                key={cand.key}
+                                type="button"
+                                disabled={Boolean(loadingBaselineKey)}
+                                onClick={() => void handleSelectBaselineCandidate(cand)}
+                                className={`w-full rounded-lg px-2.5 py-2 text-left text-xs transition disabled:opacity-60 ${
+                                  isBaselineSelected
+                                    ? 'bg-sky-500/15 text-tx-primary'
+                                    : 'hover:bg-hover text-tx-secondary'
+                                }`}
+                              >
+                                <div className="flex items-center gap-1.5 font-semibold">
+                                  <span className="truncate">{cand.title}</span>
+                                  <ReportOriginBadges origin={cand.origin} imported={cand.imported} />
+                                </div>
+                                <div className="text-[10px] text-tx-muted">
+                                  {isLoadingThis
+                                    ? 'Loading cloud baseline...'
+                                    : `${new Date(cand.startedAt).toLocaleString()} • ${vuCount} VUs • ${Number(rpsVal).toFixed(1)}/s`}
+                                </div>
+                              </button>
+                            );
+                          })
                         )}
                       </div>
                     </div>
                   </>
                 )}
               </div>
+
+              {cloudSync && (
+                <CloudReportSyncButton
+                  visible={cloudSync.cloudFeatureVisible && cloudSync.cloudMode}
+                  isSynced={cloudSync.isSynced}
+                  isSyncing={cloudSync.isSyncing}
+                  canSync={cloudSync.canSync}
+                  disabledReason={cloudSync.syncDisabledReason}
+                  syncedByName={cloudSync.syncedByName}
+                  syncedAt={cloudSync.syncedAt}
+                  onSync={cloudSync.onSyncToCloud}
+                />
+              )}
 
               {/* Runs History */}
               <div className="relative">
@@ -604,14 +689,14 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
                 >
                   <History className="h-3.5 w-3.5" />
-                  <span>Runs ({recentReports.length})</span>
+                  <span>Runs ({cloudSync ? cloudSync.historyItems.length : recentReports.length})</span>
                   <ChevronDown className="h-3 w-3 opacity-70" />
                 </button>
 
                 {historyMenuOpen && (
                   <>
                     <div className="fixed inset-0 z-40" onClick={() => setHistoryMenuOpen(false)} />
-                    <div className="absolute right-0 top-full mt-1 z-50 w-76 max-h-80 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-2xl">
+                    <div className="absolute right-0 top-full mt-1 z-50 w-80 max-h-80 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-2xl">
                       {onImportReportFile && (
                         <button
                           type="button"
@@ -625,7 +710,40 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                           <span>Import Report (.airrest-report.json)...</span>
                         </button>
                       )}
-                      {recentReports.length === 0 ? (
+                      {cloudSync ? (
+                        <CloudReportHistoryDropdownContent
+                          title="Performance Runs"
+                          items={cloudSync.historyItems}
+                          activeReportId={report.id}
+                          accentBgClass="bg-sky-500/15 text-tx-primary"
+                          cloudMode={cloudSync.cloudFeatureVisible && cloudSync.cloudMode}
+                          isLoadingCloud={cloudSync.isLoadingCloudHistory}
+                          loadingReportId={cloudSync.loadingCloudReportId}
+                          cloudError={cloudSync.cloudHistoryError}
+                          onRefreshCloud={cloudSync.onRefreshCloudHistory}
+                          onSelectItem={(item) => {
+                            if (item.localReport) {
+                              setHistoryMenuOpen(false);
+                            }
+                            cloudSync.onSelectHistoryItem(item);
+                          }}
+                          onDeleteItem={(item) => {
+                            cloudSync.onDeleteHistoryItem(item);
+                          }}
+                          canDeleteItem={cloudSync.canDeleteHistoryItem}
+                          renderSubtitle={(item) => {
+                            const totalReq =
+                              item.localReport?.summary.totalRequests ??
+                              item.cloudMeta?.summary_json?.totalRequests ??
+                              0;
+                            const errPct =
+                              item.localReport?.summary.errorRatePct ??
+                              item.cloudMeta?.summary_json?.errorRatePct ??
+                              0;
+                            return `${new Date(item.startedAt).toLocaleString()} • ${totalReq} reqs • ${Number(errPct).toFixed(1)}% err`;
+                          }}
+                        />
+                      ) : recentReports.length === 0 ? (
                         <div className="px-3 py-4 text-center text-xs text-tx-muted">No saved runs in this workspace yet.</div>
                       ) : (
                         recentReports.map((item) => (
@@ -759,6 +877,18 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Sync Error Banner */}
+      {cloudSync?.syncError && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-600 dark:text-rose-300">
+          <span>{cloudSync.syncError}</span>
+          {cloudSync.onDismissSyncError && (
+            <button type="button" onClick={cloudSync.onDismissSyncError} className="rounded p-0.5 hover:bg-rose-500/20">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Compare Error Banner */}
       {compareError && (

@@ -120,3 +120,27 @@ test('collection variables schema stays synchronized across OpenAPI and API_CONT
   }
   assert.match(contract, /variables\?: EnvironmentVariable\[\];/);
 });
+
+test('cloud run reports endpoints and schemas stay synchronized across OpenAPI, API_CONTRACT, and Postman', () => {
+  const openapi = JSON.parse(fs.readFileSync(new URL('../backend/openapi.json', import.meta.url), 'utf8'));
+  const contract = fs.readFileSync(new URL('../backend/API_CONTRACT.md', import.meta.url), 'utf8');
+  const collection = JSON.parse(fs.readFileSync(new URL('../backend/airrest_api_collection.json', import.meta.url), 'utf8'));
+  const requests = collectRequests(collection.item);
+
+  assert.ok(openapi.paths['/api/v1/reports']?.get, 'Missing GET /api/v1/reports in OpenAPI');
+  assert.ok(openapi.paths['/api/v1/reports']?.put, 'Missing PUT /api/v1/reports in OpenAPI');
+  assert.ok(openapi.paths['/api/v1/reports/{id}']?.get, 'Missing GET /api/v1/reports/{id} in OpenAPI');
+  assert.ok(openapi.paths['/api/v1/reports/{id}']?.delete, 'Missing DELETE /api/v1/reports/{id} in OpenAPI');
+
+  for (const schemaName of ['SyncCloudReportRequest', 'CloudReportMeta', 'CloudReportDetail', 'CloudReportKind', 'CloudReportStatus']) {
+    assert.ok(openapi.components.schemas[schemaName], `Missing ${schemaName} in OpenAPI`);
+  }
+
+  assert.match(contract, /\/api\/v1\/reports\?/);
+  assert.match(contract, /MAX_CLOUD_REPORTS_PER_SCOPE/);
+  assert.match(contract, /CloudReportDetail/);
+
+  for (const name of ['List Cloud Reports', 'Sync Cloud Report', 'Get Cloud Report Detail', 'Delete Cloud Report']) {
+    assert.ok(requests.find((item) => item.name === name), `Missing Postman request: ${name}`);
+  }
+});

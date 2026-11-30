@@ -26,6 +26,9 @@ type Config struct {
 	AllowedOrigins           []string
 	CORSAllowCredentials     bool
 	IsServerless             bool
+	MaxCloudReportsPerScope  int
+	MaxCloudReportBytes      int64
+	MaxCloudReportGzipBytes  int64
 }
 
 // Load loads environment variables into Config
@@ -103,6 +106,10 @@ func Load() (*Config, error) {
 		corsAllowCredentials = false
 	}
 
+	maxCloudReportsPerScope := parseBoundedIntEnv("MAX_CLOUD_REPORTS_PER_SCOPE", 50, 1, 500)
+	maxCloudReportBytes := parseBoundedInt64Env("MAX_CLOUD_REPORT_BYTES", 4<<20, 64<<10, 16<<20)
+	maxCloudReportGzipBytes := parseBoundedInt64Env("MAX_CLOUD_REPORT_GZIP_BYTES", 2<<20, 32<<10, 4<<20)
+
 	return &Config{
 		Port:                     port,
 		DatabaseURL:              dbURL,
@@ -118,6 +125,9 @@ func Load() (*Config, error) {
 		AllowedOrigins:           allowedOrigins,
 		CORSAllowCredentials:     corsAllowCredentials,
 		IsServerless:             isServerless,
+		MaxCloudReportsPerScope:  maxCloudReportsPerScope,
+		MaxCloudReportBytes:      maxCloudReportBytes,
+		MaxCloudReportGzipBytes:  maxCloudReportGzipBytes,
 	}, nil
 }
 
@@ -149,6 +159,42 @@ func getEnv(key, defaultVal string) string {
 		return val
 	}
 	return defaultVal
+}
+
+func parseBoundedIntEnv(key string, defaultVal, minVal, maxVal int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return defaultVal
+	}
+	parsed, err := strconv.Atoi(raw)
+	if err != nil {
+		return defaultVal
+	}
+	if parsed < minVal {
+		return minVal
+	}
+	if parsed > maxVal {
+		return maxVal
+	}
+	return parsed
+}
+
+func parseBoundedInt64Env(key string, defaultVal, minVal, maxVal int64) int64 {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return defaultVal
+	}
+	parsed, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return defaultVal
+	}
+	if parsed < minVal {
+		return minVal
+	}
+	if parsed > maxVal {
+		return maxVal
+	}
+	return parsed
 }
 
 // ValidateJWTSecret rejects absent, example, and obviously weak signing keys.

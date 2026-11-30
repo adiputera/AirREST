@@ -67,9 +67,11 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	teamRepo := postgres.NewTeamRepository(pool)
 	projectRepo := postgres.NewProjectRepository(pool)
 	collectionRepo := postgres.NewCollectionRepository(pool)
+	collectionRepo.SetMaxCloudReportsPerScope(cfg.MaxCloudReportsPerScope)
 	duplicateRepo := postgres.NewDuplicateRepository(pool)
 	envRepo := postgres.NewEnvironmentRepository(pool)
 	featurePolicyRepo := postgres.NewFeaturePolicyRepository(pool)
+	reportRepo := postgres.NewReportRepository(pool)
 
 	// Initialize Services
 	tokenManager := token.NewTokenManager(cfg.JWTSecret, cfg.JWTExpirationHours, cfg.JWTRefreshExpirationDays)
@@ -87,6 +89,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	duplicateService := service.NewDuplicateService(duplicateRepo)
 	envService := service.NewEnvironmentService(envRepo, collectionService, projectService)
 	syncService := service.NewSyncService(pool, collectionService, envService)
+	reportService := service.NewReportService(reportRepo, workspaceRepo, projectService, cfg.MaxCloudReportsPerScope, cfg.MaxCloudReportBytes)
 
 	// Bootstrap initial Superadmin if not exists
 	bootstrapCtx, bootstrapCancel := context.WithTimeout(ctx, 10*time.Second)
@@ -109,6 +112,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	envHandler := handler.NewEnvironmentHandler(envService)
 	syncHandler := handler.NewSyncHandler(syncService)
 	featurePolicyHandler := handler.NewFeaturePolicyHandler(featurePolicyService)
+	reportHandler := handler.NewReportHandler(reportService)
 
 	// Build Chi Router
 	r := chi.NewRouter()
@@ -255,6 +259,14 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 				r.Get("/{id}", envHandler.Get)
 				r.Put("/{id}", envHandler.Update)
 				r.Delete("/{id}", envHandler.Delete)
+			})
+
+			// Cloud Run Reports (Performance, Functional, Chained)
+			r.Route("/reports", func(r chi.Router) {
+				r.With(middleware.GzipJSONResponse(middleware.MaxGzipResponseBytes, middleware.MaxIdentityResponseBytes)).Get("/", reportHandler.List)
+				r.With(middleware.DecodeGzipRequest(cfg.MaxCloudReportGzipBytes, cfg.MaxCloudReportBytes), middleware.RequireSingleJSONDocument).Put("/", reportHandler.Upsert)
+				r.With(middleware.GzipJSONResponse(middleware.MaxGzipResponseBytes, middleware.MaxIdentityResponseBytes)).Get("/{id}", reportHandler.Get)
+				r.Delete("/{id}", reportHandler.Delete)
 			})
 
 			// Stateless Delta Sync

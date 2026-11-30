@@ -3,6 +3,7 @@ import type {
   ChainedRunReport,
   ChainVariableExtractor,
 } from '../types/api';
+import { redactInlineSecrets, sanitizeUrlSecrets } from './reportShare';
 
 export const REDACTED_SECRET_LABEL = '[REDACTED]';
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -394,26 +395,15 @@ export function matchesExpectedStatus(httpStatus: number, expectedSpec?: string)
 }
 
 export function redactSensitiveUrlQueryParams(rawUrl: string): string {
-  if (!rawUrl || !rawUrl.includes('?')) return rawUrl;
-  try {
-    const parsed = new URL(rawUrl);
-    let mutated = false;
-    const keys = Array.from(new Set(Array.from(parsed.searchParams.keys())));
-    for (const key of keys) {
-      if (isSensitiveVariableName(key)) {
-        parsed.searchParams.set(key, REDACTED_SECRET_LABEL);
-        mutated = true;
-      }
-    }
-    return mutated ? parsed.toString() : rawUrl;
-  } catch {
-    return rawUrl;
-  }
+  return sanitizeUrlSecrets(rawUrl);
 }
 
 export function sanitizeChainedReportForStorageOrExport(report: ChainedRunReport): ChainedRunReport {
   return {
     ...report,
+    title: redactInlineSecrets(report.title) || report.title,
+    ...(report.stopReason ? { stopReason: redactInlineSecrets(report.stopReason) } : {}),
+    ...(report.earlyExitReason ? { earlyExitReason: redactInlineSecrets(report.earlyExitReason) } : {}),
     config: {
       ...report.config,
       initialVariables: (report.config?.initialVariables || []).map((v) =>
@@ -424,12 +414,28 @@ export function sanitizeChainedReportForStorageOrExport(report: ChainedRunReport
       ...step,
       url: redactSensitiveUrlQueryParams(step.url),
       hasCapturedExchange: false,
+      ...(step.skippedReason ? { skippedReason: redactInlineSecrets(step.skippedReason) } : {}),
+      ...(step.errorMessage ? { errorMessage: redactInlineSecrets(step.errorMessage) } : {}),
+      ...(step.warningMessage ? { warningMessage: redactInlineSecrets(step.warningMessage) } : {}),
+      ...(step.scriptError ? { scriptError: redactInlineSecrets(step.scriptError) } : {}),
+      ...(step.attemptHistory
+        ? {
+            attemptHistory: step.attemptHistory.map((attempt) => ({
+              ...attempt,
+              ...(attempt.reason ? { reason: redactInlineSecrets(attempt.reason) } : {}),
+            })),
+          }
+        : {}),
+      testResults: (step.testResults || []).map((t) => ({
+        ...t,
+        ...(t.error ? { error: redactInlineSecrets(t.error) } : {}),
+      })),
       resolvedInputs: (step.resolvedInputs || []).map((inp) => {
         const secret = Boolean(inp.isSecret || isSensitiveVariableName(inp.key));
         return {
           ...inp,
           isSecret: secret,
-          value: secret && !inp.unresolved ? REDACTED_SECRET_LABEL : inp.value,
+          value: secret && !inp.unresolved ? REDACTED_SECRET_LABEL : redactInlineSecrets(inp.value) ?? inp.value,
         };
       }),
       extractedOutputs: (step.extractedOutputs || []).map((out) => {
@@ -437,7 +443,8 @@ export function sanitizeChainedReportForStorageOrExport(report: ChainedRunReport
         return {
           ...out,
           isSecret: secret,
-          value: secret && out.matched ? REDACTED_SECRET_LABEL : out.value,
+          value: secret && out.matched ? REDACTED_SECRET_LABEL : redactInlineSecrets(out.value) ?? out.value,
+          ...(out.error ? { error: redactInlineSecrets(out.error) } : {}),
         };
       }),
     })),

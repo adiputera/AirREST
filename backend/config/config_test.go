@@ -59,4 +59,18 @@ func TestLoadRequiresExplicitKeyAndHasNoBootstrapDefaults(t *testing.T) {
 	if len(cfgCustom.AllowedOrigins) != 2 || cfgCustom.AllowedOrigins[0] != "https://hub.example.com" || cfgCustom.AllowedOrigins[1] != "https://app.example.com" {
 		t.Fatalf("unexpected AllowedOrigins: %#v", cfgCustom.AllowedOrigins)
 	}
+	if cfgCustom.MaxCloudReportsPerScope != 50 || cfgCustom.MaxCloudReportBytes != 4<<20 || cfgCustom.MaxCloudReportGzipBytes != 2<<20 {
+		t.Fatalf("unexpected cloud report defaults: perScope=%d bytes=%d gzip=%d", cfgCustom.MaxCloudReportsPerScope, cfgCustom.MaxCloudReportBytes, cfgCustom.MaxCloudReportGzipBytes)
+	}
+
+	t.Setenv("MAX_CLOUD_REPORTS_PER_SCOPE", "120")
+	t.Setenv("MAX_CLOUD_REPORT_BYTES", "1048576")
+	t.Setenv("MAX_CLOUD_REPORT_GZIP_BYTES", "524288")
+	cfgReports, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfgReports.MaxCloudReportsPerScope != 120 || cfgReports.MaxCloudReportBytes != 1048576 || cfgReports.MaxCloudReportGzipBytes != 524288 {
+		t.Fatalf("unexpected custom cloud report config: %#v", cfgReports)
+	}
 }

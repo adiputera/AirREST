@@ -1,4 +1,4 @@
-import type { ChainedRunReport, FunctionalRunReport, PerformanceRunReport } from '../types/api';
+import type { ChainedRunReport, CloudReportSyncMeta, FunctionalRunReport, PerformanceRunReport } from '../types/api';
 import { sanitizeChainedReportForStorageOrExport } from './chainExtractor';
 import { registerCloudPerfCleanup, registerOfflinePerfCleanup } from './examples';
 
@@ -434,6 +434,73 @@ export async function getChainedReportById(
 
 export async function deleteChainedReport(reportId: string, scopeKey?: string): Promise<void> {
   return deleteScopedReport(CHAINED_STORE_NAME, chainedMemoryFallback, reportId, scopeKey);
+}
+
+async function updateScopedReportCloudMeta<T extends { id: string; startedAt: number } & CloudReportSyncMeta>(
+  storeName: string,
+  fallbackMap: Map<string, StoredReportRecord<T>>,
+  scopeKey: string,
+  reportId: string,
+  meta: CloudReportSyncMeta | null
+): Promise<T | null> {
+  const existing = await getScopedReportById<T>(storeName, fallbackMap, reportId, scopeKey);
+  if (!existing) return null;
+  const updated: T = { ...existing };
+  if (meta && meta.cloudReportId) {
+    updated.cloudReportId = meta.cloudReportId;
+    updated.syncedAt = meta.syncedAt;
+    updated.syncedByUserId = meta.syncedByUserId;
+    updated.syncedByName = meta.syncedByName;
+  } else {
+    delete updated.cloudReportId;
+    delete updated.syncedAt;
+    delete updated.syncedByUserId;
+    delete updated.syncedByName;
+  }
+
+  const storageKey = makeScopedStorageKey(scopeKey, reportId);
+  const record: StoredReportRecord<T> = {
+    storageKey,
+    id: updated.id,
+    scopeKey,
+    startedAt: clampReportStartedAt(updated.startedAt),
+    report: updated,
+  };
+
+  const dbPromise = openPerfDb();
+  if (!dbPromise) {
+    fallbackMap.set(storageKey, record);
+    return updated;
+  }
+  const db = await dbPromise;
+  if (!db.objectStoreNames.contains(storeName)) return updated;
+  const tx = db.transaction(storeName, 'readwrite');
+  await txPromise(tx.objectStore(storeName).put(record));
+  return updated;
+}
+
+export async function updatePerfReportCloudMeta(
+  scopeKey: string,
+  reportId: string,
+  meta: CloudReportSyncMeta | null
+): Promise<PerformanceRunReport | null> {
+  return updateScopedReportCloudMeta(PERF_STORE_NAME, memoryFallback, scopeKey, reportId, meta);
+}
+
+export async function updateFunctionalReportCloudMeta(
+  scopeKey: string,
+  reportId: string,
+  meta: CloudReportSyncMeta | null
+): Promise<FunctionalRunReport | null> {
+  return updateScopedReportCloudMeta(FUNCTIONAL_STORE_NAME, functionalMemoryFallback, scopeKey, reportId, meta);
+}
+
+export async function updateChainedReportCloudMeta(
+  scopeKey: string,
+  reportId: string,
+  meta: CloudReportSyncMeta | null
+): Promise<ChainedRunReport | null> {
+  return updateScopedReportCloudMeta(CHAINED_STORE_NAME, chainedMemoryFallback, scopeKey, reportId, meta);
 }
 
 export async function clearCloudPerfReports(userId?: string | null, cloudApiUrl?: string | null): Promise<void> {

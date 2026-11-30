@@ -442,6 +442,27 @@ The backend stores one global policy per installation. It has no team/project/us
 
 Supported cloud clients fetch on login/session/server change, every cloud scope switch, and manual Sync Online; they also refresh after 30 minutes while active and immediately after `FEATURE_DISABLED`. They must not retry a denied mutation automatically. The backend is authoritative for move/delete on every request; `403 FORBIDDEN` from RBAC does not imply a policy refresh.
 
+### 12. Cloud Run Reports (Performance, Functional & Chained)
+
+Cloud clients (Full Edition only) allow users to **manually** upload sanitized test run reports (`completed`, `stopped`, or `failed` — never `running` and never raw request/response bodies) into a Personal Workspace or Team Project without adding report payloads to `/api/v1/sync/pull`:
+
+- `GET /api/v1/reports?workspace_id={id}&kind={kind}&source_id=...&chain_id=...&include_all=true|false` *(or `project_id`, never both; Auth)*
+  - Returns lightweight `CloudReportMeta[]` sorted newest-first (`started_at DESC, created_at DESC`), omitting heavy `report_json` payloads.
+  - Project callers see only reports whose effective `min_role` (highest `min_role` across `run_reports.min_role` and live active `collections.min_role` for `source_collection_id` and `referenced_collection_ids`) is met by their project role. Supports `Content-Encoding: gzip` response compression.
+- `PUT /api/v1/reports` *(Auth, accepts identity JSON or `Content-Encoding: gzip`)*
+  - Idempotently uploads a sanitized run report (`performance`, `functional`, or `chained`).
+  - Limits: default `MAX_CLOUD_REPORT_BYTES = 4 MiB` uncompressed (`MAX_CLOUD_REPORT_GZIP_BYTES = 2 MiB` gzipped); oversized requests return `413 PAYLOAD_TOO_LARGE`.
+  - RBAC: Personal Workspace owner or Project `contributor+` (`reader` returns `403 FORBIDDEN`) who also satisfies `min_role` on every referenced collection in the target scope (cross-scope collection references return `403 FORBIDDEN`).
+  - Idempotency & Conflict: `(scope, report_kind, client_report_id)` uploaded by the same user returns `200 OK` with the existing metadata; colliding with another user returns `409 CONFLICT`.
+  - Retention: automatically prunes oldest reports beyond `MAX_CLOUD_REPORTS_PER_SCOPE` (default `50` per scope per `report_kind`).
+- `GET /api/v1/reports/{id}` *(Auth, gzip-enabled)*
+  - Lazy-loads `CloudReportDetail` (metadata + `report_json`) for any authorized scope member meeting the report's effective `min_role`.
+- `DELETE /api/v1/reports/{id}` *(Auth)*
+  - Deletes a cloud report. Workspace owners and superadmins can delete in their scope; in Team Projects, `reader` is forbidden, `contributor` can delete only their own uploads (`created_by == me`), and `maintainer` / `admin` can delete any accessible report (`role >= min_role`).
+- **Collection Lifecycle**:
+  - Soft-deleting a collection deletes its bound `run_reports` in the same transaction.
+  - Moving a collection within the same scope class (`Project → Project` or `Private → Private`) moves its bound `run_reports` and enforces destination retention; moving `Private → Project` leaves existing personal reports in the origin Private Workspace (`source_collection_id = NULL`) so private runs do not leak to teams.
+
 ---
 
 ## 💾 Data Models & JSON Schemas
@@ -539,6 +560,36 @@ interface Environment {
   created_at: string;
   updated_at: string;
   deleted_at?: string | null; // Tombstone
+}
+```
+
+### 5. CloudRunReportMeta & Detail
+```typescript
+interface CloudReportMeta {
+  id: string; // Server UUID
+  client_report_id: string;
+  workspace_id?: string | null;
+  project_id?: string | null;
+  report_kind: 'performance' | 'functional' | 'chained';
+  source_type: 'collection' | 'folder' | 'request' | 'chain';
+  source_id: string;
+  source_collection_id?: string | null;
+  chain_id?: string | null;
+  title: string;
+  status: 'completed' | 'stopped' | 'failed';
+  imported: boolean;
+  min_role: 'admin' | 'maintainer' | 'contributor' | 'reader';
+  started_at: string; // RFC 3339
+  duration_ms: number;
+  payload_bytes: number;
+  summary_json: Record<string, unknown>;
+  created_by: string; // UUID
+  created_by_name: string;
+  created_at: string; // RFC 3339
+}
+
+interface CloudReportDetail extends CloudReportMeta {
+  report_json: Record<string, unknown>; // Full sanitized Performance/Functional/Chained report
 }
 ```
 

@@ -25,11 +25,17 @@ import type {
   ChainedStepResult,
   ChainVariableExtractor,
   FunctionalStepStatus,
+  MergedReportHistoryItem,
 } from '../../types/api';
 import { isSensitiveVariableName, REDACTED_SECRET_LABEL } from '../../lib/chainExtractor';
 import { getChainedCapturedExchange, getChainedSessionSecret } from '../../lib/chainSessionStore';
 import { MethodBadge } from '../MethodBadge';
 import { JsonPathPicker } from './JsonPathPicker';
+import {
+  CloudReportHistoryDropdownContent,
+  CloudReportSyncButton,
+  type CloudReportViewSyncProps,
+} from './CloudReportSyncControls';
 
 interface ChainedReportViewProps {
   report: ChainedRunReport;
@@ -44,6 +50,14 @@ interface ChainedReportViewProps {
   onDeleteHistoryReport: (reportId: string) => void;
   onExportHtml: (report: ChainedRunReport) => void;
   onExportJson: (report: ChainedRunReport) => void;
+  cloudSync?: CloudReportViewSyncProps<ChainedRunReport>;
+  isReadOnlyCloudReport?: boolean;
+  allScopeChainItems?: {
+    items: MergedReportHistoryItem<ChainedRunReport>[];
+    showAll: boolean;
+    isLoading?: boolean;
+    onToggleShowAll: () => void;
+  };
 }
 
 type InspectorTab = 'variables' | 'response' | 'request' | 'tests' | 'attempts';
@@ -72,6 +86,9 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
   onDeleteHistoryReport,
   onExportHtml,
   onExportJson,
+  cloudSync,
+  isReadOnlyCloudReport = false,
+  allScopeChainItems,
 }) => {
   const [selectedStepResultId, setSelectedStepResultId] = useState<string | null>(
     report.steps[0]?.id || null
@@ -193,9 +210,14 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
             <>
               <button
                 type="button"
-                disabled={isAnotherRunActive}
+                disabled={isAnotherRunActive || isReadOnlyCloudReport}
                 onClick={onRunAgain}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-45 transition"
+                title={
+                  isReadOnlyCloudReport
+                    ? 'Viewing a cloud chain report from another saved chain (read-only)'
+                    : undefined
+                }
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-45 disabled:cursor-not-allowed transition"
               >
                 <Play className="h-3 w-3 fill-current" />
                 <span>Run Again</span>
@@ -203,15 +225,34 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
 
               <button
                 type="button"
+                disabled={isReadOnlyCloudReport}
                 onClick={onBackToSetup}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                title={
+                  isReadOnlyCloudReport
+                    ? 'Viewing a cloud chain report from another saved chain (read-only)'
+                    : undefined
+                }
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary disabled:opacity-45 disabled:cursor-not-allowed transition"
               >
                 <Settings className="h-3.5 w-3.5" />
                 <span>Edit Chain</span>
               </button>
 
+              {cloudSync && (
+                <CloudReportSyncButton
+                  visible={cloudSync.cloudFeatureVisible && cloudSync.cloudMode}
+                  isSynced={cloudSync.isSynced}
+                  isSyncing={cloudSync.isSyncing}
+                  canSync={cloudSync.canSync}
+                  disabledReason={cloudSync.syncDisabledReason}
+                  syncedByName={cloudSync.syncedByName}
+                  syncedAt={cloudSync.syncedAt}
+                  onSync={cloudSync.onSyncToCloud}
+                />
+              )}
+
               {/* History Dropdown */}
-              {recentReports.length > 0 && (
+              {(cloudSync ? cloudSync.historyItems.length > 0 || (cloudSync.cloudFeatureVisible && cloudSync.cloudMode) : recentReports.length > 0) && (
                 <div className="relative">
                   <button
                     type="button"
@@ -222,44 +263,91 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                     className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
                   >
                     <History className="h-3.5 w-3.5 text-violet-500" />
-                    <span>History ({recentReports.length})</span>
+                    <span>History ({cloudSync ? cloudSync.historyItems.length : recentReports.length})</span>
                     <ChevronDown className="h-3 w-3" />
                   </button>
                   {historyOpen && (
-                    <div className="absolute right-0 z-30 mt-1 max-h-64 w-72 overflow-y-auto rounded-xl border border-line bg-card p-1.5 shadow-xl">
-                      {recentReports.map((r) => (
-                        <div
-                          key={r.id}
-                          className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs ${
-                            r.id === report.id ? 'bg-violet-500/10' : 'hover:bg-hover'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onSelectHistoryReport(r);
-                              setHistoryOpen(false);
+                    <>
+                      <div className="fixed inset-0 z-20" onClick={() => setHistoryOpen(false)} />
+                      <div className="absolute right-0 z-30 mt-1 max-h-80 w-80 overflow-y-auto rounded-xl border border-line bg-card p-1.5 shadow-xl">
+                        {cloudSync ? (
+                          <CloudReportHistoryDropdownContent
+                            title="Chained Runs"
+                            items={cloudSync.historyItems}
+                            activeReportId={report.id}
+                            accentBgClass="bg-violet-500/10 text-tx-primary"
+                            cloudMode={cloudSync.cloudFeatureVisible && cloudSync.cloudMode}
+                            isLoadingCloud={cloudSync.isLoadingCloudHistory}
+                            loadingReportId={cloudSync.loadingCloudReportId}
+                            cloudError={cloudSync.cloudHistoryError}
+                            onRefreshCloud={cloudSync.onRefreshCloudHistory}
+                            onSelectItem={(item) => {
+                              if (item.localReport) {
+                                setHistoryOpen(false);
+                              }
+                              cloudSync.onSelectHistoryItem(item);
                             }}
-                            className="min-w-0 flex-1 text-left"
-                          >
-                            <div className="truncate font-semibold text-tx-primary">
-                              {r.status.toUpperCase()} • {r.stepsPassed}/{r.totalStepsExecuted} passed
+                            onDeleteItem={(item) => cloudSync.onDeleteHistoryItem(item)}
+                            canDeleteItem={cloudSync.canDeleteHistoryItem}
+                            renderTitle={(item) => {
+                              const summary = item.localReport || item.cloudMeta?.summary_json;
+                              const passed = summary?.stepsPassed ?? 0;
+                              const total = summary?.totalStepsExecuted ?? 0;
+                              return `${item.title || `${item.status.toUpperCase()} • ${passed}/${total}`}`;
+                            }}
+                            renderSubtitle={(item) => {
+                              const summary = item.localReport || item.cloudMeta?.summary_json;
+                              const passed = summary?.stepsPassed ?? 0;
+                              const total = summary?.totalStepsExecuted ?? 0;
+                              return `${item.status.toUpperCase()} • ${passed}/${total} passed • ${new Date(item.startedAt).toLocaleString()}`;
+                            }}
+                            extraCloudSection={
+                              allScopeChainItems
+                                ? {
+                                    showAll: allScopeChainItems.showAll,
+                                    onToggleShowAll: allScopeChainItems.onToggleShowAll,
+                                    items: allScopeChainItems.items,
+                                    isLoading: allScopeChainItems.isLoading,
+                                  }
+                                : undefined
+                            }
+                          />
+                        ) : (
+                          recentReports.map((r) => (
+                            <div
+                              key={r.id}
+                              className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs ${
+                                r.id === report.id ? 'bg-violet-500/10' : 'hover:bg-hover'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onSelectHistoryReport(r);
+                                  setHistoryOpen(false);
+                                }}
+                                className="min-w-0 flex-1 text-left"
+                              >
+                                <div className="truncate font-semibold text-tx-primary">
+                                  {r.status.toUpperCase()} • {r.stepsPassed}/{r.totalStepsExecuted} passed
+                                </div>
+                                <div className="text-[10px] text-tx-muted">
+                                  {new Date(r.startedAt).toLocaleString()}
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteHistoryReport(r.id)}
+                                className="rounded p-1 text-tx-muted hover:text-rose-500"
+                                title="Delete history report"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
                             </div>
-                            <div className="text-[10px] text-tx-muted">
-                              {new Date(r.startedAt).toLocaleString()}
-                            </div>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteHistoryReport(r.id)}
-                            className="rounded p-1 text-tx-muted hover:text-rose-500"
-                            title="Delete history report"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
+                          ))
+                        )}
+                      </div>
+                    </>
                   )}
                 </div>
               )}
@@ -307,6 +395,18 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Sync Error Banner */}
+      {cloudSync?.syncError && (
+        <div className="mx-4 mt-3 flex items-center justify-between gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300 shrink-0">
+          <span>{cloudSync.syncError}</span>
+          {cloudSync.onDismissSyncError && (
+            <button type="button" onClick={cloudSync.onDismissSyncError} className="rounded p-0.5 hover:bg-rose-500/20">
+              <XCircle className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Summary Banner / Early Exit / Stop Reason */}
       {report.earlyExitReason && (
@@ -460,7 +560,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                     </div>
                   )}
 
-                  {!isRunning && onRunFromStep && (
+                  {!isRunning && !isReadOnlyCloudReport && onRunFromStep && (
                     <div className="mt-1.5 pl-5">
                       <button
                         type="button"
@@ -676,7 +776,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                             >
                               Pretty Body
                             </button>
-                            {onAddExtractorToStep && (
+                            {onAddExtractorToStep && !isReadOnlyCloudReport && (
                               <button
                                 type="button"
                                 onClick={() => setResponseSubView('picker')}
