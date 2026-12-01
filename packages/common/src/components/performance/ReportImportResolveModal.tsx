@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Check, Copy, Eye, FolderOpen, RefreshCw, X } from 'lucide-react';
 import { useBackHandler } from '../../lib/backNavigation';
+import { formatDateTimeOrFallback } from '../../lib/dateFormat';
 
 export type ReportResolveChoice =
   | 'attach'
@@ -150,13 +151,13 @@ export const ReportImportResolveModal: React.FC<ReportImportResolveModalProps> =
                 <div>
                   <span className="text-tx-muted">Existing run:</span>
                   <div className="mt-0.5 font-medium text-tx-primary">
-                    {prompt.existingStartedAt ? new Date(prompt.existingStartedAt).toLocaleString() : 'Saved'}
+                    {prompt.existingStartedAt ? formatDateTimeOrFallback(prompt.existingStartedAt, 'Saved') : 'Saved'}
                   </div>
                 </div>
                 <div>
                   <span className="text-tx-muted">Incoming file:</span>
                   <div className="mt-0.5 font-medium text-tx-primary">
-                    {prompt.incomingStartedAt ? new Date(prompt.incomingStartedAt).toLocaleString() : 'Imported'}
+                    {prompt.incomingStartedAt ? formatDateTimeOrFallback(prompt.incomingStartedAt, 'Imported') : 'Imported'}
                   </div>
                 </div>
               </div>

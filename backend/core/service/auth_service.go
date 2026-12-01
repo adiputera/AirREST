@@ -244,8 +244,13 @@ func (s *AuthService) BootstrapSuperadmin(ctx context.Context, email, password, 
 	return nil
 }
 
-// CreateUserByAdmin creates a user directly by superadmin with specified role
+// CreateUserByAdmin creates a user directly by superadmin with specified role.
 func (s *AuthService) CreateUserByAdmin(ctx context.Context, email, password, name string, role domain.SystemRole) (*domain.User, error) {
+	return s.CreateUserByAdminWithActor(ctx, nil, email, password, name, role)
+}
+
+// CreateUserByAdminWithActor creates a user directly by superadmin and records the provisioning actor.
+func (s *AuthService) CreateUserByAdminWithActor(ctx context.Context, actorID *uuid.UUID, email, password, name string, role domain.SystemRole) (*domain.User, error) {
 	validEmail, err := validateEmailAddress(email)
 	if err != nil {
 		return nil, err
@@ -276,11 +281,13 @@ func (s *AuthService) CreateUserByAdmin(ctx context.Context, email, password, na
 	}
 
 	newUser := &domain.User{
-		ID:           uuid.New(),
-		Email:        email,
-		PasswordHash: pwdHash,
-		Name:         name,
-		Role:         role,
+		ID:             uuid.New(),
+		Email:          email,
+		PasswordHash:   pwdHash,
+		Name:           name,
+		Role:           role,
+		CreatedBy:      actorID,
+		LastModifiedBy: actorID,
 	}
 
 	if _, err := s.userRepo.CreateWithDefaultWorkspace(ctx, newUser, "Default Workspace"); err != nil {
@@ -293,9 +300,14 @@ func (s *AuthService) CreateUserByAdmin(ctx context.Context, email, password, na
 	return newUser, nil
 }
 
-// ListUsers returns all users in the system (for superadmin)
+// ListUsers returns all active users in the system (for superadmin).
 func (s *AuthService) ListUsers(ctx context.Context) ([]*domain.User, error) {
-	return s.userRepo.ListAll(ctx)
+	return s.userRepo.ListByStatus(ctx, "active")
+}
+
+// ListUsersByStatus returns users filtered by "active", "inactive", or "all".
+func (s *AuthService) ListUsersByStatus(ctx context.Context, status string) ([]*domain.User, error) {
+	return s.userRepo.ListByStatus(ctx, status)
 }
 
 // GetUserByID returns user by ID
@@ -305,6 +317,11 @@ func (s *AuthService) GetUserByID(ctx context.Context, id uuid.UUID) (*domain.Us
 
 // UpdateProfile updates the display name and avatar URL of a user
 func (s *AuthService) UpdateProfile(ctx context.Context, userID uuid.UUID, name string, avatarURL *string) (*domain.User, error) {
+	return s.UpdateProfileByAdmin(ctx, userID, userID, name, avatarURL)
+}
+
+// UpdateProfileByAdmin updates a target user's display name and avatar URL while recording the actor.
+func (s *AuthService) UpdateProfileByAdmin(ctx context.Context, actorID, userID uuid.UUID, name string, avatarURL *string) (*domain.User, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, ErrNameRequired
@@ -312,7 +329,7 @@ func (s *AuthService) UpdateProfile(ctx context.Context, userID uuid.UUID, name 
 	if len([]rune(name)) > 100 {
 		return nil, ErrNameTooLong
 	}
-	return s.userRepo.UpdateProfile(ctx, userID, name, avatarURL)
+	return s.userRepo.UpdateProfileWithActor(ctx, userID, actorID, name, avatarURL)
 }
 
 // ChangePassword verifies the current password, revokes other sessions, and returns a replacement token pair.
@@ -350,8 +367,13 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 	return user, tokens, nil
 }
 
-// ResetPasswordByAdmin allows superadmin to reset any user's password without requiring current password
+// ResetPasswordByAdmin allows superadmin to reset any user's password without requiring current password.
 func (s *AuthService) ResetPasswordByAdmin(ctx context.Context, userID uuid.UUID, newPassword string) error {
+	return s.ResetPasswordByAdminWithActor(ctx, userID, userID, newPassword)
+}
+
+// ResetPasswordByAdminWithActor resets a user's password while recording the admin actor.
+func (s *AuthService) ResetPasswordByAdminWithActor(ctx context.Context, actorID, userID uuid.UUID, newPassword string) error {
 	if err := validatePasswordStrength(newPassword); err != nil {
 		return err
 	}
@@ -365,7 +387,7 @@ func (s *AuthService) ResetPasswordByAdmin(ctx context.Context, userID uuid.UUID
 		return fmt.Errorf("failed to hash new password: %w", err)
 	}
 
-	return s.userRepo.UpdatePassword(ctx, userID, newHash, nil)
+	return s.userRepo.UpdatePasswordWithActor(ctx, userID, actorID, newHash, nil)
 }
 
 // SearchUsers searches users by email or name (minimum 2 non-wildcard characters query)
@@ -383,7 +405,7 @@ func (s *AuthService) SearchUsers(ctx context.Context, query string) ([]*domain.
 	return s.userRepo.SearchUsers(ctx, query, 20)
 }
 
-// DeleteUserByAdmin removes a user from the platform, reassigning their created entities to the superadmin
+// DeleteUserByAdmin soft-deletes a user from the platform while preserving audit history and personal workspaces.
 func (s *AuthService) DeleteUserByAdmin(ctx context.Context, adminID, targetUserID uuid.UUID) error {
 	if adminID == targetUserID {
 		return ErrCannotDeleteSelf
@@ -405,4 +427,16 @@ func (s *AuthService) DeleteUserByAdmin(ctx context.Context, adminID, targetUser
 	}
 
 	return s.userRepo.Delete(ctx, targetUserID, adminID)
+}
+
+// ReactivateUserByAdmin restores a previously deactivated user account.
+func (s *AuthService) ReactivateUserByAdmin(ctx context.Context, adminID, targetUserID uuid.UUID) (*domain.User, error) {
+	u, err := s.userRepo.Reactivate(ctx, targetUserID, adminID, "Default Workspace")
+	if err != nil {
+		if errors.Is(err, postgres.ErrUserAlreadyExists) {
+			return nil, ErrEmailAlreadyExists
+		}
+		return nil, err
+	}
+	return u, nil
 }

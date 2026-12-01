@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/adiputera/airrest-backend/core/domain"
 	"github.com/adiputera/airrest-backend/core/repository/postgres"
@@ -18,6 +20,11 @@ type ImportDuplicateCollectionPayload struct {
 	Description *string             `json:"description,omitempty"`
 	Variables   *json.RawMessage    `json:"variables,omitempty"`
 	Items       []ImportItemRequest `json:"items,omitempty"`
+}
+
+type ImportDuplicateEnvironmentPayload struct {
+	Name      string           `json:"name"`
+	Variables *json.RawMessage `json:"variables,omitempty"`
 }
 
 type DuplicateService struct {
@@ -234,4 +241,108 @@ func (s *DuplicateService) DuplicateItem(
 	}
 
 	return s.repo.DuplicateItem(ctx, user, itemID, sourceCollectionID, targetCollectionID, targetParentID, operationID, fingerprint)
+}
+
+func validateEnvironmentDuplicateName(name string) (string, error) {
+	if !utf8.ValidString(name) {
+		return "", &postgres.DuplicateValidationError{Message: "name contains invalid UTF-8"}
+	}
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return "", &postgres.DuplicateValidationError{Message: "name is required"}
+	}
+	if utf8.RuneCountInString(trimmed) > postgres.MaxEnvironmentDuplicateRunes {
+		return "", &postgres.DuplicateValidationError{Message: fmt.Sprintf("name exceeds maximum length of %d characters", postgres.MaxEnvironmentDuplicateRunes)}
+	}
+	return trimmed, nil
+}
+
+func (s *DuplicateService) DuplicateEnvironment(
+	ctx context.Context,
+	user *domain.User,
+	sourceEnvironmentID uuid.UUID,
+	targetWorkspaceID, targetProjectID *uuid.UUID,
+	operationID uuid.UUID,
+) (*postgres.DuplicateEnvironmentReceipt, error) {
+	if user == nil || user.ID == uuid.Nil {
+		return nil, postgres.ErrDuplicateForbidden
+	}
+	if sourceEnvironmentID == uuid.Nil || operationID == uuid.Nil {
+		return nil, &postgres.DuplicateValidationError{Message: "source environment id and operation_id are required"}
+	}
+	if (targetWorkspaceID == nil) == (targetProjectID == nil) {
+		return nil, &postgres.DuplicateValidationError{Message: "exactly one of target_workspace_id or target_project_id is required"}
+	}
+	if s.repo == nil {
+		return nil, errors.New("duplicate repository is not initialized")
+	}
+
+	fingerprint, err := computeDuplicateFingerprint(struct {
+		Kind                string     `json:"kind"`
+		SourceEnvironmentID uuid.UUID  `json:"source_environment_id"`
+		TargetWorkspaceID   *uuid.UUID `json:"target_workspace_id,omitempty"`
+		TargetProjectID     *uuid.UUID `json:"target_project_id,omitempty"`
+	}{
+		Kind:                "environment",
+		SourceEnvironmentID: sourceEnvironmentID,
+		TargetWorkspaceID:   targetWorkspaceID,
+		TargetProjectID:     targetProjectID,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return s.repo.DuplicateEnvironment(ctx, user, sourceEnvironmentID, targetWorkspaceID, targetProjectID, operationID, fingerprint)
+}
+
+func (s *DuplicateService) ImportDuplicateEnvironment(
+	ctx context.Context,
+	user *domain.User,
+	targetWorkspaceID, targetProjectID *uuid.UUID,
+	operationID uuid.UUID,
+	env ImportDuplicateEnvironmentPayload,
+) (*postgres.DuplicateEnvironmentReceipt, error) {
+	if user == nil || user.ID == uuid.Nil {
+		return nil, postgres.ErrDuplicateForbidden
+	}
+	if operationID == uuid.Nil {
+		return nil, &postgres.DuplicateValidationError{Message: "operation_id is required"}
+	}
+	if (targetWorkspaceID == nil) == (targetProjectID == nil) {
+		return nil, &postgres.DuplicateValidationError{Message: "exactly one of target_workspace_id or target_project_id is required"}
+	}
+	validName, err := validateEnvironmentDuplicateName(env.Name)
+	if err != nil {
+		return nil, err
+	}
+	env.Name = validName
+	if err := ValidateVariablesArray(env.Variables); err != nil {
+		return nil, err
+	}
+	if env.Variables != nil {
+		var entries []json.RawMessage
+		if err := json.Unmarshal(*env.Variables, &entries); err == nil && len(entries) > MaxImportItems {
+			return nil, &postgres.DuplicateLimitError{Message: fmt.Sprintf("duplicate exceeds maximum limit of %d variables", MaxImportItems)}
+		}
+	}
+	if s.repo == nil {
+		return nil, errors.New("duplicate repository is not initialized")
+	}
+
+	fingerprint, err := computeDuplicateFingerprint(struct {
+		Kind              string                            `json:"kind"`
+		TargetWorkspaceID *uuid.UUID                        `json:"target_workspace_id,omitempty"`
+		TargetProjectID   *uuid.UUID                        `json:"target_project_id,omitempty"`
+		Environment       ImportDuplicateEnvironmentPayload `json:"environment"`
+	}{
+		Kind:              "import_duplicate_env",
+		TargetWorkspaceID: targetWorkspaceID,
+		TargetProjectID:   targetProjectID,
+		Environment:       env,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return s.repo.ImportDuplicateEnvironment(ctx, user, targetWorkspaceID, targetProjectID, operationID, fingerprint, env.Name, env.Variables)
 }

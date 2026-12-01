@@ -51,6 +51,11 @@ func (s *CollectionService) CheckPermission(ctx context.Context, user *domain.Us
 		return ErrInvalidScope
 	}
 	if user.IsSuperadmin() {
+		if projectID != nil && s.projectService != nil {
+			if _, err := s.projectService.GetEffectiveRole(ctx, user, *projectID); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 
@@ -156,8 +161,8 @@ func (s *CollectionService) CreateCollection(ctx context.Context, user *domain.U
 		}
 	}
 
-	c.CreatedBy = user.ID
-	c.LastModifiedBy = &user.ID
+	setCollectionCreatedActor(c, user)
+	setCollectionModifiedActor(c, user)
 	return s.collectionRepo.CreateCollection(ctx, c)
 }
 
@@ -297,9 +302,9 @@ func (s *CollectionService) UpdateCollection(ctx context.Context, user *domain.U
 
 	c.WorkspaceID = existing.WorkspaceID
 	c.ProjectID = existing.ProjectID
-	c.CreatedBy = existing.CreatedBy
+	copyCollectionCreatedActor(c, existing)
 	c.CreatedAt = existing.CreatedAt
-	c.LastModifiedBy = &user.ID
+	setCollectionModifiedActor(c, user)
 	err = s.collectionRepo.UpdateCollection(ctx, c, baseVersion)
 	if err != nil {
 		if errors.Is(err, postgres.ErrVersionConflict) {
@@ -474,7 +479,8 @@ func (s *CollectionService) CreateItem(ctx context.Context, user *domain.User, i
 		}
 	}
 
-	item.LastModifiedBy = &user.ID
+	setItemCreatedActor(item, user)
+	setItemModifiedActor(item, user)
 	if err := s.collectionRepo.CreateItem(ctx, item); err != nil {
 		return err
 	}
@@ -547,8 +553,9 @@ func (s *CollectionService) UpdateItem(ctx context.Context, user *domain.User, i
 		item.Description = existing.Description
 	}
 	item.CollectionID = existing.CollectionID
+	copyItemCreatedActor(item, existing)
 	item.CreatedAt = existing.CreatedAt
-	item.LastModifiedBy = &user.ID
+	setItemModifiedActor(item, user)
 	err = s.collectionRepo.UpdateItem(ctx, item, baseVersion)
 	if err != nil {
 		if errors.Is(err, postgres.ErrVersionConflict) {

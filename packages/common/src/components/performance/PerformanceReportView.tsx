@@ -30,6 +30,7 @@ import type {
   PerformanceTimeBucket,
 } from '../../types/api';
 import { computePeakRpsMetrics } from '../../lib/perfMetrics';
+import { formatDateTimeOrFallback } from '../../lib/dateFormat';
 import {
   computePerformanceComparison,
   formatDeltaCompact,
@@ -497,7 +498,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
             <span>•</span>
             <span>{(report.durationMs / 1000).toFixed(1)}s elapsed</span>
             <span>•</span>
-            <span>{new Date(report.startedAt).toLocaleString()}</span>
+            <span>{formatDateTimeOrFallback(report.startedAt, '')}</span>
             {report.configSnapshot.dataFile && (
               <>
                 <span>•</span>
@@ -652,7 +653,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                                 <div className="text-[10px] text-tx-muted">
                                   {isLoadingThis
                                     ? 'Loading cloud baseline...'
-                                    : `${new Date(cand.startedAt).toLocaleString()} • ${vuCount} VUs • ${Number(rpsVal).toFixed(1)}/s`}
+                                    : `${formatDateTimeOrFallback(cand.startedAt, '')} • ${vuCount} VUs • ${Number(rpsVal).toFixed(1)}/s`}
                                 </div>
                               </button>
                             );
@@ -740,7 +741,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                               item.localReport?.summary.errorRatePct ??
                               item.cloudMeta?.summary_json?.errorRatePct ??
                               0;
-                            return `${new Date(item.startedAt).toLocaleString()} • ${totalReq} reqs • ${Number(errPct).toFixed(1)}% err`;
+                            return `${formatDateTimeOrFallback(item.startedAt, '')} • ${totalReq} reqs • ${Number(errPct).toFixed(1)}% err`;
                           }}
                         />
                       ) : recentReports.length === 0 ? (
@@ -770,7 +771,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                                 )}
                               </div>
                               <div className="text-[10px] text-tx-muted">
-                                {new Date(item.startedAt).toLocaleString()} • {item.summary.totalRequests} reqs • {item.summary.errorRatePct.toFixed(1)}% err
+                                {formatDateTimeOrFallback(item.startedAt, '')} • {item.summary.totalRequests} reqs • {item.summary.errorRatePct.toFixed(1)}% err
                               </div>
                             </button>
                             <button
@@ -1032,7 +1033,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                   Comparing with baseline: <strong>{activeBaseline.title}</strong>
                 </span>
                 <span className="text-tx-muted">
-                  ({new Date(activeBaseline.startedAt).toLocaleString()} • {activeBaseline.configSnapshot.loadProfile.virtualUsers} VUs)
+                  ({formatDateTimeOrFallback(activeBaseline.startedAt, '')} • {activeBaseline.configSnapshot.loadProfile.virtualUsers} VUs)
                 </span>
               </div>
               <button

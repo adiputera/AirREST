@@ -56,6 +56,7 @@ const duplicate = loadTsModule('../packages/common/src/lib/duplicate.ts');
 const cloudSyncTransformer = loadTsModule('../packages/common/src/lib/cloudSyncTransformer.ts');
 const examples = loadTsModule('../packages/common/src/lib/examples.ts');
 const tabBarClosePlan = loadTsModule('../packages/common/src/components/tabBarClosePlan.ts');
+const overviewMetadata = loadTsModule('../packages/common/src/components/overviewMetadata.ts');
 
 test('Request Editor places description leftmost while keeping params as the default active section', () => {
   assert.equal(sectionState.REQUEST_EDITOR_SECTIONS[0], 'description');
@@ -311,4 +312,161 @@ test('UI contract: RequestEditor description leftmost, Sidebar chevron isolated,
   assert.match(containerSrc, /setContainerActiveSection\(containerTab\.id, 'description'\)/);
   assert.match(containerSrc, /setContainerActiveSection\(containerTab\.id, 'requests'\)/);
   assert.match(containerSrc, /\|\| 'description'/);
+  assert.match(containerSrc, /<span>Overview<\/span>/);
+  assert.match(containerSrc, /<OverviewMetadataCard/);
+  assert.match(requestEditorSrc, /<span>Overview<\/span>/);
+  assert.match(requestEditorSrc, /<OverviewMetadataCard/);
+});
+
+test('Overview metadata resolves active, inactive, legacy NULL, offline, and cloudSyncTransformer folder/request audit fields', () => {
+  // 1. Active & inactive actor formatting
+  const active = overviewMetadata.resolveOverviewMetadata({
+    entityType: 'request',
+    isOffline: false,
+    scopeType: 'project',
+    createdAt: 1700000000000,
+    updatedAt: 1700005000000,
+    version: 4,
+    minRole: 'maintainer',
+    actorMeta: {
+      createdBy: 'u-1',
+      createdByName: 'Alice',
+      createdByEmail: 'alice@example.com',
+      createdByInactive: false,
+      lastModifiedBy: 'u-2',
+      lastModifiedByName: 'Bob',
+      lastModifiedByEmail: 'bob@example.com',
+      lastModifiedByInactive: true,
+    },
+  });
+  assert.equal(active.createdByLabel, 'Alice [alice@example.com]');
+  assert.equal(active.createdByInactive, false);
+  assert.equal(active.lastModifiedByLabel, 'Bob [bob@example.com] (inactive)');
+  assert.equal(active.lastModifiedByInactive, true);
+  assert.equal(active.versionLabel, 'v4');
+  assert.equal(active.minRoleLabel, 'Maintainer+ (inherited)');
+  assert.equal(active.scopeLabel, 'Team Project');
+  assert.equal(active.createdAt?.iso, new Date(1700000000000).toISOString());
+  const sampleTs = new Date(2026, 11, 1, 14, 0, 21).getTime();
+  assert.equal(overviewMetadata.formatOverviewTimestamp(sampleTs)?.display, '1 Dec 2026 14:00:21');
+  const octTs = new Date(2026, 9, 21, 9, 5, 3).getTime();
+  assert.equal(overviewMetadata.formatOverviewTimestamp(octTs)?.display, '21 Oct 2026 09:05:03');
+
+  const envMeta = overviewMetadata.resolveOverviewMetadata({
+    entityType: 'environment',
+    isOffline: false,
+    scopeType: 'project',
+    createdAt: sampleTs,
+    updatedAt: octTs,
+    version: 2,
+    minRole: 'contributor',
+    actorMeta: {
+      createdBy: 'u-1',
+      createdByName: 'Alice',
+      createdByEmail: 'alice@example.com',
+    },
+  });
+  assert.equal(envMeta.createdAt?.display, '1 Dec 2026 14:00:21');
+  assert.equal(envMeta.updatedAt?.display, '21 Oct 2026 09:05:03');
+  assert.equal(envMeta.minRoleLabel, 'Contributor+');
+
+  const envModalSrc = fs.readFileSync(new URL('../packages/common/src/components/EnvironmentModal.tsx', import.meta.url), 'utf8');
+  assert.match(envModalSrc, /<OverviewMetadataCard[\s\S]*compact[\s\S]*datesOnly[\s\S]*entityType="environment"/);
+
+  // 2. Legacy NULL createdBy omits actor label while preserving timestamp
+  const legacy = overviewMetadata.resolveOverviewMetadata({
+    entityType: 'folder',
+    isOffline: false,
+    scopeType: 'workspace',
+    createdAt: 1700000000000,
+    updatedAt: 1700005000000,
+    version: 2,
+    actorMeta: {
+      createdBy: null,
+      lastModifiedBy: 'u-missing',
+    },
+  });
+  assert.equal(legacy.createdByLabel, null);
+  assert.equal(legacy.lastModifiedByLabel, '[deleted user]');
+  assert.equal(legacy.minRoleLabel, null);
+  assert.equal(legacy.scopeLabel, 'Personal Workspace');
+
+  // 3. Offline mode hides actor, version, and minRole
+  const offline = overviewMetadata.resolveOverviewMetadata({
+    entityType: 'collection',
+    isOffline: true,
+    scopeType: 'offline',
+    createdAt: 1700000000000,
+    updatedAt: 1700005000000,
+    version: 3,
+    minRole: 'admin',
+    actorMeta: {
+      createdBy: 'u-1',
+      createdByName: 'Alice',
+    },
+  });
+  assert.equal(offline.createdByLabel, null);
+  assert.equal(offline.versionLabel, null);
+  assert.equal(offline.minRoleLabel, null);
+  assert.equal(offline.scopeLabel, 'Local Offline');
+
+  // 4. cloudSyncTransformer maps folder & request timestamps, versions, and audit actors
+  const built = cloudSyncTransformer.buildCollectionFromDetails({
+    id: 'col-1',
+    name: 'Cloud API',
+    version: 3,
+    min_role: 'contributor',
+    created_at: '2026-11-01T10:00:00Z',
+    updated_at: '2026-11-02T10:00:00Z',
+    created_by: 'u-1',
+    created_by_name: 'Alice',
+    created_by_email: 'alice@example.com',
+    last_modified_by: 'u-2',
+    last_modified_by_name: 'Bob',
+    last_modified_by_email: 'bob@example.com',
+    last_modified_by_inactive: true,
+    items: [
+      {
+        id: 'fld-1',
+        parent_id: null,
+        type: 'folder',
+        name: 'Auth',
+        sort_order: 0,
+        version: 2,
+        created_at: '2026-11-01T10:05:00Z',
+        updated_at: '2026-11-02T09:00:00Z',
+        created_by: null,
+        last_modified_by: 'u-1',
+        last_modified_by_name: 'Alice',
+        last_modified_by_email: 'alice@example.com',
+      },
+      {
+        id: 'req-1',
+        parent_id: 'fld-1',
+        type: 'request',
+        name: 'Login',
+        sort_order: 0,
+        method: 'POST',
+        url: 'https://example.com/login',
+        version: 5,
+        created_at: '2026-11-01T10:10:00Z',
+        updated_at: '2026-11-02T10:00:00Z',
+        created_by: 'u-2',
+        created_by_name: 'Bob',
+        created_by_email: 'bob@example.com',
+        created_by_inactive: true,
+        last_modified_by: 'u-1',
+        last_modified_by_name: 'Alice',
+        last_modified_by_email: 'alice@example.com',
+      },
+    ],
+  });
+  assert.equal(built.createdByName, 'Alice');
+  assert.equal(built.lastModifiedByInactive, true);
+  assert.equal(built.items[0].version, 2);
+  assert.equal(built.items[0].createdAt, Date.parse('2026-11-01T10:05:00Z'));
+  assert.equal(built.items[0].createdBy, null);
+  assert.equal(built.items[0].lastModifiedByName, 'Alice');
+  assert.equal(built.items[0].items[0].createdByInactive, true);
+  assert.equal(built.items[0].items[0].request.createdByName, 'Bob');
 });

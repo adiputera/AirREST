@@ -10,6 +10,7 @@ import {
   Layers,
   Upload,
   Download,
+  Copy,
   AlertCircle,
   AlertTriangle,
   CheckCircle2,
@@ -18,6 +19,8 @@ import {
   Lock,
   RotateCcw,
   UploadCloud,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';
 import { importPostmanEnvironment } from '../lib/postman';
@@ -28,12 +31,14 @@ import {
   cloneEnvironmentWithNewIds,
   EnvironmentDiffSummary,
 } from '../lib/requestDiff';
-import { Environment } from '../types/api';
-import { hasScopePermission, canModifyEnvironment } from '../lib/jwt';
+import { DuplicateActionResult, Environment } from '../types/api';
+import { hasScopePermission, canModifyEnvironment, getRoleFromJwt } from '../lib/jwt';
 import { ConfirmModal } from './ConfirmModal';
+import { DuplicateEnvironmentModal } from './DuplicateEnvironmentModal';
 import { EnvironmentConflictModal } from './EnvironmentConflictModal';
 import { EnvironmentPermissionModal } from './EnvironmentPermissionModal';
 import { ExportModal, ExportModalTarget } from './ExportModal';
+import { OverviewMetadataCard } from './OverviewMetadataCard';
 import { handleCodeEditorKeyDown } from '../lib/editorHelper';
 import { usePlatformAdapter } from '../context';
 import { useBackHandler } from '../lib/backNavigation';
@@ -60,13 +65,15 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
   const replaceEnvironment = useApiStore((state) => state.replaceEnvironment);
   const workspaceMode = useApiStore((state) => state.workspaceMode);
   const cloudConfig = useApiStore((state) => state.cloudConfig);
+  const activeOfflineWorkspaceId = useApiStore((state) => state.activeOfflineWorkspaceId);
 
   const activeScope = cloudConfig?.activeScope;
   const isProjectScope = activeScope?.type === 'project';
+  const effectiveUserRole = cloudConfig?.user?.role || getRoleFromJwt(cloudConfig?.token) || undefined;
 
   // Dynamic capability permissions
-  const canWriteEnv = hasScopePermission(activeScope, 'env:write', workspaceMode, cloudConfig?.user?.role);
-  const canDeleteEnv = hasScopePermission(activeScope, 'env:delete', workspaceMode, cloudConfig?.user?.role);
+  const canWriteEnv = hasScopePermission(activeScope, 'env:write', workspaceMode, effectiveUserRole);
+  const canDeleteEnv = hasScopePermission(activeScope, 'env:delete', workspaceMode, effectiveUserRole);
   const isCreateDisabled = isProjectScope && !canWriteEnv;
 
   const [selectedEnvId, setSelectedEnvId] = useState<string>(
@@ -75,8 +82,9 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
   const [draftKeys, setDraftKeys] = useState<Record<string, string>>({});
   const [draftInitialValues, setDraftInitialValues] = useState<Record<string, string>>({});
   const [pendingExitAction, setPendingExitAction] = useState<
-    null | { type: 'close' } | { type: 'switchEnv'; targetId: string }
+    null | { type: 'close' } | { type: 'switchEnv'; targetId: string } | { type: 'duplicateEnv'; env: Environment }
   >(null);
+  const [duplicateTargetEnv, setDuplicateTargetEnv] = useState<Environment | null>(null);
   const [newEnvName, setNewEnvName] = useState('');
   const [newEnvMinRole, setNewEnvMinRole] = useState<'reader' | 'contributor' | 'maintainer' | 'admin'>('reader');
   const [isAddingEnv, setIsAddingEnv] = useState(false);
@@ -95,6 +103,12 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
   const [isPermModalOpen, setIsPermModalOpen] = useState(false);
   const [isNewEnvPermModalOpen, setIsNewEnvPermModalOpen] = useState(false);
   const [exportTarget, setExportTarget] = useState<ExportModalTarget | null>(null);
+  const [isMobileEnvListOpen, setIsMobileEnvListOpen] = useState(false);
+  const [isAuditCardExpanded, setIsAuditCardExpanded] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 768px)').matches
+      : true
+  );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const retryCopyEnvDraftRef = useRef<{ existingEnvId: string; id: string; name: string } | null>(null);
@@ -107,6 +121,13 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
     if (!isOpen) {
       pendingEnvQueueRef.current = [];
       pendingImportSummaryRef.current = { imported: 0 };
+      setIsMobileEnvListOpen(false);
+    } else {
+      const isDesktopViewport =
+        typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+          ? window.matchMedia('(min-width: 768px)').matches
+          : true;
+      setIsAuditCardExpanded(isDesktopViewport);
     }
   }, [isOpen]);
 
@@ -187,6 +208,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
   };
 
   const handleSelectEnv = (envId: string) => {
+    setIsMobileEnvListOpen(false);
     if (envId === selectedEnvId) return;
     if (hasUnsavedDrafts) {
       setPendingExitAction({ type: 'switchEnv', targetId: envId });
@@ -194,6 +216,15 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
       setDraftKeys({});
       setDraftInitialValues({});
       setSelectedEnvId(envId);
+    }
+  };
+
+  const handleRequestDuplicateEnv = (env: Environment) => {
+    setIsMobileEnvListOpen(false);
+    if (hasUnsavedDrafts && currentEnv?.id === env.id) {
+      setPendingExitAction({ type: 'duplicateEnv', env });
+    } else {
+      setDuplicateTargetEnv(env);
     }
   };
 
@@ -210,6 +241,8 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
       onClose();
     } else if (action?.type === 'switchEnv') {
       setSelectedEnvId(action.targetId);
+    } else if (action?.type === 'duplicateEnv') {
+      setDuplicateTargetEnv(action.env);
     }
   };
 
@@ -241,11 +274,17 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
       onClose();
     } else if (action?.type === 'switchEnv') {
       setSelectedEnvId(action.targetId);
+    } else if (action?.type === 'duplicateEnv') {
+      setDuplicateTargetEnv(
+        action.env.id === currentEnv.id ? { ...action.env, variables: updatedVariables } : action.env
+      );
     }
   };
 
   useBackHandler(isOpen, () => {
-    if (exportTarget) {
+    if (duplicateTargetEnv) {
+      setDuplicateTargetEnv(null);
+    } else if (exportTarget) {
       setExportTarget(null);
     } else if (pendingExitAction) {
       setPendingExitAction(null);
@@ -266,7 +305,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
         if (conflict || showDeleteConfirm || isPermModalOpen || isNewEnvPermModalOpen) {
           return;
         }
-        if (exportTarget) {
+        if (duplicateTargetEnv || exportTarget) {
           return;
         }
         if (pendingExitAction) {
@@ -287,12 +326,12 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, conflict, showDeleteConfirm, isPermModalOpen, isNewEnvPermModalOpen, exportTarget, pendingExitAction, isPasteModalOpen, hasUnsavedDrafts, onClose]);
+  }, [isOpen, duplicateTargetEnv, conflict, showDeleteConfirm, isPermModalOpen, isNewEnvPermModalOpen, exportTarget, pendingExitAction, isPasteModalOpen, hasUnsavedDrafts, onClose]);
 
   if (!isOpen) return null;
 
   const isEnvReadOnly = currentEnv
-    ? !canModifyEnvironment(currentEnv.minRole, activeScope, workspaceMode, cloudConfig?.user?.role)
+    ? !canModifyEnvironment(currentEnv.minRole, activeScope, workspaceMode, effectiveUserRole)
     : false;
 
   const handleCreateEnv = () => {
@@ -302,6 +341,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
     setNewEnvName('');
     setNewEnvMinRole('reader');
     setIsAddingEnv(false);
+    setIsMobileEnvListOpen(false);
   };
 
   const handleExportEnv = () => {
@@ -514,9 +554,63 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
           className="hidden"
         />
 
-        {/* Left Side: Environment List */}
-        <div className="flex max-h-[35%] w-full flex-col border-b border-line bg-card/40 p-3 md:max-h-none md:w-64 md:border-b-0 md:border-r md:p-4">
-          <div className="flex items-center justify-between pb-3 border-b border-line">
+        {/* Left Side: Environment List (Accordion on mobile, Sidebar on desktop) */}
+        <div className="flex w-full shrink-0 flex-col border-b border-line bg-card/40 p-2.5 md:shrink md:w-64 md:border-b-0 md:border-r md:p-4">
+          {/* Mobile Accordion Header */}
+          <div className="flex items-center justify-between gap-2 md:hidden">
+            <button
+              type="button"
+              onClick={() => setIsMobileEnvListOpen((prev) => !prev)}
+              aria-expanded={isMobileEnvListOpen}
+              className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-line bg-element/70 px-2.5 py-1.5 text-left hover:bg-hover transition"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <Globe className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-400" />
+                <span className="truncate text-xs font-semibold text-tx-primary">
+                  {currentEnv?.name || 'Environments'}
+                </span>
+                {currentEnv && currentEnv.id === activeEnvironmentId && (
+                  <span className="inline-flex items-center gap-0.5 rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                    Active
+                  </span>
+                )}
+              </span>
+              <span className="flex items-center gap-1 shrink-0 text-[10px] font-medium text-tx-faint">
+                <span>({environments.length})</span>
+                {isMobileEnvListOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </span>
+            </button>
+            {!isCreateDisabled && (
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleImportFileClick}
+                  className="rounded-lg p-1.5 text-tx-muted hover:bg-hover hover:text-sky-500 transition"
+                  title="Import Postman Environment (.json)"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAddingEnv(true);
+                    setIsMobileEnvListOpen(true);
+                  }}
+                  className="rounded-lg p-1.5 text-tx-muted hover:bg-hover hover:text-tx-primary transition"
+                  title="Create Environment"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Desktop Sidebar Header */}
+          <div className="hidden md:flex items-center justify-between pb-3 border-b border-line">
             <div className="flex items-center gap-2">
               <Globe className="h-4 w-4 text-sky-500 dark:text-sky-400" />
               <h2 className="text-xs font-bold uppercase tracking-wider text-tx-secondary">
@@ -544,6 +638,12 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
               )}
             </div>
           </div>
+
+          <div
+            className={`${
+              isMobileEnvListOpen || isAddingEnv ? 'flex max-h-[34dvh] mt-2' : 'hidden'
+            } min-h-0 flex-col md:mt-0 md:flex md:flex-1 md:max-h-none`}
+          >
 
           {isAddingEnv && (
             <div className="mt-3 flex flex-col gap-2 rounded-xl border border-line bg-card p-2.5">
@@ -639,6 +739,20 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                         Active
                       </span>
                     )}
+                    {canModifyEnvironment(env.minRole, activeScope, workspaceMode, effectiveUserRole) && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRequestDuplicateEnv(env);
+                        }}
+                        aria-label={`Duplicate ${env.name}`}
+                        title="Duplicate Environment"
+                        className="rounded p-1 text-tx-muted opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 hover:bg-card hover:text-sky-500 transition shrink-0"
+                      >
+                        <Copy className="h-3 w-3" />
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -647,7 +761,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
 
           {/* Quick Import Link on Left Footer */}
           {!isCreateDisabled && (
-            <div className="pt-3 border-t border-line flex items-center justify-between text-[11px] text-tx-muted">
+            <div className="pt-2.5 md:pt-3 border-t border-line flex items-center justify-between text-[11px] text-tx-muted">
               <button
                 onClick={handleImportFileClick}
                 className="flex items-center gap-1.5 text-sky-500 dark:text-sky-400 hover:text-sky-600 dark:hover:text-sky-300 transition"
@@ -656,7 +770,10 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 <span>Import File</span>
               </button>
               <button
-                onClick={() => setIsPasteModalOpen(true)}
+                onClick={() => {
+                  setIsMobileEnvListOpen(false);
+                  setIsPasteModalOpen(true);
+                }}
                 className="flex items-center gap-1 text-tx-muted hover:text-tx-primary transition"
               >
                 <FileCode className="h-3 w-3" />
@@ -664,19 +781,20 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
               </button>
             </div>
           )}
+          </div>
         </div>
 
         {/* Right Side: Variable Table & Edit */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface p-3 md:p-6">
-          <div className="flex items-center justify-between border-b border-line pb-4">
+          <div className="flex shrink-0 items-start justify-between gap-2 border-b border-line pb-2.5 md:pb-3.5">
             {currentEnv ? (
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:gap-2">
                 <input
                   type="text"
                   value={currentEnv.name}
                   disabled={isEnvReadOnly}
                   onChange={(e) => updateEnvironment(currentEnv.id, { name: e.target.value })}
-                  className="bg-transparent font-bold text-sm text-tx-primary focus:outline-none focus:border-b focus:border-sky-500 px-1 py-0.5 rounded disabled:opacity-80"
+                  className="min-w-0 max-w-full bg-transparent font-bold text-sm text-tx-primary focus:outline-none focus:border-b focus:border-sky-500 px-1 py-0.5 rounded disabled:opacity-80"
                 />
                 <button
                   onClick={() =>
@@ -684,8 +802,8 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                       activeEnvironmentId === currentEnv.id ? null : currentEnv.id
                     )
                   }
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${activeEnvironmentId === currentEnv.id
-                      ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                  className={`rounded-lg px-2 py-1 text-[11px] sm:text-xs font-semibold transition shrink-0 ${activeEnvironmentId === currentEnv.id
+                      ? 'hidden md:inline-flex bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
                       : 'border border-line bg-card text-tx-secondary hover:text-tx-primary hover:bg-hover'
                     }`}
                 >
@@ -697,7 +815,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                     type="button"
                     disabled={isEnvReadOnly || !canWriteEnv}
                     onClick={() => setIsPermModalOpen(true)}
-                    className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs hover:border-line-strong hover:bg-hover transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                    className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-[11px] sm:text-xs hover:border-line-strong hover:bg-hover transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shrink-0"
                     title={
                       !canWriteEnv
                         ? 'Contributor, Maintainer, or Admin access required to change access restrictions'
@@ -707,7 +825,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                     }
                   >
                     <Shield
-                      className={`h-3.5 w-3.5 shrink-0 ${currentEnv.minRole === 'admin'
+                      className={`h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 ${currentEnv.minRole === 'admin'
                           ? 'text-rose-500 dark:text-rose-400'
                           : currentEnv.minRole === 'maintainer'
                             ? 'text-sky-500 dark:text-sky-400'
@@ -716,7 +834,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                               : 'text-emerald-500 dark:text-emerald-400'
                         }`}
                     />
-                    <span className="text-tx-muted text-[11px]">Access:</span>
+                    <span className="text-tx-muted hidden sm:inline">Access:</span>
                     <span className="font-semibold text-tx-secondary">
                       {currentEnv.minRole === 'admin'
                         ? '🔴 Admin Only'
@@ -730,7 +848,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 )}
 
                 {isEnvReadOnly && (
-                  <span className="flex items-center gap-1 rounded-md border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                  <span className="flex items-center gap-1 rounded-md border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400 shrink-0">
                     <Lock className="h-3 w-3" />
                     Read Only
                   </span>
@@ -740,11 +858,23 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
               <div className="text-xs text-tx-muted">Select an environment</div>
             )}
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              {currentEnv && (
+                <button
+                  type="button"
+                  onClick={() => handleRequestDuplicateEnv(currentEnv)}
+                  disabled={isEnvReadOnly}
+                  className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-[11px] sm:text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary disabled:opacity-40 disabled:cursor-not-allowed transition"
+                  title={isEnvReadOnly ? 'Higher permission required to duplicate this restricted environment' : 'Duplicate Environment'}
+                >
+                  <Copy className="h-3.5 w-3.5 text-tx-muted" />
+                  <span>Duplicate</span>
+                </button>
+              )}
               {currentEnv && (
                 <button
                   onClick={handleExportEnv}
-                  className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                  className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-[11px] sm:text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
                   title="Export Environment (Postman JSON or http-client.env.json)"
                 >
                   <Download className="h-3.5 w-3.5 text-tx-muted" />
@@ -752,7 +882,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 </button>
               )}
 
-              {currentEnv && (environments || []).length > 1 && (
+              {currentEnv && (
                 <button
                   onClick={() => setShowDeleteConfirm(true)}
                   disabled={isEnvReadOnly || !canDeleteEnv}
@@ -766,7 +896,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 onClick={handleRequestClose}
                 className="rounded-lg p-1.5 text-tx-muted hover:bg-hover hover:text-tx-primary transition"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4 sm:h-5 sm:w-5" />
               </button>
             </div>
           </div>
@@ -828,12 +958,26 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
               </div>
             </div>
           ) : currentEnv ? (
-            <div className="flex flex-1 flex-col overflow-hidden mt-4">
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-[11px] text-tx-muted">
+            <div className="flex flex-1 flex-col min-h-0 overflow-hidden mt-2.5 md:mt-3">
+              <OverviewMetadataCard
+                compact
+                datesOnly
+                collapsible
+                isExpanded={isAuditCardExpanded}
+                onToggleExpand={() => setIsAuditCardExpanded((prev) => !prev)}
+                entityType="environment"
+                isOffline={workspaceMode !== 'cloud'}
+                scopeType={workspaceMode === 'cloud' ? (isProjectScope ? 'project' : 'workspace') : 'offline'}
+                createdAt={currentEnv.createdAt}
+                updatedAt={currentEnv.updatedAt}
+                actorMeta={currentEnv}
+              />
+
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 mb-2">
+                <p className="text-[11px] text-tx-muted leading-snug">
                   <span className="text-sky-600 dark:text-sky-300 font-semibold">Initial Value</span> syncs to cloud. <span className="text-amber-600 dark:text-amber-300 font-semibold">Current Value</span> is local to this session (used in requests &amp; scripts, never pushed upstream).
                 </p>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0 ml-auto">
                   <button
                     type="button"
                     onClick={() => {
@@ -865,12 +1009,22 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                     <UploadCloud className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
                     <span>Persist All</span>
                   </button>
+                  <button
+                    type="button"
+                    disabled={isEnvReadOnly}
+                    onClick={() => addEnvironmentVariable(currentEnv.id)}
+                    className="flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-600 dark:text-sky-300 hover:bg-sky-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                    title={isEnvReadOnly ? 'Read only' : 'Add Variable'}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add Variable</span>
+                  </button>
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto rounded-xl border border-line bg-card/30">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-line bg-element text-tx-muted">
+              <div className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable] rounded-xl border border-line bg-card/30">
+                <table className="w-full min-w-[560px] text-left text-xs">
+                  <thead className="sticky top-0 z-10 border-b border-line bg-element text-tx-muted">
                     <tr>
                       <th className="w-10 px-3 py-2 text-center">Use</th>
                       <th className="w-40 px-3 py-2 font-medium">Variable Name</th>
@@ -1083,19 +1237,13 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                     })}
                   </tbody>
                 </table>
+                <div className="h-4 min-w-[560px]" aria-hidden="true" />
               </div>
 
-              <div className="mt-3 flex justify-between items-center">
-                <button
-                  type="button"
-                  disabled={isEnvReadOnly}
-                  onClick={() => addEnvironmentVariable(currentEnv.id)}
-                  className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary disabled:opacity-40 disabled:cursor-not-allowed transition"
-                  title={isEnvReadOnly ? 'Read only' : 'Add Variable'}
-                >
-                  <Plus className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                  <span>Add Variable</span>
-                </button>
+              <div className="mt-2.5 flex shrink-0 items-center justify-between gap-2">
+                <span className="text-[11px] text-tx-faint">
+                  {currentEnv.variables.length} {currentEnv.variables.length === 1 ? 'variable' : 'variables'}
+                </span>
 
                 <button
                   type="button"
@@ -1106,7 +1254,43 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 </button>
               </div>
             </div>
-          ) : null}
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center px-6">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-line bg-card text-tx-muted">
+                <Layers className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <div className="text-xs font-semibold text-tx-primary">No environments in this workspace</div>
+                <p className="text-[11px] text-tx-muted max-w-xs">
+                  {isCreateDisabled
+                    ? 'Ask a contributor, maintainer, or admin to add an environment to this project.'
+                    : 'Create a new environment or import a Postman / http-client.env.json file to get started.'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {!isCreateDisabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAddingEnv(true);
+                      setIsMobileEnvListOpen(true);
+                    }}
+                    className="flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-400 transition"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>New Environment</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleRequestClose}
+                  className="rounded-xl border border-line bg-element px-4 py-1.5 text-xs font-semibold text-tx-primary hover:bg-hover transition"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1264,6 +1448,34 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
         currentRole={newEnvMinRole}
         onSave={(role) => {
           setNewEnvMinRole(role);
+        }}
+      />
+
+      <DuplicateEnvironmentModal
+        isOpen={Boolean(duplicateTargetEnv)}
+        onClose={() => setDuplicateTargetEnv(null)}
+        environment={duplicateTargetEnv}
+        onDuplicated={(result: DuplicateActionResult) => {
+          const isSameScopeTarget =
+            workspaceMode === 'offline'
+              ? result.targetScope?.type === 'offline_workspace' &&
+                result.targetScope.id === activeOfflineWorkspaceId
+              : Boolean(
+                  activeScope &&
+                    result.targetScope?.type === activeScope.type &&
+                    result.targetScope?.id === activeScope.id,
+                );
+          if (isSameScopeTarget && result.createdEnvironmentId) {
+            setDraftKeys({});
+            setDraftInitialValues({});
+            setSelectedEnvId(result.createdEnvironmentId);
+            setSuccessMsg(`Environment "${result.name || 'Copy'}" duplicated!`);
+          } else {
+            setSuccessMsg(
+              `Environment "${result.name || 'Copy'}" duplicated to ${result.targetScope?.name || 'target workspace'}!`,
+            );
+          }
+          setTimeout(() => setSuccessMsg(null), 3000);
         }}
       />
     </div>

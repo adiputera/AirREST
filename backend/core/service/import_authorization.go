@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/adiputera/airrest-backend/core/domain"
+	"github.com/adiputera/airrest-backend/core/repository/postgres"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -23,7 +24,16 @@ func authorizeImportScope(ctx context.Context, tx pgx.Tx, user *domain.User, wor
 		return domain.ProjectRoleAdmin, nil
 	}
 	var teamID uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT team_id FROM projects WHERE id=$1 FOR SHARE`, *projectID).Scan(&teamID); err != nil {
+	if err := tx.QueryRow(ctx, `
+		SELECT p.team_id
+		FROM projects p
+		JOIN teams t ON t.id = p.team_id
+		WHERE p.id = $1 AND p.deleted_at IS NULL AND t.deleted_at IS NULL
+		FOR SHARE
+	`, *projectID).Scan(&teamID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", postgres.ErrProjectNotFound
+		}
 		return "", err
 	}
 	if user.IsSuperadmin() {

@@ -28,7 +28,8 @@ function load(file, overrides = {}, globals = {}) {
     exports, console, Headers, Response, TextEncoder, URL, Error, VITE_ENV: {},
     require: (id) => id in overrides ? overrides[id]
       : id === '@airrest/common/cloud' ? load('packages/common/src/lib/cloudApi.ts', {}, globals)
-        : id === '@airrest/common/configuration' ? load('packages/common/src/distributionConfig.ts', {
+        : id === '@airrest/common/date' ? load('packages/common/src/lib/dateFormat.ts', {}, globals)
+          : id === '@airrest/common/configuration' ? load('packages/common/src/distributionConfig.ts', {
           './productPolicy': load('packages/common/src/productPolicy.ts', {}, globals),
         }, globals)
           : require(id),
@@ -262,6 +263,11 @@ function component(file, exportName, initialState = {}, api = {}) {
     '../store/useHubStore': { useHubStore }, './store/useHubStore': { useHubStore },
     '../lib/api': apiWithDefaults, './lib/api': apiWithDefaults,
     '../lib/environmentVariables': load('apps/hub/src/lib/environmentVariables.ts'),
+    '../lib/audit': load('apps/hub/src/lib/audit.ts'),
+    '../components/AuditMetadataBanner': load('apps/hub/src/components/AuditMetadataBanner.tsx', {
+      react: reactOverride,
+      '../lib/audit': load('apps/hub/src/lib/audit.ts'),
+    }),
     '../components/ConfirmModal': { ConfirmModal: () => null },
   };
   for (const name of ['Navbar', 'Sidebar']) overrides[`./components/${name}`] = stub(name);
@@ -807,4 +813,154 @@ test('HUB-02 & HUB-03: live token provider prevents stale-token 401 loops, and P
   assert.match(projectsSrc, /sort_order/);
   assert.match(projectsSrc, /ROLE_RANK/);
   assert.doesNotMatch(projectsSrc, /err\?\.status === 403 && err\?\.code === 'FEATURE_DISABLED' && err\?\.message !== ''/);
+});
+
+test('Superadmin user directory supports status filtering, deactivation copy, and reactivation API', async () => {
+  const requestsSeen = [];
+  const apiMod = load(
+    'apps/hub/src/lib/api.ts',
+    {
+      '@airrest/common/configuration': load('packages/common/src/public/configuration.ts', {
+        '../distributionConfig': load('packages/common/src/distributionConfig.ts', {
+          './productPolicy': load('packages/common/src/productPolicy.ts'),
+        }),
+      }),
+    },
+    {
+      fetch: async (url, init = {}) => {
+        requestsSeen.push({ url: String(url), method: init.method || 'GET' });
+        if (String(url).includes('/reactivate')) {
+          return new Response(JSON.stringify({ success: false, error: 'user with this email already exists' }), { status: 409 });
+        }
+        return json([]);
+      },
+    },
+  );
+
+  await apiMod.apiListAllUsers('https://hub.example.com', 'tok-1', undefined, 'all');
+  assert.equal(requestsSeen[0].url, 'https://hub.example.com/api/v1/admin/users?status=all');
+
+  await assert.rejects(
+    apiMod.apiReactivateUser('https://hub.example.com', 'tok-1', 'u-1'),
+    (err) => err?.status === 409 && /already exists/i.test(err?.message || ''),
+  );
+  assert.equal(requestsSeen[1].method, 'POST');
+  assert.equal(requestsSeen[1].url, 'https://hub.example.com/api/v1/admin/users/u-1/reactivate');
+
+  const superadminSrc = read('apps/hub/src/pages/SuperadminView.tsx');
+  assert.match(superadminSrc, /Active Users/);
+  assert.match(superadminSrc, /Inactive Users/);
+  assert.match(superadminSrc, /Reactivate/);
+  assert.match(superadminSrc, /Deactivate User/);
+});
+
+test('TeamsView and ProjectsView render Created and Last modified audit banner metadata with inactive badge', () => {
+  const { formatDateTimeDisplay } = load('packages/common/src/lib/dateFormat.ts');
+  const expectedLocalDate = new Date(2026, 11, 1, 14, 0, 21);
+  const expectedOctDate = new Date(2026, 9, 21, 9, 5, 3);
+  assert.equal(formatDateTimeDisplay(expectedLocalDate), '1 Dec 2026 14:00:21');
+  assert.equal(formatDateTimeDisplay(expectedOctDate), '21 Oct 2026 09:05:03');
+
+  const teamsHarness = component('apps/hub/src/pages/TeamsView.tsx', 'TeamsView', {
+    teams: [
+      {
+        id: 't',
+        name: 'Platform Team',
+        created_at: expectedLocalDate.toISOString(),
+        updated_at: '2026-12-01T02:00:00Z',
+        created_by_name: 'Alice Creator',
+        created_by_email: 'alice.long.name@example.com',
+        created_by_inactive: true,
+        last_modified_by_name: 'Bob Editor',
+        last_modified_by_email: 'bob@example.com',
+        last_modified_by_inactive: false,
+      },
+    ],
+  });
+  const teamHtml = renderToStaticMarkup(teamsHarness.render());
+  assert.match(teamHtml, /1 Dec 2026 14:00:21/);
+  assert.match(teamHtml, /Created/);
+  assert.match(teamHtml, /Last modified/);
+  assert.match(teamHtml, /Alice Creator/);
+  assert.match(teamHtml, /\[alice\.long\.name@example\.com\]/);
+  assert.match(teamHtml, /\(inactive\)/);
+  assert.match(teamHtml, /Bob Editor/);
+  assert.match(teamHtml, /\[bob@example\.com\]/);
+
+  const projHarness = projects({
+    projects: [
+      {
+        id: 'p',
+        team_id: 't',
+        name: 'Payments API',
+        user_role: 'admin',
+        created_at: '2026-12-01T03:00:00Z',
+        updated_at: '2026-12-01T04:00:00Z',
+        created_by_name: 'Carol Lead',
+        created_by_email: 'carol@example.com',
+        last_modified_by_name: 'Former Admin',
+        last_modified_by_email: 'former@example.com',
+        last_modified_by_inactive: true,
+      },
+    ],
+  });
+  const projHtml = renderToStaticMarkup(projHarness.render());
+  assert.match(projHtml, /Created/);
+  assert.match(projHtml, /Last modified/);
+  assert.match(projHtml, /Carol Lead/);
+  assert.match(projHtml, /\[carol@example\.com\]/);
+  assert.match(projHtml, /Former Admin/);
+  assert.match(projHtml, /\(inactive\)/);
+
+  const projColsHarness = projects({
+    projectSubTab: 'collections',
+    collections: [
+      {
+        id: 'c-1',
+        name: 'Auth Collection',
+        min_role: 'reader',
+        version: 2,
+        created_at: expectedLocalDate.toISOString(),
+        updated_at: expectedOctDate.toISOString(),
+        created_by_name: 'Collection Owner',
+        created_by_email: 'owner@example.com',
+        last_modified_by_name: 'Collection Editor',
+        last_modified_by_email: 'editor@example.com',
+        last_modified_by_inactive: true,
+        items: [],
+      },
+    ],
+  });
+  const colHtml = renderToStaticMarkup(projColsHarness.render());
+  assert.match(colHtml, /Auth Collection/);
+  assert.match(colHtml, /1 Dec 2026 14:00:21/);
+  assert.match(colHtml, /21 Oct 2026 09:05:03/);
+  assert.match(colHtml, /Collection Owner/);
+  assert.match(colHtml, /Collection Editor/);
+  assert.match(colHtml, /\(inactive\)/);
+
+  const projEnvsHarness = projects({
+    projectSubTab: 'environments',
+    environments: [
+      {
+        id: 'e-1',
+        name: 'Staging Env',
+        min_role: 'contributor',
+        version: 4,
+        variables: [],
+        created_at: expectedLocalDate.toISOString(),
+        updated_at: expectedOctDate.toISOString(),
+        created_by_name: 'Env Creator',
+        created_by_email: 'envcreator@example.com',
+        last_modified_by_name: 'Env Editor',
+        last_modified_by_email: 'enveditor@example.com',
+      },
+    ],
+  });
+  const envHtml = renderToStaticMarkup(projEnvsHarness.render());
+  assert.match(envHtml, /Staging Env/);
+  assert.match(envHtml, /1 Dec 2026 14:00:21/);
+  assert.match(envHtml, /21 Oct 2026 09:05:03/);
+  assert.match(envHtml, /Env Creator/);
+  assert.match(envHtml, /Env Editor/);
 });

@@ -1396,7 +1396,7 @@ export const TabBar: React.FC = () => {
                       <Layers className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                     )}
                     <span className="text-xs text-tx-primary truncate">
-                      {unsavedConfirmTab.containerTab.kind === 'folder' ? 'Folder Description' : 'Collection Description'}
+                      {unsavedConfirmTab.containerTab.kind === 'folder' ? 'Folder Overview' : 'Collection Overview'}
                     </span>
                   </div>
                 ) : (

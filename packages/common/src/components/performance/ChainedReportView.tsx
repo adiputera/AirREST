@@ -28,6 +28,7 @@ import type {
   MergedReportHistoryItem,
 } from '../../types/api';
 import { isSensitiveVariableName, REDACTED_SECRET_LABEL } from '../../lib/chainExtractor';
+import { formatDateTimeOrFallback } from '../../lib/dateFormat';
 import { getChainedCapturedExchange, getChainedSessionSecret } from '../../lib/chainSessionStore';
 import { MethodBadge } from '../MethodBadge';
 import { JsonPathPicker } from './JsonPathPicker';
@@ -191,7 +192,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
             </div>
             <p className="text-[11px] text-tx-muted">
               {report.stepsPassed}/{report.totalStepsExecuted} steps passed •{' '}
-              {(report.durationMs / 1000).toFixed(2)}s • {new Date(report.startedAt).toLocaleString()}
+              {(report.durationMs / 1000).toFixed(2)}s • {formatDateTimeOrFallback(report.startedAt, '')}
             </p>
           </div>
         </div>
@@ -299,7 +300,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                               const summary = item.localReport || item.cloudMeta?.summary_json;
                               const passed = summary?.stepsPassed ?? 0;
                               const total = summary?.totalStepsExecuted ?? 0;
-                              return `${item.status.toUpperCase()} • ${passed}/${total} passed • ${new Date(item.startedAt).toLocaleString()}`;
+                              return `${item.status.toUpperCase()} • ${passed}/${total} passed • ${formatDateTimeOrFallback(item.startedAt, '')}`;
                             }}
                             extraCloudSection={
                               allScopeChainItems
@@ -332,7 +333,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                                   {r.status.toUpperCase()} • {r.stepsPassed}/{r.totalStepsExecuted} passed
                                 </div>
                                 <div className="text-[10px] text-tx-muted">
-                                  {new Date(r.startedAt).toLocaleString()}
+                                  {formatDateTimeOrFallback(r.startedAt, '')}
                                 </div>
                               </button>
                               <button

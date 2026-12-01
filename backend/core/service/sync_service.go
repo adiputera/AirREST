@@ -110,18 +110,24 @@ func (s *SyncService) PullDelta(
 	var colQuery string
 	var colParam uuid.UUID
 	if workspaceID != nil {
-		colQuery = `
-			SELECT id, workspace_id, project_id, name, description, variables, min_role, version, created_by, last_modified_by, created_at, updated_at, deleted_at
-			FROM collections
-			WHERE workspace_id = $1 AND updated_at > $2
-		`
+		colQuery = fmt.Sprintf(`
+			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.min_role, c.version,
+			       c.created_by, c.last_modified_by, c.created_at, c.updated_at, c.deleted_at, c.deleted_by,
+			       %s
+			FROM collections c
+			%s
+			WHERE c.workspace_id = $1 AND c.updated_at > $2
+		`, syncActorJoinSelectSQL, syncActorUsersJoinSQL("c"))
 		colParam = *workspaceID
 	} else if projectID != nil {
-		colQuery = `
-			SELECT id, workspace_id, project_id, name, description, variables, min_role, version, created_by, last_modified_by, created_at, updated_at, deleted_at
-			FROM collections
-			WHERE project_id = $1 AND updated_at > $2
-		`
+		colQuery = fmt.Sprintf(`
+			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.min_role, c.version,
+			       c.created_by, c.last_modified_by, c.created_at, c.updated_at, c.deleted_at, c.deleted_by,
+			       %s
+			FROM collections c
+			%s
+			WHERE c.project_id = $1 AND c.updated_at > $2
+		`, syncActorJoinSelectSQL, syncActorUsersJoinSQL("c"))
 		colParam = *projectID
 	} else {
 		return nil, errors.New("must specify workspace_id or project_id")
@@ -137,7 +143,10 @@ func (s *SyncService) PullDelta(
 		var c domain.Collection
 		if err := colRows.Scan(
 			&c.ID, &c.WorkspaceID, &c.ProjectID, &c.Name, &c.Description, &c.Variables, &c.MinRole,
-			&c.Version, &c.CreatedBy, &c.LastModifiedBy, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt,
+			&c.Version, &c.CreatedBy, &c.LastModifiedBy, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt, &c.DeletedBy,
+			&c.CreatedByName, &c.CreatedByEmail, &c.CreatedByInactive,
+			&c.LastModifiedByName, &c.LastModifiedByEmail, &c.LastModifiedByInactive,
+			&c.DeletedByName, &c.DeletedByEmail, &c.DeletedByInactive,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan collection delta: %w", err)
 		}
@@ -159,27 +168,31 @@ func (s *SyncService) PullDelta(
 	// 2. Fetch Items
 	var itemQuery string
 	if workspaceID != nil {
-		itemQuery = `
+		itemQuery = fmt.Sprintf(`
 			SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.description, ci.sort_order,
 			       ci.method, ci.url, ci.params, ci.path_variables, ci.headers, ci.auth, ci.body_type, ci.raw_type,
 			       ci.body_content, ci.graphql_query, ci.graphql_variables, ci.body_form_data,
-			       ci.pre_request_script, ci.post_response_script, ci.examples, ci.version, ci.last_modified_by,
-			       ci.created_at, ci.updated_at, ci.deleted_at, c.min_role
+			       ci.pre_request_script, ci.post_response_script, ci.examples, ci.version,
+			       ci.created_by, ci.last_modified_by, ci.created_at, ci.updated_at, ci.deleted_at, ci.deleted_by,
+			       %s, c.min_role
 			FROM collection_items ci
 			JOIN collections c ON ci.collection_id = c.id
+			%s
 			WHERE c.workspace_id = $1 AND ci.updated_at > $2
-		`
+		`, syncActorJoinSelectSQL, syncActorUsersJoinSQL("ci"))
 	} else {
-		itemQuery = `
+		itemQuery = fmt.Sprintf(`
 			SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.description, ci.sort_order,
 			       ci.method, ci.url, ci.params, ci.path_variables, ci.headers, ci.auth, ci.body_type, ci.raw_type,
 			       ci.body_content, ci.graphql_query, ci.graphql_variables, ci.body_form_data,
-			       ci.pre_request_script, ci.post_response_script, ci.examples, ci.version, ci.last_modified_by,
-			       ci.created_at, ci.updated_at, ci.deleted_at, c.min_role
+			       ci.pre_request_script, ci.post_response_script, ci.examples, ci.version,
+			       ci.created_by, ci.last_modified_by, ci.created_at, ci.updated_at, ci.deleted_at, ci.deleted_by,
+			       %s, c.min_role
 			FROM collection_items ci
 			JOIN collections c ON ci.collection_id = c.id
+			%s
 			WHERE c.project_id = $1 AND ci.updated_at > $2
-		`
+		`, syncActorJoinSelectSQL, syncActorUsersJoinSQL("ci"))
 	}
 
 	itemRows, err := tx.Query(ctx, itemQuery, colParam, since)
@@ -196,8 +209,12 @@ func (s *SyncService) PullDelta(
 			&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.Description, &item.SortOrder,
 			&item.Method, &item.URL, &item.Params, &item.PathVariables, &item.Headers, &item.Auth, &item.BodyType, &item.RawType,
 			&item.BodyContent, &item.GraphQLQuery, &item.GraphQLVariables, &item.BodyFormData,
-			&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version, &item.LastModifiedBy,
-			&item.CreatedAt, &item.UpdatedAt, &item.DeletedAt, &colMinRole,
+			&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version,
+			&item.CreatedBy, &item.LastModifiedBy, &item.CreatedAt, &item.UpdatedAt, &item.DeletedAt, &item.DeletedBy,
+			&item.CreatedByName, &item.CreatedByEmail, &item.CreatedByInactive,
+			&item.LastModifiedByName, &item.LastModifiedByEmail, &item.LastModifiedByInactive,
+			&item.DeletedByName, &item.DeletedByEmail, &item.DeletedByInactive,
+			&colMinRole,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan item delta: %w", err)
 		}
@@ -221,17 +238,23 @@ func (s *SyncService) PullDelta(
 	// 3. Fetch Environments
 	var envQuery string
 	if workspaceID != nil {
-		envQuery = `
-			SELECT id, workspace_id, project_id, name, variables, min_role, version, last_modified_by, created_at, updated_at, deleted_at
-			FROM environments
-			WHERE workspace_id = $1 AND updated_at > $2
-		`
+		envQuery = fmt.Sprintf(`
+			SELECT e.id, e.workspace_id, e.project_id, e.name, e.variables, e.min_role, e.version,
+			       e.created_by, e.last_modified_by, e.created_at, e.updated_at, e.deleted_at, e.deleted_by,
+			       %s
+			FROM environments e
+			%s
+			WHERE e.workspace_id = $1 AND e.updated_at > $2
+		`, syncActorJoinSelectSQL, syncActorUsersJoinSQL("e"))
 	} else {
-		envQuery = `
-			SELECT id, workspace_id, project_id, name, variables, min_role, version, last_modified_by, created_at, updated_at, deleted_at
-			FROM environments
-			WHERE project_id = $1 AND updated_at > $2
-		`
+		envQuery = fmt.Sprintf(`
+			SELECT e.id, e.workspace_id, e.project_id, e.name, e.variables, e.min_role, e.version,
+			       e.created_by, e.last_modified_by, e.created_at, e.updated_at, e.deleted_at, e.deleted_by,
+			       %s
+			FROM environments e
+			%s
+			WHERE e.project_id = $1 AND e.updated_at > $2
+		`, syncActorJoinSelectSQL, syncActorUsersJoinSQL("e"))
 	}
 
 	envRows, err := tx.Query(ctx, envQuery, colParam, since)
@@ -245,7 +268,10 @@ func (s *SyncService) PullDelta(
 		var env domain.Environment
 		if err := envRows.Scan(
 			&env.ID, &env.WorkspaceID, &env.ProjectID, &env.Name, &env.Variables, &env.MinRole,
-			&env.Version, &env.LastModifiedBy, &env.CreatedAt, &env.UpdatedAt, &env.DeletedAt,
+			&env.Version, &env.CreatedBy, &env.LastModifiedBy, &env.CreatedAt, &env.UpdatedAt, &env.DeletedAt, &env.DeletedBy,
+			&env.CreatedByName, &env.CreatedByEmail, &env.CreatedByInactive,
+			&env.LastModifiedByName, &env.LastModifiedByEmail, &env.LastModifiedByInactive,
+			&env.DeletedByName, &env.DeletedByEmail, &env.DeletedByInactive,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan environment delta: %w", err)
 		}
@@ -838,13 +864,13 @@ func (s *SyncService) insertImportItems(
 				id, collection_id, parent_id, type, name, description, sort_order,
 				method, url, params, path_variables, headers, auth, body_type, raw_type,
 				body_content, graphql_query, graphql_variables, body_form_data,
-				pre_request_script, post_response_script, examples, version, last_modified_by,
+				pre_request_script, post_response_script, examples, version, created_by, last_modified_by,
 				created_at, updated_at
 			) VALUES (
 				$1, $2, $3, $4, $5, $6, $7,
 				$8, $9, $10, $11, $12, $13, $14, $15,
 				$16, $17, $18, $19,
-				$20, $21, $22::jsonb, 1, $23,
+				$20, $21, $22::jsonb, 1, $23, $23,
 				$24, $24
 			)
 			ON CONFLICT (id) DO UPDATE SET
@@ -852,6 +878,7 @@ func (s *SyncService) insertImportItems(
 				parent_id = EXCLUDED.parent_id,
 				type = EXCLUDED.type,
 				deleted_at = NULL,
+				deleted_by = NULL,
 				name = EXCLUDED.name,
 				description = EXCLUDED.description,
 				sort_order = EXCLUDED.sort_order,

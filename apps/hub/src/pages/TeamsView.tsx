@@ -27,6 +27,7 @@ import {
 } from '../lib/api';
 import { Team, TeamMember, User } from '../types';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { AuditMetadataBanner } from '../components/AuditMetadataBanner';
 
 export const TeamsView: React.FC = () => {
   const apiUrl = useHubStore((state) => state.apiUrl);
@@ -558,55 +559,68 @@ export const TeamsView: React.FC = () => {
             )}
 
             {/* Team Banner */}
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4 sm:gap-6">
-              <div className="min-w-0 flex-1 space-y-2">
-                <h1 className="text-xl md:text-2xl font-bold text-zinc-100 tracking-tight">
-                  {activeTeam.name}
-                </h1>
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-semibold text-indigo-400 shrink-0">
-                    <Users className="h-3 w-3" />
-                    Team Organization
-                  </span>
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-6 space-y-4">
+              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 sm:gap-6">
+                <div className="min-w-0 flex-1 space-y-2">
+                  <h1 className="text-xl md:text-2xl font-bold text-zinc-100 tracking-tight">
+                    {activeTeam.name}
+                  </h1>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-semibold text-indigo-400 shrink-0">
+                      <Users className="h-3 w-3" />
+                      Team Organization
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400 leading-relaxed max-w-2xl">
+                    {activeTeam.description || 'No description provided for this team.'}
+                  </p>
                 </div>
-                <p className="text-xs text-zinc-400 leading-relaxed max-w-2xl">
-                  {activeTeam.description || 'No description provided for this team.'}
-                </p>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0 self-start xl:self-auto">
+                  {user?.role === 'superadmin' && (
+                    <>
+                      <button
+                        onClick={() => handleOpenEditTeam(activeTeam)}
+                        className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800/80 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700 hover:text-white transition shadow-sm whitespace-nowrap"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-zinc-400" />
+                        <span>Edit Team</span>
+                      </button>
+                      <button
+                        onClick={() => setTeamToDelete(activeTeam)}
+                        className="flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition shadow-sm whitespace-nowrap"
+                        title="Delete Team"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Delete Team</span>
+                      </button>
+                    </>
+                  )}
+                  {/* View Projects Link */}
+                  <button
+                    onClick={() => {
+                      setSelectedTeamId(activeTeam.id);
+                      setActiveTab('projects');
+                    }}
+                    className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-sky-500/20 hover:from-sky-500 hover:to-indigo-500 transition whitespace-nowrap"
+                  >
+                    <FolderGit2 className="h-4 w-4" />
+                    <span>Manage Team Projects</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0 self-start xl:self-auto">
-                {user?.role === 'superadmin' && (
-                  <>
-                    <button
-                      onClick={() => handleOpenEditTeam(activeTeam)}
-                      className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800/80 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700 hover:text-white transition shadow-sm whitespace-nowrap"
-                    >
-                      <Pencil className="h-3.5 w-3.5 text-zinc-400" />
-                      <span>Edit Team</span>
-                    </button>
-                    <button
-                      onClick={() => setTeamToDelete(activeTeam)}
-                      className="flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition shadow-sm whitespace-nowrap"
-                      title="Delete Team"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Delete Team</span>
-                    </button>
-                  </>
-                )}
-                {/* View Projects Link */}
-                <button
-                  onClick={() => {
-                    setSelectedTeamId(activeTeam.id);
-                    setActiveTab('projects');
-                  }}
-                  className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-sky-500/20 hover:from-sky-500 hover:to-indigo-500 transition whitespace-nowrap"
-                >
-                  <FolderGit2 className="h-4 w-4" />
-                  <span>Manage Team Projects</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              <AuditMetadataBanner
+                createdAt={activeTeam.created_at}
+                createdByName={activeTeam.created_by_name}
+                createdByEmail={activeTeam.created_by_email}
+                createdByInactive={activeTeam.created_by_inactive}
+                updatedAt={activeTeam.updated_at}
+                lastModifiedByName={activeTeam.last_modified_by_name}
+                lastModifiedByEmail={activeTeam.last_modified_by_email}
+                lastModifiedByInactive={activeTeam.last_modified_by_inactive}
+              />
             </div>
 
             {/* Team Members Section */}
@@ -1229,8 +1243,8 @@ export const TeamsView: React.FC = () => {
         title="Delete Team"
         message={
           <span>
-            Are you sure you want to delete team{' '}
-            <strong className="text-zinc-200">"{teamToDelete?.name}"</strong>? This action cannot be undone and will permanently delete all associated projects, collections, and team memberships.
+            Are you sure you want to remove team{' '}
+            <strong className="text-zinc-200">"{teamToDelete?.name}"</strong> from active directories? Associated projects and endpoints will become inaccessible to users while historical audit records remain preserved.
           </span>
         }
         confirmText="Delete Team"

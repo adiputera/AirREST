@@ -28,6 +28,7 @@ import { findItemBreadcrumbPath } from '../lib/requestDiff';
 import { extractDescriptionSnippet } from '../lib/markdownRenderer';
 import { MethodBadge } from './MethodBadge';
 import { MarkdownDescriptionPanel } from './MarkdownDescriptionPanel';
+import { OverviewMetadataCard } from './OverviewMetadataCard';
 import type { CollectionItem } from '../types/api';
 
 function countTreeItems(items: CollectionItem[] = []): { folders: number; requests: number } {
@@ -479,7 +480,7 @@ export const ContainerTabView: React.FC = () => {
           </div>
         </div>
 
-        {/* Inner Tabs: Description | Requests */}
+        {/* Inner Tabs: Overview | Requests */}
         <div className="mt-3 flex items-center gap-5 text-xs font-medium text-tx-muted">
           <button
             type="button"
@@ -491,7 +492,7 @@ export const ContainerTabView: React.FC = () => {
             }`}
           >
             <FileText className="h-3.5 w-3.5" />
-            <span>Description</span>
+            <span>Overview</span>
             {currentDescription.trim() && (
               <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
             )}
@@ -821,7 +822,7 @@ export const ContainerTabView: React.FC = () => {
             )}
           </div>
         ) : activeSection === 'description' ? (
-          <div className="mx-auto max-w-4xl">
+          <div className="w-full">
             {saveError && (
               <div
                 role="alert"
@@ -830,6 +831,16 @@ export const ContainerTabView: React.FC = () => {
                 {saveError}
               </div>
             )}
+            <OverviewMetadataCard
+              entityType={isFolder ? 'folder' : 'collection'}
+              isOffline={workspaceMode !== 'cloud'}
+              scopeType={workspaceMode !== 'cloud' ? 'offline' : (cloudConfig.activeScope?.type || 'workspace')}
+              createdAt={isFolder ? folderItem?.createdAt : collection.createdAt}
+              updatedAt={isFolder ? folderItem?.updatedAt : collection.updatedAt}
+              version={isFolder ? folderItem?.version : collection.version}
+              minRole={collection.minRole}
+              actorMeta={isFolder ? folderItem : collection}
+            />
             <MarkdownDescriptionPanel
               scopeKey={containerTab.id}
               value={currentDescription}

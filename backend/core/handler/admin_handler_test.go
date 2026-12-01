@@ -57,3 +57,32 @@ func TestAdminHandler_UpdateUser(t *testing.T) {
 		}
 	})
 }
+
+func TestAdminHandler_ListAndReactivateValidation(t *testing.T) {
+	authService := service.NewAuthService(nil, nil)
+	adminHandler := NewAdminHandler(authService)
+
+	t.Run("ListUsers rejects invalid status filter", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/admin/users?status=archived", nil)
+		w := httptest.NewRecorder()
+		adminHandler.ListUsers(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected status 400, got %d", w.Code)
+		}
+	})
+
+	t.Run("ReactivateUser rejects unauthenticated caller", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/admin/users/00000000-0000-0000-0000-000000000001/reactivate", nil)
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("userId", "00000000-0000-0000-0000-000000000001")
+		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+
+		w := httptest.NewRecorder()
+		adminHandler.ReactivateUser(w, req)
+
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("expected status 401, got %d", w.Code)
+		}
+	})
+}

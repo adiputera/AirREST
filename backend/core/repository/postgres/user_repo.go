@@ -18,6 +18,7 @@ var (
 	ErrCredentialsChanged = errors.New("credentials changed; sign in again")
 	ErrUserNotFound       = errors.New("user not found")
 	ErrUserAlreadyExists  = errors.New("user with this email already exists")
+	ErrUserAlreadyActive  = errors.New("user account is already active")
 )
 
 type UserRepository struct {
@@ -31,17 +32,25 @@ func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
 // Create inserts a new user
 func (r *UserRepository) Create(ctx context.Context, u *domain.User) error {
 	query := `
-		INSERT INTO users (id, email, password_hash, name, avatar_url, role, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO users (id, email, password_hash, name, avatar_url, role, created_by, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 	`
 	if u.ID == uuid.Nil {
 		u.ID = uuid.New()
+	}
+	if u.CreatedBy == nil {
+		id := u.ID
+		u.CreatedBy = &id
+	}
+	if u.LastModifiedBy == nil {
+		id := *u.CreatedBy
+		u.LastModifiedBy = &id
 	}
 	now := time.Now().UTC()
 	u.CreatedAt = now
 	u.UpdatedAt = now
 
-	_, err := r.pool.Exec(ctx, query, u.ID, u.Email, u.PasswordHash, u.Name, u.AvatarURL, string(u.Role), u.CreatedAt, u.UpdatedAt)
+	_, err := r.pool.Exec(ctx, query, u.ID, u.Email, u.PasswordHash, u.Name, u.AvatarURL, string(u.Role), u.CreatedBy, u.LastModifiedBy, u.CreatedAt, u.UpdatedAt)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -64,14 +73,22 @@ func (r *UserRepository) CreateWithDefaultWorkspace(ctx context.Context, u *doma
 	if u.ID == uuid.Nil {
 		u.ID = uuid.New()
 	}
+	if u.CreatedBy == nil {
+		id := u.ID
+		u.CreatedBy = &id
+	}
+	if u.LastModifiedBy == nil {
+		id := *u.CreatedBy
+		u.LastModifiedBy = &id
+	}
 	now := time.Now().UTC()
 	u.CreatedAt = now
 	u.UpdatedAt = now
 
 	_, err = tx.Exec(ctx, `
-		INSERT INTO users (id, email, password_hash, name, avatar_url, role, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-	`, u.ID, u.Email, u.PasswordHash, u.Name, u.AvatarURL, string(u.Role), u.CreatedAt, u.UpdatedAt)
+		INSERT INTO users (id, email, password_hash, name, avatar_url, role, created_by, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+	`, u.ID, u.Email, u.PasswordHash, u.Name, u.AvatarURL, string(u.Role), u.CreatedBy, u.LastModifiedBy, u.CreatedAt, u.UpdatedAt)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -104,12 +121,12 @@ func (r *UserRepository) CreateWithDefaultWorkspace(ctx context.Context, u *doma
 	return ws, nil
 }
 
-// GetByEmail retrieves a user by email
+// GetByEmail retrieves an active user by email.
 func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*domain.User, error) {
 	query := `
-		SELECT id, email, password_hash, name, avatar_url, role, created_at, updated_at, token_version
+		SELECT id, email, password_hash, name, avatar_url, role, created_by, last_modified_by, created_at, updated_at, token_version
 		FROM users
-		WHERE email = $1
+		WHERE email = $1 AND deleted_at IS NULL
 	`
 	var u domain.User
 	var roleStr string
@@ -120,6 +137,8 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*domain.
 		&u.Name,
 		&u.AvatarURL,
 		&roleStr,
+		&u.CreatedBy,
+		&u.LastModifiedBy,
 		&u.CreatedAt,
 		&u.UpdatedAt,
 		&u.TokenVersion,
@@ -134,12 +153,12 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*domain.
 	return &u, nil
 }
 
-// GetByID retrieves a user by UUID
+// GetByID retrieves an active user by UUID.
 func (r *UserRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
 	query := `
-		SELECT id, email, password_hash, name, avatar_url, role, created_at, updated_at, token_version
+		SELECT id, email, password_hash, name, avatar_url, role, created_by, last_modified_by, created_at, updated_at, token_version
 		FROM users
-		WHERE id = $1
+		WHERE id = $1 AND deleted_at IS NULL
 	`
 	var u domain.User
 	var roleStr string
@@ -150,6 +169,8 @@ func (r *UserRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Use
 		&u.Name,
 		&u.AvatarURL,
 		&roleStr,
+		&u.CreatedBy,
+		&u.LastModifiedBy,
 		&u.CreatedAt,
 		&u.UpdatedAt,
 		&u.TokenVersion,
@@ -164,9 +185,9 @@ func (r *UserRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Use
 	return &u, nil
 }
 
-// CountSuperadmins returns the number of superadmin users in the system
+// CountSuperadmins returns the number of active superadmin users in the system.
 func (r *UserRepository) CountSuperadmins(ctx context.Context) (int, error) {
-	query := `SELECT COUNT(*) FROM users WHERE role = 'superadmin'`
+	query := `SELECT COUNT(*) FROM users WHERE role = 'superadmin' AND deleted_at IS NULL`
 	var count int
 	err := r.pool.QueryRow(ctx, query).Scan(&count)
 	if err != nil {
@@ -175,13 +196,33 @@ func (r *UserRepository) CountSuperadmins(ctx context.Context) (int, error) {
 	return count, nil
 }
 
-// ListAll returns all users (ordered by creation date)
+// ListAll returns all active users ordered by creation date.
 func (r *UserRepository) ListAll(ctx context.Context) ([]*domain.User, error) {
-	query := `
-		SELECT id, email, password_hash, name, avatar_url, role, created_at, updated_at, token_version
-		FROM users
-		ORDER BY created_at DESC
-	`
+	return r.ListByStatus(ctx, "active")
+}
+
+// ListByStatus returns users filtered by "active", "inactive", or "all".
+func (r *UserRepository) ListByStatus(ctx context.Context, status string) ([]*domain.User, error) {
+	whereClause := "WHERE u.deleted_at IS NULL"
+	orderClause := "ORDER BY u.created_at DESC"
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "inactive":
+		whereClause = "WHERE u.deleted_at IS NOT NULL"
+		orderClause = "ORDER BY u.deleted_at DESC, u.created_at DESC"
+	case "all":
+		whereClause = ""
+		orderClause = "ORDER BY (u.deleted_at IS NOT NULL) ASC, u.created_at DESC"
+	}
+
+	query := fmt.Sprintf(`
+		SELECT u.id, u.email, u.password_hash, u.name, u.avatar_url, u.role,
+		       u.created_by, u.last_modified_by, u.created_at, u.updated_at, u.token_version,
+		       u.deleted_at, u.deleted_by, du.name, du.email
+		FROM users u
+		LEFT JOIN users du ON du.id = u.deleted_by
+		%s
+		%s
+	`, whereClause, orderClause)
 	rows, err := r.pool.Query(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query users: %w", err)
@@ -199,9 +240,15 @@ func (r *UserRepository) ListAll(ctx context.Context) ([]*domain.User, error) {
 			&u.Name,
 			&u.AvatarURL,
 			&roleStr,
+			&u.CreatedBy,
+			&u.LastModifiedBy,
 			&u.CreatedAt,
 			&u.UpdatedAt,
 			&u.TokenVersion,
+			&u.DeletedAt,
+			&u.DeletedBy,
+			&u.DeletedByName,
+			&u.DeletedByEmail,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan user: %w", err)
@@ -241,24 +288,31 @@ func (r *UserRepository) CreateDefaultWorkspace(ctx context.Context, userID uuid
 	return &ws, nil
 }
 
-// UpdateProfile updates the display name and avatar URL of a user
+// UpdateProfile updates the display name and avatar URL of an active user.
 func (r *UserRepository) UpdateProfile(ctx context.Context, id uuid.UUID, name string, avatarURL *string) (*domain.User, error) {
+	return r.UpdateProfileWithActor(ctx, id, id, name, avatarURL)
+}
+
+// UpdateProfileWithActor updates the display name and avatar URL of an active user while recording the actor.
+func (r *UserRepository) UpdateProfileWithActor(ctx context.Context, id, actorID uuid.UUID, name string, avatarURL *string) (*domain.User, error) {
 	query := `
 		UPDATE users
-		SET name = $1, avatar_url = $2, updated_at = $3
-		WHERE id = $4
-		RETURNING id, email, password_hash, name, avatar_url, role, created_at, updated_at, token_version
+		SET name = $1, avatar_url = $2, last_modified_by = $3, updated_at = $4
+		WHERE id = $5 AND deleted_at IS NULL
+		RETURNING id, email, password_hash, name, avatar_url, role, created_by, last_modified_by, created_at, updated_at, token_version
 	`
 	now := time.Now().UTC()
 	var u domain.User
 	var roleStr string
-	err := r.pool.QueryRow(ctx, query, name, avatarURL, now, id).Scan(
+	err := r.pool.QueryRow(ctx, query, name, avatarURL, actorID, now, id).Scan(
 		&u.ID,
 		&u.Email,
 		&u.PasswordHash,
 		&u.Name,
 		&u.AvatarURL,
 		&roleStr,
+		&u.CreatedBy,
+		&u.LastModifiedBy,
 		&u.CreatedAt,
 		&u.UpdatedAt,
 		&u.TokenVersion,
@@ -273,15 +327,20 @@ func (r *UserRepository) UpdateProfile(ctx context.Context, id uuid.UUID, name s
 	return &u, nil
 }
 
-// UpdatePassword updates the hashed password of a user
+// UpdatePassword updates the hashed password of an active user.
 func (r *UserRepository) UpdatePassword(ctx context.Context, id uuid.UUID, newPasswordHash string, expectedVersion *int64) error {
+	return r.UpdatePasswordWithActor(ctx, id, id, newPasswordHash, expectedVersion)
+}
+
+// UpdatePasswordWithActor updates the hashed password of an active user while recording the actor.
+func (r *UserRepository) UpdatePasswordWithActor(ctx context.Context, id, actorID uuid.UUID, newPasswordHash string, expectedVersion *int64) error {
 	query := `
 		UPDATE users
-		SET password_hash = $1, updated_at = $2, token_version = token_version + 1
-		WHERE id = $3 AND ($4::bigint IS NULL OR token_version = $4)
+		SET password_hash = $1, last_modified_by = $2, updated_at = $3, token_version = token_version + 1
+		WHERE id = $4 AND deleted_at IS NULL AND ($5::bigint IS NULL OR token_version = $5)
 	`
 	now := time.Now().UTC()
-	result, err := r.pool.Exec(ctx, query, newPasswordHash, now, id, expectedVersion)
+	result, err := r.pool.Exec(ctx, query, newPasswordHash, actorID, now, id, expectedVersion)
 	if err != nil {
 		return fmt.Errorf("failed to update user password: %w", err)
 	}
@@ -294,7 +353,7 @@ func (r *UserRepository) UpdatePassword(ctx context.Context, id uuid.UUID, newPa
 	return nil
 }
 
-// SearchUsers searches users by email or name (limit bounded to max 50)
+// SearchUsers searches active users by email or name (limit bounded to max 50).
 func (r *UserRepository) SearchUsers(ctx context.Context, queryStr string, limit int) ([]*domain.User, error) {
 	if limit <= 0 || limit > 50 {
 		limit = 20
@@ -311,9 +370,9 @@ func (r *UserRepository) SearchUsers(ctx context.Context, queryStr string, limit
 	}
 	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(trimmed)
 	query := `
-		SELECT id, email, password_hash, name, avatar_url, role, created_at, updated_at, token_version
+		SELECT id, email, password_hash, name, avatar_url, role, created_by, last_modified_by, created_at, updated_at, token_version
 		FROM users
-		WHERE email ILIKE '%' || $1 || '%' ESCAPE '\' OR name ILIKE '%' || $1 || '%' ESCAPE '\'
+		WHERE deleted_at IS NULL AND (email ILIKE '%' || $1 || '%' ESCAPE '\' OR name ILIKE '%' || $1 || '%' ESCAPE '\')
 		ORDER BY name ASC, email ASC
 		LIMIT $2
 	`
@@ -334,6 +393,8 @@ func (r *UserRepository) SearchUsers(ctx context.Context, queryStr string, limit
 			&u.Name,
 			&u.AvatarURL,
 			&roleStr,
+			&u.CreatedBy,
+			&u.LastModifiedBy,
 			&u.CreatedAt,
 			&u.UpdatedAt,
 			&u.TokenVersion,
@@ -350,50 +411,103 @@ func (r *UserRepository) SearchUsers(ctx context.Context, queryStr string, limit
 	return users, nil
 }
 
-// Delete permanently removes a user and cascades their workspaces, reassigning created entities to reassignToUserID
-func (r *UserRepository) Delete(ctx context.Context, targetUserID, reassignToUserID uuid.UUID) error {
+// Delete soft-deletes a user, revokes active sessions and team/project memberships,
+// and preserves personal workspaces and historical creator/modifier references.
+func (r *UserRepository) Delete(ctx context.Context, targetUserID, actorID uuid.UUID) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
-	// Reassign created_by for teams, projects, collections if targetUser was creator
-	if _, err := tx.Exec(ctx, `UPDATE teams SET created_by = $1 WHERE created_by = $2`, reassignToUserID, targetUserID); err != nil {
-		return fmt.Errorf("failed to reassign teams creator: %w", err)
+	if _, err := tx.Exec(ctx, `DELETE FROM team_members WHERE user_id = $1`, targetUserID); err != nil {
+		return fmt.Errorf("failed to remove team memberships: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE projects SET created_by = $1 WHERE created_by = $2`, reassignToUserID, targetUserID); err != nil {
-		return fmt.Errorf("failed to reassign projects creator: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `UPDATE collections SET created_by = $1 WHERE created_by = $2`, reassignToUserID, targetUserID); err != nil {
-		return fmt.Errorf("failed to reassign collections creator: %w", err)
+	if _, err := tx.Exec(ctx, `DELETE FROM project_members WHERE user_id = $1`, targetUserID); err != nil {
+		return fmt.Errorf("failed to remove project memberships: %w", err)
 	}
 
-	// Clear last_modified_by and feature policy updated_by references
-	if _, err := tx.Exec(ctx, `UPDATE collections SET last_modified_by = NULL WHERE last_modified_by = $1`, targetUserID); err != nil {
-		return fmt.Errorf("failed to clear collections last_modified_by: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `UPDATE collection_items SET last_modified_by = NULL WHERE last_modified_by = $1`, targetUserID); err != nil {
-		return fmt.Errorf("failed to clear collection_items last_modified_by: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `UPDATE environments SET last_modified_by = NULL WHERE last_modified_by = $1`, targetUserID); err != nil {
-		return fmt.Errorf("failed to clear environments last_modified_by: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `UPDATE feature_policies SET updated_by = NULL WHERE updated_by = $1`, targetUserID); err != nil {
-		return fmt.Errorf("failed to clear feature_policies updated_by: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `UPDATE feature_policy_audit SET updated_by = $1 WHERE updated_by = $2`, reassignToUserID, targetUserID); err != nil {
-		return fmt.Errorf("failed to reassign feature_policy_audit updated_by: %w", err)
-	}
-
-	// Delete user (cascades to workspaces, team_members, project_members)
-	res, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, targetUserID)
+	now := time.Now().UTC()
+	res, err := tx.Exec(ctx, `
+		UPDATE users
+		SET deleted_at = $1, deleted_by = $2, last_modified_by = $2, updated_at = $1, token_version = token_version + 1
+		WHERE id = $3 AND deleted_at IS NULL
+	`, now, actorID, targetUserID)
 	if err != nil {
-		return fmt.Errorf("failed to delete user: %w", err)
+		return fmt.Errorf("failed to deactivate user: %w", err)
 	}
 	if res.RowsAffected() == 0 {
 		return ErrUserNotFound
 	}
 
 	return tx.Commit(ctx)
+}
+
+// Reactivate restores a soft-deleted user and ensures they have a default personal workspace.
+func (r *UserRepository) Reactivate(ctx context.Context, targetUserID, actorID uuid.UUID, defaultWorkspaceName string) (*domain.User, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin reactivation transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var existingDeletedAt *time.Time
+	err = tx.QueryRow(ctx, `SELECT deleted_at FROM users WHERE id = $1 FOR UPDATE`, targetUserID).Scan(&existingDeletedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, fmt.Errorf("failed to inspect user for reactivation: %w", err)
+	}
+	if existingDeletedAt == nil {
+		return nil, ErrUserAlreadyActive
+	}
+
+	now := time.Now().UTC()
+	var u domain.User
+	var roleStr string
+	err = tx.QueryRow(ctx, `
+		UPDATE users
+		SET deleted_at = NULL, deleted_by = NULL, last_modified_by = $1, updated_at = $2
+		WHERE id = $3 AND deleted_at IS NOT NULL
+		RETURNING id, email, password_hash, name, avatar_url, role, created_by, last_modified_by, created_at, updated_at, token_version
+	`, actorID, now, targetUserID).Scan(
+		&u.ID,
+		&u.Email,
+		&u.PasswordHash,
+		&u.Name,
+		&u.AvatarURL,
+		&roleStr,
+		&u.CreatedBy,
+		&u.LastModifiedBy,
+		&u.CreatedAt,
+		&u.UpdatedAt,
+		&u.TokenVersion,
+	)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, ErrUserAlreadyExists
+		}
+		return nil, fmt.Errorf("failed to reactivate user: %w", err)
+	}
+	u.Role = domain.SystemRole(roleStr)
+
+	var wsCount int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM workspaces WHERE owner_id = $1`, targetUserID).Scan(&wsCount); err != nil {
+		return nil, fmt.Errorf("failed to check user workspaces: %w", err)
+	}
+	if wsCount == 0 {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
+			VALUES ($1, $2, $3, TRUE, $4, $5)
+		`, uuid.New(), targetUserID, defaultWorkspaceName, now, now); err != nil {
+			return nil, fmt.Errorf("failed to provision default workspace on reactivation: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit user reactivation: %w", err)
+	}
+	return &u, nil
 }

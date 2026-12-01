@@ -6,6 +6,7 @@ import {
   CloudConfig,
   Collection,
   CollectionItem,
+  Environment,
   FormDataItem,
   KeyValuePair,
   PendingDuplicateIntent,
@@ -18,6 +19,7 @@ import {
 import { normalizeVariablesArray, sanitizeVariablesForUpstreamList } from './variables';
 
 export const MAX_DUPLICATE_NAME_RUNES = 150;
+export const MAX_ENVIRONMENT_DUPLICATE_NAME_RUNES = 100;
 export const MAX_DUPLICATE_ITEMS = 5000;
 export const MAX_DUPLICATE_DEPTH = 32;
 export const DUPLICATE_NAME_SUFFIX = ' copy';
@@ -91,9 +93,13 @@ export function countUnicodeRunes(value: string): number {
 }
 
 /**
- * Validates a collection or item name against empty values, lone surrogates, and the 150-rune limit.
+ * Validates a collection, item, or environment name against empty values, lone surrogates, and rune limit.
  */
-export function validateDuplicateName(name: string, label = 'Name'): string {
+export function validateDuplicateName(
+  name: string,
+  label = 'Name',
+  maxRunes = MAX_DUPLICATE_NAME_RUNES,
+): string {
   const raw = String(name ?? '');
   if (hasLoneSurrogate(raw)) {
     throw new DuplicateValidationError('INVALID_NAME', `${label} contains invalid Unicode characters.`);
@@ -103,10 +109,10 @@ export function validateDuplicateName(name: string, label = 'Name'): string {
     throw new DuplicateValidationError('INVALID_NAME', `${label} is required.`);
   }
   const runeCount = countUnicodeRunes(trimmed);
-  if (runeCount > MAX_DUPLICATE_NAME_RUNES) {
+  if (runeCount > maxRunes) {
     throw new DuplicateValidationError(
       'NAME_TOO_LONG',
-      `${label} exceeds the maximum length of ${MAX_DUPLICATE_NAME_RUNES} characters (${runeCount}/${MAX_DUPLICATE_NAME_RUNES}).`,
+      `${label} exceeds the maximum length of ${maxRunes} characters (${runeCount}/${maxRunes}).`,
     );
   }
   return trimmed;
@@ -119,6 +125,7 @@ export function resolveDuplicateName(
   sourceName: string,
   sameContainer: boolean,
   label = 'Name',
+  maxRunes = MAX_DUPLICATE_NAME_RUNES,
 ): string {
   const rawBase = String(sourceName ?? '');
   if (hasLoneSurrogate(rawBase)) {
@@ -129,7 +136,22 @@ export function resolveDuplicateName(
     throw new DuplicateValidationError('INVALID_NAME', `${label} is required.`);
   }
   const candidate = sameContainer ? `${trimmedBase}${DUPLICATE_NAME_SUFFIX}` : trimmedBase;
-  return validateDuplicateName(candidate, label);
+  return validateDuplicateName(candidate, label, maxRunes);
+}
+
+/**
+ * Resolves a duplicated environment name enforcing the 100-rune database column limit.
+ */
+export function resolveDuplicateEnvironmentName(
+  sourceName: string,
+  sameContainer: boolean,
+): string {
+  return resolveDuplicateName(
+    sourceName,
+    sameContainer,
+    'Environment name',
+    MAX_ENVIRONMENT_DUPLICATE_NAME_RUNES,
+  );
 }
 
 /**
@@ -726,7 +748,7 @@ export function isPendingDuplicateIntentVisibleInWorkspace(
   if (!workspaceContext?.workspaceMode) return true;
 
   if (workspaceContext.workspaceMode === 'offline') {
-    if (intent.kind !== 'import_duplicate') return false;
+    if (intent.kind !== 'import_duplicate' && intent.kind !== 'import_duplicate_env') return false;
     if (intent.sourceOfflineWorkspaceId && workspaceContext.activeOfflineWorkspaceId) {
       return intent.sourceOfflineWorkspaceId === workspaceContext.activeOfflineWorkspaceId;
     }
@@ -736,7 +758,7 @@ export function isPendingDuplicateIntentVisibleInWorkspace(
   const activeScope = workspaceContext.activeScope;
   if (!activeScope) return false;
 
-  if (intent.kind === 'import_duplicate') {
+  if (intent.kind === 'import_duplicate' || intent.kind === 'import_duplicate_env') {
     return pendingDuplicateScopesMatch(intent.targetScope, activeScope);
   }
 
@@ -829,5 +851,73 @@ export function formatImportDuplicateCollectionPayload(col: Collection): {
     description: col.description || '',
     variables: sanitizeVariablesForUpstreamList(col.variables),
     items: (col.items || []).map((item, idx) => formatItem(item, idx)),
+  };
+}
+
+export interface DuplicateEnvironmentOptions {
+  sameContainer: boolean;
+  sanitizeForCloud?: boolean;
+  deps?: DuplicateDependencies;
+}
+
+/**
+ * Snapshot-clones an environment with fresh IDs, validated name, and currentValue reset to initialValue.
+ */
+export function duplicateEnvironmentData(
+  source: Environment,
+  options: DuplicateEnvironmentOptions,
+): Environment {
+  const generateId = options.deps?.generateId ?? defaultGenerateId;
+  const now = options.deps?.now ?? Date.now;
+  const sanitizeForCloud = Boolean(options.sanitizeForCloud);
+
+  const newName = resolveDuplicateEnvironmentName(source.name, options.sameContainer);
+  const rawVars = Array.isArray(source.variables) ? source.variables : [];
+  if (rawVars.length > MAX_DUPLICATE_ITEMS) {
+    throw new DuplicateValidationError(
+      'ITEM_LIMIT_EXCEEDED',
+      `Duplicate exceeds the maximum limit of ${MAX_DUPLICATE_ITEMS} variables.`,
+    );
+  }
+
+  const clonedVariables = normalizeVariablesArray(rawVars, generateId).map((v) => {
+    const initialVal = String(v.initialValue ?? v.value ?? '');
+    return {
+      ...v,
+      id: generateId(),
+      value: initialVal,
+      initialValue: initialVal,
+      // Always reset session-local currentValue to initialValue so secrets do not leak into copies.
+      currentValue: initialVal,
+    };
+  });
+
+  const timestamp = now();
+  return {
+    id: generateId(),
+    name: newName,
+    variables: clonedVariables,
+    ...(sanitizeForCloud
+      ? { minRole: 'reader' as const }
+      : source.minRole
+      ? { minRole: source.minRole }
+      : {}),
+    version: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    _syncStatus: sanitizeForCloud ? 'pending' : 'synced',
+  };
+}
+
+/**
+ * Formats a cloned environment into the deterministic payload expected by POST /api/v1/environments/import-duplicate.
+ */
+export function formatImportDuplicateEnvironmentPayload(env: Environment): {
+  name: string;
+  variables: any[];
+} {
+  return {
+    name: env.name,
+    variables: sanitizeVariablesForUpstreamList(env.variables),
   };
 }

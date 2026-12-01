@@ -49,7 +49,18 @@ export interface AuthConfig {
   apiKeyIn?: 'header' | 'query';
 }
 
-export interface ApiRequest {
+export interface AuditActorMetadata {
+  createdBy?: string | null;
+  createdByName?: string | null;
+  createdByEmail?: string | null;
+  createdByInactive?: boolean;
+  lastModifiedBy?: string | null;
+  lastModifiedByName?: string | null;
+  lastModifiedByEmail?: string | null;
+  lastModifiedByInactive?: boolean;
+}
+
+export interface ApiRequest extends AuditActorMetadata {
   id: string;
   name: string;
   description?: string;
@@ -160,7 +171,7 @@ export interface OpenContainerTab {
   folderId?: string;
 }
 
-export interface CollectionItem {
+export interface CollectionItem extends AuditActorMetadata {
   id: string;
   name: string;
   description?: string;
@@ -168,6 +179,8 @@ export interface CollectionItem {
   request?: ApiRequest;
   items?: CollectionItem[];
   version?: number;
+  createdAt?: number;
+  updatedAt?: number;
   examples?: SavedExample[];
   exampleSummaries?: SavedExampleSummary[];
   exampleCount?: number;
@@ -178,7 +191,7 @@ export interface CollectionItem {
 
 export type ProjectRole = 'admin' | 'maintainer' | 'contributor' | 'reader';
 
-export interface Collection {
+export interface Collection extends AuditActorMetadata {
   id: string;
   name: string;
   description?: string;
@@ -212,7 +225,7 @@ export interface EnvironmentVariable {
   enabled: boolean;
 }
 
-export interface Environment {
+export interface Environment extends AuditActorMetadata {
   id: string;
   name: string;
   variables: EnvironmentVariable[];
@@ -330,8 +343,9 @@ export interface ScopesCacheData {
 export interface PendingDuplicateIntent {
   operationId: string;
   ownerKey: string | null;
-  kind: 'collection' | 'import_duplicate' | 'item';
+  kind: 'collection' | 'import_duplicate' | 'item' | 'environment' | 'import_duplicate_env';
   sourceCollectionId: string;
+  sourceEnvironmentId?: string;
   sourceItemId?: string;
   sourceName?: string;
   sourceItemType?: 'folder' | 'request';
@@ -342,6 +356,7 @@ export interface PendingDuplicateIntent {
   targetCollectionName?: string;
   targetParentId?: string | null;
   sanitizedPayload?: { name: string; description?: string; variables?: any[]; items: any[] };
+  sanitizedEnvPayload?: { name: string; variables: any[] };
   createdAt: number;
   status: 'pending' | 'reconcile_required';
   lastError?: string;
@@ -369,6 +384,7 @@ export interface DuplicateActionResult {
   error?: string;
   operationId?: string;
   createdCollectionId?: string;
+  createdEnvironmentId?: string;
   createdItemId?: string;
   targetCollectionId?: string;
   targetParentId?: string | null;

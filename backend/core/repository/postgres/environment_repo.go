@@ -24,9 +24,13 @@ func NewEnvironmentRepository(pool *pgxpool.Pool) *EnvironmentRepository {
 }
 
 func (r *EnvironmentRepository) Create(ctx context.Context, env *domain.Environment) error {
+	if env.CreatedBy == nil && env.LastModifiedBy != nil {
+		id := *env.LastModifiedBy
+		env.CreatedBy = &id
+	}
 	query := `
-		INSERT INTO environments (id, workspace_id, project_id, name, variables, min_role, version, last_modified_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, 1, $7, clock_timestamp(), clock_timestamp())
+		INSERT INTO environments (id, workspace_id, project_id, name, variables, min_role, version, created_by, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, clock_timestamp(), clock_timestamp())
 		RETURNING created_at, updated_at
 	`
 	if env.ID == uuid.Nil {
@@ -37,7 +41,7 @@ func (r *EnvironmentRepository) Create(ctx context.Context, env *domain.Environm
 	}
 	env.Version = 1
 
-	err := r.pool.QueryRow(ctx, query, env.ID, env.WorkspaceID, env.ProjectID, env.Name, env.Variables, env.MinRole, env.LastModifiedBy).Scan(&env.CreatedAt, &env.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, env.ID, env.WorkspaceID, env.ProjectID, env.Name, env.Variables, env.MinRole, env.CreatedBy, env.LastModifiedBy).Scan(&env.CreatedAt, &env.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to create environment: %w", err)
 	}
@@ -47,15 +51,21 @@ func (r *EnvironmentRepository) Create(ctx context.Context, env *domain.Environm
 }
 
 func (r *EnvironmentRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Environment, error) {
-	query := `
-		SELECT id, workspace_id, project_id, name, variables, min_role, version, last_modified_by, created_at, updated_at, deleted_at
-		FROM environments
-		WHERE id = $1
-	`
+	query := fmt.Sprintf(`
+		SELECT e.id, e.workspace_id, e.project_id, e.name, e.variables, e.min_role, e.version,
+		       e.created_by, e.last_modified_by, e.created_at, e.updated_at, e.deleted_at, e.deleted_by,
+		       %s
+		FROM environments e
+		%s
+		WHERE e.id = $1
+	`, actorJoinSelectSQL, actorUsersJoinSQL("e"))
 	var env domain.Environment
 	err := r.pool.QueryRow(ctx, query, id).Scan(
 		&env.ID, &env.WorkspaceID, &env.ProjectID, &env.Name, &env.Variables, &env.MinRole,
-		&env.Version, &env.LastModifiedBy, &env.CreatedAt, &env.UpdatedAt, &env.DeletedAt,
+		&env.Version, &env.CreatedBy, &env.LastModifiedBy, &env.CreatedAt, &env.UpdatedAt, &env.DeletedAt, &env.DeletedBy,
+		&env.CreatedByName, &env.CreatedByEmail, &env.CreatedByInactive,
+		&env.LastModifiedByName, &env.LastModifiedByEmail, &env.LastModifiedByInactive,
+		&env.DeletedByName, &env.DeletedByEmail, &env.DeletedByInactive,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -72,20 +82,26 @@ func (r *EnvironmentRepository) List(ctx context.Context, workspaceID, projectID
 	var err error
 
 	if workspaceID != nil {
-		query = `
-			SELECT id, workspace_id, project_id, name, variables, min_role, version, last_modified_by, created_at, updated_at, deleted_at
-			FROM environments
-			WHERE workspace_id = $1 AND deleted_at IS NULL
-			ORDER BY created_at ASC
-		`
+		query = fmt.Sprintf(`
+			SELECT e.id, e.workspace_id, e.project_id, e.name, e.variables, e.min_role, e.version,
+			       e.created_by, e.last_modified_by, e.created_at, e.updated_at, e.deleted_at, e.deleted_by,
+			       %s
+			FROM environments e
+			%s
+			WHERE e.workspace_id = $1 AND e.deleted_at IS NULL
+			ORDER BY e.created_at ASC
+		`, actorJoinSelectSQL, actorUsersJoinSQL("e"))
 		rows, err = r.pool.Query(ctx, query, *workspaceID)
 	} else if projectID != nil {
-		query = `
-			SELECT id, workspace_id, project_id, name, variables, min_role, version, last_modified_by, created_at, updated_at, deleted_at
-			FROM environments
-			WHERE project_id = $1 AND deleted_at IS NULL
-			ORDER BY created_at ASC
-		`
+		query = fmt.Sprintf(`
+			SELECT e.id, e.workspace_id, e.project_id, e.name, e.variables, e.min_role, e.version,
+			       e.created_by, e.last_modified_by, e.created_at, e.updated_at, e.deleted_at, e.deleted_by,
+			       %s
+			FROM environments e
+			%s
+			WHERE e.project_id = $1 AND e.deleted_at IS NULL
+			ORDER BY e.created_at ASC
+		`, actorJoinSelectSQL, actorUsersJoinSQL("e"))
 		rows, err = r.pool.Query(ctx, query, *projectID)
 	} else {
 		return nil, errors.New("must specify workspace_id or project_id")
@@ -101,7 +117,10 @@ func (r *EnvironmentRepository) List(ctx context.Context, workspaceID, projectID
 		var env domain.Environment
 		if err := rows.Scan(
 			&env.ID, &env.WorkspaceID, &env.ProjectID, &env.Name, &env.Variables, &env.MinRole,
-			&env.Version, &env.LastModifiedBy, &env.CreatedAt, &env.UpdatedAt, &env.DeletedAt,
+			&env.Version, &env.CreatedBy, &env.LastModifiedBy, &env.CreatedAt, &env.UpdatedAt, &env.DeletedAt, &env.DeletedBy,
+			&env.CreatedByName, &env.CreatedByEmail, &env.CreatedByInactive,
+			&env.LastModifiedByName, &env.LastModifiedByEmail, &env.LastModifiedByInactive,
+			&env.DeletedByName, &env.DeletedByEmail, &env.DeletedByInactive,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan environment: %w", err)
 		}
@@ -138,7 +157,7 @@ func (r *EnvironmentRepository) Update(ctx context.Context, env *domain.Environm
 func (r *EnvironmentRepository) SoftDelete(ctx context.Context, id uuid.UUID, modifiedBy uuid.UUID) error {
 	query := `
 		UPDATE environments
-		SET deleted_at = clock_timestamp(), updated_at = clock_timestamp(), last_modified_by = $1, version = version + 1
+		SET deleted_at = clock_timestamp(), deleted_by = $1, updated_at = clock_timestamp(), last_modified_by = $1, version = version + 1
 		WHERE id = $2 AND deleted_at IS NULL
 	`
 	result, err := r.pool.Exec(ctx, query, modifiedBy, id)

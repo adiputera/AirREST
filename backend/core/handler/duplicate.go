@@ -43,6 +43,19 @@ type DuplicateItemRequest struct {
 	OperationID        string  `json:"operation_id"`
 }
 
+type DuplicateEnvironmentRequest struct {
+	TargetWorkspaceID *string `json:"target_workspace_id,omitempty"`
+	TargetProjectID   *string `json:"target_project_id,omitempty"`
+	OperationID       string  `json:"operation_id"`
+}
+
+type ImportDuplicateEnvironmentRequest struct {
+	TargetWorkspaceID *string                                   `json:"target_workspace_id,omitempty"`
+	TargetProjectID   *string                                   `json:"target_project_id,omitempty"`
+	OperationID       string                                    `json:"operation_id"`
+	Environment       service.ImportDuplicateEnvironmentPayload `json:"environment"`
+}
+
 func parseOptionalUUID(raw *string, field string) (*uuid.UUID, error) {
 	if raw == nil || *raw == "" {
 		return nil, nil
@@ -195,13 +208,105 @@ func (h *DuplicateHandler) DuplicateItem(w http.ResponseWriter, r *http.Request)
 	response.JSON(w, http.StatusCreated, receipt)
 }
 
+func (h *DuplicateHandler) DuplicateEnvironment(w http.ResponseWriter, r *http.Request) {
+	user := middleware.GetUserFromContext(r.Context())
+	if user == nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized", "UNAUTHORIZED")
+		return
+	}
+
+	sourceID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil || sourceID == uuid.Nil {
+		response.Error(w, http.StatusBadRequest, "invalid environment id", "BAD_REQUEST")
+		return
+	}
+
+	var req DuplicateEnvironmentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid duplicate payload", "BAD_REQUEST")
+		return
+	}
+
+	opID, err := uuid.Parse(req.OperationID)
+	if err != nil || opID == uuid.Nil {
+		response.Error(w, http.StatusBadRequest, "invalid operation_id", "BAD_REQUEST")
+		return
+	}
+
+	targetWsID, err := parseOptionalUUID(req.TargetWorkspaceID, "target_workspace_id")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
+		return
+	}
+	targetProjID, err := parseOptionalUUID(req.TargetProjectID, "target_project_id")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
+		return
+	}
+	if (targetWsID == nil) == (targetProjID == nil) {
+		response.Error(w, http.StatusBadRequest, "exactly one of target_workspace_id or target_project_id is required", "BAD_REQUEST")
+		return
+	}
+
+	receipt, err := h.duplicateService.DuplicateEnvironment(r.Context(), user, sourceID, targetWsID, targetProjID, opID)
+	if err != nil {
+		writeDuplicateError(w, err)
+		return
+	}
+
+	response.JSON(w, http.StatusCreated, receipt)
+}
+
+func (h *DuplicateHandler) ImportDuplicateEnvironment(w http.ResponseWriter, r *http.Request) {
+	user := middleware.GetUserFromContext(r.Context())
+	if user == nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized", "UNAUTHORIZED")
+		return
+	}
+
+	var req ImportDuplicateEnvironmentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid duplicate upload payload", "BAD_REQUEST")
+		return
+	}
+
+	opID, err := uuid.Parse(req.OperationID)
+	if err != nil || opID == uuid.Nil {
+		response.Error(w, http.StatusBadRequest, "invalid operation_id", "BAD_REQUEST")
+		return
+	}
+
+	targetWsID, err := parseOptionalUUID(req.TargetWorkspaceID, "target_workspace_id")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
+		return
+	}
+	targetProjID, err := parseOptionalUUID(req.TargetProjectID, "target_project_id")
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
+		return
+	}
+	if (targetWsID == nil) == (targetProjID == nil) {
+		response.Error(w, http.StatusBadRequest, "exactly one of target_workspace_id or target_project_id is required", "BAD_REQUEST")
+		return
+	}
+
+	receipt, err := h.duplicateService.ImportDuplicateEnvironment(r.Context(), user, targetWsID, targetProjID, opID, req.Environment)
+	if err != nil {
+		writeDuplicateError(w, err)
+		return
+	}
+
+	response.JSON(w, http.StatusCreated, receipt)
+}
+
 func writeDuplicateError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, service.ErrInvalidItemPayload), errors.Is(err, postgres.ErrDuplicateValidation):
 		response.Error(w, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
 	case errors.Is(err, postgres.ErrDuplicateForbidden), errors.Is(err, service.ErrForbidden), errors.Is(err, service.ErrReaderCannotModify):
 		response.Error(w, http.StatusForbidden, err.Error(), "FORBIDDEN")
-	case errors.Is(err, postgres.ErrDuplicateNotFound), errors.Is(err, postgres.ErrCollectionNotFound), errors.Is(err, postgres.ErrItemNotFound):
+	case errors.Is(err, postgres.ErrDuplicateNotFound), errors.Is(err, postgres.ErrCollectionNotFound), errors.Is(err, postgres.ErrItemNotFound), errors.Is(err, postgres.ErrEnvironmentNotFound):
 		response.Error(w, http.StatusNotFound, err.Error(), "NOT_FOUND")
 	case errors.Is(err, postgres.ErrDuplicateConflict), errors.Is(err, postgres.ErrVersionConflict):
 		response.Error(w, http.StatusConflict, err.Error(), "CONFLICT")

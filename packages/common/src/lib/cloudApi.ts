@@ -1052,6 +1052,24 @@ export interface ImportDuplicateCollectionBody {
   items: any[];
 }
 
+export interface DuplicateEnvironmentReceipt {
+  operation_id: string;
+  status: 'committed' | 'committed_deleted' | 'expired_committed';
+  environment_id: string;
+  workspace_id?: string | null;
+  project_id?: string | null;
+  name: string;
+  min_role: ProjectRole;
+  version: number;
+  updated_at: string;
+  variable_count: number;
+}
+
+export interface ImportDuplicateEnvironmentBody {
+  name: string;
+  variables: any[];
+}
+
 export async function duplicateScopeCollection(
   apiUrl: string,
   token: string | undefined,
@@ -1508,6 +1526,101 @@ export async function deleteScopeEnvironment(
   return unwrapData<any>(json);
 }
 
+export async function fetchEnvironmentById(
+  apiUrl: string,
+  token: string | undefined,
+  envId: string,
+  refreshToken?: string,
+  signal?: AbortSignal,
+  client = defaultCloudClientState,
+): Promise<any> {
+  const res = await fetchWithAuth(`/api/v1/environments/${envId}`, {
+    apiUrl,
+    token,
+    refreshToken,
+    signal,
+  }, client);
+
+  const json = res.ok ? await readSuccessfulJson(res) : await safeJson(res);
+  if (!res.ok) {
+    throw new Error(extractError(json, 'Failed to fetch environment', res.status));
+  }
+  const data = unwrapData<unknown>(json);
+  if (!isRecord(data) || typeof data.id !== 'string') {
+    throw new Error('Cloud response contains an invalid environment detail.');
+  }
+  return data;
+}
+
+export async function duplicateScopeEnvironment(
+  apiUrl: string,
+  token: string | undefined,
+  envId: string,
+  targetScope: ActiveScope,
+  operationId: string,
+  refreshToken?: string,
+  signal?: AbortSignal,
+  client = defaultCloudClientState,
+): Promise<DuplicateEnvironmentReceipt> {
+  const payload: Record<string, string> = { operation_id: operationId };
+  if (targetScope.type === 'workspace') {
+    payload.target_workspace_id = targetScope.id;
+  } else {
+    payload.target_project_id = targetScope.id;
+  }
+
+  const res = await fetchWithAuth(`/api/v1/environments/${envId}/duplicate`, {
+    method: 'POST',
+    apiUrl,
+    token,
+    refreshToken,
+    signal,
+    body: JSON.stringify(payload),
+  }, client);
+
+  const json = await safeJson(res);
+  if (!res.ok) {
+    throw new CloudApiError(extractError(json, 'Failed to duplicate environment', res.status), res.status, extractErrorCode(json));
+  }
+  return unwrapData<DuplicateEnvironmentReceipt>(json);
+}
+
+export async function importDuplicateEnvironment(
+  apiUrl: string,
+  token: string | undefined,
+  targetScope: ActiveScope,
+  environment: ImportDuplicateEnvironmentBody,
+  operationId: string,
+  refreshToken?: string,
+  signal?: AbortSignal,
+  client = defaultCloudClientState,
+): Promise<DuplicateEnvironmentReceipt> {
+  const payload: Record<string, any> = {
+    operation_id: operationId,
+    environment,
+  };
+  if (targetScope.type === 'workspace') {
+    payload.target_workspace_id = targetScope.id;
+  } else {
+    payload.target_project_id = targetScope.id;
+  }
+
+  const res = await fetchWithAuth('/api/v1/environments/import-duplicate', {
+    method: 'POST',
+    apiUrl,
+    token,
+    refreshToken,
+    signal,
+    body: JSON.stringify(payload),
+  }, client);
+
+  const json = await safeJson(res);
+  if (!res.ok) {
+    throw new CloudApiError(extractError(json, 'Failed to upload duplicated environment', res.status), res.status, extractErrorCode(json));
+  }
+  return unwrapData<DuplicateEnvironmentReceipt>(json);
+}
+
 export async function deleteScopeCollection(
   apiUrl: string,
   token: string | undefined,
@@ -1885,6 +1998,12 @@ export function createCloudClient(config: CloudClientConfig = {}) {
       fetchCollectionById(apiUrl, token, collectionId, refreshToken, signal, state),
     fetchScopeEnvironments: (apiUrl: string, token: string | undefined, scope: ActiveScope, refreshToken?: string, signal?: AbortSignal) =>
       fetchScopeEnvironments(apiUrl, token, scope, refreshToken, signal, state),
+    fetchEnvironmentById: (apiUrl: string, token: string | undefined, envId: string, refreshToken?: string, signal?: AbortSignal) =>
+      fetchEnvironmentById(apiUrl, token, envId, refreshToken, signal, state),
+    duplicateScopeEnvironment: (apiUrl: string, token: string | undefined, envId: string, targetScope: ActiveScope, operationId: string, refreshToken?: string, signal?: AbortSignal) =>
+      duplicateScopeEnvironment(apiUrl, token, envId, targetScope, operationId, refreshToken, signal, state),
+    importDuplicateEnvironment: (apiUrl: string, token: string | undefined, targetScope: ActiveScope, environment: ImportDuplicateEnvironmentBody, operationId: string, refreshToken?: string, signal?: AbortSignal) =>
+      importDuplicateEnvironment(apiUrl, token, targetScope, environment, operationId, refreshToken, signal, state),
     batchImportToScope: (apiUrl: string, token: string | undefined, scope: ActiveScope | { id: string; type: 'workspace' | 'project' } | string, collections: Collection[], refreshToken?: string, signal?: AbortSignal, options?: { includeExamples?: boolean }) =>
       batchImportToScope(apiUrl, token, scope, collections, refreshToken, signal, state, options),
     replaceScopeCollection: (apiUrl: string, token: string | undefined, collectionId: string, collection: Collection, baseVersion: number, operationId: string, refreshToken?: string, signal?: AbortSignal) =>

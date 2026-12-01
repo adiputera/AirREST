@@ -159,21 +159,26 @@ func (r *CollectionRepository) PatchItemExamples(
 		// 4. Lock item row second
 		var item domain.CollectionItem
 		var typeStr string
-		err = tx.QueryRow(ctx, `
-			SELECT id, collection_id, parent_id, type, name, description, sort_order,
-			       method, url, params, path_variables, headers, auth, body_type, raw_type,
-			       body_content, graphql_query, graphql_variables, body_form_data,
-			       pre_request_script, post_response_script, examples, version, last_modified_by,
-			       created_at, updated_at, deleted_at
-			FROM collection_items
-			WHERE id = $1
-			FOR UPDATE
-		`, itemID).Scan(
+		err = tx.QueryRow(ctx, fmt.Sprintf(`
+			SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.description, ci.sort_order,
+			       ci.method, ci.url, ci.params, ci.path_variables, ci.headers, ci.auth, ci.body_type, ci.raw_type,
+			       ci.body_content, ci.graphql_query, ci.graphql_variables, ci.body_form_data,
+			       ci.pre_request_script, ci.post_response_script, ci.examples, ci.version,
+			       ci.created_by, ci.last_modified_by, ci.created_at, ci.updated_at, ci.deleted_at, ci.deleted_by,
+			       %s
+			FROM collection_items ci
+			%s
+			WHERE ci.id = $1
+			FOR UPDATE OF ci
+		`, actorJoinSelectSQL, actorUsersJoinSQL("ci")), itemID).Scan(
 			&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.Description, &item.SortOrder,
 			&item.Method, &item.URL, &item.Params, &item.PathVariables, &item.Headers, &item.Auth, &item.BodyType, &item.RawType,
 			&item.BodyContent, &item.GraphQLQuery, &item.GraphQLVariables, &item.BodyFormData,
-			&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version, &item.LastModifiedBy,
-			&item.CreatedAt, &item.UpdatedAt, &item.DeletedAt,
+			&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version,
+			&item.CreatedBy, &item.LastModifiedBy, &item.CreatedAt, &item.UpdatedAt, &item.DeletedAt, &item.DeletedBy,
+			&item.CreatedByName, &item.CreatedByEmail, &item.CreatedByInactive,
+			&item.LastModifiedByName, &item.LastModifiedByEmail, &item.LastModifiedByInactive,
+			&item.DeletedByName, &item.DeletedByEmail, &item.DeletedByInactive,
 		)
 		if err != nil {
 			tx.Rollback(ctx)
@@ -235,6 +240,13 @@ func (r *CollectionRepository) PatchItemExamples(
 		item.Version = item.Version + 1
 		item.UpdatedAt = now
 		item.LastModifiedBy = &actorID
+		var mName, mEmail *string
+		var mInactive bool
+		if uErr := tx.QueryRow(ctx, `SELECT name, email, (deleted_at IS NOT NULL) FROM users WHERE id = $1`, actorID).Scan(&mName, &mEmail, &mInactive); uErr == nil {
+			item.LastModifiedByName = mName
+			item.LastModifiedByEmail = mEmail
+			item.LastModifiedByInactive = mInactive
+		}
 		if finalize != nil {
 			finalize(&item)
 		}
@@ -501,7 +513,7 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 	if len(toDelete) > 0 {
 		if _, err := tx.Exec(ctx, `
 			UPDATE collection_items
-			SET deleted_at = $1, updated_at = $1, last_modified_by = $2, version = version + 1
+			SET deleted_at = $1, deleted_by = $2, updated_at = $1, last_modified_by = $2, version = version + 1
 			WHERE collection_id = $3 AND id = ANY($4::text[]::uuid[]) AND deleted_at IS NULL
 		`, now, actorID, collectionID, toDelete); err != nil {
 			return nil, fmt.Errorf("failed to soft-delete replaced items: %w", err)
@@ -513,13 +525,13 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 			id, collection_id, parent_id, type, name, description, sort_order,
 			method, url, params, path_variables, headers, auth, body_type, raw_type,
 			body_content, graphql_query, graphql_variables, body_form_data,
-			pre_request_script, post_response_script, examples, version, last_modified_by,
+			pre_request_script, post_response_script, examples, version, created_by, last_modified_by,
 			created_at, updated_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7,
 			$8, $9, $10, $11, $12, $13, $14, $15,
 			$16, $17, $18, $19,
-			$20, $21, $22::jsonb, 1, $23,
+			$20, $21, $22::jsonb, 1, $23, $23,
 			$24, $24
 		)
 		ON CONFLICT (id) DO UPDATE SET
@@ -527,6 +539,7 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 			parent_id = EXCLUDED.parent_id,
 			type = EXCLUDED.type,
 			deleted_at = NULL,
+			deleted_by = NULL,
 			name = EXCLUDED.name,
 			description = EXCLUDED.description,
 			sort_order = EXCLUDED.sort_order,

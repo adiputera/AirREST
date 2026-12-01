@@ -28,6 +28,7 @@ import type {
   FunctionalStepStatus,
 } from '../../types/api';
 import { getFunctionalCapturedExchange } from '../../lib/functionalSessionStore';
+import { formatDateTimeOrFallback } from '../../lib/dateFormat';
 import { MethodBadge } from '../MethodBadge';
 import { SessionOnlyReportBanner } from './SessionOnlyReportBanner';
 import {
@@ -215,7 +216,7 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
             </div>
             <p className="text-[11px] text-tx-muted">
               {report.completedIterations}/{report.plannedIterations} iterations •{' '}
-              {(report.durationMs / 1000).toFixed(2)}s • {new Date(report.startedAt).toLocaleString()}
+              {(report.durationMs / 1000).toFixed(2)}s • {formatDateTimeOrFallback(report.startedAt, '')}
             </p>
           </div>
         </div>
@@ -375,7 +376,7 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                           renderSubtitle={(item) => {
                             const passed = item.localReport?.testsPassed ?? item.cloudMeta?.summary_json?.testsPassed ?? 0;
                             const total = item.localReport?.totalTests ?? item.cloudMeta?.summary_json?.totalTests ?? 0;
-                            return `${passed}/${total} tests • ${new Date(item.startedAt).toLocaleTimeString()}`;
+                            return `${passed}/${total} tests • ${formatDateTimeOrFallback(item.startedAt, '')}`;
                           }}
                         />
                       </div>
@@ -420,7 +421,7 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                                       )}
                                     </div>
                                     <div className="text-[10px] text-tx-muted">
-                                      {r.testsPassed}/{r.totalTests} tests • {new Date(r.startedAt).toLocaleTimeString()}
+                                      {r.testsPassed}/{r.totalTests} tests • {formatDateTimeOrFallback(r.startedAt, '')}
                                     </div>
                                   </button>
                                   <button

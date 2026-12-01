@@ -1,6 +1,8 @@
 import type {
   ApiRequest,
+  AuditActorMetadata,
   CloudConfig,
+  CloudUser,
   Collection,
   CollectionItem,
   Environment,
@@ -399,4 +401,64 @@ export function preserveCollectionCurrentValues(remote: Collection, local?: Coll
     ...remote,
     variables: mergeVariablesPreservingCurrentValues(remote.variables, local.variables),
   };
+}
+
+/**
+ * Builds optimistic creator + modifier metadata from the signed-in cloud user.
+ */
+export function buildCloudActorCreatePatch(user?: CloudUser | null): AuditActorMetadata {
+  if (!user?.id) return {};
+  return {
+    createdBy: user.id,
+    createdByName: user.name ?? null,
+    createdByEmail: user.email ?? null,
+    createdByInactive: false,
+    lastModifiedBy: user.id,
+    lastModifiedByName: user.name ?? null,
+    lastModifiedByEmail: user.email ?? null,
+    lastModifiedByInactive: false,
+  };
+}
+
+/**
+ * Builds optimistic last-modified actor metadata from the signed-in cloud user.
+ */
+export function buildCloudActorModifyPatch(user?: CloudUser | null): AuditActorMetadata {
+  if (!user?.id) return {};
+  return {
+    lastModifiedBy: user.id,
+    lastModifiedByName: user.name ?? null,
+    lastModifiedByEmail: user.email ?? null,
+    lastModifiedByInactive: false,
+  };
+}
+
+/**
+ * Extracts timestamp and actor audit metadata returned from backend create/update responses.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function buildServerAuditSyncPatch(remote: any, includeModified = true): Partial<Pick<Environment, 'createdAt' | 'updatedAt'>> & AuditActorMetadata {
+  if (!remote || typeof remote !== 'object') return {};
+  const patch: Partial<Pick<Environment, 'createdAt' | 'updatedAt'>> & AuditActorMetadata = {};
+  if (typeof remote.created_at === 'string') {
+    const ms = Date.parse(remote.created_at);
+    if (Number.isFinite(ms)) patch.createdAt = ms;
+  }
+  if ('created_by' in remote) patch.createdBy = remote.created_by ?? null;
+  if ('created_by_name' in remote) patch.createdByName = remote.created_by_name ?? null;
+  if ('created_by_email' in remote) patch.createdByEmail = remote.created_by_email ?? null;
+  if ('created_by_inactive' in remote) patch.createdByInactive = Boolean(remote.created_by_inactive);
+
+  if (includeModified) {
+    if (typeof remote.updated_at === 'string') {
+      const ms = Date.parse(remote.updated_at);
+      if (Number.isFinite(ms)) patch.updatedAt = ms;
+    }
+    if ('last_modified_by' in remote) patch.lastModifiedBy = remote.last_modified_by ?? null;
+    if ('last_modified_by_name' in remote) patch.lastModifiedByName = remote.last_modified_by_name ?? null;
+    if ('last_modified_by_email' in remote) patch.lastModifiedByEmail = remote.last_modified_by_email ?? null;
+    if ('last_modified_by_inactive' in remote) patch.lastModifiedByInactive = Boolean(remote.last_modified_by_inactive);
+  }
+
+  return patch;
 }

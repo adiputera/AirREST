@@ -32,7 +32,13 @@ func NewProjectService(
 // CreateProject creates a project in a team (allowed by Superadmin or Team Admin)
 func (s *ProjectService) CreateProject(ctx context.Context, user *domain.User, teamID uuid.UUID, name, description string) (*domain.Project, error) {
 	isTeamAdmin, err := s.teamService.CheckIfTeamAdmin(ctx, user, teamID)
-	if err != nil || !isTeamAdmin {
+	if err != nil {
+		if errors.Is(err, postgres.ErrTeamNotFound) {
+			return nil, err
+		}
+		return nil, ErrTeamAdminRequired
+	}
+	if !isTeamAdmin {
 		return nil, ErrTeamAdminRequired
 	}
 
@@ -53,6 +59,8 @@ func (s *ProjectService) CreateProject(ctx context.Context, user *domain.User, t
 		Description: desc,
 		CreatedBy:   user.ID,
 	}
+	setProjectCreatedActor(project, user)
+	setProjectModifiedActor(project, user)
 
 	if err := s.projectRepo.CreateWithAdmin(ctx, project, user.ID); err != nil {
 		return nil, err
@@ -69,6 +77,11 @@ func (s *ProjectService) CreateProject(ctx context.Context, user *domain.User, t
 // If the user is Superadmin or Team Admin: returns all projects in the team.
 // If regular member: returns ONLY projects explicitly assigned in project_members.
 func (s *ProjectService) ListProjects(ctx context.Context, user *domain.User, teamID uuid.UUID) ([]*domain.Project, error) {
+	if s.teamRepo != nil {
+		if _, err := s.teamRepo.GetByID(ctx, teamID); err != nil {
+			return nil, err
+		}
+	}
 	if !user.IsSuperadmin() {
 		if _, err := s.teamRepo.GetMember(ctx, teamID, user.ID); err != nil {
 			return nil, ErrForbidden
@@ -119,6 +132,7 @@ func (s *ProjectService) UpdateProject(ctx context.Context, user *domain.User, p
 	} else {
 		project.Description = nil
 	}
+	setProjectModifiedActor(project, user)
 
 	if err := s.projectRepo.Update(ctx, project); err != nil {
 		return nil, err
@@ -139,7 +153,7 @@ func (s *ProjectService) DeleteProject(ctx context.Context, user *domain.User, p
 		return fmt.Errorf("%w: admin access required to delete project", ErrForbidden)
 	}
 
-	return s.projectRepo.Delete(ctx, projectID)
+	return s.projectRepo.Delete(ctx, projectID, user.ID)
 }
 
 // AddProjectMember assigns a user to a project with a role (executed by Team Admin or Project Admin)

@@ -239,6 +239,11 @@ export interface ApiStoreState {
     targetScope: ActiveScope,
     options?: { operationId?: string }
   ) => Promise<DuplicateActionResult>;
+  duplicateEnvironment: (
+    envId: string,
+    targetScope: ActiveScope,
+    options?: { operationId?: string }
+  ) => Promise<DuplicateActionResult>;
   duplicateCollectionItem: (
     sourceCollectionId: string,
     itemId: string,

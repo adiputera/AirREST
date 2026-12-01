@@ -175,7 +175,7 @@ Database integration suites (security, concurrent migrations, concurrent superad
 - `POST /api/v1/teams` — Create team (*Superadmin only*)
 - `GET /api/v1/teams/{id}` — Get team details
 - `PUT /api/v1/teams/{id}` — Update team (*Superadmin only*)
-- `DELETE /api/v1/teams/{id}` — Delete team (*Superadmin only*)
+- `DELETE /api/v1/teams/{id}` — Soft delete team and cascade soft-delete child projects (*Superadmin only*)
 - `GET /api/v1/teams/{id}/members` — List team members
 - `POST /api/v1/teams/{id}/members` — Add/update team member role (*Team Admin or Superadmin*)
 - `DELETE /api/v1/teams/{id}/members/{userId}` — Remove member from team
@@ -185,7 +185,7 @@ Database integration suites (security, concurrent migrations, concurrent superad
 - `POST /api/v1/teams/{teamId}/projects` — Create project in team (*Team Admin or Superadmin*)
 - `GET /api/v1/projects/{id}` — Get project details
 - `PUT /api/v1/projects/{id}` — Update project
-- `DELETE /api/v1/projects/{id}` — Delete project
+- `DELETE /api/v1/projects/{id}` — Soft delete project (*Project Admin, Team Admin, or Superadmin*)
 - `GET /api/v1/projects/{id}/members` — List assigned project members
 - `POST /api/v1/projects/{id}/members` — Assign user to project with role (`admin`, `contributor`, `reader`)
 - `DELETE /api/v1/projects/{id}/members/{userId}` — Unassign member from project
@@ -215,10 +215,12 @@ Database integration suites (security, concurrent migrations, concurrent superad
 - `POST /api/v1/sync/import-batch` — Claim and import existing offline LocalStorage collections into user's private workspace
 
 ### Superadmin Administration
-- `GET /api/v1/admin/users` — List all registered users
+- `GET /api/v1/admin/users?status=active|inactive|all` — List registered users filtered by account status (`active` default)
 - `POST /api/v1/admin/users` — Provision new user with custom role
+- `PUT /api/v1/admin/users/{userId}` — Update user display name / avatar URL
 - `PUT /api/v1/admin/users/{userId}/password` — Reset / change user password directly
-- `DELETE /api/v1/admin/users/{userId}` — Permanently delete user account and cascade private workspaces
+- `DELETE /api/v1/admin/users/{userId}` — Deactivate (soft-delete) user account, revoke active sessions & team/project memberships, and preserve personal workspaces & historical audit metadata
+- `POST /api/v1/admin/users/{userId}/reactivate` — Restore a deactivated user account (`409 Conflict` if an active account already uses the email)
 
 ---
 

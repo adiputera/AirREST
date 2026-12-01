@@ -55,6 +55,7 @@ import {
   flattenCollectionRequests,
 } from '../lib/requestDiff';
 import { MarkdownDescriptionPanel } from './MarkdownDescriptionPanel';
+import { OverviewMetadataCard } from './OverviewMetadataCard';
 import { handleCodeEditorKeyDown } from '../lib/editorHelper';
 import { canModifyCollection, hasScopePermission } from '../lib/jwt';
 import { PayloadBuilder } from './payload';
@@ -1119,7 +1120,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 }`}
             >
               <FileText className="h-3.5 w-3.5" />
-              <span>Description</span>
+              <span>Overview</span>
               {currentTab?.description && currentTab.description.trim() && (
                 <span className="h-1.5 w-1.5 rounded-full bg-sky-400"></span>
               )}
@@ -1251,15 +1252,18 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
           <div className="mt-2.5 flex-1 min-h-0 flex flex-col">
             {activeTab === 'description' && (() => {
               const savedInfo = findSavedRequestInCollections(collections, currentTab.id);
+              const liveState = activeStore.getState();
+              const isOffline = liveState.workspaceMode !== 'cloud';
+              const scopeType = isOffline ? 'offline' : (liveState.cloudConfig.activeScope?.type || 'workspace');
               const breadcrumbs = savedInfo
                 ? findItemBreadcrumbPath(collections, currentTab.id, { collectionId: savedInfo.collection.id })
                 : [];
               const canEditDescription = savedInfo
                 ? canModifyCollection(
                     savedInfo.collection.minRole,
-                    activeStore.getState().cloudConfig.activeScope,
-                    activeStore.getState().workspaceMode,
-                    activeStore.getState().cloudConfig.user?.role,
+                    liveState.cloudConfig.activeScope,
+                    liveState.workspaceMode,
+                    liveState.cloudConfig.user?.role,
                   )
                 : true;
 
@@ -1297,9 +1301,22 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                       <span className="rounded-full border border-line bg-element px-2 py-0.5 text-[10px]">
                         Unsaved Request
                       </span>
-                      <span>Save to a collection to persist this description.</span>
+                      <span>Save to a collection to persist this overview &amp; history.</span>
                     </div>
                   )}
+
+                  <OverviewMetadataCard
+                    compact
+                    entityType="request"
+                    isOffline={isOffline}
+                    scopeType={scopeType}
+                    isUnsaved={!savedInfo}
+                    createdAt={savedInfo?.savedItem.createdAt ?? savedInfo?.savedRequest.createdAt}
+                    updatedAt={savedInfo?.savedItem.updatedAt ?? savedInfo?.savedRequest.updatedAt}
+                    version={savedInfo?.savedItem.version}
+                    minRole={savedInfo?.collection.minRole}
+                    actorMeta={savedInfo?.savedItem ?? savedInfo?.savedRequest}
+                  />
 
                   <MarkdownDescriptionPanel
                     scopeKey={`request:${currentTab.id}`}

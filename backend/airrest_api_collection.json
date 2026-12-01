@@ -1708,6 +1708,71 @@
               ]
             }
           }
+        },
+        {
+          "name": "Duplicate Environment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operation_id\": \"{{$guid}}\",\n  \"target_workspace_id\": \"{{workspaceId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/environments/{{environmentId}}/duplicate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "{{environmentId}}",
+                "duplicate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Import Duplicate Environment (Offline to Cloud)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operation_id\": \"{{$guid}}\",\n  \"target_workspace_id\": \"{{workspaceId}}\",\n  \"environment\": {\n    \"name\": \"Staging Env\",\n    \"variables\": [\n      {\n        \"id\": \"{{$guid}}\",\n        \"key\": \"baseUrl\",\n        \"value\": \"https://example.com\",\n        \"initialValue\": \"https://example.com\",\n        \"enabled\": true\n      }\n    ]\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/environments/import-duplicate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "import-duplicate"
+              ]
+            }
+          }
         }
       ]
     },
@@ -1999,7 +2064,7 @@
           }
         },
         {
-          "name": "Delete User",
+          "name": "Deactivate User",
           "request": {
             "method": "DELETE",
             "header": [
@@ -2021,6 +2086,33 @@
                 "{{targetUserId}}"
               ]
             }
+          }
+        },
+        {
+          "name": "Reactivate User",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/users/{{targetUserId}}/reactivate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users",
+                "{{targetUserId}}",
+                "reactivate"
+              ]
+            },
+            "description": "Restores a previously deactivated user account as superadmin."
           }
         }
       ]

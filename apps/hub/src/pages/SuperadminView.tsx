@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ShieldAlert, Plus, Search, Loader2, UserCheck, X, Eye, EyeOff, KeyRound, AlertCircle, Trash2, AlertTriangle, Save, Pencil } from 'lucide-react';
+import { ShieldAlert, Plus, Search, Loader2, UserCheck, X, Eye, EyeOff, KeyRound, AlertCircle, UserX, RotateCcw, AlertTriangle, Save, Pencil } from 'lucide-react';
 import { useHubStore } from '../store/useHubStore';
-import { apiListAllUsers, apiProvisionUser, apiUpdateUser, apiResetUserPassword, apiDeleteUser, apiGetFeaturePolicy, apiUpdateFeaturePolicy } from '../lib/api';
+import { apiListAllUsers, apiProvisionUser, apiUpdateUser, apiResetUserPassword, apiDeleteUser, apiReactivateUser, apiGetFeaturePolicy, apiUpdateFeaturePolicy } from '../lib/api';
 import { FeatureFlags, FeaturePolicy, User } from '../types';
+import { formatDateTimeOrFallback } from '@airrest/common/date';
 
 export const SuperadminView: React.FC = () => {
   const apiUrl = useHubStore((state) => state.apiUrl);
@@ -11,8 +12,11 @@ export const SuperadminView: React.FC = () => {
   const currentUser = useHubStore((state) => state.user);
 
   const [users, setUsers] = useState<User[]>([]);
+  const [userDirectoryTab, setUserDirectoryTab] = useState<'active' | 'inactive'>('active');
   const [isLoading, setIsLoading] = useState(false);
   const [search, setSearch] = useState('');
+  const [reactivatingUserId, setReactivatingUserId] = useState<string | null>(null);
+  const [reactivateErrorMsg, setReactivateErrorMsg] = useState<string | null>(null);
 
   // Provision Modal
   const [isProvisionOpen, setIsProvisionOpen] = useState(false);
@@ -69,7 +73,7 @@ export const SuperadminView: React.FC = () => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const data = await apiListAllUsers(apiUrl, live.token, live.refreshToken || undefined);
+      const data = await apiListAllUsers(apiUrl, live.token, live.refreshToken || undefined, 'all');
       if (seq !== usersLoadSeqRef.current) return;
       setUsers(data);
     } catch (err: any) {
@@ -275,16 +279,34 @@ export const SuperadminView: React.FC = () => {
       handleCloseDeleteUser();
       loadUsers();
     } catch (err: any) {
-      setDeleteErrorMsg(err.message || 'Failed to delete user');
+      setDeleteErrorMsg(err.message || 'Failed to deactivate user');
     } finally {
       setIsDeletingUser(false);
     }
   };
 
-  const filtered = users.filter(
+  const handleReactivateUser = async (target: User) => {
+    if (!token || reactivatingUserId) return;
+    setReactivatingUserId(target.id);
+    setReactivateErrorMsg(null);
+    try {
+      await apiReactivateUser(apiUrl, token, target.id, refreshToken || undefined);
+      loadUsers();
+    } catch (err: any) {
+      setReactivateErrorMsg(err?.message || 'Failed to reactivate user');
+    } finally {
+      setReactivatingUserId(null);
+    }
+  };
+
+  const activeUsers = users.filter((u) => !u.deleted_at);
+  const inactiveUsers = users.filter((u) => Boolean(u.deleted_at));
+  const scopedUsers = userDirectoryTab === 'active' ? activeUsers : inactiveUsers;
+  const normalizedSearch = search.toLowerCase();
+  const filtered = scopedUsers.filter(
     (u) =>
-      u.email.toLowerCase().includes(search.toLowerCase()) ||
-      u.name.toLowerCase().includes(search.toLowerCase())
+      u.email.toLowerCase().includes(normalizedSearch) ||
+      u.name.toLowerCase().includes(normalizedSearch)
   );
 
   if (currentUser?.role !== 'superadmin') {
@@ -363,51 +385,106 @@ export const SuperadminView: React.FC = () => {
               ))}
             </div>
           ) : null}
-          {featurePolicy && <p className="mt-3 text-[11px] text-zinc-500">Policy revision {featurePolicy.revision} · last updated {new Date(featurePolicy.updated_at).toLocaleString()}</p>}
+          {featurePolicy && <p className="mt-3 text-[11px] text-zinc-500">Policy revision {featurePolicy.revision} · last updated {formatDateTimeOrFallback(featurePolicy.updated_at)}</p>}
         </section>
 
-        {/* Directory Controls */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative w-full sm:w-72">
-            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
-            <input
-              type="text"
-              placeholder="Search user directory..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 pl-9 pr-3 py-2 text-xs text-zinc-200 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
-            />
+        {/* Directory Tabs & Controls */}
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between border-b border-zinc-800">
+            <div className="flex items-center gap-5 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  setUserDirectoryTab('active');
+                  setReactivateErrorMsg(null);
+                }}
+                className={`flex items-center gap-2 border-b-2 pb-2.5 transition ${
+                  userDirectoryTab === 'active'
+                    ? 'border-amber-500 text-zinc-100'
+                    : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <span>Active Users</span>
+                <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-300">
+                  {activeUsers.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUserDirectoryTab('inactive');
+                  setReactivateErrorMsg(null);
+                }}
+                className={`flex items-center gap-2 border-b-2 pb-2.5 transition ${
+                  userDirectoryTab === 'inactive'
+                    ? 'border-amber-500 text-zinc-100'
+                    : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <span>Inactive Users</span>
+                <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400">
+                  {inactiveUsers.length}
+                </span>
+              </button>
+            </div>
           </div>
 
-          <div className="text-xs text-zinc-400">
-            Total Registered Users: <strong className="text-zinc-200">{users.length}</strong>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative w-full sm:w-72">
+              <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+              <input
+                type="text"
+                placeholder={userDirectoryTab === 'active' ? 'Search active users...' : 'Search inactive users...'}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 pl-9 pr-3 py-2 text-xs text-zinc-200 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="text-xs text-zinc-400">
+              {userDirectoryTab === 'active' ? 'Active' : 'Inactive'} Users:{' '}
+              <strong className="text-zinc-200">{scopedUsers.length}</strong>
+            </div>
           </div>
+
+          {reactivateErrorMsg && (
+            <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
+              {reactivateErrorMsg}
+            </div>
+          )}
         </div>
 
         {/* Users Table */}
         <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] sm:min-w-full text-left text-xs">
+            <table className="w-full min-w-[680px] sm:min-w-full text-left text-xs">
               <thead className="border-b border-zinc-800 bg-zinc-950/80 text-zinc-400 uppercase text-[10px] font-semibold">
                 <tr>
                   <th className="px-4 py-3">User</th>
                   <th className="px-4 py-3">Email Address</th>
-                  <th className="px-4 py-3">System Role</th>
-                  <th className="px-4 py-3">User ID</th>
+                  <th className="px-4 py-3">{userDirectoryTab === 'active' ? 'System Role' : 'Last Role'}</th>
+                  {userDirectoryTab === 'active' ? (
+                    <th className="px-4 py-3">User ID</th>
+                  ) : (
+                    <>
+                      <th className="px-4 py-3">Deactivated At</th>
+                      <th className="px-4 py-3">Deactivated By</th>
+                    </>
+                  )}
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/60 text-zinc-200">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={5} className="py-10 text-center text-zinc-500">
+                    <td colSpan={userDirectoryTab === 'active' ? 5 : 6} className="py-10 text-center text-zinc-500">
                       <Loader2 className="h-4 w-4 animate-spin inline mr-2 text-amber-400" />
                       Loading registered users...
                     </td>
                   </tr>
                 ) : loadError ? (
                   <tr>
-                    <td colSpan={5} className="py-10 text-center text-rose-400">
+                    <td colSpan={userDirectoryTab === 'active' ? 5 : 6} className="py-10 text-center text-rose-400">
                       <div className="flex items-center justify-center gap-2">
                         <AlertCircle className="h-4 w-4 text-rose-400" />
                         <span>{loadError}</span>
@@ -416,8 +493,8 @@ export const SuperadminView: React.FC = () => {
                   </tr>
                 ) : filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-10 text-center text-zinc-500">
-                      No matching users found.
+                    <td colSpan={userDirectoryTab === 'active' ? 5 : 6} className="py-10 text-center text-zinc-500">
+                      {userDirectoryTab === 'active' ? 'No matching active users found.' : 'No inactive users found.'}
                     </td>
                   </tr>
                 ) : (
@@ -441,47 +518,81 @@ export const SuperadminView: React.FC = () => {
                           {u.role}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-zinc-500 font-mono text-[11px]">{u.id}</td>
+                      {userDirectoryTab === 'active' ? (
+                        <td className="px-4 py-3 text-zinc-500 font-mono text-[11px]">{u.id}</td>
+                      ) : (
+                        <>
+                          <td className="px-4 py-3 text-zinc-400 text-[11px]">
+                            {u.deleted_at ? formatDateTimeOrFallback(u.deleted_at) : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-zinc-400 text-[11px]">
+                            {u.deleted_by_name
+                              ? u.deleted_by_email
+                                ? `${u.deleted_by_name} [${u.deleted_by_email}]`
+                                : u.deleted_by_name
+                              : u.deleted_by || '—'}
+                          </td>
+                        </>
+                      )}
                       <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            onClick={() => handleOpenEditUser(u)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white hover:border-sky-500/40 transition"
-                            title="Edit User Name"
-                          >
-                            <Pencil className="h-3.5 w-3.5 text-sky-400" />
-                            <span>Edit</span>
-                          </button>
-
-                          <button
-                            onClick={() => handleOpenResetPassword(u)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white hover:border-amber-500/40 transition"
-                            title="Change / Reset Password"
-                          >
-                            <KeyRound className="h-3.5 w-3.5 text-amber-400" />
-                            <span>Change Password</span>
-                          </button>
-
-                          {u.id === currentUser?.id ? (
+                        {userDirectoryTab === 'active' ? (
+                          <div className="flex items-center justify-end gap-2">
                             <button
-                              disabled
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800/40 bg-zinc-900/30 px-2.5 py-1 text-xs font-semibold text-zinc-600 cursor-not-allowed"
-                              title="You cannot delete your own account"
+                              onClick={() => handleOpenEditUser(u)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white hover:border-sky-500/40 transition"
+                              title="Edit User Name"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              <span>Delete</span>
+                              <Pencil className="h-3.5 w-3.5 text-sky-400" />
+                              <span>Edit</span>
                             </button>
-                          ) : (
+
                             <button
-                              onClick={() => handleOpenDeleteUser(u)}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/40 hover:text-rose-300 transition"
-                              title="Permanently remove user"
+                              onClick={() => handleOpenResetPassword(u)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white hover:border-amber-500/40 transition"
+                              title="Change / Reset Password"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              <span>Delete</span>
+                              <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+                              <span>Change Password</span>
                             </button>
-                          )}
-                        </div>
+
+                            {u.id === currentUser?.id ? (
+                              <button
+                                disabled
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800/40 bg-zinc-900/30 px-2.5 py-1 text-xs font-semibold text-zinc-600 cursor-not-allowed"
+                                title="You cannot deactivate your own account"
+                              >
+                                <UserX className="h-3.5 w-3.5" />
+                                <span>Deactivate</span>
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => handleOpenDeleteUser(u)}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/40 hover:text-rose-300 transition"
+                                title="Deactivate user account"
+                              >
+                                <UserX className="h-3.5 w-3.5" />
+                                <span>Deactivate</span>
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-end">
+                            <button
+                              type="button"
+                              disabled={reactivatingUserId === u.id}
+                              onClick={() => void handleReactivateUser(u)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-emerald-400 hover:bg-emerald-500/10 hover:border-emerald-500/40 hover:text-emerald-300 transition disabled:opacity-50"
+                              title="Reactivate user account"
+                            >
+                              {reactivatingUserId === u.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <RotateCcw className="h-3.5 w-3.5" />
+                              )}
+                              <span>Reactivate</span>
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -784,7 +895,7 @@ export const SuperadminView: React.FC = () => {
         </div>
       )}
 
-      {/* Delete User Confirmation Modal */}
+      {/* Deactivate User Confirmation Modal */}
       {userToDelete && (
         <div
           onClick={(e) => {
@@ -800,7 +911,7 @@ export const SuperadminView: React.FC = () => {
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/10 text-rose-400 border border-rose-500/20">
                   <AlertTriangle className="h-4 w-4" />
                 </div>
-                <span>Delete User Account</span>
+                <span>Deactivate User Account</span>
               </h3>
               <button
                 onClick={handleCloseDeleteUser}
@@ -818,19 +929,19 @@ export const SuperadminView: React.FC = () => {
             )}
 
             <p className="text-xs text-zinc-300 leading-relaxed mb-4">
-              Are you sure you want to permanently delete user{' '}
+              Are you sure you want to deactivate user{' '}
               <strong className="text-white font-semibold">{userToDelete.name}</strong> ({userToDelete.email})?
             </p>
 
             <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3 text-[11px] text-zinc-400 space-y-1.5 mb-5">
               <div className="font-semibold text-rose-300 flex items-center gap-1.5">
                 <AlertCircle className="h-3.5 w-3.5" />
-                <span>This action is permanent and irreversible:</span>
+                <span>What happens on deactivation:</span>
               </div>
               <ul className="list-disc pl-4 space-y-0.5 text-zinc-400">
-                <li>All private workspaces and collections owned by this user will be removed.</li>
-                <li>Active sessions in the AirREST Extension and Hub will be immediately revoked.</li>
-                <li>Shared teams and projects created by this user will be preserved and reassigned to you.</li>
+                <li>Active sessions in the AirREST Extension, Desktop, and Hub will be immediately revoked.</li>
+                <li>Team and project memberships will be removed and must be re-assigned if reactivated.</li>
+                <li>Personal workspaces and historical audit trail entries (shown as inactive) are preserved, and you can reactivate this account later.</li>
               </ul>
             </div>
 
@@ -852,12 +963,12 @@ export const SuperadminView: React.FC = () => {
                 {isDeletingUser ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Deleting...</span>
+                    <span>Deactivating...</span>
                   </>
                 ) : (
                   <>
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Delete User</span>
+                    <UserX className="h-3.5 w-3.5" />
+                    <span>Deactivate User</span>
                   </>
                 )}
               </button>

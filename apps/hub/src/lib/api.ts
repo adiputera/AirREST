@@ -464,8 +464,14 @@ export async function apiSearchUsers(apiUrl: string, token: string, query: strin
   return (Array.isArray(data) ? data : []) as User[];
 }
 
-export async function apiListAllUsers(apiUrl: string, token: string, refreshToken?: string) {
-  const res = await fetchWithAuth('/api/v1/admin/users', { apiUrl, token, refreshToken });
+export async function apiListAllUsers(
+  apiUrl: string,
+  token: string,
+  refreshToken?: string,
+  status: 'active' | 'inactive' | 'all' = 'active'
+) {
+  const query = status === 'active' ? '' : `?status=${encodeURIComponent(status)}`;
+  const res = await fetchWithAuth(`/api/v1/admin/users${query}`, { apiUrl, token, refreshToken });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(extractError(json, 'Failed to list users'));
   const data = unwrapData<any>(json);
@@ -577,8 +583,25 @@ export async function apiDeleteUser(
     refreshToken,
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to delete user'));
+  if (!res.ok) throw new Error(extractError(json, 'Failed to deactivate user'));
   return unwrapData<any>(json);
+}
+
+export async function apiReactivateUser(
+  apiUrl: string,
+  token: string,
+  userId: string,
+  refreshToken?: string
+) {
+  const res = await fetchWithAuth(`/api/v1/admin/users/${userId}/reactivate`, {
+    method: 'POST',
+    apiUrl,
+    token,
+    refreshToken,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw createApiError(json, res.status, 'Failed to reactivate user');
+  return unwrapData<User>(json);
 }
 
 // ----------------- Project Collections & Environments Endpoints -----------------

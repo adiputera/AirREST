@@ -142,19 +142,19 @@ export function isBlankRequest(req?: ApiRequest | null): boolean {
 export function findSavedRequestInCollections(
   collections: Collection[],
   requestId: string
-): { collection: Collection; folderId: string | null; savedRequest: ApiRequest } | null {
+): { collection: Collection; folderId: string | null; savedRequest: ApiRequest; savedItem: CollectionItem } | null {
   if (!requestId || !Array.isArray(collections)) return null;
 
   for (const col of collections) {
     const searchItems = (
       items: CollectionItem[] = [],
       folderId: string | null
-    ): { collection: Collection; folderId: string | null; savedRequest: ApiRequest } | null => {
+    ): { collection: Collection; folderId: string | null; savedRequest: ApiRequest; savedItem: CollectionItem } | null => {
       for (const item of items || []) {
         if (!item) continue;
         if (item.type === 'request' && item.request) {
           if (item.id === requestId || item.request.id === requestId) {
-            return { collection: col, folderId, savedRequest: item.request };
+            return { collection: col, folderId, savedRequest: item.request, savedItem: item };
           }
         }
         if (item.type === 'folder' && item.items) {

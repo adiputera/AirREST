@@ -98,6 +98,11 @@ func (s *ReportService) checkScopeAccess(
 		return "", ErrForbidden
 	}
 	if user.IsSuperadmin() {
+		if projectID != nil && s.projectService != nil {
+			if _, err := s.projectService.GetEffectiveRole(ctx, user, *projectID); err != nil {
+				return "", err
+			}
+		}
 		return domain.ProjectRoleAdmin, nil
 	}
 

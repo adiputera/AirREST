@@ -28,6 +28,8 @@ import { isCloudSessionActive } from '../../workspace/cloudSession';
 import { getScopeCacheKey } from '../../workspace/scopeCache';
 import { DEFAULT_OFFLINE_WORKSPACE_ID, type ApiStoreState } from '../storeTypes';
 import {
+  buildCloudActorCreatePatch,
+  buildCloudActorModifyPatch,
   cloneCollectionPreservingAttachments,
   cloneRequestPreservingAttachments,
   createInitialTab,
@@ -262,6 +264,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
           const syncStartedAt = currentCol.updatedAt;
           const liveCloud = liveState.cloudConfig;
           let nextVersion: number | undefined;
+          let syncedRemoteCol: Record<string, any> | null = null;
 
           if (typeof currentCol.version === 'number' && currentCol.version >= 1) {
             const updated = await updateScopeCollection(
@@ -277,8 +280,11 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
               liveCloud.refreshToken,
               operation.controller.signal,
             );
-            if (updated && typeof updated.version === 'number') {
-              nextVersion = updated.version;
+            if (updated && typeof updated === 'object') {
+              syncedRemoteCol = updated as Record<string, any>;
+              if (typeof updated.version === 'number') {
+                nextVersion = updated.version;
+              }
             }
           } else {
             await batchImportToScope(
@@ -302,12 +308,22 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
             return;
           }
 
+          const updatedAtMs = syncedRemoteCol?.updated_at ? Date.parse(String(syncedRemoteCol.updated_at)) : NaN;
           set((state) => ({
             collections: state.collections.map((candidate) =>
               candidate.id === collectionId
                 ? {
                     ...candidate,
                     ...(typeof nextVersion === 'number' ? { version: nextVersion } : {}),
+                    ...(Number.isFinite(updatedAtMs) ? { updatedAt: updatedAtMs } : {}),
+                    ...(syncedRemoteCol && 'last_modified_by' in syncedRemoteCol
+                      ? {
+                          lastModifiedBy: syncedRemoteCol.last_modified_by ?? null,
+                          lastModifiedByName: syncedRemoteCol.last_modified_by_name ?? null,
+                          lastModifiedByEmail: syncedRemoteCol.last_modified_by_email ?? null,
+                          lastModifiedByInactive: Boolean(syncedRemoteCol.last_modified_by_inactive),
+                        }
+                      : {}),
                     _syncStatus: candidate.updatedAt > syncStartedAt ? 'pending' : 'synced',
                   }
                 : candidate,
@@ -359,6 +375,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         items: [],
         createdAt: Date.now(),
         updatedAt: Date.now(),
+        ...(isCloud ? buildCloudActorCreatePatch(cloudConfig.user) : {}),
         _origin: isCloud ? 'cloud' : 'offline',
         _syncStatus: isCloud ? 'pending' : 'synced',
       };
@@ -408,7 +425,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         updatedAt: now,
         _origin: isCloud ? 'cloud' : 'offline',
         _syncStatus: 'synced',
-        ...(isCloud ? { version: 1, minRole: 'reader' as const, isPartial: false } : {}),
+        ...(isCloud ? { version: 1, minRole: 'reader' as const, isPartial: false, ...buildCloudActorCreatePatch(cloudConfig.user) } : {}),
       };
 
       if (!isCloud) {
@@ -548,6 +565,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         pendingReorderBaseSnapshots.delete(id);
       }
 
+      const actorPatch = shouldSync ? buildCloudActorModifyPatch(cloudConfig.user) : {};
       set((state) => ({
         collections: state.collections.map((c) => {
           if (c.id !== id) return c;
@@ -555,6 +573,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
             ...c,
             name: trimmed,
             updatedAt: Date.now(),
+            ...actorPatch,
             ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
           };
         }),
@@ -612,6 +631,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
       }
 
       const tabId = makeCollectionTabId(collectionId);
+      const actorPatch = shouldSync ? buildCloudActorModifyPatch(cloudConfig.user) : {};
       set((state) => {
         const nextDrafts = { ...(state.containerDescriptionDrafts || {}) };
         delete nextDrafts[tabId];
@@ -622,6 +642,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
               ...c,
               description: safety.normalized,
               updatedAt: Date.now(),
+              ...actorPatch,
               ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
             };
           }),
@@ -901,6 +922,8 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
       }
 
       const folderTabId = makeFolderTabId(collectionId, itemId);
+      const now = Date.now();
+      const actorPatch = shouldSync ? buildCloudActorModifyPatch(cloudConfig.user) : {};
       set((state) => {
         const updateItems = (items: CollectionItem[]): CollectionItem[] =>
           items.map((item) => {
@@ -908,12 +931,15 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
               const updated: CollectionItem = {
                 ...item,
                 description: safety.normalized,
+                updatedAt: now,
+                ...actorPatch,
               };
               if (item.type === 'request' && item.request) {
                 updated.request = {
                   ...item.request,
                   description: safety.normalized,
-                  updatedAt: Date.now(),
+                  updatedAt: now,
+                  ...actorPatch,
                 };
               }
               return updated;
@@ -929,7 +955,8 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
           return {
             ...c,
             items: updateItems(c.items),
-            updatedAt: Date.now(),
+            updatedAt: now,
+            ...actorPatch,
             ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
           };
         });
@@ -939,7 +966,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
 
         const nextTabs = state.tabs.map((tab) => {
           if (tab.id !== itemId) return tab;
-          return { ...tab, description: safety.normalized };
+          return { ...tab, description: safety.normalized, updatedAt: now, ...actorPatch };
         });
 
         return {
@@ -989,13 +1016,19 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
 
       const newFolderId = generateId();
       const folderName = name?.trim() || 'New Folder';
+      const now = Date.now();
+      const shouldSync = !isOfflineOnly && workspaceMode === 'cloud' && isCloudSessionActive(cloudConfig) && Boolean(cloudConfig.activeScope);
+      const createActorPatch = shouldSync ? buildCloudActorCreatePatch(cloudConfig.user) : {};
+      const modifyActorPatch = shouldSync ? buildCloudActorModifyPatch(cloudConfig.user) : {};
       const newFolder: CollectionItem = {
         id: newFolderId,
         name: folderName,
         type: 'folder',
+        createdAt: now,
+        updatedAt: now,
+        ...createActorPatch,
         items: [],
       };
-      const shouldSync = !isOfflineOnly && workspaceMode === 'cloud' && isCloudSessionActive(cloudConfig) && Boolean(cloudConfig.activeScope);
 
       if (shouldSync) {
         pendingReorderBaseSnapshots.delete(collectionId);
@@ -1028,7 +1061,8 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
           return {
             ...c,
             items: updateItems(c.items),
-            updatedAt: Date.now(),
+            updatedAt: now,
+            ...modifyActorPatch,
             ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
           };
         });
@@ -1079,6 +1113,10 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
 
       const reqId = generateId();
       const reqName = name?.trim() || 'New Request';
+      const shouldSync = !isOfflineOnly && workspaceMode === 'cloud' && isCloudSessionActive(cloudConfig) && Boolean(cloudConfig.activeScope);
+      const createActorPatch = shouldSync ? buildCloudActorCreatePatch(cloudConfig.user) : {};
+      const modifyActorPatch = shouldSync ? buildCloudActorModifyPatch(cloudConfig.user) : {};
+      const now = Date.now();
       const newReq: ApiRequest = {
         id: reqId,
         name: reqName,
@@ -1097,17 +1135,20 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         bodyUrlEncoded: [{ id: generateId(), key: '', value: '', enabled: true }],
         preRequestScript: '',
         postResponseScript: '',
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
+        createdAt: now,
+        updatedAt: now,
+        ...createActorPatch,
       };
 
       const newColItem: CollectionItem = {
         id: reqId,
         name: reqName,
         type: 'request',
+        createdAt: now,
+        updatedAt: now,
+        ...createActorPatch,
         request: newReq,
       };
-      const shouldSync = !isOfflineOnly && workspaceMode === 'cloud' && isCloudSessionActive(cloudConfig) && Boolean(cloudConfig.activeScope);
 
       if (shouldSync) {
         pendingReorderBaseSnapshots.delete(collectionId);
@@ -1140,7 +1181,8 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
           return {
             ...c,
             items: updateItems(c.items),
-            updatedAt: Date.now(),
+            updatedAt: now,
+            ...modifyActorPatch,
             ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
           };
         });
@@ -1375,6 +1417,8 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         pendingReorderBaseSnapshots.delete(collectionId);
       }
 
+      const now = Date.now();
+      const actorPatch = shouldSync ? buildCloudActorModifyPatch(cloudConfig.user) : {};
       set((state) => {
         const updateItems = (items: CollectionItem[]): CollectionItem[] => {
           return items.map((item) => {
@@ -1382,11 +1426,15 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
               const updated: CollectionItem = {
                 ...item,
                 name: trimmed,
+                updatedAt: now,
+                ...actorPatch,
               };
               if (item.type === 'request' && item.request) {
                 updated.request = {
                   ...item.request,
                   name: trimmed,
+                  updatedAt: now,
+                  ...actorPatch,
                 };
               }
               return updated;
@@ -1406,7 +1454,8 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
           return {
             ...c,
             items: updateItems(c.items),
-            updatedAt: Date.now(),
+            updatedAt: now,
+            ...actorPatch,
             ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
           };
         });
@@ -1417,6 +1466,8 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
             return {
               ...tab,
               name: trimmed,
+              updatedAt: now,
+              ...actorPatch,
             };
           }
           return tab;
@@ -1511,10 +1562,14 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
       if (shouldSync) {
         pendingReorderBaseSnapshots.delete(collectionId);
       }
+      const now = Date.now();
+      const createActorPatch = shouldSync ? buildCloudActorCreatePatch(cloudConfig.user) : {};
+      const modifyActorPatch = shouldSync ? buildCloudActorModifyPatch(cloudConfig.user) : {};
       const cleanRequest: RequestTab = cloneRequestPreservingAttachments({
         ...request,
         id: savedRequestId,
         description: descSafety.normalized,
+        updatedAt: now,
       });
       delete cleanRequest.deletedFromCollection;
 
@@ -1524,21 +1579,45 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
             (item) => item.type === 'request' && (item.id === savedRequestId || item.request?.id === savedRequestId),
           );
           if (existingIndex >= 0) {
+            const existingItem = items[existingIndex];
+            const preservedCreatedAt = existingItem.createdAt ?? existingItem.request?.createdAt ?? cleanRequest.createdAt ?? now;
+            const mergedRequest: ApiRequest = {
+              ...cleanRequest,
+              createdAt: preservedCreatedAt,
+              updatedAt: now,
+              createdBy: existingItem.createdBy ?? existingItem.request?.createdBy ?? modifyActorPatch.lastModifiedBy ?? null,
+              createdByName: existingItem.createdByName ?? existingItem.request?.createdByName ?? null,
+              createdByEmail: existingItem.createdByEmail ?? existingItem.request?.createdByEmail ?? null,
+              createdByInactive: existingItem.createdByInactive ?? existingItem.request?.createdByInactive,
+              ...modifyActorPatch,
+            };
             const updated = [...items];
             updated[existingIndex] = {
-              ...updated[existingIndex],
-              name: cleanRequest.name,
-              description: cleanRequest.description || '',
-              request: cleanRequest,
+              ...existingItem,
+              name: mergedRequest.name,
+              description: mergedRequest.description || '',
+              createdAt: preservedCreatedAt,
+              updatedAt: now,
+              ...modifyActorPatch,
+              request: mergedRequest,
             };
             return updated;
           }
+          const createdRequest: ApiRequest = {
+            ...cleanRequest,
+            createdAt: now,
+            updatedAt: now,
+            ...createActorPatch,
+          };
           return [...items, {
             id: savedRequestId,
-            name: cleanRequest.name || 'Untitled Request',
-            description: cleanRequest.description || '',
+            name: createdRequest.name || 'Untitled Request',
+            description: createdRequest.description || '',
             type: 'request',
-            request: cleanRequest,
+            createdAt: now,
+            updatedAt: now,
+            ...createActorPatch,
+            request: createdRequest,
             examples: [],
             exampleSummaries: [],
             exampleCount: 0,
@@ -1555,7 +1634,8 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
           ? {
             ...candidate,
             items: folderId ? updateFolderItems(candidate.items || []) : insertOrUpdateInList(candidate.items || []),
-            updatedAt: Date.now(),
+            updatedAt: now,
+            ...modifyActorPatch,
             ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
           }
           : candidate,

@@ -51,6 +51,8 @@ func (s *TeamService) CreateTeam(ctx context.Context, user *domain.User, name, d
 		Description: desc,
 		CreatedBy:   user.ID,
 	}
+	setTeamCreatedActor(team, user)
+	setTeamModifiedActor(team, user)
 
 	if err := s.teamRepo.CreateWithAdmin(ctx, team, user.ID); err != nil {
 		return nil, err
@@ -82,6 +84,7 @@ func (s *TeamService) UpdateTeam(ctx context.Context, user *domain.User, id uuid
 	} else {
 		team.Description = nil
 	}
+	setTeamModifiedActor(team, user)
 
 	if err := s.teamRepo.Update(ctx, team); err != nil {
 		return nil, err
@@ -94,7 +97,7 @@ func (s *TeamService) DeleteTeam(ctx context.Context, user *domain.User, id uuid
 	if !user.IsSuperadmin() {
 		return ErrSuperadminRequired
 	}
-	return s.teamRepo.Delete(ctx, id)
+	return s.teamRepo.Delete(ctx, id, user.ID)
 }
 
 // ListTeams returns teams accessible to user
@@ -111,18 +114,26 @@ func (s *TeamService) ListTeams(ctx context.Context, user *domain.User) ([]*doma
 
 // GetTeam returns team if user has access
 func (s *TeamService) GetTeam(ctx context.Context, user *domain.User, id uuid.UUID) (*domain.Team, error) {
+	team, err := s.teamRepo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	if !user.IsSuperadmin() {
 		// Check membership
-		_, err := s.teamRepo.GetMember(ctx, id, user.ID)
-		if err != nil {
+		if _, err := s.teamRepo.GetMember(ctx, id, user.ID); err != nil {
 			return nil, ErrForbidden
 		}
 	}
-	return s.teamRepo.GetByID(ctx, id)
+	return team, nil
 }
 
 // CheckIfTeamAdmin returns true if user is superadmin or team admin
 func (s *TeamService) CheckIfTeamAdmin(ctx context.Context, user *domain.User, teamID uuid.UUID) (bool, error) {
+	if s.teamRepo != nil {
+		if _, err := s.teamRepo.GetByID(ctx, teamID); err != nil {
+			return false, err
+		}
+	}
 	if user.IsSuperadmin() {
 		return true, nil
 	}
@@ -136,7 +147,13 @@ func (s *TeamService) CheckIfTeamAdmin(ctx context.Context, user *domain.User, t
 // AddMember adds or updates member in team (executed by Superadmin or Team Admin)
 func (s *TeamService) AddMember(ctx context.Context, user *domain.User, teamID, targetUserID uuid.UUID, role domain.TeamRole) error {
 	isAdmin, err := s.CheckIfTeamAdmin(ctx, user, teamID)
-	if err != nil || !isAdmin {
+	if err != nil {
+		if errors.Is(err, postgres.ErrTeamNotFound) {
+			return err
+		}
+		return ErrTeamAdminRequired
+	}
+	if !isAdmin {
 		return ErrTeamAdminRequired
 	}
 	if role != domain.TeamRoleAdmin && role != domain.TeamRoleMember {
@@ -163,7 +180,13 @@ func (s *TeamService) AddMember(ctx context.Context, user *domain.User, teamID, 
 // RemoveMember removes a member from team (executed by Superadmin or Team Admin)
 func (s *TeamService) RemoveMember(ctx context.Context, user *domain.User, teamID, targetUserID uuid.UUID) error {
 	isAdmin, err := s.CheckIfTeamAdmin(ctx, user, teamID)
-	if err != nil || !isAdmin {
+	if err != nil {
+		if errors.Is(err, postgres.ErrTeamNotFound) {
+			return err
+		}
+		return ErrTeamAdminRequired
+	}
+	if !isAdmin {
 		return ErrTeamAdminRequired
 	}
 
@@ -182,6 +205,11 @@ func (s *TeamService) GetUserByID(ctx context.Context, userID uuid.UUID) (*domai
 
 // ListMembers lists members in a team
 func (s *TeamService) ListMembers(ctx context.Context, user *domain.User, teamID uuid.UUID) ([]*domain.TeamMember, error) {
+	if s.teamRepo != nil {
+		if _, err := s.teamRepo.GetByID(ctx, teamID); err != nil {
+			return nil, err
+		}
+	}
 	if !user.IsSuperadmin() {
 		_, err := s.teamRepo.GetMember(ctx, teamID, user.ID)
 		if err != nil {

@@ -749,5 +749,171 @@ func TestSecurityIntegration(t *testing.T) {
 			"variables":    []string{"not-an-object"},
 		}), 400)
 	})
+
+	t.Run("user soft-delete preserves audit actor metadata and supports reactivation", func(t *testing.T) {
+		adminAccess, _, err := tm.GenerateToken(admin.ID, admin.Email, string(admin.Role), admin.TokenVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+		actor, actorTokens := newUser("auditor")
+		exec("INSERT INTO project_members (project_id,user_id,role) VALUES ($1,$2,'contributor')", projectID, actor.ID)
+
+		// Actor creates a collection and a request inside it
+		colResp := request("POST", "/api/v1/collections", actorTokens.AccessToken, map[string]any{
+			"name":       "Audit Col",
+			"project_id": projectID.String(),
+		})
+		assertStatus(colResp, 201)
+		var colRes struct {
+			Data domain.Collection `json:"data"`
+		}
+		if err := json.NewDecoder(colResp.Body).Decode(&colRes); err != nil {
+			t.Fatal(err)
+		}
+
+		itemResp := request("POST", "/api/v1/collections/"+colRes.Data.ID.String()+"/items", actorTokens.AccessToken, map[string]any{
+			"type":   "request",
+			"name":   "Audit Req",
+			"method": "GET",
+			"url":    "https://example.com/audit",
+		})
+		assertStatus(itemResp, 201)
+		var itemRes struct {
+			Data domain.CollectionItem `json:"data"`
+		}
+		if err := json.NewDecoder(itemResp.Body).Decode(&itemRes); err != nil {
+			t.Fatal(err)
+		}
+		if itemRes.Data.CreatedBy == nil || *itemRes.Data.CreatedBy != actor.ID {
+			t.Fatalf("expected item created_by=%s, got %v", actor.ID, itemRes.Data.CreatedBy)
+		}
+
+		// Admin soft-deletes actor
+		assertStatus(request("DELETE", "/api/v1/admin/users/"+actor.ID.String(), adminAccess, nil), 200)
+		assertStatus(request("GET", "/api/v1/auth/me", actorTokens.AccessToken, nil), 401)
+		if _, _, err := auth.Login(ctx, actor.Email, "initial-test-password"); !errors.Is(err, service.ErrInvalidCredentials) {
+			t.Fatalf("expected deactivated user login to fail, got %v", err)
+		}
+
+		// Collection & item still show actor's name/email with inactive=true
+		getColResp := request("GET", "/api/v1/collections/"+colRes.Data.ID.String(), contributorTokens.AccessToken, nil)
+		assertStatus(getColResp, 200)
+		var fetched struct {
+			Data domain.Collection `json:"data"`
+		}
+		if err := json.NewDecoder(getColResp.Body).Decode(&fetched); err != nil {
+			t.Fatal(err)
+		}
+		if fetched.Data.CreatedBy != actor.ID || !fetched.Data.CreatedByInactive || fetched.Data.CreatedByName == nil || *fetched.Data.CreatedByName != actor.Name {
+			t.Fatalf("unexpected collection inactive actor metadata: %+v", fetched.Data)
+		}
+		if len(fetched.Data.Items) != 1 || !fetched.Data.Items[0].CreatedByInactive || fetched.Data.Items[0].CreatedByEmail == nil || *fetched.Data.Items[0].CreatedByEmail != actor.Email {
+			t.Fatalf("unexpected item inactive actor metadata: %+v", fetched.Data.Items)
+		}
+
+		// Inactive list includes actor, active list excludes actor
+		assertStatus(request("GET", "/api/v1/admin/users?status=inactive", adminAccess, nil), 200)
+
+		// Reactivate restores actor
+		assertStatus(request("POST", "/api/v1/admin/users/"+actor.ID.String()+"/reactivate", adminAccess, nil), 200)
+		if _, _, err := auth.Login(ctx, actor.Email, "initial-test-password"); err != nil {
+			t.Fatalf("expected reactivated user to log in, got %v", err)
+		}
+	})
+
+	t.Run("team and project audit trail and soft-delete cascade block access cleanly", func(t *testing.T) {
+		adminAccess, _, err := tm.GenerateToken(admin.ID, admin.Email, string(admin.Role), admin.TokenVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+		teamAdmin, teamAdminTokens := newUser("teamlead")
+
+		// Superadmin creates team & assigns teamAdmin
+		createTeamResp := request("POST", "/api/v1/teams", adminAccess, map[string]any{
+			"name":        "Audit Team",
+			"description": "Team audit check",
+		})
+		assertStatus(createTeamResp, 201)
+		var teamRes struct {
+			Data domain.Team `json:"data"`
+		}
+		if err := json.NewDecoder(createTeamResp.Body).Decode(&teamRes); err != nil {
+			t.Fatal(err)
+		}
+		if teamRes.Data.CreatedBy != admin.ID || teamRes.Data.CreatedByName == nil || teamRes.Data.LastModifiedBy == nil || *teamRes.Data.LastModifiedBy != admin.ID {
+			t.Fatalf("expected team audit actor metadata on create, got %+v", teamRes.Data)
+		}
+
+		assertStatus(request("POST", "/api/v1/teams/"+teamRes.Data.ID.String()+"/members", adminAccess, map[string]any{
+			"user_id": teamAdmin.ID.String(),
+			"role":    "admin",
+		}), 200)
+
+		// Team admin creates two projects under the team
+		createProj := func(name string) domain.Project {
+			resp := request("POST", "/api/v1/teams/"+teamRes.Data.ID.String()+"/projects", teamAdminTokens.AccessToken, map[string]any{
+				"name":        name,
+				"description": "Project audit check",
+			})
+			assertStatus(resp, 201)
+			var pRes struct {
+				Data domain.Project `json:"data"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&pRes); err != nil {
+				t.Fatal(err)
+			}
+			return pRes.Data
+		}
+		projA := createProj("Project Alpha")
+		projB := createProj("Project Beta")
+		if projA.CreatedBy != teamAdmin.ID || projA.CreatedByName == nil || *projA.CreatedByName != teamAdmin.Name {
+			t.Fatalf("expected project created_by actor metadata, got %+v", projA)
+		}
+
+		// Create a collection inside projA, then update projA as Superadmin
+		colResp := request("POST", "/api/v1/collections", adminAccess, map[string]any{
+			"name":       "Scoped Col",
+			"project_id": projA.ID.String(),
+		})
+		assertStatus(colResp, 201)
+
+		updProjResp := request("PUT", "/api/v1/projects/"+projA.ID.String(), adminAccess, map[string]any{
+			"name":        "Project Alpha Updated",
+			"description": "Updated desc",
+		})
+		assertStatus(updProjResp, 200)
+		var updProj struct {
+			Data domain.Project `json:"data"`
+		}
+		if err := json.NewDecoder(updProjResp.Body).Decode(&updProj); err != nil {
+			t.Fatal(err)
+		}
+		if updProj.Data.LastModifiedBy == nil || *updProj.Data.LastModifiedBy != admin.ID {
+			t.Fatalf("expected project last_modified_by=%s, got %+v", admin.ID, updProj.Data)
+		}
+
+		// Soft-delete projA: blocks even Superadmin from project/collections/environments/reports while keeping row
+		assertStatus(request("DELETE", "/api/v1/projects/"+projA.ID.String(), adminAccess, nil), 200)
+		assertStatus(request("GET", "/api/v1/projects/"+projA.ID.String(), adminAccess, nil), 404)
+		assertStatus(request("GET", "/api/v1/collections?project_id="+projA.ID.String(), adminAccess, nil), 404)
+		assertStatus(request("GET", "/api/v1/environments?project_id="+projA.ID.String(), adminAccess, nil), 404)
+		assertStatus(request("GET", "/api/v1/reports?project_id="+projA.ID.String(), adminAccess, nil), 404)
+
+		var projDeletedBy *uuid.UUID
+		if err := a.Pool.QueryRow(ctx, `SELECT deleted_by FROM projects WHERE id = $1 AND deleted_at IS NOT NULL`, projA.ID).Scan(&projDeletedBy); err != nil || projDeletedBy == nil || *projDeletedBy != admin.ID {
+			t.Fatalf("expected soft-deleted project row with deleted_by=%s, err=%v got=%v", admin.ID, err, projDeletedBy)
+		}
+
+		// Soft-delete team: cascades soft-delete to active sibling projB and blocks access
+		assertStatus(request("DELETE", "/api/v1/teams/"+teamRes.Data.ID.String(), adminAccess, nil), 200)
+		assertStatus(request("GET", "/api/v1/teams/"+teamRes.Data.ID.String(), adminAccess, nil), 404)
+		assertStatus(request("GET", "/api/v1/teams/"+teamRes.Data.ID.String()+"/projects", adminAccess, nil), 404)
+		assertStatus(request("GET", "/api/v1/projects/"+projB.ID.String(), adminAccess, nil), 404)
+
+		var cascadedDeletedBy *uuid.UUID
+		if err := a.Pool.QueryRow(ctx, `SELECT deleted_by FROM projects WHERE id = $1 AND deleted_at IS NOT NULL`, projB.ID).Scan(&cascadedDeletedBy); err != nil || cascadedDeletedBy == nil || *cascadedDeletedBy != admin.ID {
+			t.Fatalf("expected cascaded soft-deleted project row with deleted_by=%s, err=%v got=%v", admin.ID, err, cascadedDeletedBy)
+		}
+	})
 	fmt.Fprintln(os.Stdout, "security integration suite verified with isolated schema and single-connection pool")
 }

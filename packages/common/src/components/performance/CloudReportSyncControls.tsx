@@ -15,6 +15,7 @@ import type {
   MergedReportHistoryItem,
   PerformanceRunReport,
 } from '../../types/api';
+import { formatDateTimeDisplay } from '../../lib/dateFormat';
 
 export interface CloudReportViewSyncProps<T extends { id: string; startedAt: number; title: string }> {
   cloudFeatureVisible: boolean;
@@ -62,9 +63,10 @@ export const CloudReportSyncButton: React.FC<CloudReportSyncButtonProps> = ({
   if (!visible) return null;
 
   if (isSynced) {
+    const syncedDisplay = formatDateTimeDisplay(syncedAt);
     const details = [
       syncedByName ? `by ${syncedByName}` : '',
-      syncedAt ? `at ${new Date(syncedAt).toLocaleString()}` : '',
+      syncedDisplay ? `at ${syncedDisplay}` : '',
     ]
       .filter(Boolean)
       .join(' ');

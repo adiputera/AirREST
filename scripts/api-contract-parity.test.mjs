@@ -68,6 +68,8 @@ test('duplicate API routes, compact receipt schemas, FormDataItem metadata, and 
     '/api/v1/collections/{id}/duplicate',
     '/api/v1/collections/import-duplicate',
     '/api/v1/items/{id}/duplicate',
+    '/api/v1/environments/{id}/duplicate',
+    '/api/v1/environments/import-duplicate',
   ]) {
     assert.ok(openapi.paths[path]?.post, `Missing OpenAPI POST operation for ${path}`);
     assert.ok(openapi.paths[path].post.responses['201'], `Missing 201 response for ${path}`);
@@ -78,9 +80,13 @@ test('duplicate API routes, compact receipt schemas, FormDataItem metadata, and 
   const formDataProps = openapi.components.schemas.FormDataItem?.properties;
   assert.ok(formDataProps?.fileName && formDataProps?.fileSize && formDataProps?.fileType && formDataProps?.needsReselection);
   assert.ok(openapi.components.schemas.DuplicateCollectionReceipt?.required.includes('operation_id'));
+  assert.ok(openapi.components.schemas.DuplicateEnvironmentReceipt?.required.includes('operation_id'));
+  assert.ok(openapi.components.schemas.DuplicateEnvironmentReceipt?.required.includes('environment_id'));
   assert.ok(openapi.components.schemas.DuplicateItemReceipt?.required.includes('target_collection_version'));
   assert.match(openapiYaml, /DuplicateCollectionReceipt/);
+  assert.match(openapiYaml, /DuplicateEnvironmentReceipt/);
   assert.match(contract, /\/api\/v1\/collections\/import-duplicate/);
+  assert.match(contract, /\/api\/v1\/environments\/import-duplicate/);
   assert.match(contract, /\/api\/v1\/items\/\{id\}\/duplicate/);
   assert.match(contract, /clamped to `targetRole`/);
 
@@ -88,6 +94,8 @@ test('duplicate API routes, compact receipt schemas, FormDataItem metadata, and 
     'Duplicate Collection',
     'Import Duplicate Collection (Offline to Cloud)',
     'Duplicate Request or Folder',
+    'Duplicate Environment',
+    'Import Duplicate Environment (Offline to Cloud)',
   ]) {
     const entry = requests.find((item) => item.name === name);
     assert.ok(entry, `Missing Postman request: ${name}`);
@@ -143,4 +151,29 @@ test('cloud run reports endpoints and schemas stay synchronized across OpenAPI, 
   for (const name of ['List Cloud Reports', 'Sync Cloud Report', 'Get Cloud Report Detail', 'Delete Cloud Report']) {
     assert.ok(requests.find((item) => item.name === name), `Missing Postman request: ${name}`);
   }
+});
+
+test('user soft-delete/reactivate routes and audit actor metadata stay synchronized across OpenAPI, API_CONTRACT, and Postman', () => {
+  const openapi = JSON.parse(fs.readFileSync(new URL('../backend/openapi.json', import.meta.url), 'utf8'));
+  const contract = fs.readFileSync(new URL('../backend/API_CONTRACT.md', import.meta.url), 'utf8');
+
+  assert.ok(openapi.paths['/api/v1/admin/users/{userId}/reactivate']?.post, 'Missing POST reactivate in OpenAPI');
+  assert.ok(openapi.components.schemas.User?.properties?.deleted_at, 'User.deleted_at missing in OpenAPI');
+  assert.ok(openapi.components.schemas.User?.properties?.deleted_by, 'User.deleted_by missing in OpenAPI');
+
+  for (const schemaName of ['Team', 'Project', 'Collection', 'CollectionItem', 'Environment']) {
+    const props = openapi.components.schemas[schemaName]?.properties;
+    assert.ok(props?.created_by, `${schemaName}.created_by missing in OpenAPI`);
+    assert.ok(props?.created_by_name, `${schemaName}.created_by_name missing in OpenAPI`);
+    assert.ok(props?.created_by_inactive, `${schemaName}.created_by_inactive missing in OpenAPI`);
+    assert.ok(props?.last_modified_by, `${schemaName}.last_modified_by missing in OpenAPI`);
+    assert.ok(props?.last_modified_by_name, `${schemaName}.last_modified_by_name missing in OpenAPI`);
+    assert.ok(props?.deleted_at, `${schemaName}.deleted_at missing in OpenAPI`);
+    assert.ok(props?.deleted_by, `${schemaName}.deleted_by missing in OpenAPI`);
+  }
+
+  assert.match(contract, /\/api\/v1\/admin\/users\/\{userId\}\/reactivate/);
+  assert.match(contract, /created_by_inactive\?: boolean/);
+  assert.match(contract, /Soft delete team/);
+  assert.match(contract, /Soft delete project/);
 });

@@ -37,10 +37,13 @@ export type RuntimeCloudBindings = Pick<
   | 'fetchScopeCollections'
   | 'fetchCollectionById'
   | 'fetchScopeEnvironments'
+  | 'fetchEnvironmentById'
   | 'batchImportToScope'
   | 'createScopeEnvironment'
   | 'updateScopeEnvironment'
   | 'deleteScopeEnvironment'
+  | 'duplicateScopeEnvironment'
+  | 'importDuplicateEnvironment'
   | 'deleteScopeCollection'
   | 'updateScopeCollection'
   | 'updateScopeCollectionPermission'
@@ -83,6 +86,7 @@ export interface StoreSliceCollections {
   pendingReorderBaseSnapshots: Map<string, { items: CollectionItem[]; syncStatus?: Collection['_syncStatus'] }>;
   movingCollections: Map<string, symbol>;
   duplicatingCollections: Map<string, symbol>;
+  duplicatingEnvironments: Map<string, symbol>;
   inFlightDuplicateOperations: Set<string>;
   inFlightExampleOperations: Set<string>;
   tabUndoHistory: Record<string, TabUndoEntry>;
@@ -158,6 +162,7 @@ export interface StoreSliceHelpers {
     get: StoreSliceGet,
     set: StoreSliceSet,
   ) => void;
+  flushEnvironmentCloudSync: (rawEnvId: string) => Promise<string>;
   isSelectedExampleStillPresent: (
     collections: Collection[],
     selection: SelectedSavedExample | null | undefined,

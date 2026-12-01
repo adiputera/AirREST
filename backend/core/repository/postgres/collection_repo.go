@@ -77,15 +77,21 @@ func (r *CollectionRepository) CreateCollection(ctx context.Context, c *domain.C
 
 // GetCollectionByID gets a collection by ID (active or deleted)
 func (r *CollectionRepository) GetCollectionByID(ctx context.Context, id uuid.UUID) (*domain.Collection, error) {
-	query := `
-		SELECT id, workspace_id, project_id, name, description, variables, min_role, version, created_by, last_modified_by, created_at, updated_at, deleted_at
-		FROM collections
-		WHERE id = $1
-	`
+	query := fmt.Sprintf(`
+		SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.min_role, c.version,
+		       c.created_by, c.last_modified_by, c.created_at, c.updated_at, c.deleted_at, c.deleted_by,
+		       %s
+		FROM collections c
+		%s
+		WHERE c.id = $1
+	`, actorJoinSelectSQL, actorUsersJoinSQL("c"))
 	var c domain.Collection
 	err := r.pool.QueryRow(ctx, query, id).Scan(
 		&c.ID, &c.WorkspaceID, &c.ProjectID, &c.Name, &c.Description, &c.Variables, &c.MinRole,
-		&c.Version, &c.CreatedBy, &c.LastModifiedBy, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt,
+		&c.Version, &c.CreatedBy, &c.LastModifiedBy, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt, &c.DeletedBy,
+		&c.CreatedByName, &c.CreatedByEmail, &c.CreatedByInactive,
+		&c.LastModifiedByName, &c.LastModifiedByEmail, &c.LastModifiedByInactive,
+		&c.DeletedByName, &c.DeletedByEmail, &c.DeletedByInactive,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -103,20 +109,26 @@ func (r *CollectionRepository) ListCollections(ctx context.Context, workspaceID,
 	var err error
 
 	if workspaceID != nil {
-		query = `
-			SELECT id, workspace_id, project_id, name, description, variables, min_role, version, created_by, last_modified_by, created_at, updated_at, deleted_at
-			FROM collections
-			WHERE workspace_id = $1 AND deleted_at IS NULL
-			ORDER BY created_at ASC
-		`
+		query = fmt.Sprintf(`
+			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.min_role, c.version,
+			       c.created_by, c.last_modified_by, c.created_at, c.updated_at, c.deleted_at, c.deleted_by,
+			       %s
+			FROM collections c
+			%s
+			WHERE c.workspace_id = $1 AND c.deleted_at IS NULL
+			ORDER BY c.created_at ASC
+		`, actorJoinSelectSQL, actorUsersJoinSQL("c"))
 		rows, err = r.pool.Query(ctx, query, *workspaceID)
 	} else if projectID != nil {
-		query = `
-			SELECT id, workspace_id, project_id, name, description, variables, min_role, version, created_by, last_modified_by, created_at, updated_at, deleted_at
-			FROM collections
-			WHERE project_id = $1 AND deleted_at IS NULL
-			ORDER BY created_at ASC
-		`
+		query = fmt.Sprintf(`
+			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.min_role, c.version,
+			       c.created_by, c.last_modified_by, c.created_at, c.updated_at, c.deleted_at, c.deleted_by,
+			       %s
+			FROM collections c
+			%s
+			WHERE c.project_id = $1 AND c.deleted_at IS NULL
+			ORDER BY c.created_at ASC
+		`, actorJoinSelectSQL, actorUsersJoinSQL("c"))
 		rows, err = r.pool.Query(ctx, query, *projectID)
 	} else {
 		return nil, errors.New("must specify workspace_id or project_id")
@@ -132,7 +144,10 @@ func (r *CollectionRepository) ListCollections(ctx context.Context, workspaceID,
 		var c domain.Collection
 		if err := rows.Scan(
 			&c.ID, &c.WorkspaceID, &c.ProjectID, &c.Name, &c.Description, &c.Variables, &c.MinRole,
-			&c.Version, &c.CreatedBy, &c.LastModifiedBy, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt,
+			&c.Version, &c.CreatedBy, &c.LastModifiedBy, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt, &c.DeletedBy,
+			&c.CreatedByName, &c.CreatedByEmail, &c.CreatedByInactive,
+			&c.LastModifiedByName, &c.LastModifiedByEmail, &c.LastModifiedByInactive,
+			&c.DeletedByName, &c.DeletedByEmail, &c.DeletedByInactive,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan collection: %w", err)
 		}
@@ -251,7 +266,7 @@ func (r *CollectionRepository) SoftDeleteCollection(ctx context.Context, id uuid
 	var wsID, projID *uuid.UUID
 	query := `
 		UPDATE collections
-		SET deleted_at = $1, updated_at = $1, last_modified_by = $2, version = version + 1
+		SET deleted_at = $1, deleted_by = $2, updated_at = $1, last_modified_by = $2, version = version + 1
 		WHERE id = $3 AND deleted_at IS NULL
 		RETURNING workspace_id, project_id
 	`
@@ -266,7 +281,7 @@ func (r *CollectionRepository) SoftDeleteCollection(ctx context.Context, id uuid
 	// Also tombstone all items in this collection within the same transaction and propagate error
 	itemsQuery := `
 		UPDATE collection_items
-		SET deleted_at = $1, updated_at = $1, last_modified_by = $2, version = version + 1
+		SET deleted_at = $1, deleted_by = $2, updated_at = $1, last_modified_by = $2, version = version + 1
 		WHERE collection_id = $3 AND deleted_at IS NULL
 	`
 	if _, err := tx.Exec(ctx, itemsQuery, now, modifiedBy, id); err != nil {
@@ -412,26 +427,31 @@ func (r *CollectionRepository) CreateItem(ctx context.Context, item *domain.Coll
 	}
 	item.Examples = domain.NewOptionalRawJSON([]byte(examplesArg))
 
+	if item.CreatedBy == nil && item.LastModifiedBy != nil {
+		id := *item.LastModifiedBy
+		item.CreatedBy = &id
+	}
+
 	query := `
 		INSERT INTO collection_items (
 			id, collection_id, parent_id, type, name, description, sort_order,
 			method, url, params, path_variables, headers, auth, body_type, raw_type,
 			body_content, graphql_query, graphql_variables, body_form_data,
-			pre_request_script, post_response_script, examples, version, last_modified_by,
+			pre_request_script, post_response_script, examples, version, created_by, last_modified_by,
 			created_at, updated_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7,
 			$8, $9, $10, $11, $12, $13, $14, $15,
 			$16, $17, $18, $19,
-			$20, $21, $22::jsonb, 1, $23,
-			$24, $25
+			$20, $21, $22::jsonb, 1, $23, $24,
+			$25, $26
 		)
 	`
 	_, err = tx.Exec(ctx, query,
 		item.ID, item.CollectionID, item.ParentID, string(item.Type), item.Name, item.Description, item.SortOrder,
 		item.Method, item.URL, item.Params, item.PathVariables, item.Headers, item.Auth, item.BodyType, item.RawType,
 		item.BodyContent, item.GraphQLQuery, item.GraphQLVariables, item.BodyFormData,
-		item.PreRequestScript, item.PostResponseScript, examplesArg, item.LastModifiedBy,
+		item.PreRequestScript, item.PostResponseScript, examplesArg, item.CreatedBy, item.LastModifiedBy,
 		item.CreatedAt, item.UpdatedAt,
 	)
 	if err != nil {
@@ -443,23 +463,28 @@ func (r *CollectionRepository) CreateItem(ctx context.Context, item *domain.Coll
 
 // GetItemByID returns item by ID
 func (r *CollectionRepository) GetItemByID(ctx context.Context, id uuid.UUID) (*domain.CollectionItem, error) {
-	query := `
-		SELECT id, collection_id, parent_id, type, name, description, sort_order,
-		       method, url, params, path_variables, headers, auth, body_type, raw_type,
-		       body_content, graphql_query, graphql_variables, body_form_data,
-		       pre_request_script, post_response_script, examples, version, last_modified_by,
-		       created_at, updated_at, deleted_at
-		FROM collection_items
-		WHERE id = $1
-	`
+	query := fmt.Sprintf(`
+		SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.description, ci.sort_order,
+		       ci.method, ci.url, ci.params, ci.path_variables, ci.headers, ci.auth, ci.body_type, ci.raw_type,
+		       ci.body_content, ci.graphql_query, ci.graphql_variables, ci.body_form_data,
+		       ci.pre_request_script, ci.post_response_script, ci.examples, ci.version,
+		       ci.created_by, ci.last_modified_by, ci.created_at, ci.updated_at, ci.deleted_at, ci.deleted_by,
+		       %s
+		FROM collection_items ci
+		%s
+		WHERE ci.id = $1
+	`, actorJoinSelectSQL, actorUsersJoinSQL("ci"))
 	var item domain.CollectionItem
 	var typeStr string
 	err := r.pool.QueryRow(ctx, query, id).Scan(
 		&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.Description, &item.SortOrder,
 		&item.Method, &item.URL, &item.Params, &item.PathVariables, &item.Headers, &item.Auth, &item.BodyType, &item.RawType,
 		&item.BodyContent, &item.GraphQLQuery, &item.GraphQLVariables, &item.BodyFormData,
-		&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version, &item.LastModifiedBy,
-		&item.CreatedAt, &item.UpdatedAt, &item.DeletedAt,
+		&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version,
+		&item.CreatedBy, &item.LastModifiedBy, &item.CreatedAt, &item.UpdatedAt, &item.DeletedAt, &item.DeletedBy,
+		&item.CreatedByName, &item.CreatedByEmail, &item.CreatedByInactive,
+		&item.LastModifiedByName, &item.LastModifiedByEmail, &item.LastModifiedByInactive,
+		&item.DeletedByName, &item.DeletedByEmail, &item.DeletedByInactive,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -615,7 +640,7 @@ func (r *CollectionRepository) SoftDeleteItem(ctx context.Context, id uuid.UUID,
 					WHERE ci.deleted_at IS NULL AND ci.collection_id = $2
 				)
 				UPDATE collection_items
-				SET deleted_at = $3, updated_at = $3, last_modified_by = $4, version = version + 1
+				SET deleted_at = $3, deleted_by = $4, updated_at = $3, last_modified_by = $4, version = version + 1
 				WHERE id IN (SELECT id FROM subtree) AND deleted_at IS NULL
 			`
 			result, err := tx.Exec(ctx, recursiveQuery, id, colID, now, modifiedBy)
@@ -631,7 +656,7 @@ func (r *CollectionRepository) SoftDeleteItem(ctx context.Context, id uuid.UUID,
 			// Single request item
 			query := `
 				UPDATE collection_items
-				SET deleted_at = $1, updated_at = $1, last_modified_by = $2, version = version + 1
+				SET deleted_at = $1, deleted_by = $2, updated_at = $1, last_modified_by = $2, version = version + 1
 				WHERE id = $3 AND deleted_at IS NULL
 			`
 			result, err := tx.Exec(ctx, query, now, modifiedBy, id)
@@ -656,16 +681,18 @@ func (r *CollectionRepository) SoftDeleteItem(ctx context.Context, id uuid.UUID,
 
 // ListActiveItemsByCollection returns non-deleted items for collection
 func (r *CollectionRepository) ListActiveItemsByCollection(ctx context.Context, collectionID uuid.UUID) ([]*domain.CollectionItem, error) {
-	query := `
-		SELECT id, collection_id, parent_id, type, name, description, sort_order,
-		       method, url, params, path_variables, headers, auth, body_type, raw_type,
-		       body_content, graphql_query, graphql_variables, body_form_data,
-		       pre_request_script, post_response_script, examples, version, last_modified_by,
-		       created_at, updated_at, deleted_at
-		FROM collection_items
-		WHERE collection_id = $1 AND deleted_at IS NULL
-		ORDER BY sort_order ASC, created_at ASC
-	`
+	query := fmt.Sprintf(`
+		SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.description, ci.sort_order,
+		       ci.method, ci.url, ci.params, ci.path_variables, ci.headers, ci.auth, ci.body_type, ci.raw_type,
+		       ci.body_content, ci.graphql_query, ci.graphql_variables, ci.body_form_data,
+		       ci.pre_request_script, ci.post_response_script, ci.examples, ci.version,
+		       ci.created_by, ci.last_modified_by, ci.created_at, ci.updated_at, ci.deleted_at, ci.deleted_by,
+		       %s
+		FROM collection_items ci
+		%s
+		WHERE ci.collection_id = $1 AND ci.deleted_at IS NULL
+		ORDER BY ci.sort_order ASC, ci.created_at ASC
+	`, actorJoinSelectSQL, actorUsersJoinSQL("ci"))
 	rows, err := r.pool.Query(ctx, query, collectionID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list items: %w", err)
@@ -680,8 +707,11 @@ func (r *CollectionRepository) ListActiveItemsByCollection(ctx context.Context, 
 			&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.Description, &item.SortOrder,
 			&item.Method, &item.URL, &item.Params, &item.PathVariables, &item.Headers, &item.Auth, &item.BodyType, &item.RawType,
 			&item.BodyContent, &item.GraphQLQuery, &item.GraphQLVariables, &item.BodyFormData,
-			&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version, &item.LastModifiedBy,
-			&item.CreatedAt, &item.UpdatedAt, &item.DeletedAt,
+			&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version,
+			&item.CreatedBy, &item.LastModifiedBy, &item.CreatedAt, &item.UpdatedAt, &item.DeletedAt, &item.DeletedBy,
+			&item.CreatedByName, &item.CreatedByEmail, &item.CreatedByInactive,
+			&item.LastModifiedByName, &item.LastModifiedByEmail, &item.LastModifiedByInactive,
+			&item.DeletedByName, &item.DeletedByEmail, &item.DeletedByInactive,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan item: %w", err)

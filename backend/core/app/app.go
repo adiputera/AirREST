@@ -256,8 +256,10 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 			r.Route("/environments", func(r chi.Router) {
 				r.Get("/", envHandler.List)
 				r.Post("/", envHandler.Create)
+				r.With(middleware.DecodeGzipRequest(middleware.MaxGzipRequestBytes, middleware.MaxGzipDecodedRequestBytes), middleware.RequireSingleJSONDocument).Post("/import-duplicate", duplicateHandler.ImportDuplicateEnvironment)
 				r.Get("/{id}", envHandler.Get)
 				r.Put("/{id}", envHandler.Update)
+				r.Post("/{id}/duplicate", duplicateHandler.DuplicateEnvironment)
 				r.Delete("/{id}", envHandler.Delete)
 			})
 
@@ -285,6 +287,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 				r.Post("/users", adminHandler.CreateUser)
 				r.Put("/users/{userId}", adminHandler.UpdateUser)
 				r.Put("/users/{userId}/password", adminHandler.ResetUserPassword)
+				r.Post("/users/{userId}/reactivate", adminHandler.ReactivateUser)
 				r.Delete("/users/{userId}", adminHandler.DeleteUser)
 			})
 		})

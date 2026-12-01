@@ -1,7 +1,30 @@
-import { Collection, CollectionItem, Environment, EnvironmentVariable, ApiRequest, FormDataItem, SavedExample, SavedExampleSummary } from '../types/api';
+import { AuditActorMetadata, Collection, CollectionItem, Environment, EnvironmentVariable, ApiRequest, FormDataItem, SavedExample, SavedExampleSummary } from '../types/api';
 import { buildExampleSummariesFromExamples, cloneSavedExamplesList, cloneSavedExampleSummaries } from './examples';
 import { parsePathVariablesFromUrl } from './urlParams';
 import { normalizeVariablesArray } from './variables';
+
+function extractAuditActorMetadata(raw: Record<string, any> | null | undefined): AuditActorMetadata {
+  if (!raw || typeof raw !== 'object') return {};
+  const meta: AuditActorMetadata = {};
+  if ('created_by' in raw) meta.createdBy = raw.created_by ?? null;
+  if ('created_by_name' in raw) meta.createdByName = raw.created_by_name ?? null;
+  if ('created_by_email' in raw) meta.createdByEmail = raw.created_by_email ?? null;
+  if (raw.created_by_inactive === true) meta.createdByInactive = true;
+  if ('last_modified_by' in raw) meta.lastModifiedBy = raw.last_modified_by ?? null;
+  if ('last_modified_by_name' in raw) meta.lastModifiedByName = raw.last_modified_by_name ?? null;
+  if ('last_modified_by_email' in raw) meta.lastModifiedByEmail = raw.last_modified_by_email ?? null;
+  if (raw.last_modified_by_inactive === true) meta.lastModifiedByInactive = true;
+  return meta;
+}
+
+function parseTimestampMs(raw: unknown): number | undefined {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    const ms = Date.parse(raw);
+    if (Number.isFinite(ms)) return ms;
+  }
+  return undefined;
+}
 
 
 /**
@@ -20,8 +43,9 @@ export function buildCollectionFromDetails(bc: any): Collection {
     version: typeof bc.version === 'number' ? bc.version : undefined,
     minRole: bc.min_role || 'reader',
     isPartial: false,
-    createdAt: new Date(bc.created_at || Date.now()).getTime(),
-    updatedAt: new Date(bc.updated_at || Date.now()).getTime(),
+    createdAt: parseTimestampMs(bc.created_at) ?? Date.now(),
+    updatedAt: parseTimestampMs(bc.updated_at) ?? Date.now(),
+    ...extractAuditActorMetadata(bc),
     _origin: 'cloud',
   };
 }
@@ -68,12 +92,20 @@ export function buildItemTree(
     const nextVisited = new Set(visited);
     nextVisited.add(item.id);
 
+    const itemAudit = extractAuditActorMetadata(item);
+    const itemCreatedAt = parseTimestampMs(item.created_at);
+    const itemUpdatedAt = parseTimestampMs(item.updated_at);
+
     if (item.type === 'folder') {
       return [{
         id: item.id,
         name: item.name,
         ...(typeof item.description === 'string' && item.description ? { description: item.description } : {}),
         type: 'folder' as const,
+        ...(typeof item.version === 'number' ? { version: item.version } : {}),
+        ...(itemCreatedAt !== undefined ? { createdAt: itemCreatedAt } : {}),
+        ...(itemUpdatedAt !== undefined ? { updatedAt: itemUpdatedAt } : {}),
+        ...itemAudit,
         items: buildItemTree(items, item.id, depth + 1, nextVisited, parentMap),
       }];
     }
@@ -99,8 +131,9 @@ export function buildItemTree(
       bodyUrlEncoded: item.body_type === 'x-www-form-urlencoded' ? safeJsonArray(item.body_form_data, []) : [],
       preRequestScript: item.pre_request_script || '',
       postResponseScript: item.post_response_script || '',
-      createdAt: new Date(item.created_at || Date.now()).getTime(),
-      updatedAt: new Date(item.updated_at || Date.now()).getTime(),
+      createdAt: itemCreatedAt ?? Date.now(),
+      updatedAt: itemUpdatedAt ?? Date.now(),
+      ...itemAudit,
     };
 
     let examples: SavedExample[] | undefined;
@@ -140,6 +173,9 @@ export function buildItemTree(
       type: 'request' as const,
       request: req,
       ...(typeof item.version === 'number' ? { version: item.version } : {}),
+      ...(itemCreatedAt !== undefined ? { createdAt: itemCreatedAt } : {}),
+      ...(itemUpdatedAt !== undefined ? { updatedAt: itemUpdatedAt } : {}),
+      ...itemAudit,
       ...(examples ? { examples } : exampleCount === 0 ? { examples: [] } : {}),
       ...(exampleSummaries ? { exampleSummaries } : {}),
       exampleCount,
@@ -175,8 +211,9 @@ export function buildEnvironmentsFromDelta(backendEnvs: any[]): Environment[] {
         variables,
         minRole: e.min_role || 'reader',
         version: typeof e.version === 'number' ? e.version : 1,
-        createdAt: new Date(e.created_at || Date.now()).getTime(),
-        updatedAt: new Date(e.updated_at || Date.now()).getTime(),
+        createdAt: parseTimestampMs(e.created_at) ?? Date.now(),
+        updatedAt: parseTimestampMs(e.updated_at) ?? Date.now(),
+        ...extractAuditActorMetadata(e),
       };
     });
 }

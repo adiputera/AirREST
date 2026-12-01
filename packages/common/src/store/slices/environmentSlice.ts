@@ -1,4 +1,4 @@
-import type { Environment } from '../../types/api';
+import type { AuditActorMetadata, Environment } from '../../types/api';
 import type { ImportTargetBinding } from '../../lib/importBatch';
 import { canModifyEnvironment, hasScopePermission } from '../../lib/jwt';
 import { importPostmanEnvironment } from '../../lib/postman';
@@ -7,6 +7,9 @@ import { isCloudSessionActive } from '../../workspace/cloudSession';
 import { getScopeCacheKey } from '../../workspace/scopeCache';
 import { DEFAULT_OFFLINE_WORKSPACE_ID, type ApiStoreState } from '../storeTypes';
 import {
+  buildCloudActorCreatePatch,
+  buildCloudActorModifyPatch,
+  buildServerAuditSyncPatch,
   generateId,
   getRemoteEnvironment,
   matchesImportTarget,
@@ -57,12 +60,28 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
     flushStorePersistence,
   } = helpers;
 
+  const envSyncInFlightPromises = new Map<string, Promise<void>>();
+
   function resolveCanonicalEnvId(envId: string): string {
     return envIdAliasMap.get(envId) || envId;
   }
 
   function isCloudEnvSyncActive(state: Pick<ApiStoreState, 'workspaceMode' | 'cloudConfig'>): boolean {
     return !isOfflineOnly && !refs.isStoreDisposed && state.workspaceMode === 'cloud' && isCloudSessionActive(state.cloudConfig);
+  }
+
+  function buildCloudEnvCreatePatch(): AuditActorMetadata {
+    const liveState = get();
+    return isCloudEnvSyncActive(liveState) ? buildCloudActorCreatePatch(liveState.cloudConfig.user) : {};
+  }
+
+  function buildCloudEnvModifyPatch(): AuditActorMetadata & { _syncStatus?: 'pending' } {
+    const liveState = get();
+    if (!isCloudEnvSyncActive(liveState)) return {};
+    return {
+      _syncStatus: 'pending' as const,
+      ...buildCloudActorModifyPatch(liveState.cloudConfig.user),
+    };
   }
 
   function dispatchCloudEnvironmentCreate(
@@ -99,6 +118,7 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
           (latestLocalEnv && latestLocalEnv.updatedAt > initialStamp)
         );
         pendingEnvEditedWhileCreating.delete(newEnv.id);
+        const serverAuditPatch = buildServerAuditSyncPatch(created, !editedWhileCreating);
         setState((state) => {
           if (!isAsyncOperationCurrent(operation)) return {};
           return {
@@ -106,6 +126,7 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
               e.id === newEnv.id
                 ? {
                     ...e,
+                    ...serverAuditPatch,
                     id: created.id,
                     version: created.version || 1,
                     _syncStatus: editedWhileCreating ? 'pending' : 'synced',
@@ -137,6 +158,130 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
     pendingEnvCreatePromises.set(newEnv.id, createPromise);
   }
 
+  async function runEnvironmentCloudSyncNow(
+    rawEnvId: string,
+    getState: StoreSliceGet,
+    setState: StoreSliceSet,
+  ): Promise<string> {
+    if (isOfflineOnly || refs.isStoreDisposed) return resolveCanonicalEnvId(rawEnvId);
+    const initialEnvId = resolveCanonicalEnvId(rawEnvId);
+
+    const inFlightCreate = pendingEnvCreatePromises.get(rawEnvId) || pendingEnvCreatePromises.get(initialEnvId);
+    if (inFlightCreate) {
+      await inFlightCreate.catch(() => null);
+    }
+
+    if (refs.isStoreDisposed) return resolveCanonicalEnvId(initialEnvId);
+    const envId = resolveCanonicalEnvId(initialEnvId);
+    const { workspaceMode, cloudConfig } = getState();
+    if (workspaceMode !== 'cloud' || !isCloudSessionActive(cloudConfig)) return envId;
+
+    if (envSyncInFlight[envId]) {
+      envSyncQueued[envId] = true;
+      const activeSync = envSyncInFlightPromises.get(envId);
+      if (activeSync) {
+        await activeSync.catch(() => null);
+      }
+      return resolveCanonicalEnvId(envId);
+    }
+
+    const executeSync = async (): Promise<void> => {
+      if (refs.isStoreDisposed) return;
+      const state = getState();
+      if (state.workspaceMode !== 'cloud' || !isCloudSessionActive(state.cloudConfig)) return;
+
+      const currentEnv = state.environments.find((e) => e.id === envId);
+      if (!currentEnv) return;
+
+      if (currentEnv._pendingCreate && envId === rawEnvId && !envIdAliasMap.has(rawEnvId)) {
+        return;
+      }
+
+      envSyncInFlight[envId] = true;
+      const syncStartedAt = currentEnv.updatedAt;
+      const operation = beginAsyncOperation();
+      try {
+        const liveCloud = getState().cloudConfig;
+        const res = await updateScopeEnvironment(
+          liveCloud.apiUrl,
+          liveCloud.token,
+          envId,
+          {
+            name: currentEnv.name,
+            variables: sanitizeVariablesForUpstream(currentEnv.variables),
+            min_role: currentEnv.minRole,
+            base_version: currentEnv.version || 1,
+          },
+          liveCloud.refreshToken,
+          operation.controller.signal
+        );
+
+        if (!isAsyncOperationCurrent(operation)) return;
+
+        if (res && typeof res.version === 'number') {
+          setState((s) => {
+            if (!isAsyncOperationCurrent(operation)) return {};
+            return {
+              environments: s.environments.map((e) => {
+                if (e.id !== envId) return e;
+                const isDirtySinceSync = e.updatedAt > syncStartedAt;
+                return {
+                  ...e,
+                  ...buildServerAuditSyncPatch(res, !isDirtySinceSync),
+                  version: res.version,
+                  _syncStatus: isDirtySinceSync ? 'pending' : 'synced',
+                };
+              }),
+            };
+          });
+        }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } catch (err: any) {
+        if (!isAsyncOperationCurrent(operation)) return;
+        if (err?.status === 409) {
+          const remote = getRemoteEnvironment(err.data);
+          console.warn('Environment sync conflict requires explicit resolution:', err);
+          setState((currentState) => {
+            if (!isAsyncOperationCurrent(operation)) return {};
+            return {
+              syncStatus: 'error',
+              syncError: 'Environment changes conflict with a newer server version. Review the conflict before saving again.',
+              environmentOccConflict: remote
+                ? { local: currentState.environments.find((environment) => environment.id === envId) || currentEnv, remote }
+                : null,
+            };
+          });
+          return;
+        }
+        setState((currentState) => {
+          if (!isAsyncOperationCurrent(operation)) return {};
+          return {
+            environments: currentState.environments.map((e) =>
+              e.id === envId ? { ...e, _syncStatus: 'pending' as const } : e
+            ),
+          };
+        });
+        console.error('Failed to sync updated environment to cloud:', err);
+      } finally {
+        completeAsyncOperation(operation);
+        delete envSyncInFlight[envId];
+        if (envSyncQueued[envId]) {
+          delete envSyncQueued[envId];
+          await executeSync();
+        }
+      }
+    };
+
+    const syncPromise = executeSync().finally(() => {
+      if (envSyncInFlightPromises.get(envId) === syncPromise) {
+        envSyncInFlightPromises.delete(envId);
+      }
+    });
+    envSyncInFlightPromises.set(envId, syncPromise);
+    await syncPromise;
+    return resolveCanonicalEnvId(envId);
+  }
+
   function scheduleEnvironmentCloudSync(
     rawEnvId: string,
     getState: StoreSliceGet,
@@ -150,114 +295,55 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
       delete envSyncDebounceTimers[initialEnvId];
     }
 
-    envSyncDebounceTimers[initialEnvId] = setTimeout(async () => {
+    envSyncDebounceTimers[initialEnvId] = setTimeout(() => {
       delete envSyncDebounceTimers[initialEnvId];
-
-      const inFlightCreate = pendingEnvCreatePromises.get(rawEnvId) || pendingEnvCreatePromises.get(initialEnvId);
-      if (inFlightCreate) {
-        await inFlightCreate.catch(() => null);
-      }
-
-      if (refs.isStoreDisposed) return;
-      const envId = resolveCanonicalEnvId(initialEnvId);
-      const { workspaceMode, cloudConfig } = getState();
-      if (workspaceMode !== 'cloud' || !isCloudSessionActive(cloudConfig)) return;
-
-      if (envSyncInFlight[envId]) {
-        envSyncQueued[envId] = true;
-        return;
-      }
-
-      const executeSync = async () => {
-        if (refs.isStoreDisposed) return;
-        const state = getState();
-        if (state.workspaceMode !== 'cloud' || !isCloudSessionActive(state.cloudConfig)) return;
-
-        const currentEnv = state.environments.find((e) => e.id === envId);
-        if (!currentEnv) return;
-
-        if (currentEnv._pendingCreate && envId === rawEnvId && !envIdAliasMap.has(rawEnvId)) {
-          return;
-        }
-
-        envSyncInFlight[envId] = true;
-        const syncStartedAt = currentEnv.updatedAt;
-        const operation = beginAsyncOperation();
-        try {
-          const liveCloud = getState().cloudConfig;
-          const res = await updateScopeEnvironment(
-            liveCloud.apiUrl,
-            liveCloud.token,
-            envId,
-            {
-              name: currentEnv.name,
-              variables: sanitizeVariablesForUpstream(currentEnv.variables),
-              min_role: currentEnv.minRole,
-              base_version: currentEnv.version || 1,
-            },
-            liveCloud.refreshToken,
-            operation.controller.signal
-          );
-
-          if (!isAsyncOperationCurrent(operation)) return;
-
-          if (res && typeof res.version === 'number') {
-            setState((s) => {
-              if (!isAsyncOperationCurrent(operation)) return {};
-              return {
-                environments: s.environments.map((e) =>
-                  e.id === envId
-                    ? { ...e, version: res.version, _syncStatus: e.updatedAt > syncStartedAt ? 'pending' : 'synced' }
-                    : e
-                ),
-              };
-            });
-          }
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } catch (err: any) {
-          if (!isAsyncOperationCurrent(operation)) return;
-          if (err?.status === 409) {
-            const remote = getRemoteEnvironment(err.data);
-            console.warn('Environment sync conflict requires explicit resolution:', err);
-            setState((currentState) => {
-              if (!isAsyncOperationCurrent(operation)) return {};
-              return {
-                syncStatus: 'error',
-                syncError: 'Environment changes conflict with a newer server version. Review the conflict before saving again.',
-                environmentOccConflict: remote
-                  ? { local: currentState.environments.find((environment) => environment.id === envId) || currentEnv, remote }
-                  : null,
-              };
-            });
-            return;
-          }
-          setState((currentState) => {
-            if (!isAsyncOperationCurrent(operation)) return {};
-            return {
-              environments: currentState.environments.map((e) =>
-                e.id === envId ? { ...e, _syncStatus: 'pending' as const } : e
-              ),
-            };
-          });
-          console.error('Failed to sync updated environment to cloud:', err);
-        } finally {
-          completeAsyncOperation(operation);
-          delete envSyncInFlight[envId];
-          if (envSyncQueued[envId]) {
-            delete envSyncQueued[envId];
-            void executeSync();
-          }
-        }
-      };
-
-      await executeSync();
+      void runEnvironmentCloudSyncNow(rawEnvId, getState, setState);
     }, 1200);
+  }
+
+  async function flushEnvironmentCloudSync(rawEnvId: string): Promise<string> {
+    if (isOfflineOnly || refs.isStoreDisposed) return resolveCanonicalEnvId(rawEnvId);
+
+    const initialEnvId = resolveCanonicalEnvId(rawEnvId);
+    let hadDebounce = false;
+    for (const key of [rawEnvId, initialEnvId]) {
+      if (envSyncDebounceTimers[key]) {
+        clearTimeout(envSyncDebounceTimers[key]);
+        delete envSyncDebounceTimers[key];
+        hadDebounce = true;
+      }
+    }
+
+    const inFlightCreate = pendingEnvCreatePromises.get(rawEnvId) || pendingEnvCreatePromises.get(initialEnvId);
+    if (inFlightCreate) {
+      await inFlightCreate.catch(() => null);
+    }
+
+    const envId = resolveCanonicalEnvId(initialEnvId);
+    const activeSync = envSyncInFlightPromises.get(envId);
+    if (activeSync) {
+      await activeSync.catch(() => null);
+    }
+
+    const latest = get();
+    const env = latest.environments.find((e) => e.id === envId);
+    if (
+      env &&
+      !latest.environmentOccConflict &&
+      (hadDebounce || env._syncStatus === 'pending') &&
+      !env._pendingCreate
+    ) {
+      return runEnvironmentCloudSyncNow(envId, get, set);
+    }
+
+    return resolveCanonicalEnvId(envId);
   }
 
   helpers.resolveCanonicalEnvId = resolveCanonicalEnvId;
   helpers.isCloudEnvSyncActive = isCloudEnvSyncActive;
   helpers.dispatchCloudEnvironmentCreate = dispatchCloudEnvironmentCreate;
   helpers.scheduleEnvironmentCloudSync = scheduleEnvironmentCloudSync;
+  helpers.flushEnvironmentCloudSync = flushEnvironmentCloudSync;
 
   return {
     setActiveEnvironmentId: (activeEnvironmentId) =>
@@ -286,6 +372,7 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
         version: 1,
         createdAt: initialStamp,
         updatedAt: initialStamp,
+        ...buildCloudEnvCreatePatch(),
         ...(isCloudCreate ? { _syncStatus: 'pending' as const, _pendingCreate: true } : {}),
       };
       set((state) => ({
@@ -373,12 +460,12 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
         }
       }
 
-      const pendingPatch = isCloudEnvSyncActive(get()) ? ({ _syncStatus: 'pending' as const }) : {};
+      const modifyPatch = buildCloudEnvModifyPatch();
       set((state) => ({
         environments: state.environments.map((e) => {
           if (e.id === id) {
             if (e._pendingCreate) pendingEnvEditedWhileCreating.add(e.id);
-            return { ...e, ...updates, ...pendingPatch, updatedAt: Date.now() };
+            return { ...e, ...updates, ...modifyPatch, updatedAt: Date.now() };
           }
           return e;
         }),
@@ -398,14 +485,14 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
         }
       }
 
-      const pendingPatch = isCloudEnvSyncActive(get()) ? ({ _syncStatus: 'pending' as const }) : {};
+      const modifyPatch = buildCloudEnvModifyPatch();
       set((state) => ({
         environments: state.environments.map((e) => {
           if (e.id !== envId) return e;
           if (e._pendingCreate) pendingEnvEditedWhileCreating.add(e.id);
           return {
             ...e,
-            ...pendingPatch,
+            ...modifyPatch,
             variables: [
               ...e.variables,
               { id: generateId(), key: '', value: '', initialValue: '', currentValue: '', enabled: true },
@@ -434,14 +521,15 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
         }
       }
 
-      const pendingPatch = !isOnlyCurrentValue && isCloudEnvSyncActive(get()) ? ({ _syncStatus: 'pending' as const }) : {};
+      const cloudActive = isCloudEnvSyncActive(get());
+      const modifyPatch = !isOnlyCurrentValue ? buildCloudEnvModifyPatch() : {};
       set((state) => ({
         environments: state.environments.map((e) => {
           if (e.id !== envId) return e;
           if (!isOnlyCurrentValue && e._pendingCreate) pendingEnvEditedWhileCreating.add(e.id);
           return {
             ...e,
-            ...pendingPatch,
+            ...modifyPatch,
             variables: e.variables.map((v) => {
               if (v.id !== varId) return v;
               const next = { ...v, ...updates };
@@ -450,7 +538,8 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
               }
               return next;
             }),
-            updatedAt: Date.now(),
+            // In Cloud mode, local-only Current Value edits do not sync upstream and must not alter server Last modified metadata.
+            ...(!isOnlyCurrentValue || !cloudActive ? { updatedAt: Date.now() } : {}),
           };
         }),
       }));
@@ -471,14 +560,14 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
         }
       }
 
-      const pendingPatch = isCloudEnvSyncActive(get()) ? ({ _syncStatus: 'pending' as const }) : {};
+      const modifyPatch = buildCloudEnvModifyPatch();
       set((state) => ({
         environments: state.environments.map((e) => {
           if (e.id !== envId) return e;
           if (e._pendingCreate) pendingEnvEditedWhileCreating.add(e.id);
           return {
             ...e,
-            ...pendingPatch,
+            ...modifyPatch,
             variables: e.variables.filter((v) => v.id !== varId),
             updatedAt: Date.now(),
           };
@@ -489,6 +578,7 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
     },
 
     resetEnvironmentCurrentValues: (envId) => {
+      const cloudActive = isCloudEnvSyncActive(get());
       set((state) => ({
         environments: state.environments.map((e) => {
           if (e.id !== envId) return e;
@@ -498,7 +588,8 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
               ...v,
               currentValue: v.initialValue ?? v.value ?? '',
             })),
-            updatedAt: Date.now(),
+            // Local session reset never syncs upstream in Cloud mode.
+            ...(!cloudActive ? { updatedAt: Date.now() } : {}),
           };
         }),
       }));
@@ -515,14 +606,14 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
         }
       }
 
-      const pendingPatch = isCloudEnvSyncActive(get()) ? ({ _syncStatus: 'pending' as const }) : {};
+      const modifyPatch = buildCloudEnvModifyPatch();
       set((state) => ({
         environments: state.environments.map((e) => {
           if (e.id !== envId) return e;
           if (e._pendingCreate) pendingEnvEditedWhileCreating.add(e.id);
           return {
             ...e,
-            ...pendingPatch,
+            ...modifyPatch,
             variables: e.variables.map((v) => {
               const effective = v.currentValue ?? v.initialValue ?? v.value ?? '';
               return {
@@ -553,8 +644,12 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
       }
 
       const isCloud = workspaceMode === 'cloud';
+      const now = Date.now();
       const taggedEnv: Environment = {
         ...env,
+        createdAt: env.createdAt || now,
+        updatedAt: now,
+        ...buildCloudEnvCreatePatch(),
         _syncStatus: isCloud ? 'pending' : 'synced',
         ...(isCloud ? { _pendingCreate: true } : {}),
       };
@@ -761,6 +856,12 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
         variables: alignedVars,
         minRole: effectiveMinRole,
         version: existingEnv.version || 1,
+        createdAt: existingEnv.createdAt || Date.now(),
+        createdBy: existingEnv.createdBy,
+        createdByName: existingEnv.createdByName,
+        createdByEmail: existingEnv.createdByEmail,
+        createdByInactive: existingEnv.createdByInactive,
+        ...buildCloudEnvModifyPatch(),
         _syncStatus: isCloud ? 'pending' : 'synced',
         _pendingCreate: isCloud && wasPendingLocalCreate ? true : undefined,
         updatedAt: Date.now(),
@@ -980,7 +1081,13 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
           if (!isAsyncOperationCurrent(operation)) return {};
           return {
             environments: current.environments.map((environment) => environment.id === conflict.local.id
-              ? { ...environment, version: response.version || conflict.remote.version, _syncStatus: 'synced', _pendingCreate: undefined }
+              ? {
+                  ...environment,
+                  ...buildServerAuditSyncPatch(response, true),
+                  version: response.version || conflict.remote.version,
+                  _syncStatus: 'synced',
+                  _pendingCreate: undefined,
+                }
               : environment),
             environmentOccConflict: null,
             syncStatus: 'synced',
@@ -1011,6 +1118,7 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
       if (!activeEnvId) return [];
       const unsetSet = new Set(unsetKeys);
       const changedKeys: string[] = [];
+      const cloudActive = isCloudEnvSyncActive(get());
 
       set((state) => ({
         environments: state.environments.map((env) => {
@@ -1053,7 +1161,8 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
           return {
             ...env,
             variables: updatedVariables,
-            updatedAt: Date.now(),
+            // Script pm.environment.set updates currentValue locally and must not overwrite server Last modified in Cloud mode.
+            ...(!cloudActive ? { updatedAt: Date.now() } : {}),
           };
         }),
       }));

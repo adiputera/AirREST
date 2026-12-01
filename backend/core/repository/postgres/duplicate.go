@@ -18,11 +18,12 @@ import (
 )
 
 const (
-	MaxDuplicateItems = 5000
-	MaxDuplicateDepth = 32
-	MaxDuplicateRunes = 150
-	DuplicateSuffix   = " copy"
-	ReceiptRetention  = 30 * 24 * time.Hour
+	MaxDuplicateItems           = 5000
+	MaxDuplicateDepth           = 32
+	MaxDuplicateRunes           = 150
+	MaxEnvironmentDuplicateRunes = 100
+	DuplicateSuffix             = " copy"
+	ReceiptRetention            = 30 * 24 * time.Hour
 )
 
 var (
@@ -76,6 +77,19 @@ type DuplicateItemReceipt struct {
 	TargetCollectionVersion int64      `json:"target_collection_version"`
 	Name                    string     `json:"name"`
 	ItemCount               int        `json:"item_count"`
+}
+
+type DuplicateEnvironmentReceipt struct {
+	OperationID   uuid.UUID          `json:"operation_id"`
+	Status        string             `json:"status"`
+	EnvironmentID uuid.UUID          `json:"environment_id"`
+	WorkspaceID   *uuid.UUID         `json:"workspace_id,omitempty"`
+	ProjectID     *uuid.UUID         `json:"project_id,omitempty"`
+	Name          string             `json:"name"`
+	MinRole       domain.ProjectRole `json:"min_role"`
+	Version       int64              `json:"version"`
+	UpdatedAt     time.Time          `json:"updated_at"`
+	VariableCount int                `json:"variable_count"`
 }
 
 type DuplicateImportItem struct {
@@ -189,7 +203,7 @@ func clampMinRoleForTarget(sourceMinRole, targetRole domain.ProjectRole) domain.
 	return targetRole
 }
 
-func validateDuplicateRuneName(name string) (string, error) {
+func validateDuplicateRuneNameWithLimit(name string, maxRunes int) (string, error) {
 	if !utf8.ValidString(name) {
 		return "", &DuplicateValidationError{Message: "name contains invalid UTF-8"}
 	}
@@ -197,10 +211,14 @@ func validateDuplicateRuneName(name string) (string, error) {
 	if trimmed == "" {
 		return "", &DuplicateValidationError{Message: "name is required"}
 	}
-	if utf8.RuneCountInString(trimmed) > MaxDuplicateRunes {
-		return "", &DuplicateValidationError{Message: fmt.Sprintf("name exceeds maximum length of %d characters", MaxDuplicateRunes)}
+	if utf8.RuneCountInString(trimmed) > maxRunes {
+		return "", &DuplicateValidationError{Message: fmt.Sprintf("name exceeds maximum length of %d characters", maxRunes)}
 	}
 	return trimmed, nil
+}
+
+func validateDuplicateRuneName(name string) (string, error) {
+	return validateDuplicateRuneNameWithLimit(name, MaxDuplicateRunes)
 }
 
 func resolveDuplicateContainerName(sourceName string, sameContainer bool) (string, error) {
@@ -211,13 +229,26 @@ func resolveDuplicateContainerName(sourceName string, sameContainer bool) (strin
 	return validateDuplicateRuneName(trimmed)
 }
 
-// authorizeScopeInTx locks and authorizes a workspace or project strictly on the transaction connection.
-func authorizeScopeInTx(
+func validateEnvironmentDuplicateRuneName(name string) (string, error) {
+	return validateDuplicateRuneNameWithLimit(name, MaxEnvironmentDuplicateRunes)
+}
+
+func resolveEnvironmentDuplicateContainerName(sourceName string, sameContainer bool) (string, error) {
+	trimmed := strings.TrimSpace(sourceName)
+	if sameContainer {
+		trimmed += DuplicateSuffix
+	}
+	return validateEnvironmentDuplicateRuneName(trimmed)
+}
+
+// authorizeScopeWithPermissionInTx locks and authorizes a workspace or project strictly on the transaction connection.
+func authorizeScopeWithPermissionInTx(
 	ctx context.Context,
 	tx pgx.Tx,
 	user *domain.User,
 	workspaceID, projectID *uuid.UUID,
 	requireWrite bool,
+	requiredPermission string,
 ) (domain.ProjectRole, error) {
 	if (workspaceID == nil) == (projectID == nil) {
 		return "", &DuplicateValidationError{Message: "exactly one of workspace_id or project_id is required"}
@@ -238,7 +269,13 @@ func authorizeScopeInTx(
 	}
 
 	var teamID uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT team_id FROM projects WHERE id = $1 FOR SHARE`, *projectID).Scan(&teamID)
+	err := tx.QueryRow(ctx, `
+		SELECT p.team_id
+		FROM projects p
+		JOIN teams t ON t.id = p.team_id
+		WHERE p.id = $1 AND p.deleted_at IS NULL AND t.deleted_at IS NULL
+		FOR SHARE OF p
+	`, *projectID).Scan(&teamID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", ErrDuplicateNotFound
@@ -269,18 +306,30 @@ func authorizeScopeInTx(
 		}
 		return "", err
 	}
-	if requireWrite && !domain.HasPermission(domain.GetPermissionsForRole(role), domain.PermissionCollectionWrite) {
+	if requireWrite && !domain.HasPermission(domain.GetPermissionsForRole(role), requiredPermission) {
 		return "", ErrDuplicateForbidden
 	}
 	return role, nil
 }
 
-// lockAndAuthorizeScopesInTx locks all distinct scopes in deterministic order to avoid lock inversion deadlocks.
-func lockAndAuthorizeScopesInTx(
+// authorizeScopeInTx locks and authorizes a workspace or project for collection writes strictly on the transaction connection.
+func authorizeScopeInTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	user *domain.User,
+	workspaceID, projectID *uuid.UUID,
+	requireWrite bool,
+) (domain.ProjectRole, error) {
+	return authorizeScopeWithPermissionInTx(ctx, tx, user, workspaceID, projectID, requireWrite, domain.PermissionCollectionWrite)
+}
+
+// lockAndAuthorizeScopesWithPermissionInTx locks all distinct scopes in deterministic order to avoid lock inversion deadlocks.
+func lockAndAuthorizeScopesWithPermissionInTx(
 	ctx context.Context,
 	tx pgx.Tx,
 	user *domain.User,
 	targets []scopeLockTarget,
+	requiredPermission string,
 ) (map[string]domain.ProjectRole, error) {
 	merged := make(map[string]scopeLockTarget)
 	for _, t := range targets {
@@ -311,13 +360,23 @@ func lockAndAuthorizeScopesInTx(
 			id := t.id
 			projID = &id
 		}
-		role, err := authorizeScopeInTx(ctx, tx, user, wsID, projID, t.requireWrite)
+		role, err := authorizeScopeWithPermissionInTx(ctx, tx, user, wsID, projID, t.requireWrite, requiredPermission)
 		if err != nil {
 			return nil, err
 		}
 		roles[t.kind+":"+t.id.String()] = role
 	}
 	return roles, nil
+}
+
+// lockAndAuthorizeScopesInTx locks all distinct scopes in deterministic order to avoid lock inversion deadlocks.
+func lockAndAuthorizeScopesInTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	user *domain.User,
+	targets []scopeLockTarget,
+) (map[string]domain.ProjectRole, error) {
+	return lockAndAuthorizeScopesWithPermissionInTx(ctx, tx, user, targets, domain.PermissionCollectionWrite)
 }
 
 func scopeKey(wsID, projID *uuid.UUID) string {
@@ -1473,13 +1532,13 @@ func insertClonedItemsInTx(
 			id, collection_id, parent_id, type, name, description, sort_order,
 			method, url, params, path_variables, headers, auth, body_type, raw_type,
 			body_content, graphql_query, graphql_variables, body_form_data,
-			pre_request_script, post_response_script, examples, version, last_modified_by,
+			pre_request_script, post_response_script, examples, version, created_by, last_modified_by,
 			created_at, updated_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7,
 			$8, $9, $10, $11, $12, $13, $14, $15,
 			$16, $17, $18, $19,
-			$20, $21, $22::jsonb, 1, $23,
+			$20, $21, $22::jsonb, 1, $23, $23,
 			$24, $24
 		)
 	`
@@ -1498,4 +1557,396 @@ func insertClonedItemsInTx(
 		}
 	}
 	return nil
+}
+
+func cloneEnvironmentVariablesForDuplicate(raw *json.RawMessage) (*json.RawMessage, int, error) {
+	if raw == nil || len(strings.TrimSpace(string(*raw))) == 0 {
+		empty := json.RawMessage("[]")
+		return &empty, 0, nil
+	}
+	var entries []map[string]any
+	if err := json.Unmarshal(*raw, &entries); err != nil {
+		return nil, 0, &DuplicateValidationError{Message: "variables must be a valid JSON array of objects"}
+	}
+	if len(entries) > MaxDuplicateItems {
+		return nil, 0, &DuplicateLimitError{Message: fmt.Sprintf("duplicate exceeds maximum limit of %d variables", MaxDuplicateItems)}
+	}
+	cloned := make([]map[string]any, 0, len(entries))
+	for _, entry := range entries {
+		if entry == nil {
+			return nil, 0, &DuplicateValidationError{Message: "variables must be an array of objects"}
+		}
+		keyStr := ""
+		if v, ok := entry["key"].(string); ok {
+			keyStr = v
+		}
+		initialVal := ""
+		if v, ok := entry["initialValue"].(string); ok {
+			initialVal = v
+		} else if v, ok := entry["initial_value"].(string); ok {
+			initialVal = v
+		} else if v, ok := entry["value"].(string); ok {
+			initialVal = v
+		}
+		enabled := true
+		if v, ok := entry["enabled"].(bool); ok {
+			enabled = v
+		}
+		cloned = append(cloned, map[string]any{
+			"id":           uuid.NewString(),
+			"key":          keyStr,
+			"value":        initialVal,
+			"initialValue": initialVal,
+			"enabled":      enabled,
+		})
+	}
+	encoded, err := json.Marshal(cloned)
+	if err != nil {
+		return nil, 0, err
+	}
+	msg := json.RawMessage(encoded)
+	return &msg, len(cloned), nil
+}
+
+func resolveEnvironmentReplayInTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	user *domain.User,
+	operationID uuid.UUID,
+	rec *ledgerRecord,
+) (*DuplicateEnvironmentReceipt, error) {
+	if rec.CreatedResourceID == nil {
+		return nil, &DuplicateConflictError{Message: "duplicate operation is still pending"}
+	}
+	var env domain.Environment
+	err := tx.QueryRow(ctx, `
+		SELECT id, workspace_id, project_id, name, min_role, version, updated_at, deleted_at
+		FROM environments
+		WHERE id = $1
+		FOR SHARE
+	`, *rec.CreatedResourceID).Scan(
+		&env.ID, &env.WorkspaceID, &env.ProjectID, &env.Name, &env.MinRole, &env.Version, &env.UpdatedAt, &env.DeletedAt,
+	)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		if rec.TargetWorkspaceID != nil || rec.TargetProjectID != nil {
+			if _, authErr := authorizeScopeWithPermissionInTx(ctx, tx, user, rec.TargetWorkspaceID, rec.TargetProjectID, false, domain.PermissionEnvRead); authErr != nil {
+				return nil, authErr
+			}
+		}
+		name := ""
+		if rec.ResultName != nil {
+			name = *rec.ResultName
+		}
+		minRole := domain.ProjectRoleReader
+		if rec.ResultMinRole != nil && *rec.ResultMinRole != "" {
+			minRole = domain.ProjectRole(*rec.ResultMinRole)
+		}
+		version := int64(1)
+		if rec.ResultVersion != nil {
+			version = *rec.ResultVersion
+		}
+		updatedAt := time.Now().UTC()
+		if rec.CommittedAt != nil {
+			updatedAt = *rec.CommittedAt
+		}
+		return &DuplicateEnvironmentReceipt{
+			OperationID:   operationID,
+			Status:        "committed_deleted",
+			EnvironmentID: *rec.CreatedResourceID,
+			WorkspaceID:   rec.TargetWorkspaceID,
+			ProjectID:     rec.TargetProjectID,
+			Name:          name,
+			MinRole:       minRole,
+			Version:       version,
+			UpdatedAt:     updatedAt,
+			VariableCount: rec.ItemCount,
+		}, nil
+	}
+
+	role, authErr := authorizeScopeWithPermissionInTx(ctx, tx, user, env.WorkspaceID, env.ProjectID, false, domain.PermissionEnvRead)
+	if authErr != nil {
+		return nil, authErr
+	}
+	if env.ProjectID != nil && !user.IsSuperadmin() && !canAccessCollectionRole(role, env.MinRole) {
+		return nil, ErrDuplicateForbidden
+	}
+	status := "committed"
+	if env.DeletedAt != nil {
+		status = "committed_deleted"
+	} else if rec.Status == "expired" {
+		status = "expired_committed"
+	}
+	return &DuplicateEnvironmentReceipt{
+		OperationID:   operationID,
+		Status:        status,
+		EnvironmentID: env.ID,
+		WorkspaceID:   env.WorkspaceID,
+		ProjectID:     env.ProjectID,
+		Name:          env.Name,
+		MinRole:       env.MinRole,
+		Version:       env.Version,
+		UpdatedAt:     env.UpdatedAt,
+		VariableCount: rec.ItemCount,
+	}, nil
+}
+
+func (r *DuplicateRepository) DuplicateEnvironment(
+	ctx context.Context,
+	user *domain.User,
+	sourceEnvironmentID uuid.UUID,
+	targetWorkspaceID, targetProjectID *uuid.UUID,
+	operationID uuid.UUID,
+	fingerprint string,
+) (*DuplicateEnvironmentReceipt, error) {
+	if (targetWorkspaceID == nil) == (targetProjectID == nil) {
+		return nil, &DuplicateValidationError{Message: "exactly one of target_workspace_id or target_project_id is required"}
+	}
+
+	var receipt *DuplicateEnvironmentReceipt
+	err := execDuplicateTxWithRetry(ctx, r.pool, func(tx pgx.Tx) error {
+		rec, isNew, err := reserveOrLoadOperationInTx(ctx, tx, user.ID, operationID, "environment", fingerprint)
+		if err != nil {
+			return err
+		}
+		if !isNew {
+			replay, err := resolveEnvironmentReplayInTx(ctx, tx, user, operationID, rec)
+			if err != nil {
+				return err
+			}
+			receipt = replay
+			return nil
+		}
+
+		var preWsID, preProjID *uuid.UUID
+		var preDeletedAt *time.Time
+		err = tx.QueryRow(ctx, `SELECT workspace_id, project_id, deleted_at FROM environments WHERE id = $1`, sourceEnvironmentID).Scan(&preWsID, &preProjID, &preDeletedAt)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrDuplicateNotFound
+			}
+			return err
+		}
+		if preDeletedAt != nil {
+			return ErrDuplicateNotFound
+		}
+		if preProjID != nil && targetWorkspaceID != nil {
+			return ErrDuplicateForbidden
+		}
+
+		var targets []scopeLockTarget
+		if preWsID != nil {
+			targets = append(targets, scopeLockTarget{kind: "workspace", id: *preWsID, requireWrite: true})
+		} else if preProjID != nil {
+			targets = append(targets, scopeLockTarget{kind: "project", id: *preProjID, requireWrite: true})
+		}
+		if targetWorkspaceID != nil {
+			targets = append(targets, scopeLockTarget{kind: "workspace", id: *targetWorkspaceID, requireWrite: true})
+		} else if targetProjectID != nil {
+			targets = append(targets, scopeLockTarget{kind: "project", id: *targetProjectID, requireWrite: true})
+		}
+
+		roles, err := lockAndAuthorizeScopesWithPermissionInTx(ctx, tx, user, targets, domain.PermissionEnvWrite)
+		if err != nil {
+			return err
+		}
+
+		var sourceEnv domain.Environment
+		err = tx.QueryRow(ctx, `
+			SELECT id, workspace_id, project_id, name, variables, min_role, version, deleted_at
+			FROM environments
+			WHERE id = $1
+			FOR UPDATE
+		`, sourceEnvironmentID).Scan(
+			&sourceEnv.ID, &sourceEnv.WorkspaceID, &sourceEnv.ProjectID, &sourceEnv.Name,
+			&sourceEnv.Variables, &sourceEnv.MinRole, &sourceEnv.Version, &sourceEnv.DeletedAt,
+		)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrDuplicateNotFound
+			}
+			return err
+		}
+		if sourceEnv.DeletedAt != nil {
+			return ErrDuplicateNotFound
+		}
+		if sourceEnv.ProjectID != nil && targetWorkspaceID != nil {
+			return ErrDuplicateForbidden
+		}
+		if !sameOptionalUUID(preWsID, sourceEnv.WorkspaceID) || !sameOptionalUUID(preProjID, sourceEnv.ProjectID) {
+			return &DuplicateConflictError{Message: "source environment location changed concurrently; refresh and retry"}
+		}
+
+		sourceRole := roles[scopeKey(sourceEnv.WorkspaceID, sourceEnv.ProjectID)]
+		if sourceEnv.ProjectID != nil && !user.IsSuperadmin() && !canAccessCollectionRole(sourceRole, sourceEnv.MinRole) {
+			return ErrDuplicateForbidden
+		}
+
+		targetRole := roles[scopeKey(targetWorkspaceID, targetProjectID)]
+		effectiveMinRole := sourceEnv.MinRole
+		if effectiveMinRole == "" {
+			effectiveMinRole = domain.ProjectRoleReader
+		}
+		if targetProjectID != nil && !user.IsSuperadmin() {
+			effectiveMinRole = clampMinRoleForTarget(effectiveMinRole, targetRole)
+		}
+
+		sameContainer := sameOptionalUUID(sourceEnv.WorkspaceID, targetWorkspaceID) && sameOptionalUUID(sourceEnv.ProjectID, targetProjectID)
+		newName, err := resolveEnvironmentDuplicateContainerName(sourceEnv.Name, sameContainer)
+		if err != nil {
+			return err
+		}
+
+		clonedVars, varCount, err := cloneEnvironmentVariablesForDuplicate(sourceEnv.Variables)
+		if err != nil {
+			return err
+		}
+
+		var now time.Time
+		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+			return err
+		}
+		now = now.UTC()
+		newEnvID := uuid.New()
+
+		_, err = tx.Exec(ctx, `
+			INSERT INTO environments (id, workspace_id, project_id, name, variables, min_role, version, created_by, last_modified_by, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $7, $8, $8)
+		`, newEnvID, targetWorkspaceID, targetProjectID, newName, clonedVars, effectiveMinRole, user.ID, now)
+		if err != nil {
+			return fmt.Errorf("failed to insert duplicated environment: %w", err)
+		}
+
+		expiresAt := now.Add(ReceiptRetention)
+		_, err = tx.Exec(ctx, `
+			UPDATE duplicate_operations
+			SET status = 'committed',
+			    created_resource_id = $3,
+			    target_environment_id = $3,
+			    target_workspace_id = $4,
+			    target_project_id = $5,
+			    result_name = $6,
+			    result_min_role = $7,
+			    result_version = 1,
+			    item_count = $8,
+			    committed_at = $9,
+			    receipt_expires_at = $10,
+			    updated_at = $9
+			WHERE actor_id = $1 AND operation_id = $2
+		`, user.ID, operationID, newEnvID, targetWorkspaceID, targetProjectID, newName, string(effectiveMinRole), varCount, now, expiresAt)
+		if err != nil {
+			return err
+		}
+
+		receipt = &DuplicateEnvironmentReceipt{
+			OperationID:   operationID,
+			Status:        "committed",
+			EnvironmentID: newEnvID,
+			WorkspaceID:   targetWorkspaceID,
+			ProjectID:     targetProjectID,
+			Name:          newName,
+			MinRole:       effectiveMinRole,
+			Version:       1,
+			UpdatedAt:     now,
+			VariableCount: varCount,
+		}
+		return nil
+	})
+	return receipt, err
+}
+
+func (r *DuplicateRepository) ImportDuplicateEnvironment(
+	ctx context.Context,
+	user *domain.User,
+	targetWorkspaceID, targetProjectID *uuid.UUID,
+	operationID uuid.UUID,
+	fingerprint string,
+	name string,
+	variables *json.RawMessage,
+) (*DuplicateEnvironmentReceipt, error) {
+	if (targetWorkspaceID == nil) == (targetProjectID == nil) {
+		return nil, &DuplicateValidationError{Message: "exactly one of target_workspace_id or target_project_id is required"}
+	}
+	validName, err := validateEnvironmentDuplicateRuneName(name)
+	if err != nil {
+		return nil, err
+	}
+	clonedVars, varCount, err := cloneEnvironmentVariablesForDuplicate(variables)
+	if err != nil {
+		return nil, err
+	}
+
+	var receipt *DuplicateEnvironmentReceipt
+	err = execDuplicateTxWithRetry(ctx, r.pool, func(tx pgx.Tx) error {
+		rec, isNew, err := reserveOrLoadOperationInTx(ctx, tx, user.ID, operationID, "import_duplicate_env", fingerprint)
+		if err != nil {
+			return err
+		}
+		if !isNew {
+			replay, err := resolveEnvironmentReplayInTx(ctx, tx, user, operationID, rec)
+			if err != nil {
+				return err
+			}
+			receipt = replay
+			return nil
+		}
+
+		if _, err := authorizeScopeWithPermissionInTx(ctx, tx, user, targetWorkspaceID, targetProjectID, true, domain.PermissionEnvWrite); err != nil {
+			return err
+		}
+
+		var now time.Time
+		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+			return err
+		}
+		now = now.UTC()
+		newEnvID := uuid.New()
+		minRole := domain.ProjectRoleReader
+
+		_, err = tx.Exec(ctx, `
+			INSERT INTO environments (id, workspace_id, project_id, name, variables, min_role, version, created_by, last_modified_by, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $7, $8, $8)
+		`, newEnvID, targetWorkspaceID, targetProjectID, validName, clonedVars, minRole, user.ID, now)
+		if err != nil {
+			return fmt.Errorf("failed to insert imported duplicate environment: %w", err)
+		}
+
+		expiresAt := now.Add(ReceiptRetention)
+		_, err = tx.Exec(ctx, `
+			UPDATE duplicate_operations
+			SET status = 'committed',
+			    created_resource_id = $3,
+			    target_environment_id = $3,
+			    target_workspace_id = $4,
+			    target_project_id = $5,
+			    result_name = $6,
+			    result_min_role = $7,
+			    result_version = 1,
+			    item_count = $8,
+			    committed_at = $9,
+			    receipt_expires_at = $10,
+			    updated_at = $9
+			WHERE actor_id = $1 AND operation_id = $2
+		`, user.ID, operationID, newEnvID, targetWorkspaceID, targetProjectID, validName, string(minRole), varCount, now, expiresAt)
+		if err != nil {
+			return err
+		}
+
+		receipt = &DuplicateEnvironmentReceipt{
+			OperationID:   operationID,
+			Status:        "committed",
+			EnvironmentID: newEnvID,
+			WorkspaceID:   targetWorkspaceID,
+			ProjectID:     targetProjectID,
+			Name:          validName,
+			MinRole:       minRole,
+			Version:       1,
+			UpdatedAt:     now,
+			VariableCount: varCount,
+		}
+		return nil
+	})
+	return receipt, err
 }

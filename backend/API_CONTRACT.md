@@ -316,7 +316,7 @@ In addition to enums, the Frontend relies on specific primitive types and relati
   - Payload: `{ "name": string, "description"?: string }`
 - `GET /api/v1/teams/{id}` *(Auth)* — Get team details.
 - `PUT /api/v1/teams/{id}` *(Auth, Superadmin)* — Update team.
-- `DELETE /api/v1/teams/{id}` *(Auth, Superadmin)* — Delete team.
+- `DELETE /api/v1/teams/{id}` *(Auth, Superadmin)* — Soft delete team (tombstone) and cascade soft-delete active child projects.
 - `GET /api/v1/teams/{id}/members` *(Auth)* — List team members with populated user profiles.
 - `POST /api/v1/teams/{id}/members` *(Auth, Team Admin)* — Add/update member.
   - Payload: `{ "user_id": UUID, "role": "admin" | "member" }`
@@ -328,7 +328,7 @@ In addition to enums, the Frontend relies on specific primitive types and relati
   - Payload: `{ "name": string, "description"?: string }`
 - `GET /api/v1/projects/{id}` *(Auth)* — Get project details and caller's `user_role`.
 - `PUT /api/v1/projects/{id}` *(Auth, Project Admin)* — Update project name/description.
-- `DELETE /api/v1/projects/{id}` *(Auth, Project Admin)* — Delete project.
+- `DELETE /api/v1/projects/{id}` *(Auth, Project Admin)* — Soft delete project (tombstone; blocks access to child scopes while preserving historical audit trail).
 - `GET /api/v1/projects/{id}/members` *(Auth)* — List assigned members with populated user profiles (automatically includes parent team superadmin as a permanent project admin).
 - `POST /api/v1/projects/{id}/members` *(Auth, Project Admin)* — Assign member with role.
   - Payload: `{ "user_id": UUID, "role": "admin" | "maintainer" | "contributor" | "reader" }`
@@ -364,6 +364,10 @@ In addition to enums, the Frontend relies on specific primitive types and relati
 - `GET /api/v1/environments?workspace_id={id}&project_id={id}` *(Auth)* — List scoped environments.
 - `POST /api/v1/environments` *(Auth)* — Create environment.
   - Payload: `{ "workspace_id"?: UUID, "project_id"?: UUID, "name": string, "variables": EnvironmentVariable[], "min_role"?: ProjectRole }`
+- `POST /api/v1/environments/{id}/duplicate` *(Auth)* — Atomically duplicate an environment into a target workspace or project (`201`). Requires `env:write` and `min_role` access on source, plus `env:write` on target. Supports `personal → personal`, `personal → project`, and `project → project` (including cross-team); `project → personal` is forbidden (`403`). Clamps `min_role` to `targetRole` when `targetRole < source.min_role`. Appends literal `" copy"` when source and target share the same workspace/project (`<= 100` Unicode runes), regenerates variable UUIDs, and resets/strips local `currentValue`.
+  - Payload: `{ "operation_id": UUID, "target_workspace_id"?: UUID, "target_project_id"?: UUID }`
+- `POST /api/v1/environments/import-duplicate` *(Auth)* — Idempotent offline-to-cloud environment duplicate upload (`201`, `min_role = 'reader'`). Accepts identity JSON up to 4 MiB or one `Content-Encoding: gzip` member up to 3,000,000 bytes and 16 MiB decoded.
+  - Payload: `{ "operation_id": UUID, "target_workspace_id"?: UUID, "target_project_id"?: UUID, "environment": { "name": string, "variables"?: EnvironmentVariable[] } }`
 - `GET /api/v1/environments/{id}` *(Auth)* — Get environment details.
 - `PUT /api/v1/environments/{id}` *(Auth)* — Update environment (enforces `base_version` OCC).
   - Payload: `{ "name"?: string, "variables"?: EnvironmentVariable[], "min_role"?: ProjectRole, "base_version": int64 }` (`base_version` must be at least `1`).
@@ -416,7 +420,7 @@ Serverless initialization permits one attempt at a time per instance, with a 20-
 Boot migrations are tracked in `schema_migrations`. Each version is applied inside its own transaction that first takes a transaction-scoped advisory lock (`pg_advisory_xact_lock`, safe behind transaction poolers) and re-checks `schema_migrations`, so concurrent cold starts apply each version exactly once. Concurrent superadmin bootstrap is likewise idempotent.
 
 ### 10. Admin Management (Superadmin Only)
-- `GET /api/v1/admin/users` *(Auth, Superadmin)* — List all registered users.
+- `GET /api/v1/admin/users?status=active|inactive|all` *(Auth, Superadmin)* — List registered users filtered by status (`active` default, `inactive`, or `all`).
 - `POST /api/v1/admin/users` *(Auth, Superadmin)* — Provision new user with role (`superadmin` or `user`).
   - Payload: `{ "email": string, "password": string, "name": string, "role": SystemRole }`
 - `PUT /api/v1/admin/users/{userId}` *(Auth, Superadmin)* — Update user profile details (display name and optional avatar URL).
@@ -424,7 +428,8 @@ Boot migrations are tracked in `schema_migrations`. Each version is applied insi
   - Response: `User`
 - `PUT /api/v1/admin/users/{userId}/password` *(Auth, Superadmin)* — Reset user password directly.
   - Payload: `{ "password": string }`
-- `DELETE /api/v1/admin/users/{userId}` *(Auth, Superadmin)* — Permanently remove user account, delete private workspaces, and safely reassign shared teams/projects to executing superadmin.
+- `DELETE /api/v1/admin/users/{userId}` *(Auth, Superadmin)* — Deactivate (soft-delete) user account, revoke active sessions and team/project memberships, and preserve personal workspaces and historical audit trail references.
+- `POST /api/v1/admin/users/{userId}/reactivate` *(Auth, Superadmin)* — Restore a deactivated user account (returns `409 Conflict` if an active account already uses the same email).
 
 ### 11. Global Feature Controls
 
@@ -475,8 +480,14 @@ interface User {
   name: string;
   avatar_url?: string | null;
   role: 'superadmin' | 'user';
+  created_by?: string | null;
+  last_modified_by?: string | null;
   created_at: string; // ISO 8601 / RFC 3339
   updated_at: string;
+  deleted_at?: string | null;
+  deleted_by?: string | null;
+  deleted_by_name?: string | null;
+  deleted_by_email?: string | null;
 }
 ```
 
@@ -492,10 +503,20 @@ interface Collection {
   min_role: 'admin' | 'maintainer' | 'contributor' | 'reader';
   version: number; // int64 OCC counter
   created_by: string; // UUID
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
   last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
   created_at: string;
   updated_at: string;
   deleted_at?: string | null; // Tombstone
+  deleted_by?: string | null;
+  deleted_by_name?: string | null;
+  deleted_by_email?: string | null;
+  deleted_by_inactive?: boolean;
   items?: CollectionItem[];
 }
 ```
@@ -533,10 +554,21 @@ interface CollectionItem {
   pre_request_script?: string | null;
   post_response_script?: string | null;
   version: number; // int64 OCC counter
+  created_by?: string | null;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
   last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
   created_at: string;
   updated_at: string;
   deleted_at?: string | null; // Tombstone
+  deleted_by?: string | null;
+  deleted_by_name?: string | null;
+  deleted_by_email?: string | null;
+  deleted_by_inactive?: boolean;
   items?: CollectionItem[]; // Present on nested import payloads only; GET /collections/{id} returns a flat array linked via parent_id
 }
 ```
@@ -556,10 +588,21 @@ interface Environment {
   }>;
   min_role: 'admin' | 'maintainer' | 'contributor' | 'reader';
   version: number; // int64 OCC counter
+  created_by?: string | null;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
   last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
   created_at: string;
   updated_at: string;
   deleted_at?: string | null; // Tombstone
+  deleted_by?: string | null;
+  deleted_by_name?: string | null;
+  deleted_by_email?: string | null;
+  deleted_by_inactive?: boolean;
 }
 ```
 
@@ -590,6 +633,55 @@ interface CloudReportMeta {
 
 interface CloudReportDetail extends CloudReportMeta {
   report_json: Record<string, unknown>; // Full sanitized Performance/Functional/Chained report
+}
+```
+
+### 6. Team & Project
+```typescript
+interface Team {
+  id: string; // UUID
+  name: string;
+  description?: string | null;
+  created_by: string; // UUID
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
+  last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
+  created_at: string; // RFC 3339
+  updated_at: string; // RFC 3339
+  deleted_at?: string | null; // Tombstone
+  deleted_by?: string | null;
+  deleted_by_name?: string | null;
+  deleted_by_email?: string | null;
+  deleted_by_inactive?: boolean;
+  user_role?: 'admin' | 'member';
+}
+
+interface Project {
+  id: string; // UUID
+  team_id: string; // UUID
+  name: string;
+  description?: string | null;
+  created_by: string; // UUID
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
+  last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
+  created_at: string; // RFC 3339
+  updated_at: string; // RFC 3339
+  deleted_at?: string | null; // Tombstone
+  deleted_by?: string | null;
+  deleted_by_name?: string | null;
+  deleted_by_email?: string | null;
+  deleted_by_inactive?: boolean;
+  user_role?: 'admin' | 'maintainer' | 'contributor' | 'reader';
+  permissions?: string[];
 }
 ```
 
@@ -711,6 +803,20 @@ Three idempotent create-only endpoints implement Duplicate with transaction-scop
    - Snapshot-first cloning safely supports duplicating a folder into itself or its own descendants as long as `targetParentDepth + subtreeDepth <= 32`.
 
 All three endpoints reserve `(actor_id, operation_id)` in `duplicate_operations` with a canonical SHA-256 payload fingerprint and return HTTP `201` with a compact receipt (`status: "committed" | "committed_deleted" | "expired_committed"`). Replaying the same `operation_id` with an identical payload revalidates current actor access and returns the live receipt without creating a second copy (and without resurrecting deleted copies); reusing `operation_id` with a different fingerprint returns `409 CONFLICT`. Clients hydrate active collections via `GET /api/v1/collections/{id}` or delta pull instead of relying on unbounded inline response snapshots.
+
+### Atomic environment duplicate (1.8.0)
+
+Two idempotent create-only endpoints extend `duplicate_operations` (`kind IN ('environment', 'import_duplicate_env')`) with transaction-scoped `FOR SHARE` / `FOR UPDATE` authorization (`env:write` + source `min_role` check), fresh server-generated UUIDs for the environment and every variable row, `<= 100` Unicode rune name validation, `<= 5000` variables limit, and removal of client-local `currentValue` overrides:
+
+1. **`POST /api/v1/environments/{id}/duplicate`**:
+   - Clones a cloud environment to `target_workspace_id` or `target_project_id`.
+   - Naming: appends literal `" copy"` when source and target share the same workspace/project ID; keeps source name across different workspaces/projects.
+   - Access: requires `env:write` + `min_role` on source and `env:write` on target (supports `personal → personal`, `personal → project`, and `project → project`; blocks `project → personal` with `403`). If `targetRole < source.min_role` on a project destination, `min_role` is clamped to `targetRole` to prevent self-lockout.
+2. **`POST /api/v1/environments/import-duplicate`**:
+   - Uploads an offline environment into a cloud workspace/project with `min_role = 'reader'`.
+   - Accepts identity JSON up to `4 MiB` or gzip-compressed JSON up to `3,000,000` wire bytes / `16 MiB` decoded.
+
+Both endpoints return `201` with `DuplicateEnvironmentReceipt` (`operation_id`, `status`, `environment_id`, `workspace_id`, `project_id`, `name`, `min_role`, `version`, `updated_at`, `variable_count`). Clients hydrate the newly created environment via `GET /api/v1/environments/{id}` when it belongs to the active scope, resetting local `currentValue` to `initialValue` so session secrets do not leak into copies.
 
 ### Saved Examples, Summary Projection, Per-Op Patch & Atomic Collection Replace (1.4.0)
 

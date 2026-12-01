@@ -25,7 +25,11 @@ interface RecoveryOutcome {
 function describeIntentLabel(intent: PendingDuplicateIntent): string {
   if (intent.sourceName) return intent.sourceName;
   if (intent.sanitizedPayload?.name) return intent.sanitizedPayload.name;
+  if (intent.sanitizedEnvPayload?.name) return intent.sanitizedEnvPayload.name;
   if (intent.kind === 'item') return intent.sourceItemId || 'Saved item';
+  if (intent.kind === 'environment' || intent.kind === 'import_duplicate_env') {
+    return intent.sourceEnvironmentId || 'Environment';
+  }
   return intent.sourceCollectionId || 'Collection';
 }
 
@@ -224,7 +228,11 @@ export const PendingDuplicateRecovery: React.FC = () => {
                     : 'Request'
                   : intent.kind === 'import_duplicate'
                     ? 'Upload'
-                    : 'Collection';
+                    : intent.kind === 'environment'
+                      ? 'Environment'
+                      : intent.kind === 'import_duplicate_env'
+                        ? 'Env Upload'
+                        : 'Collection';
               const statusLabel = isInFlight
                 ? 'In Progress'
                 : intent.status === 'pending'

@@ -80,4 +80,28 @@ test('useApiStore: scheduleEnvironmentCloudSync debounce and in-flight concurren
     content.includes('if (envSyncQueued[envId])') && content.includes('executeSync()'),
     'Sequentially executes queued sync after in-flight request completes'
   );
+
+  // 5. Tracks optimistic & server audit actor metadata without mutating server timestamps on local-only Current Value edits
+  assert.ok(content.includes('buildCloudEnvCreatePatch'), 'Uses buildCloudEnvCreatePatch on creation');
+  assert.ok(content.includes('buildCloudEnvModifyPatch'), 'Uses buildCloudEnvModifyPatch on synced updates');
+  assert.ok(content.includes('buildServerAuditSyncPatch'), 'Reconciles server audit timestamps and actors on sync');
+  assert.ok(
+    content.includes('!isOnlyCurrentValue || !cloudActive ? { updatedAt: Date.now() } : {}'),
+    'Does not bump updatedAt on local Current Value edits in Cloud mode'
+  );
+
+  const envModalContent = fs.readFileSync(path.resolve(__dirname, '../packages/common/src/components/EnvironmentModal.tsx'), 'utf-8');
+  assert.ok(
+    envModalContent.includes('<OverviewMetadataCard') &&
+      envModalContent.includes('datesOnly') &&
+      envModalContent.includes('collapsible'),
+    'EnvironmentModal renders compact collapsible 2-column OverviewMetadataCard'
+  );
+  assert.ok(
+    envModalContent.includes('isMobileEnvListOpen') &&
+      envModalContent.includes('isAuditCardExpanded') &&
+      envModalContent.includes('min-w-[560px]') &&
+      envModalContent.includes('sticky top-0'),
+    'EnvironmentModal includes mobile accordion, collapsible audit card, sticky table header, and scrollable variable table'
+  );
 });

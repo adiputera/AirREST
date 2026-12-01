@@ -33,6 +33,9 @@ import {
   duplicateScopeCollection as legacyDuplicateScopeCollection,
   importDuplicateCollection as legacyImportDuplicateCollection,
   duplicateScopeItem as legacyDuplicateScopeItem,
+  fetchEnvironmentById as legacyFetchEnvironmentById,
+  duplicateScopeEnvironment as legacyDuplicateScopeEnvironment,
+  importDuplicateEnvironment as legacyImportDuplicateEnvironment,
   reorderCollectionItems as legacyReorderCollectionItems,
   patchScopeItemExamples as legacyPatchScopeItemExamples,
   fetchScopeItem as legacyFetchScopeItem,
@@ -153,6 +156,9 @@ export function createApiStore(
     fetchScopeCollections: options.cloudClient?.fetchScopeCollections ?? fetchScopeCollections,
     fetchCollectionById: options.cloudClient?.fetchCollectionById ?? fetchCollectionById,
     fetchScopeEnvironments: options.cloudClient?.fetchScopeEnvironments ?? fetchScopeEnvironments,
+    fetchEnvironmentById: options.cloudClient?.fetchEnvironmentById ?? legacyFetchEnvironmentById,
+    duplicateScopeEnvironment: options.cloudClient?.duplicateScopeEnvironment ?? legacyDuplicateScopeEnvironment,
+    importDuplicateEnvironment: options.cloudClient?.importDuplicateEnvironment ?? legacyImportDuplicateEnvironment,
     batchImportToScope: options.cloudClient?.batchImportToScope
       ?? ((
         apiUrl: string,
@@ -211,6 +217,7 @@ export function createApiStore(
     pendingReorderBaseSnapshots: new Map(),
     movingCollections: new Map(),
     duplicatingCollections: new Map(),
+    duplicatingEnvironments: new Map(),
     inFlightDuplicateOperations: new Set(),
     inFlightExampleOperations: new Set(),
     tabUndoHistory: {},
@@ -513,6 +520,7 @@ export function createApiStore(
     collections.pendingReorderBaseSnapshots.clear();
     collections.movingCollections.clear();
     collections.duplicatingCollections.clear();
+    collections.duplicatingEnvironments.clear();
     refs.collectionSaveSyncGeneration += 1;
     collections.asyncOperations.invalidate({ session });
     if (session) {
@@ -583,6 +591,7 @@ export function createApiStore(
     isCloudEnvSyncActive: uninitializedHelper('isCloudEnvSyncActive'),
     dispatchCloudEnvironmentCreate: uninitializedHelper('dispatchCloudEnvironmentCreate'),
     scheduleEnvironmentCloudSync: uninitializedHelper('scheduleEnvironmentCloudSync'),
+    flushEnvironmentCloudSync: uninitializedHelper('flushEnvironmentCloudSync'),
     isSelectedExampleStillPresent: uninitializedHelper('isSelectedExampleStillPresent'),
     pruneExampleTabsState: uninitializedHelper('pruneExampleTabsState'),
     pruneContainerTabsState: uninitializedHelper('pruneContainerTabsState'),

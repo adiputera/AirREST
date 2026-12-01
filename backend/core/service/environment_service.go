@@ -120,7 +120,8 @@ func (s *EnvironmentService) Create(ctx context.Context, user *domain.User, env 
 		}
 	}
 
-	env.LastModifiedBy = &user.ID
+	setEnvCreatedActor(env, user)
+	setEnvModifiedActor(env, user)
 	return s.envRepo.Create(ctx, env)
 }
 
@@ -243,8 +244,9 @@ func (s *EnvironmentService) Update(ctx context.Context, user *domain.User, env 
 
 	env.WorkspaceID = existing.WorkspaceID
 	env.ProjectID = existing.ProjectID
+	copyEnvCreatedActor(env, existing)
 	env.CreatedAt = existing.CreatedAt
-	env.LastModifiedBy = &user.ID
+	setEnvModifiedActor(env, user)
 	if baseVersion <= 0 {
 		return existing, postgres.ErrVersionConflict
 	}

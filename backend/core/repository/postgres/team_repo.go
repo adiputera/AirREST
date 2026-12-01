@@ -27,17 +27,21 @@ func NewTeamRepository(pool *pgxpool.Pool) *TeamRepository {
 
 func (r *TeamRepository) Create(ctx context.Context, t *domain.Team) error {
 	query := `
-		INSERT INTO teams (id, name, description, created_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO teams (id, name, description, created_by, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 	`
 	if t.ID == uuid.Nil {
 		t.ID = uuid.New()
+	}
+	if t.LastModifiedBy == nil {
+		lm := t.CreatedBy
+		t.LastModifiedBy = &lm
 	}
 	now := time.Now().UTC()
 	t.CreatedAt = now
 	t.UpdatedAt = now
 
-	_, err := r.pool.Exec(ctx, query, t.ID, t.Name, t.Description, t.CreatedBy, t.CreatedAt, t.UpdatedAt)
+	_, err := r.pool.Exec(ctx, query, t.ID, t.Name, t.Description, t.CreatedBy, t.LastModifiedBy, t.CreatedAt, t.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to create team: %w", err)
 	}
@@ -55,14 +59,18 @@ func (r *TeamRepository) CreateWithAdmin(ctx context.Context, t *domain.Team, ad
 	if t.ID == uuid.Nil {
 		t.ID = uuid.New()
 	}
+	if t.LastModifiedBy == nil {
+		lm := t.CreatedBy
+		t.LastModifiedBy = &lm
+	}
 	now := time.Now().UTC()
 	t.CreatedAt = now
 	t.UpdatedAt = now
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO teams (id, name, description, created_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
-	`, t.ID, t.Name, t.Description, t.CreatedBy, t.CreatedAt, t.UpdatedAt); err != nil {
+		INSERT INTO teams (id, name, description, created_by, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	`, t.ID, t.Name, t.Description, t.CreatedBy, t.LastModifiedBy, t.CreatedAt, t.UpdatedAt); err != nil {
 		return fmt.Errorf("failed to create team: %w", err)
 	}
 
@@ -77,27 +85,46 @@ func (r *TeamRepository) CreateWithAdmin(ctx context.Context, t *domain.Team, ad
 	return tx.Commit(ctx)
 }
 
+const teamSelectColumnsSQL = `t.id, t.name, t.description, t.created_by, t.last_modified_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by`
+
+func teamScanDest(t *domain.Team, roleStr *string) []any {
+	dest := []any{
+		&t.ID, &t.Name, &t.Description, &t.CreatedBy, &t.LastModifiedBy, &t.CreatedAt, &t.UpdatedAt, &t.DeletedAt, &t.DeletedBy,
+	}
+	if roleStr != nil {
+		dest = append(dest, roleStr)
+	}
+	return append(dest,
+		&t.CreatedByName, &t.CreatedByEmail, &t.CreatedByInactive,
+		&t.LastModifiedByName, &t.LastModifiedByEmail, &t.LastModifiedByInactive,
+		&t.DeletedByName, &t.DeletedByEmail, &t.DeletedByInactive,
+	)
+}
+
 func (r *TeamRepository) ListForUser(ctx context.Context, userID uuid.UUID, isSuperadmin bool) ([]*domain.Team, error) {
 	var query string
 	var rows pgx.Rows
 	var err error
 
 	if isSuperadmin {
-		query = `
-			SELECT t.id, t.name, t.description, t.created_by, t.created_at, t.updated_at, COALESCE(tm.role, 'admin')
+		query = fmt.Sprintf(`
+			SELECT %s, COALESCE(tm.role, 'admin'), %s
 			FROM teams t
 			LEFT JOIN team_members tm ON t.id = tm.team_id AND tm.user_id = $1
+			%s
+			WHERE t.deleted_at IS NULL
 			ORDER BY t.name ASC
-		`
+		`, teamSelectColumnsSQL, actorJoinSelectSQL, actorUsersJoinSQL("t"))
 		rows, err = r.pool.Query(ctx, query, userID)
 	} else {
-		query = `
-			SELECT t.id, t.name, t.description, t.created_by, t.created_at, t.updated_at, tm.role
+		query = fmt.Sprintf(`
+			SELECT %s, tm.role, %s
 			FROM teams t
 			JOIN team_members tm ON t.id = tm.team_id
-			WHERE tm.user_id = $1
+			%s
+			WHERE tm.user_id = $1 AND t.deleted_at IS NULL
 			ORDER BY t.name ASC
-		`
+		`, teamSelectColumnsSQL, actorJoinSelectSQL, actorUsersJoinSQL("t"))
 		rows, err = r.pool.Query(ctx, query, userID)
 	}
 	if err != nil {
@@ -109,7 +136,7 @@ func (r *TeamRepository) ListForUser(ctx context.Context, userID uuid.UUID, isSu
 	for rows.Next() {
 		var t domain.Team
 		var roleStr string
-		if err := rows.Scan(&t.ID, &t.Name, &t.Description, &t.CreatedBy, &t.CreatedAt, &t.UpdatedAt, &roleStr); err != nil {
+		if err := rows.Scan(teamScanDest(&t, &roleStr)...); err != nil {
 			return nil, fmt.Errorf("failed to scan team: %w", err)
 		}
 		role := domain.TeamRole(roleStr)
@@ -123,9 +150,14 @@ func (r *TeamRepository) ListForUser(ctx context.Context, userID uuid.UUID, isSu
 }
 
 func (r *TeamRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Team, error) {
-	query := `SELECT id, name, description, created_by, created_at, updated_at FROM teams WHERE id = $1`
+	query := fmt.Sprintf(`
+		SELECT %s, %s
+		FROM teams t
+		%s
+		WHERE t.id = $1 AND t.deleted_at IS NULL
+	`, teamSelectColumnsSQL, actorJoinSelectSQL, actorUsersJoinSQL("t"))
 	var t domain.Team
-	err := r.pool.QueryRow(ctx, query, id).Scan(&t.ID, &t.Name, &t.Description, &t.CreatedBy, &t.CreatedAt, &t.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, id).Scan(teamScanDest(&t, nil)...)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrTeamNotFound
@@ -136,9 +168,9 @@ func (r *TeamRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Tea
 }
 
 func (r *TeamRepository) Update(ctx context.Context, t *domain.Team) error {
-	query := `UPDATE teams SET name = $1, description = $2, updated_at = $3 WHERE id = $4`
+	query := `UPDATE teams SET name = $1, description = $2, last_modified_by = $3, updated_at = $4 WHERE id = $5 AND deleted_at IS NULL`
 	t.UpdatedAt = time.Now().UTC()
-	result, err := r.pool.Exec(ctx, query, t.Name, t.Description, t.UpdatedAt, t.ID)
+	result, err := r.pool.Exec(ctx, query, t.Name, t.Description, t.LastModifiedBy, t.UpdatedAt, t.ID)
 	if err != nil {
 		return fmt.Errorf("failed to update team: %w", err)
 	}
@@ -148,16 +180,40 @@ func (r *TeamRepository) Update(ctx context.Context, t *domain.Team) error {
 	return nil
 }
 
-func (r *TeamRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	query := `DELETE FROM teams WHERE id = $1`
-	result, err := r.pool.Exec(ctx, query, id)
+func (r *TeamRepository) Delete(ctx context.Context, id, actorID uuid.UUID) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to begin team soft delete transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	now := time.Now().UTC()
+	var actorPtr *uuid.UUID
+	if actorID != uuid.Nil {
+		actorPtr = &actorID
+	}
+
+	result, err := tx.Exec(ctx, `
+		UPDATE teams
+		SET deleted_at = $1, deleted_by = $2, last_modified_by = $2, updated_at = $1
+		WHERE id = $3 AND deleted_at IS NULL
+	`, now, actorPtr, id)
 	if err != nil {
 		return fmt.Errorf("failed to delete team: %w", err)
 	}
 	if result.RowsAffected() == 0 {
 		return ErrTeamNotFound
 	}
-	return nil
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE projects
+		SET deleted_at = $1, deleted_by = $2, last_modified_by = $2, updated_at = $1
+		WHERE team_id = $3 AND deleted_at IS NULL
+	`, now, actorPtr, id); err != nil {
+		return fmt.Errorf("failed to cascade delete team projects: %w", err)
+	}
+
+	return tx.Commit(ctx)
 }
 
 func (r *TeamRepository) AddMember(ctx context.Context, m *domain.TeamMember) error {
@@ -202,7 +258,7 @@ func (r *TeamRepository) RemoveMember(ctx context.Context, teamID, userID uuid.U
 	// Clean up any project assignments under this team for the user atomically
 	cleanupProjectsQuery := `
 		DELETE FROM project_members
-		WHERE project_id IN (SELECT id FROM projects WHERE team_id = $1)
+		WHERE project_id IN (SELECT id FROM projects WHERE team_id = $1 AND deleted_at IS NULL)
 		  AND user_id = $2
 	`
 	if _, err := tx.Exec(ctx, cleanupProjectsQuery, teamID, userID); err != nil {
@@ -245,7 +301,7 @@ func (r *TeamRepository) ListMembers(ctx context.Context, teamID uuid.UUID) ([]*
 		       u.id, u.email, u.name, u.avatar_url, u.role
 		FROM team_members tm
 		JOIN users u ON tm.user_id = u.id
-		WHERE tm.team_id = $1
+		WHERE tm.team_id = $1 AND u.deleted_at IS NULL
 		ORDER BY tm.created_at ASC
 	`
 	rows, err := r.pool.Query(ctx, query, teamID)

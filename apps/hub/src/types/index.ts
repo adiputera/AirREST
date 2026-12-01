@@ -21,6 +21,10 @@ export interface User {
   avatar_url?: string;
   created_at?: string;
   updated_at?: string;
+  deleted_at?: string | null;
+  deleted_by?: string | null;
+  deleted_by_name?: string | null;
+  deleted_by_email?: string | null;
 }
 
 export interface Team {
@@ -28,6 +32,13 @@ export interface Team {
   name: string;
   description?: string;
   created_by?: string;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
+  last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
   created_at?: string;
   updated_at?: string;
   user_role?: 'admin' | 'member';
@@ -56,6 +67,13 @@ export interface Project {
   name: string;
   description?: string;
   created_by?: string;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
+  last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
   created_at?: string;
   updated_at?: string;
   user_role?: ProjectRole;
@@ -112,7 +130,13 @@ export interface Collection {
   min_role?: ProjectRole;
   version: number;
   created_by?: string;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
   last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
   created_at?: string;
   updated_at?: string;
   items?: CollectionItem[];
@@ -133,7 +157,14 @@ export interface Environment {
   variables: EnvironmentVariable[];
   min_role?: ProjectRole;
   version: number;
+  created_by?: string | null;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
   last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
   created_at?: string;
   updated_at?: string;
 }

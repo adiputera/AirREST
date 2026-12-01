@@ -53,6 +53,7 @@ import {
   CollectionItem,
 } from '../types';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { AuditMetadataBanner } from '../components/AuditMetadataBanner';
 import { normalizeEnvironmentVariables } from '../lib/environmentVariables';
 
 async function mapConcurrent<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -1167,50 +1168,63 @@ export const ProjectsView: React.FC = () => {
             )}
 
             {/* Project Banner */}
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4 sm:gap-6">
-              <div className="min-w-0 flex-1 space-y-2">
-                <h1 className="text-xl md:text-2xl font-bold text-zinc-100 tracking-tight">
-                  {activeProject.name}
-                </h1>
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-xs font-semibold text-sky-400 shrink-0">
-                    <Users className="h-3 w-3" />
-                    Team: {activeTeam?.name}
-                  </span>
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-6 space-y-4">
+              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 sm:gap-6">
+                <div className="min-w-0 flex-1 space-y-2">
+                  <h1 className="text-xl md:text-2xl font-bold text-zinc-100 tracking-tight">
+                    {activeProject.name}
+                  </h1>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-xs font-semibold text-sky-400 shrink-0">
+                      <Users className="h-3 w-3" />
+                      Team: {activeTeam?.name}
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400 leading-relaxed max-w-2xl">
+                    {activeProject.description || 'No description provided for this project.'}
+                  </p>
                 </div>
-                <p className="text-xs text-zinc-400 leading-relaxed max-w-2xl">
-                  {activeProject.description || 'No description provided for this project.'}
-                </p>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0 self-start xl:self-auto">
+                  {canEditProject && (
+                    <>
+                      <button
+                        onClick={() => handleOpenEditProject(activeProject)}
+                        className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800/80 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700 hover:text-white transition shadow-sm whitespace-nowrap"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-zinc-400" />
+                        <span>Edit Project</span>
+                      </button>
+                      <button
+                        onClick={() => setProjectToDelete(activeProject)}
+                        className="flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition shadow-sm whitespace-nowrap"
+                        title="Delete Project"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Delete Project</span>
+                      </button>
+                    </>
+                  )}
+                  {activeProject.user_role && (
+                    <div className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs shrink-0 whitespace-nowrap">
+                      <Shield className="h-4 w-4 text-sky-400" />
+                      <span className="text-zinc-400">Your Role:</span>
+                      <span className="font-bold text-zinc-100 uppercase">{activeProject.user_role}</span>
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0 self-start xl:self-auto">
-                {canEditProject && (
-                  <>
-                    <button
-                      onClick={() => handleOpenEditProject(activeProject)}
-                      className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800/80 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700 hover:text-white transition shadow-sm whitespace-nowrap"
-                    >
-                      <Pencil className="h-3.5 w-3.5 text-zinc-400" />
-                      <span>Edit Project</span>
-                    </button>
-                    <button
-                      onClick={() => setProjectToDelete(activeProject)}
-                      className="flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition shadow-sm whitespace-nowrap"
-                      title="Delete Project"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Delete Project</span>
-                    </button>
-                  </>
-                )}
-                {activeProject.user_role && (
-                  <div className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs shrink-0 whitespace-nowrap">
-                    <Shield className="h-4 w-4 text-sky-400" />
-                    <span className="text-zinc-400">Your Role:</span>
-                    <span className="font-bold text-zinc-100 uppercase">{activeProject.user_role}</span>
-                  </div>
-                )}
-              </div>
+              <AuditMetadataBanner
+                createdAt={activeProject.created_at}
+                createdByName={activeProject.created_by_name}
+                createdByEmail={activeProject.created_by_email}
+                createdByInactive={activeProject.created_by_inactive}
+                updatedAt={activeProject.updated_at}
+                lastModifiedByName={activeProject.last_modified_by_name}
+                lastModifiedByEmail={activeProject.last_modified_by_email}
+                lastModifiedByInactive={activeProject.last_modified_by_inactive}
+              />
             </div>
 
             {/* Project Isolation Info Box */}
@@ -1458,84 +1472,97 @@ export const ProjectsView: React.FC = () => {
                           key={col.id}
                           className="rounded-2xl border border-zinc-800 bg-zinc-900/40 overflow-hidden shadow-sm transition hover:border-zinc-700/80"
                         >
-                          <div className="p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-zinc-950/60">
-                            <button
-                              type="button"
-                              onClick={() => toggleCollectionCollapse(col.id)}
-                              className="flex items-center gap-3 text-left min-w-0 flex-1 group"
-                            >
-                              <div className="text-zinc-500 group-hover:text-zinc-300 transition">
-                                {isCollapsed ? (
-                                  <ChevronRight className="h-4 w-4" />
-                                ) : (
-                                  <ChevronDown className="h-4 w-4" />
-                                )}
-                              </div>
-                              <Folder className="h-4 w-4 text-amber-400 shrink-0" />
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-bold text-xs text-zinc-100 group-hover:text-sky-300 transition truncate">
-                                    {col.name}
-                                  </span>
-                                  <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400 font-semibold">
-                                    {reqCount} {reqCount === 1 ? 'request' : 'requests'}
-                                  </span>
-                                </div>
-                                {col.description && (
-                                  <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5">
-                                    {col.description}
-                                  </p>
-                                )}
-                              </div>
-                            </button>
-
-                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 self-start sm:self-auto">
-                              <span
-                                className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${roleBadge.badgeClass}`}
-                                title={`Minimum role required: ${minRole}`}
+                          <div className="p-3 sm:p-4 space-y-3 bg-zinc-950/60">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <button
+                                type="button"
+                                onClick={() => toggleCollectionCollapse(col.id)}
+                                className="flex items-center gap-3 text-left min-w-0 flex-1 group"
                               >
-                                {roleBadge.label}
-                              </span>
+                                <div className="text-zinc-500 group-hover:text-zinc-300 transition">
+                                  {isCollapsed ? (
+                                    <ChevronRight className="h-4 w-4" />
+                                  ) : (
+                                    <ChevronDown className="h-4 w-4" />
+                                  )}
+                                </div>
+                                <Folder className="h-4 w-4 text-amber-400 shrink-0" />
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-bold text-xs text-zinc-100 group-hover:text-sky-300 transition truncate">
+                                      {col.name}
+                                    </span>
+                                    <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400 font-semibold">
+                                      {reqCount} {reqCount === 1 ? 'request' : 'requests'}
+                                    </span>
+                                  </div>
+                                  {col.description && (
+                                    <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5">
+                                      {col.description}
+                                    </p>
+                                  )}
+                                </div>
+                              </button>
 
-                              {canManagePermissions && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleOpenPermModal('collection', col.id, col.name, minRole, col.version)
-                                    }
-                                    className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-700 transition"
-                                    title="Change Collection Permission"
-                                  >
-                                    <Shield className="h-3 w-3 text-sky-400" />
-                                    <span>Permission</span>
-                                  </button>
-                                  {canMoveCollection && (
+                              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 self-start sm:self-auto">
+                                <span
+                                  className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${roleBadge.badgeClass}`}
+                                  title={`Minimum role required: ${minRole}`}
+                                >
+                                  {roleBadge.label}
+                                </span>
+
+                                {canManagePermissions && (
+                                  <>
                                     <button
                                       type="button"
-                                      onClick={() => handleOpenMoveCollection({ id: col.id, name: col.name, min_role: minRole })}
+                                      onClick={() =>
+                                        handleOpenPermModal('collection', col.id, col.name, minRole, col.version)
+                                      }
                                       className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-700 transition"
-                                      title="Move Collection to Another Project"
+                                      title="Change Collection Permission"
                                     >
-                                      <FolderInput className="h-3 w-3 text-amber-400" />
-                                      <span>Move</span>
+                                      <Shield className="h-3 w-3 text-sky-400" />
+                                      <span>Permission</span>
                                     </button>
-                                  )}
-                                  {canDeleteCollection && (
-                                    <button
-                                      type="button"
-                                      disabled={(col as any).detailsLoadFailed}
-                                      onClick={() => setCollectionToDelete(col)}
-                                      className="flex items-center gap-1 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-400 hover:text-red-300 hover:bg-red-500/20 transition disabled:opacity-50"
-                                      title={(col as any).detailsLoadFailed ? 'Cannot delete collection while details failed to load' : 'Delete Collection'}
-                                    >
-                                      <Trash2 className="h-3 w-3" />
-                                      <span>Delete</span>
-                                    </button>
-                                  )}
-                                </>
-                              )}
+                                    {canMoveCollection && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenMoveCollection({ id: col.id, name: col.name, min_role: minRole })}
+                                        className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-700 transition"
+                                        title="Move Collection to Another Project"
+                                      >
+                                        <FolderInput className="h-3 w-3 text-amber-400" />
+                                        <span>Move</span>
+                                      </button>
+                                    )}
+                                    {canDeleteCollection && (
+                                      <button
+                                        type="button"
+                                        disabled={(col as any).detailsLoadFailed}
+                                        onClick={() => setCollectionToDelete(col)}
+                                        className="flex items-center gap-1 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-400 hover:text-red-300 hover:bg-red-500/20 transition disabled:opacity-50"
+                                        title={(col as any).detailsLoadFailed ? 'Cannot delete collection while details failed to load' : 'Delete Collection'}
+                                      >
+                                        <Trash2 className="h-3 w-3" />
+                                        <span>Delete</span>
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                              </div>
                             </div>
+
+                            <AuditMetadataBanner
+                              createdAt={col.created_at}
+                              createdByName={col.created_by_name}
+                              createdByEmail={col.created_by_email}
+                              createdByInactive={col.created_by_inactive}
+                              updatedAt={col.updated_at}
+                              lastModifiedByName={col.last_modified_by_name}
+                              lastModifiedByEmail={col.last_modified_by_email}
+                              lastModifiedByInactive={col.last_modified_by_inactive}
+                            />
                           </div>
 
                           {(col as any).detailsLoadFailed ? (
@@ -1619,54 +1646,67 @@ export const ProjectsView: React.FC = () => {
                           key={env.id}
                           className="rounded-2xl border border-zinc-800 bg-zinc-900/40 overflow-hidden shadow-sm"
                         >
-                          <div className="p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-zinc-950/60">
-                            <div className="flex items-center gap-3">
-                              <div className="h-8 w-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
-                                <Layers className="h-4 w-4" />
-                              </div>
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <span className="font-bold text-xs text-zinc-100">{env.name}</span>
-                                  <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400 font-semibold">
-                                    {rawVars.length} {rawVars.length === 1 ? 'variable' : 'variables'}
-                                  </span>
+                          <div className="p-3 sm:p-4 space-y-3 bg-zinc-950/60">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="flex items-center gap-3">
+                                <div className="h-8 w-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
+                                  <Layers className="h-4 w-4" />
+                                </div>
+                                <div>
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-bold text-xs text-zinc-100">{env.name}</span>
+                                    <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400 font-semibold">
+                                      {rawVars.length} {rawVars.length === 1 ? 'variable' : 'variables'}
+                                    </span>
+                                  </div>
                                 </div>
                               </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 self-start sm:self-auto">
+                                <span
+                                  className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${roleBadge.badgeClass}`}
+                                  title={`Minimum role required: ${minRole}`}
+                                >
+                                  {roleBadge.label}
+                                </span>
+
+                                {canManagePermissions && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleOpenPermModal('environment', env.id, env.name, minRole, env.version)
+                                      }
+                                      className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-700 transition"
+                                      title="Change Environment Permission"
+                                    >
+                                      <Shield className="h-3 w-3 text-sky-400" />
+                                      <span>Permission</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEnvironmentToDelete(env)}
+                                      className="flex items-center gap-1 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-400 hover:text-red-300 hover:bg-red-500/20 transition"
+                                      title="Delete Environment"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                      <span>Delete</span>
+                                    </button>
+                                  </>
+                                )}
+                              </div>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 self-start sm:self-auto">
-                              <span
-                                className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${roleBadge.badgeClass}`}
-                                title={`Minimum role required: ${minRole}`}
-                              >
-                                {roleBadge.label}
-                              </span>
-
-                              {canManagePermissions && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleOpenPermModal('environment', env.id, env.name, minRole, env.version)
-                                    }
-                                    className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-700 transition"
-                                    title="Change Environment Permission"
-                                  >
-                                    <Shield className="h-3 w-3 text-sky-400" />
-                                    <span>Permission</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEnvironmentToDelete(env)}
-                                    className="flex items-center gap-1 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-400 hover:text-red-300 hover:bg-red-500/20 transition"
-                                    title="Delete Environment"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                    <span>Delete</span>
-                                  </button>
-                                </>
-                              )}
-                            </div>
+                            <AuditMetadataBanner
+                              createdAt={env.created_at}
+                              createdByName={env.created_by_name}
+                              createdByEmail={env.created_by_email}
+                              createdByInactive={env.created_by_inactive}
+                              updatedAt={env.updated_at}
+                              lastModifiedByName={env.last_modified_by_name}
+                              lastModifiedByEmail={env.last_modified_by_email}
+                              lastModifiedByInactive={env.last_modified_by_inactive}
+                            />
                           </div>
 
                           {/* Variables Table */}
@@ -2273,8 +2313,8 @@ export const ProjectsView: React.FC = () => {
         title="Delete Project"
         message={
           <span>
-            Are you sure you want to delete project{' '}
-            <strong className="text-zinc-200">"{projectToDelete?.name}"</strong>? This action cannot be undone and will permanently delete all collections and environments inside it.
+            Are you sure you want to remove project{' '}
+            <strong className="text-zinc-200">"{projectToDelete?.name}"</strong> from active directories? Collections, environments, and reports inside it will no longer be accessible while historical audit records remain preserved.
           </span>
         }
         confirmText="Delete Project"

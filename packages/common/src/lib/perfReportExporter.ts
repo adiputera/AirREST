@@ -1,15 +1,12 @@
 import type { PerformanceRunReport } from '../types/api';
+import { formatDateTimeOrFallback } from './dateFormat';
 import { computePerformanceComparison, formatDeltaCompact } from './perfComparison';
 import { formatThresholdRuleExpression } from './perfThresholds';
 import { sanitizePerformanceReportForShare } from './reportShare';
 
 function safeDateString(ms: unknown): string {
   const safeMs = typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : 0;
-  try {
-    return new Date(safeMs).toLocaleString();
-  } catch {
-    return new Date(0).toLocaleString();
-  }
+  return formatDateTimeOrFallback(safeMs, formatDateTimeOrFallback(0, ''));
 }
 
 function safeIsoString(ms: unknown): string {

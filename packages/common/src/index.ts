@@ -49,6 +49,7 @@ export * from './components/ThemeToggle';
 export * from './components/MoveRequestModal';
 export * from './components/MoveFolderModal';
 export * from './components/DuplicateCollectionModal';
+export * from './components/DuplicateEnvironmentModal';
 export * from './components/DuplicateItemModal';
 export * from './components/PendingDuplicateRecovery';
 export * from './components/ExportModal';

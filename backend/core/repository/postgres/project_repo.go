@@ -27,17 +27,21 @@ func NewProjectRepository(pool *pgxpool.Pool) *ProjectRepository {
 
 func (r *ProjectRepository) Create(ctx context.Context, p *domain.Project) error {
 	query := `
-		INSERT INTO projects (id, team_id, name, description, created_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO projects (id, team_id, name, description, created_by, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 	`
 	if p.ID == uuid.Nil {
 		p.ID = uuid.New()
+	}
+	if p.LastModifiedBy == nil {
+		lm := p.CreatedBy
+		p.LastModifiedBy = &lm
 	}
 	now := time.Now().UTC()
 	p.CreatedAt = now
 	p.UpdatedAt = now
 
-	_, err := r.pool.Exec(ctx, query, p.ID, p.TeamID, p.Name, p.Description, p.CreatedBy, p.CreatedAt, p.UpdatedAt)
+	_, err := r.pool.Exec(ctx, query, p.ID, p.TeamID, p.Name, p.Description, p.CreatedBy, p.LastModifiedBy, p.CreatedAt, p.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to create project: %w", err)
 	}
@@ -55,14 +59,18 @@ func (r *ProjectRepository) CreateWithAdmin(ctx context.Context, p *domain.Proje
 	if p.ID == uuid.Nil {
 		p.ID = uuid.New()
 	}
+	if p.LastModifiedBy == nil {
+		lm := p.CreatedBy
+		p.LastModifiedBy = &lm
+	}
 	now := time.Now().UTC()
 	p.CreatedAt = now
 	p.UpdatedAt = now
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO projects (id, team_id, name, description, created_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, p.ID, p.TeamID, p.Name, p.Description, p.CreatedBy, p.CreatedAt, p.UpdatedAt); err != nil {
+		INSERT INTO projects (id, team_id, name, description, created_by, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	`, p.ID, p.TeamID, p.Name, p.Description, p.CreatedBy, p.LastModifiedBy, p.CreatedAt, p.UpdatedAt); err != nil {
 		return fmt.Errorf("failed to create project: %w", err)
 	}
 
@@ -77,6 +85,22 @@ func (r *ProjectRepository) CreateWithAdmin(ctx context.Context, p *domain.Proje
 	return tx.Commit(ctx)
 }
 
+const projectSelectColumnsSQL = `p.id, p.team_id, p.name, p.description, p.created_by, p.last_modified_by, p.created_at, p.updated_at, p.deleted_at, p.deleted_by`
+
+func projectScanDest(p *domain.Project, roleStr *string) []any {
+	dest := []any{
+		&p.ID, &p.TeamID, &p.Name, &p.Description, &p.CreatedBy, &p.LastModifiedBy, &p.CreatedAt, &p.UpdatedAt, &p.DeletedAt, &p.DeletedBy,
+	}
+	if roleStr != nil {
+		dest = append(dest, roleStr)
+	}
+	return append(dest,
+		&p.CreatedByName, &p.CreatedByEmail, &p.CreatedByInactive,
+		&p.LastModifiedByName, &p.LastModifiedByEmail, &p.LastModifiedByInactive,
+		&p.DeletedByName, &p.DeletedByEmail, &p.DeletedByInactive,
+	)
+}
+
 // ListForUser returns projects in a team with strict visibility isolation:
 // Superadmins and Team Admins see all projects.
 // Regular members see ONLY projects where they are in project_members.
@@ -86,22 +110,26 @@ func (r *ProjectRepository) ListForUser(ctx context.Context, teamID, userID uuid
 	var err error
 
 	if isSuperadmin || isTeamAdmin {
-		query = `
-			SELECT p.id, p.team_id, p.name, p.description, p.created_by, p.created_at, p.updated_at, COALESCE(pm.role, 'admin')
+		query = fmt.Sprintf(`
+			SELECT %s, COALESCE(pm.role, 'admin'), %s
 			FROM projects p
+			JOIN teams t ON t.id = p.team_id
 			LEFT JOIN project_members pm ON p.id = pm.project_id AND pm.user_id = $2
-			WHERE p.team_id = $1
+			%s
+			WHERE p.team_id = $1 AND p.deleted_at IS NULL AND t.deleted_at IS NULL
 			ORDER BY p.name ASC
-		`
+		`, projectSelectColumnsSQL, actorJoinSelectSQL, actorUsersJoinSQL("p"))
 		rows, err = r.pool.Query(ctx, query, teamID, userID)
 	} else {
-		query = `
-			SELECT p.id, p.team_id, p.name, p.description, p.created_by, p.created_at, p.updated_at, pm.role
+		query = fmt.Sprintf(`
+			SELECT %s, pm.role, %s
 			FROM projects p
+			JOIN teams t ON t.id = p.team_id
 			JOIN project_members pm ON p.id = pm.project_id
-			WHERE p.team_id = $1 AND pm.user_id = $2
+			%s
+			WHERE p.team_id = $1 AND pm.user_id = $2 AND p.deleted_at IS NULL AND t.deleted_at IS NULL
 			ORDER BY p.name ASC
-		`
+		`, projectSelectColumnsSQL, actorJoinSelectSQL, actorUsersJoinSQL("p"))
 		rows, err = r.pool.Query(ctx, query, teamID, userID)
 	}
 
@@ -114,7 +142,7 @@ func (r *ProjectRepository) ListForUser(ctx context.Context, teamID, userID uuid
 	for rows.Next() {
 		var p domain.Project
 		var roleStr string
-		if err := rows.Scan(&p.ID, &p.TeamID, &p.Name, &p.Description, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt, &roleStr); err != nil {
+		if err := rows.Scan(projectScanDest(&p, &roleStr)...); err != nil {
 			return nil, fmt.Errorf("failed to scan project: %w", err)
 		}
 		role := domain.ProjectRole(roleStr)
@@ -129,9 +157,15 @@ func (r *ProjectRepository) ListForUser(ctx context.Context, teamID, userID uuid
 }
 
 func (r *ProjectRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Project, error) {
-	query := `SELECT id, team_id, name, description, created_by, created_at, updated_at FROM projects WHERE id = $1`
+	query := fmt.Sprintf(`
+		SELECT %s, %s
+		FROM projects p
+		JOIN teams t ON t.id = p.team_id
+		%s
+		WHERE p.id = $1 AND p.deleted_at IS NULL AND t.deleted_at IS NULL
+	`, projectSelectColumnsSQL, actorJoinSelectSQL, actorUsersJoinSQL("p"))
 	var p domain.Project
-	err := r.pool.QueryRow(ctx, query, id).Scan(&p.ID, &p.TeamID, &p.Name, &p.Description, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, id).Scan(projectScanDest(&p, nil)...)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrProjectNotFound
@@ -142,9 +176,9 @@ func (r *ProjectRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.
 }
 
 func (r *ProjectRepository) Update(ctx context.Context, p *domain.Project) error {
-	query := `UPDATE projects SET name = $1, description = $2, updated_at = $3 WHERE id = $4`
+	query := `UPDATE projects SET name = $1, description = $2, last_modified_by = $3, updated_at = $4 WHERE id = $5 AND deleted_at IS NULL`
 	p.UpdatedAt = time.Now().UTC()
-	result, err := r.pool.Exec(ctx, query, p.Name, p.Description, p.UpdatedAt, p.ID)
+	result, err := r.pool.Exec(ctx, query, p.Name, p.Description, p.LastModifiedBy, p.UpdatedAt, p.ID)
 	if err != nil {
 		return fmt.Errorf("failed to update project: %w", err)
 	}
@@ -154,9 +188,18 @@ func (r *ProjectRepository) Update(ctx context.Context, p *domain.Project) error
 	return nil
 }
 
-func (r *ProjectRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	query := `DELETE FROM projects WHERE id = $1`
-	result, err := r.pool.Exec(ctx, query, id)
+func (r *ProjectRepository) Delete(ctx context.Context, id, actorID uuid.UUID) error {
+	now := time.Now().UTC()
+	var actorPtr *uuid.UUID
+	if actorID != uuid.Nil {
+		actorPtr = &actorID
+	}
+	query := `
+		UPDATE projects
+		SET deleted_at = $1, deleted_by = $2, last_modified_by = $2, updated_at = $1
+		WHERE id = $3 AND deleted_at IS NULL
+	`
+	result, err := r.pool.Exec(ctx, query, now, actorPtr, id)
 	if err != nil {
 		return fmt.Errorf("failed to delete project: %w", err)
 	}
@@ -236,7 +279,7 @@ func (r *ProjectRepository) ListMembers(ctx context.Context, projectID uuid.UUID
 		       u.id, u.email, u.name, u.avatar_url, u.role
 		FROM project_members pm
 		JOIN users u ON pm.user_id = u.id
-		WHERE pm.project_id = $1
+		WHERE pm.project_id = $1 AND u.deleted_at IS NULL
 		ORDER BY pm.created_at ASC
 	`
 	rows, err := r.pool.Query(ctx, query, projectID)
