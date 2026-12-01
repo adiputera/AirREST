@@ -138,6 +138,8 @@ func writeSyncError(w http.ResponseWriter, err error) {
 		response.Error(w, http.StatusConflict, err.Error(), "CONFLICT")
 	case errors.Is(err, service.ErrForbidden), errors.Is(err, service.ErrReaderCannotModify):
 		response.Error(w, http.StatusForbidden, err.Error(), "FORBIDDEN")
+	case isNotFoundServiceError(err):
+		response.Error(w, http.StatusNotFound, "resource not found", "NOT_FOUND")
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		response.Error(w, http.StatusServiceUnavailable, "request deadline exceeded", "REQUEST_TIMEOUT")
 	default:

@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/adiputera/airrest-backend/core/domain"
@@ -10,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-var ErrCannotDeleteDefaultWorkspace = errors.New("cannot delete default private workspace")
+var ErrCannotDeleteDefaultWorkspace = postgres.ErrCannotDeleteDefaultWorkspace
 
 type WorkspaceService struct {
 	workspaceRepo *postgres.WorkspaceRepository
@@ -31,12 +30,14 @@ func (s *WorkspaceService) Create(ctx context.Context, user *domain.User, name, 
 		desc = &trimmedDesc
 	}
 
+	actorID := user.ID
 	ws := &domain.Workspace{
-		ID:          uuid.New(),
-		OwnerID:     user.ID,
-		Name:        name,
-		Description: desc,
-		IsDefault:   false,
+		ID:             uuid.New(),
+		OwnerID:        user.ID,
+		Name:           name,
+		Description:    desc,
+		IsDefault:      false,
+		LastModifiedBy: &actorID,
 	}
 
 	if err := s.workspaceRepo.Create(ctx, ws); err != nil {
@@ -84,6 +85,8 @@ func (s *WorkspaceService) Update(ctx context.Context, user *domain.User, id uui
 		d := *description
 		ws.Description = &d
 	}
+	actorID := user.ID
+	ws.LastModifiedBy = &actorID
 
 	if err := s.workspaceRepo.Update(ctx, ws); err != nil {
 		return nil, err
@@ -100,5 +103,5 @@ func (s *WorkspaceService) Delete(ctx context.Context, user *domain.User, id uui
 		return ErrCannotDeleteDefaultWorkspace
 	}
 
-	return s.workspaceRepo.Delete(ctx, id, ws.OwnerID)
+	return s.workspaceRepo.Delete(ctx, id, user.ID)
 }

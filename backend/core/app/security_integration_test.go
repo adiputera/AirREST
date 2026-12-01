@@ -79,6 +79,8 @@ func TestSecurityIntegration(t *testing.T) {
 		t.Fatal("startup accepted example bootstrap password")
 	}
 	t.Setenv("SUPERADMIN_PASSWORD", "test-bootstrap-"+uuid.NewString())
+	const testCronSecret = "9b4f21a8c3d7e0516a2f4b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e"
+	t.Setenv("CRON_SECRET", testCronSecret)
 	a, err := New(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -756,6 +758,7 @@ func TestSecurityIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		actor, actorTokens := newUser("auditor")
+		exec("INSERT INTO team_members (team_id,user_id,role) VALUES ($1,$2,'member')", teamID, actor.ID)
 		exec("INSERT INTO project_members (project_id,user_id,role) VALUES ($1,$2,'contributor')", projectID, actor.ID)
 
 		// Actor creates a collection and a request inside it
@@ -771,11 +774,12 @@ func TestSecurityIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		itemResp := request("POST", "/api/v1/collections/"+colRes.Data.ID.String()+"/items", actorTokens.AccessToken, map[string]any{
-			"type":   "request",
-			"name":   "Audit Req",
-			"method": "GET",
-			"url":    "https://example.com/audit",
+		itemResp := request("POST", "/api/v1/items", actorTokens.AccessToken, map[string]any{
+			"collection_id": colRes.Data.ID.String(),
+			"type":          "request",
+			"name":          "Audit Req",
+			"method":        "GET",
+			"url":           "https://example.com/audit",
 		})
 		assertStatus(itemResp, 201)
 		var itemRes struct {
@@ -897,7 +901,7 @@ func TestSecurityIntegration(t *testing.T) {
 		assertStatus(request("GET", "/api/v1/projects/"+projA.ID.String(), adminAccess, nil), 404)
 		assertStatus(request("GET", "/api/v1/collections?project_id="+projA.ID.String(), adminAccess, nil), 404)
 		assertStatus(request("GET", "/api/v1/environments?project_id="+projA.ID.String(), adminAccess, nil), 404)
-		assertStatus(request("GET", "/api/v1/reports?project_id="+projA.ID.String(), adminAccess, nil), 404)
+		assertStatus(request("GET", "/api/v1/reports?project_id="+projA.ID.String()+"&kind=functional", adminAccess, nil), 404)
 
 		var projDeletedBy *uuid.UUID
 		if err := a.Pool.QueryRow(ctx, `SELECT deleted_by FROM projects WHERE id = $1 AND deleted_at IS NOT NULL`, projA.ID).Scan(&projDeletedBy); err != nil || projDeletedBy == nil || *projDeletedBy != admin.ID {
@@ -913,6 +917,247 @@ func TestSecurityIntegration(t *testing.T) {
 		var cascadedDeletedBy *uuid.UUID
 		if err := a.Pool.QueryRow(ctx, `SELECT deleted_by FROM projects WHERE id = $1 AND deleted_at IS NOT NULL`, projB.ID).Scan(&cascadedDeletedBy); err != nil || cascadedDeletedBy == nil || *cascadedDeletedBy != admin.ID {
 			t.Fatalf("expected cascaded soft-deleted project row with deleted_by=%s, err=%v got=%v", admin.ID, err, cascadedDeletedBy)
+		}
+	})
+
+	t.Run("workspace soft-delete cascades tombstones and blocks owner and superadmin access", func(t *testing.T) {
+		adminAccess, _, err := tm.GenerateToken(admin.ID, admin.Email, string(admin.Role), admin.TokenVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner, ownerTokens := newUser("wsowner")
+
+		createWsResp := request("POST", "/api/v1/workspaces", ownerTokens.AccessToken, map[string]any{
+			"name":        "Disposable Personal WS",
+			"description": "Will be soft deleted",
+		})
+		assertStatus(createWsResp, 201)
+		var wsRes struct {
+			Data domain.Workspace `json:"data"`
+		}
+		if err := json.NewDecoder(createWsResp.Body).Decode(&wsRes); err != nil {
+			t.Fatal(err)
+		}
+		wsID := wsRes.Data.ID
+
+		// Populate collection, item, environment, and report inside the non-default workspace
+		colResp := request("POST", "/api/v1/collections", ownerTokens.AccessToken, map[string]any{
+			"name":         "WS Collection",
+			"workspace_id": wsID.String(),
+		})
+		assertStatus(colResp, 201)
+		var colRes struct {
+			Data domain.Collection `json:"data"`
+		}
+		if err := json.NewDecoder(colResp.Body).Decode(&colRes); err != nil {
+			t.Fatal(err)
+		}
+
+		itemResp := request("POST", "/api/v1/items", ownerTokens.AccessToken, map[string]any{
+			"collection_id": colRes.Data.ID.String(),
+			"type":          "request",
+			"name":          "WS Request",
+			"method":        "GET",
+			"url":           "https://httpbin.org/get",
+		})
+		assertStatus(itemResp, 201)
+		var itemRes struct {
+			Data domain.CollectionItem `json:"data"`
+		}
+		if err := json.NewDecoder(itemResp.Body).Decode(&itemRes); err != nil {
+			t.Fatal(err)
+		}
+
+		envResp := request("POST", "/api/v1/environments", ownerTokens.AccessToken, map[string]any{
+			"name":         "WS Env",
+			"workspace_id": wsID.String(),
+			"variables":    []map[string]any{{"key": "baseUrl", "value": "https://httpbin.org"}},
+		})
+		assertStatus(envResp, 201)
+		var envRes struct {
+			Data domain.Environment `json:"data"`
+		}
+		if err := json.NewDecoder(envResp.Body).Decode(&envRes); err != nil {
+			t.Fatal(err)
+		}
+
+		repResp := request("PUT", "/api/v1/reports", ownerTokens.AccessToken, map[string]any{
+			"client_report_id":     "ws-rep-1",
+			"workspace_id":         wsID.String(),
+			"report_kind":          "functional",
+			"source_type":          "collection",
+			"source_id":            colRes.Data.ID.String(),
+			"source_collection_id": colRes.Data.ID.String(),
+			"title":                "WS Report",
+			"status":               "completed",
+			"started_at":           time.Now().UTC().Format(time.RFC3339),
+			"duration_ms":          120,
+			"summary_json":         map[string]any{"total": 1},
+			"report_json":          map[string]any{"id": "ws-rep-1"},
+		})
+		assertStatus(repResp, 201)
+		var repRes struct {
+			Data domain.RunReportMeta `json:"data"`
+		}
+		if err := json.NewDecoder(repResp.Body).Decode(&repRes); err != nil {
+			t.Fatal(err)
+		}
+
+		// Soft-delete workspace via Superadmin to verify deleted_by records actor ID (not owner ID)
+		assertStatus(request("DELETE", "/api/v1/workspaces/"+wsID.String(), adminAccess, nil), 200)
+
+		// Deleted workspace disappears from owner's list and returns 404 for both owner and superadmin
+		listResp := request("GET", "/api/v1/workspaces", ownerTokens.AccessToken, nil)
+		assertStatus(listResp, 200)
+		var wsList struct {
+			Data []domain.Workspace `json:"data"`
+		}
+		if err := json.NewDecoder(listResp.Body).Decode(&wsList); err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range wsList.Data {
+			if w.ID == wsID {
+				t.Fatalf("soft-deleted workspace %s should not appear in List", wsID)
+			}
+		}
+
+		for _, tok := range []string{ownerTokens.AccessToken, adminAccess} {
+			assertStatus(request("GET", "/api/v1/workspaces/"+wsID.String(), tok, nil), 404)
+			assertStatus(request("PUT", "/api/v1/workspaces/"+wsID.String(), tok, map[string]string{"name": "Revive"}), 404)
+			assertStatus(request("DELETE", "/api/v1/workspaces/"+wsID.String(), tok, nil), 404)
+			assertStatus(request("GET", "/api/v1/collections?workspace_id="+wsID.String(), tok, nil), 404)
+			assertStatus(request("GET", "/api/v1/collections/"+colRes.Data.ID.String(), tok, nil), 404)
+			assertStatus(request("GET", "/api/v1/items/"+itemRes.Data.ID.String(), tok, nil), 404)
+			assertStatus(request("GET", "/api/v1/environments?workspace_id="+wsID.String(), tok, nil), 404)
+			assertStatus(request("GET", "/api/v1/environments/"+envRes.Data.ID.String(), tok, nil), 404)
+			assertStatus(request("GET", "/api/v1/reports?workspace_id="+wsID.String()+"&kind=functional", tok, nil), 404)
+			assertStatus(request("GET", "/api/v1/reports/"+repRes.Data.ID.String(), tok, nil), 404)
+			assertStatus(request("GET", "/api/v1/sync/pull?workspace_id="+wsID.String(), tok, nil), 404)
+		}
+		_ = owner
+
+		// Verify DB rows are soft-deleted with deleted_by = admin.ID and incremented versions
+		var wsDeletedBy *uuid.UUID
+		if err := a.Pool.QueryRow(ctx, `SELECT deleted_by FROM workspaces WHERE id = $1 AND deleted_at IS NOT NULL`, wsID).Scan(&wsDeletedBy); err != nil || wsDeletedBy == nil || *wsDeletedBy != admin.ID {
+			t.Fatalf("expected soft-deleted workspace with deleted_by=%s, err=%v got=%v", admin.ID, err, wsDeletedBy)
+		}
+		var colDeletedBy *uuid.UUID
+		var colVersion int64
+		if err := a.Pool.QueryRow(ctx, `SELECT deleted_by, version FROM collections WHERE id = $1 AND deleted_at IS NOT NULL`, colRes.Data.ID).Scan(&colDeletedBy, &colVersion); err != nil || colDeletedBy == nil || *colDeletedBy != admin.ID || colVersion < 2 {
+			t.Fatalf("expected cascaded soft-deleted collection, err=%v deletedBy=%v version=%d", err, colDeletedBy, colVersion)
+		}
+		var itemDeletedBy *uuid.UUID
+		var itemVersion int64
+		if err := a.Pool.QueryRow(ctx, `SELECT deleted_by, version FROM collection_items WHERE id = $1 AND deleted_at IS NOT NULL`, itemRes.Data.ID).Scan(&itemDeletedBy, &itemVersion); err != nil || itemDeletedBy == nil || *itemDeletedBy != admin.ID || itemVersion < 2 {
+			t.Fatalf("expected cascaded soft-deleted item, err=%v deletedBy=%v version=%d", err, itemDeletedBy, itemVersion)
+		}
+		var envDeletedBy *uuid.UUID
+		var envVersion int64
+		if err := a.Pool.QueryRow(ctx, `SELECT deleted_by, version FROM environments WHERE id = $1 AND deleted_at IS NOT NULL`, envRes.Data.ID).Scan(&envDeletedBy, &envVersion); err != nil || envDeletedBy == nil || *envDeletedBy != admin.ID || envVersion < 2 {
+			t.Fatalf("expected cascaded soft-deleted environment, err=%v deletedBy=%v version=%d", err, envDeletedBy, envVersion)
+		}
+		var reportCount int
+		if err := a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM run_reports WHERE id = $1`, repRes.Data.ID).Scan(&reportCount); err != nil || reportCount != 1 {
+			t.Fatalf("expected run_report row preserved in DB, err=%v count=%d", err, reportCount)
+		}
+	})
+
+	t.Run("retention cleanup purges >90d soft-deleted data and >30d receipts while preserving users and recent rows", func(t *testing.T) {
+		adminAccess, _, err := tm.GenerateToken(admin.ID, admin.Email, string(admin.Role), admin.TokenVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Non-superadmin cannot invoke retention cleanup
+		assertStatus(request("POST", "/api/v1/admin/retention/cleanup", contributorTokens.AccessToken, map[string]any{"dry_run": true}), 403)
+
+		// Seed old (>90d) and recent (<90d) soft-deleted records + deactivated user (>90d)
+		oldTime := time.Now().UTC().Add(-95 * 24 * time.Hour)
+		recentTime := time.Now().UTC().Add(-10 * 24 * time.Hour)
+		oldReceiptTime := time.Now().UTC().Add(-35 * 24 * time.Hour)
+
+		oldDeactivatedUserID := uuid.New()
+		exec(`INSERT INTO users (id,email,password_hash,name,role,created_at,updated_at,deleted_at,deleted_by) VALUES ($1,$2,'hash','Old Inactive','user',$3,$3,$3,$4)`,
+			oldDeactivatedUserID, "old-inactive-"+uuid.NewString()+"@example.com", oldTime, admin.ID)
+
+		oldTeamID, oldProjID, recentProjID := uuid.New(), uuid.New(), uuid.New()
+		exec(`INSERT INTO teams (id,name,created_by,created_at,updated_at,deleted_at,deleted_by) VALUES ($1,'Old Team',$2,$3,$3,$3,$2)`, oldTeamID, admin.ID, oldTime)
+		exec(`INSERT INTO projects (id,team_id,name,created_by,created_at,updated_at,deleted_at,deleted_by) VALUES ($1,$2,'Old Cascaded Proj',$3,$4,$4,$4,$3)`, oldProjID, oldTeamID, admin.ID, oldTime)
+		exec(`INSERT INTO projects (id,team_id,name,created_by,created_at,updated_at,deleted_at,deleted_by) VALUES ($1,$2,'Recent Proj',$3,$4,$4,$4,$3)`, recentProjID, teamID, admin.ID, recentTime)
+
+		oldWsID, recentWsID, defaultOldWsID := uuid.New(), uuid.New(), uuid.New()
+		exec(`INSERT INTO workspaces (id,owner_id,name,is_default,created_at,updated_at,deleted_at,deleted_by) VALUES ($1,$2,'Old WS',FALSE,$3,$3,$3,$2)`, oldWsID, contributor.ID, oldTime)
+		exec(`INSERT INTO workspaces (id,owner_id,name,is_default,created_at,updated_at,deleted_at,deleted_by) VALUES ($1,$2,'Recent WS',FALSE,$3,$3,$3,$2)`, recentWsID, contributor.ID, recentTime)
+		exec(`INSERT INTO workspaces (id,owner_id,name,is_default,created_at,updated_at,deleted_at,deleted_by) VALUES ($1,$2,'Protected Default WS',TRUE,$3,$3,$3,$2)`, defaultOldWsID, contributor.ID, oldTime)
+
+		oldColID, recentColID := uuid.New(), uuid.New()
+		exec(`INSERT INTO collections (id,workspace_id,name,created_by,created_at,updated_at,deleted_at,deleted_by) VALUES ($1,$2,'Old Col',$3,$4,$4,$4,$3)`, oldColID, workspaceID, contributor.ID, oldTime)
+		exec(`INSERT INTO collections (id,workspace_id,name,created_by,created_at,updated_at,deleted_at,deleted_by) VALUES ($1,$2,'Recent Col',$3,$4,$4,$4,$3)`, recentColID, workspaceID, contributor.ID, recentTime)
+
+		activeColForItem := createCollection("Active Col For Old Item", domain.ProjectRoleReader)
+		oldItemID, oldEnvID := uuid.New(), uuid.New()
+		exec(`INSERT INTO collection_items (id,collection_id,type,name,created_by,created_at,updated_at,deleted_at,deleted_by) VALUES ($1,$2,'request','Old Item',$3,$4,$4,$4,$3)`, oldItemID, activeColForItem.ID, admin.ID, oldTime)
+		exec(`INSERT INTO environments (id,workspace_id,name,created_by,created_at,updated_at,deleted_at,deleted_by) VALUES ($1,$2,'Old Env',$3,$4,$4,$4,$3)`, oldEnvID, workspaceID, contributor.ID, oldTime)
+
+		oldOpID, recentOpID := uuid.New(), uuid.New()
+		exec(`INSERT INTO duplicate_operations (actor_id,operation_id,kind,fingerprint,status,created_at,updated_at) VALUES ($1,$2,'collection','fp-old','committed',$3,$3)`, contributor.ID, oldOpID, oldReceiptTime)
+		exec(`INSERT INTO duplicate_operations (actor_id,operation_id,kind,fingerprint,status,created_at,updated_at) VALUES ($1,$2,'collection','fp-recent','committed',$3,$3)`, contributor.ID, recentOpID, recentTime)
+
+		// 1. Dry-run via Superadmin JWT inspects counts without deleting anything
+		dryResp := request("POST", "/api/v1/admin/retention/cleanup", adminAccess, map[string]any{"dry_run": true})
+		assertStatus(dryResp, 200)
+		var dryEnv struct {
+			Data service.RetentionCleanupResult `json:"data"`
+		}
+		if err := json.NewDecoder(dryResp.Body).Decode(&dryEnv); err != nil {
+			t.Fatal(err)
+		}
+		if !dryEnv.Data.DryRun || dryEnv.Data.Counts.Teams < 1 || dryEnv.Data.Counts.Workspaces < 1 || dryEnv.Data.Counts.Collections < 1 || dryEnv.Data.Counts.CollectionItems < 1 || dryEnv.Data.Counts.Environments < 1 || dryEnv.Data.Counts.DuplicateOperations < 1 {
+			t.Fatalf("unexpected dry_run counts: %+v", dryEnv.Data)
+		}
+
+		// 2. Execute actual cleanup via X-Cron-Secret with small batch_size to verify multi-batch loop
+		cronReq := httptest.NewRequest("POST", "/api/v1/admin/retention/cleanup", bytes.NewBufferString(`{"batch_size":2}`))
+		cronReq.Header.Set("X-Cron-Secret", testCronSecret)
+		cronReq = cronReq.WithContext(ctx)
+		cronW := httptest.NewRecorder()
+		a.Router.ServeHTTP(cronW, cronReq)
+		assertStatus(cronW, 200)
+
+		var countCheck int
+		// Expired records > 90d (and cascaded project) must be gone
+		for _, q := range []struct {
+			sql string
+			id  uuid.UUID
+		}{
+			{`SELECT COUNT(*) FROM teams WHERE id = $1`, oldTeamID},
+			{`SELECT COUNT(*) FROM projects WHERE id = $1`, oldProjID},
+			{`SELECT COUNT(*) FROM workspaces WHERE id = $1`, oldWsID},
+			{`SELECT COUNT(*) FROM collections WHERE id = $1`, oldColID},
+			{`SELECT COUNT(*) FROM collection_items WHERE id = $1`, oldItemID},
+			{`SELECT COUNT(*) FROM environments WHERE id = $1`, oldEnvID},
+			{`SELECT COUNT(*) FROM duplicate_operations WHERE operation_id = $1`, oldOpID},
+		} {
+			if err := a.Pool.QueryRow(ctx, q.sql, q.id).Scan(&countCheck); err != nil || countCheck != 0 {
+				t.Fatalf("expected purged row for %s (%s), err=%v count=%d", q.sql, q.id, err, countCheck)
+			}
+		}
+
+		// Recent (<90d), default workspaces, recent receipts, and >90d soft-deleted users must be preserved
+		for _, q := range []struct {
+			sql string
+			id  uuid.UUID
+		}{
+			{`SELECT COUNT(*) FROM users WHERE id = $1`, oldDeactivatedUserID},
+			{`SELECT COUNT(*) FROM projects WHERE id = $1`, recentProjID},
+			{`SELECT COUNT(*) FROM workspaces WHERE id = $1`, recentWsID},
+			{`SELECT COUNT(*) FROM workspaces WHERE id = $1`, defaultOldWsID},
+			{`SELECT COUNT(*) FROM collections WHERE id = $1`, recentColID},
+			{`SELECT COUNT(*) FROM duplicate_operations WHERE operation_id = $1`, recentOpID},
+		} {
+			if err := a.Pool.QueryRow(ctx, q.sql, q.id).Scan(&countCheck); err != nil || countCheck != 1 {
+				t.Fatalf("expected preserved row for %s (%s), err=%v count=%d", q.sql, q.id, err, countCheck)
+			}
 		}
 	})
 	fmt.Fprintln(os.Stdout, "security integration suite verified with isolated schema and single-connection pool")

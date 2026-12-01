@@ -308,7 +308,7 @@ In addition to enums, the Frontend relies on specific primitive types and relati
   - Payload: `{ "name": string, "description"?: string }`
 - `GET /api/v1/workspaces/{id}` *(Auth)* — Get workspace details.
 - `PUT /api/v1/workspaces/{id}` *(Auth)* — Update workspace name/description.
-- `DELETE /api/v1/workspaces/{id}` *(Auth)* — Delete workspace (fails if workspace `is_default: true`).
+- `DELETE /api/v1/workspaces/{id}` *(Auth)* — Soft delete workspace (tombstone `deleted_at`/`deleted_by`, cascades soft delete to active collections, collection items, and environments while preserving `run_reports` rows behind workspace access checks; fails with `400` if workspace `is_default: true`).
 
 ### 5. Teams & Membership
 - `GET /api/v1/teams` *(Auth)* — List accessible teams.
@@ -430,6 +430,9 @@ Boot migrations are tracked in `schema_migrations`. Each version is applied insi
   - Payload: `{ "password": string }`
 - `DELETE /api/v1/admin/users/{userId}` *(Auth, Superadmin)* — Deactivate (soft-delete) user account, revoke active sessions and team/project memberships, and preserve personal workspaces and historical audit trail references.
 - `POST /api/v1/admin/users/{userId}/reactivate` *(Auth, Superadmin)* — Restore a deactivated user account (returns `409 Conflict` if an active account already uses the same email).
+- `POST /api/v1/admin/retention/cleanup` *(Auth, Superadmin or `X-Cron-Secret`)* — Permanently purge soft-deleted `teams`, `projects`, non-default `workspaces`, `collections`, `collection_items`, and `environments` older than `retention_days` (default `90`, `1..3650`), plus expired idempotency receipts (`duplicate_operations`, `item_example_operations`, `collection_replace_operations`) older than `receipt_retention_days` (default `30`, `1..3650`). Never deletes `users`, `feature_policy_audit`, or active `run_reports`.
+  - Optional Payload (empty body allowed; unknown fields rejected with `400`): `{ "retention_days"?: int, "receipt_retention_days"?: int, "batch_size"?: int (1..5000, default 500), "dry_run"?: boolean }`
+  - Response: `{ "dry_run": boolean, "retention_days": int, "receipt_retention_days": int, "batch_size": int, "cutoff_at": string, "receipt_cutoff_at": string, "batches_executed": int, "has_more": boolean, "duration_ms": int64, "counts": RetentionCounts }` (`409 Conflict` if another cleanup batch holds the PostgreSQL advisory lock).
 
 ### 11. Global Feature Controls
 

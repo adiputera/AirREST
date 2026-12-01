@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -126,6 +127,40 @@ func RequireSuperadmin(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// RequireSuperadminOrCronSecret authorizes either a matching X-Cron-Secret header
+// (when configured) or an authenticated Superadmin JWT session.
+func RequireSuperadminOrCronSecret(authenticator Authenticator, cronSecret string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if providedSecret := r.Header.Get("X-Cron-Secret"); providedSecret != "" {
+				if cronSecret != "" && subtle.ConstantTimeCompare([]byte(providedSecret), []byte(cronSecret)) == 1 {
+					next.ServeHTTP(w, r)
+					return
+				}
+				response.Error(w, http.StatusUnauthorized, "invalid cron secret", "UNAUTHORIZED")
+				return
+			}
+
+			user, authErr := authenticator.Authenticate(r)
+			if authErr != nil {
+				response.Error(w, authErr.Status, authErr.Message, authErr.Code)
+				return
+			}
+			if user == nil {
+				response.Error(w, http.StatusUnauthorized, "unauthenticated", "UNAUTHORIZED")
+				return
+			}
+			if !user.IsSuperadmin() {
+				response.Error(w, http.StatusForbidden, "forbidden: superadmin access required", "FORBIDDEN")
+				return
+			}
+
+			ctx := context.WithValue(r.Context(), UserContextKey, user)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
 }
 
 // GetUserFromContext extracts the *domain.User from request context

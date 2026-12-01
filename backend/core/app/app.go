@@ -72,6 +72,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	envRepo := postgres.NewEnvironmentRepository(pool)
 	featurePolicyRepo := postgres.NewFeaturePolicyRepository(pool)
 	reportRepo := postgres.NewReportRepository(pool)
+	retentionRepo := postgres.NewRetentionRepository(pool)
 
 	// Initialize Services
 	tokenManager := token.NewTokenManager(cfg.JWTSecret, cfg.JWTExpirationHours, cfg.JWTRefreshExpirationDays)
@@ -90,6 +91,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	envService := service.NewEnvironmentService(envRepo, collectionService, projectService)
 	syncService := service.NewSyncService(pool, collectionService, envService)
 	reportService := service.NewReportService(reportRepo, workspaceRepo, projectService, cfg.MaxCloudReportsPerScope, cfg.MaxCloudReportBytes)
+	retentionService := service.NewRetentionService(retentionRepo, cfg.RetentionDays, cfg.ReceiptRetentionDays)
 
 	// Bootstrap initial Superadmin if not exists
 	bootstrapCtx, bootstrapCancel := context.WithTimeout(ctx, 10*time.Second)
@@ -113,6 +115,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	syncHandler := handler.NewSyncHandler(syncService)
 	featurePolicyHandler := handler.NewFeaturePolicyHandler(featurePolicyService)
 	reportHandler := handler.NewReportHandler(reportService)
+	retentionHandler := handler.NewRetentionHandler(retentionService)
 
 	// Build Chi Router
 	r := chi.NewRouter()
@@ -277,9 +280,17 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 				r.With(middleware.DecodeGzipRequest(middleware.MaxGzipRequestBytes, middleware.MaxGzipDecodedRequestBytes), middleware.RequireSingleJSONDocument).Post("/push", syncHandler.Push)
 				r.With(middleware.DecodeGzipRequest(middleware.MaxGzipRequestBytes, middleware.MaxGzipDecodedRequestBytes), middleware.RequireSingleJSONDocument).Post("/import-batch", syncHandler.ImportBatch)
 			})
+		})
 
-			// Superadmin User Management
-			r.Route("/admin", func(r chi.Router) {
+		// Superadmin & Cron Management (consolidated under single /admin subrouter)
+		r.Route("/admin", func(r chi.Router) {
+			r.Use(middleware.RequestLimits(middleware.MaxRequestBytes, middleware.MaxConcurrentRequests, middleware.RequestTimeout))
+
+			r.With(middleware.RequireSuperadminOrCronSecret(authenticator, cfg.CronSecret)).
+				Post("/retention/cleanup", retentionHandler.Cleanup)
+
+			r.Group(func(r chi.Router) {
+				r.Use(middleware.AuthenticateWith(authenticator))
 				r.Use(middleware.RequireSuperadmin)
 				r.Get("/feature-policy", featurePolicyHandler.GetAdmin)
 				r.Put("/feature-policy", featurePolicyHandler.Update)

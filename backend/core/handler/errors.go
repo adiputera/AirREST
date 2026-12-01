@@ -35,6 +35,7 @@ func isValidationServiceError(err error) bool {
 		errors.Is(err, service.ErrNameTooLong) ||
 		errors.Is(err, service.ErrCannotDeleteDefaultWorkspace) ||
 		errors.Is(err, service.ErrInvalidReportPayload) ||
+		errors.Is(err, service.ErrInvalidRetentionConfig) ||
 		errors.Is(err, postgres.ErrInvalidReorder)
 }
 
@@ -70,7 +71,7 @@ func writeMappedError(w http.ResponseWriter, operation string, err error, confli
 		response.Error(w, http.StatusServiceUnavailable, "feature policy unavailable", "FEATURE_POLICY_UNAVAILABLE")
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		response.Error(w, http.StatusServiceUnavailable, "request timed out", "REQUEST_TIMEOUT")
-	case errors.Is(err, postgres.ErrVersionConflict), errors.Is(err, service.ErrExampleConflict), errors.Is(err, postgres.ErrReportConflict):
+	case errors.Is(err, postgres.ErrVersionConflict), errors.Is(err, service.ErrExampleConflict), errors.Is(err, postgres.ErrReportConflict), errors.Is(err, postgres.ErrCleanupAlreadyRunning):
 		response.Conflict(w, err.Error(), conflictData)
 	case errors.Is(err, service.ErrExampleLimitExceeded), errors.Is(err, service.ErrBatchLimit), errors.Is(err, postgres.ErrCollectionItemLimit):
 		response.Error(w, http.StatusRequestEntityTooLarge, err.Error(), "LIMIT_EXCEEDED")

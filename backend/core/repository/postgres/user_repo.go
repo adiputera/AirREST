@@ -98,19 +98,20 @@ func (r *UserRepository) CreateWithDefaultWorkspace(ctx context.Context, u *doma
 	}
 
 	ws := &domain.Workspace{
-		ID:        uuid.New(),
-		OwnerID:   u.ID,
-		Name:      workspaceName,
-		IsDefault: true,
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:             uuid.New(),
+		OwnerID:        u.ID,
+		Name:           workspaceName,
+		IsDefault:      true,
+		LastModifiedBy: u.LastModifiedBy,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
-		VALUES ($1, $2, $3, TRUE, $4, $5)
-		RETURNING id, owner_id, name, description, is_default, created_at, updated_at
-	`, ws.ID, ws.OwnerID, ws.Name, now, now).Scan(
-		&ws.ID, &ws.OwnerID, &ws.Name, &ws.Description, &ws.IsDefault, &ws.CreatedAt, &ws.UpdatedAt,
+		INSERT INTO workspaces (id, owner_id, name, is_default, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, TRUE, $4, $5, $6)
+		RETURNING id, owner_id, name, description, is_default, last_modified_by, created_at, updated_at
+	`, ws.ID, ws.OwnerID, ws.Name, ws.LastModifiedBy, now, now).Scan(
+		&ws.ID, &ws.OwnerID, &ws.Name, &ws.Description, &ws.IsDefault, &ws.LastModifiedBy, &ws.CreatedAt, &ws.UpdatedAt,
 	); err != nil {
 		return nil, fmt.Errorf("failed to create default workspace: %w", err)
 	}
@@ -266,19 +267,20 @@ func (r *UserRepository) ListByStatus(ctx context.Context, status string) ([]*do
 // CreateDefaultWorkspace creates the first private workspace for a user
 func (r *UserRepository) CreateDefaultWorkspace(ctx context.Context, userID uuid.UUID, name string) (*domain.Workspace, error) {
 	query := `
-		INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
-		VALUES ($1, $2, $3, TRUE, $4, $5)
-		RETURNING id, owner_id, name, description, is_default, created_at, updated_at
+		INSERT INTO workspaces (id, owner_id, name, is_default, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, TRUE, $4, $5, $6)
+		RETURNING id, owner_id, name, description, is_default, last_modified_by, created_at, updated_at
 	`
 	now := time.Now().UTC()
 	wsID := uuid.New()
 	var ws domain.Workspace
-	err := r.pool.QueryRow(ctx, query, wsID, userID, name, now, now).Scan(
+	err := r.pool.QueryRow(ctx, query, wsID, userID, name, userID, now, now).Scan(
 		&ws.ID,
 		&ws.OwnerID,
 		&ws.Name,
 		&ws.Description,
 		&ws.IsDefault,
+		&ws.LastModifiedBy,
 		&ws.CreatedAt,
 		&ws.UpdatedAt,
 	)
@@ -494,14 +496,14 @@ func (r *UserRepository) Reactivate(ctx context.Context, targetUserID, actorID u
 	u.Role = domain.SystemRole(roleStr)
 
 	var wsCount int
-	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM workspaces WHERE owner_id = $1`, targetUserID).Scan(&wsCount); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM workspaces WHERE owner_id = $1 AND deleted_at IS NULL`, targetUserID).Scan(&wsCount); err != nil {
 		return nil, fmt.Errorf("failed to check user workspaces: %w", err)
 	}
 	if wsCount == 0 {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
-			VALUES ($1, $2, $3, TRUE, $4, $5)
-		`, uuid.New(), targetUserID, defaultWorkspaceName, now, now); err != nil {
+			INSERT INTO workspaces (id, owner_id, name, is_default, last_modified_by, created_at, updated_at)
+			VALUES ($1, $2, $3, TRUE, $4, $5, $6)
+		`, uuid.New(), targetUserID, defaultWorkspaceName, actorID, now, now); err != nil {
 			return nil, fmt.Errorf("failed to provision default workspace on reactivation: %w", err)
 		}
 	}

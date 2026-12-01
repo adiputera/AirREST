@@ -356,4 +356,12 @@ func TestReportHandler_RBACMinRoleIdempotencyAndLimits(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected 200 for maintainer deleting report, got %d: %s", rr.Code, rr.Body.String())
 	}
+
+	// 12. Superadmin accessing a missing/soft-deleted workspace returns 404
+	superadmin := &domain.User{ID: uuid.New(), Role: domain.RoleSuperadmin}
+	missingWsID := uuid.New()
+	rr = execReportReq(router, http.MethodGet, "/api/v1/reports?workspace_id="+missingWsID.String()+"&kind=functional", superadmin, nil, false)
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for superadmin listing missing/deleted workspace reports, got %d: %s", rr.Code, rr.Body.String())
+	}
 }

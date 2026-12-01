@@ -29,6 +29,9 @@ type Config struct {
 	MaxCloudReportsPerScope  int
 	MaxCloudReportBytes      int64
 	MaxCloudReportGzipBytes  int64
+	RetentionDays            int
+	ReceiptRetentionDays     int
+	CronSecret               string
 }
 
 // Load loads environment variables into Config
@@ -109,6 +112,14 @@ func Load() (*Config, error) {
 	maxCloudReportsPerScope := parseBoundedIntEnv("MAX_CLOUD_REPORTS_PER_SCOPE", 50, 1, 500)
 	maxCloudReportBytes := parseBoundedInt64Env("MAX_CLOUD_REPORT_BYTES", 4<<20, 64<<10, 16<<20)
 	maxCloudReportGzipBytes := parseBoundedInt64Env("MAX_CLOUD_REPORT_GZIP_BYTES", 2<<20, 32<<10, 4<<20)
+	retentionDays := parseBoundedIntEnv("RETENTION_DAYS", 90, 1, 3650)
+	receiptRetentionDays := parseBoundedIntEnv("RECEIPT_RETENTION_DAYS", 30, 1, 3650)
+	cronSecret := os.Getenv("CRON_SECRET")
+	if cronSecret != "" {
+		if err := ValidateCronSecret(cronSecret); err != nil {
+			return nil, err
+		}
+	}
 
 	return &Config{
 		Port:                     port,
@@ -128,6 +139,9 @@ func Load() (*Config, error) {
 		MaxCloudReportsPerScope:  maxCloudReportsPerScope,
 		MaxCloudReportBytes:      maxCloudReportBytes,
 		MaxCloudReportGzipBytes:  maxCloudReportGzipBytes,
+		RetentionDays:            retentionDays,
+		ReceiptRetentionDays:     receiptRetentionDays,
+		CronSecret:               cronSecret,
 	}, nil
 }
 
@@ -200,22 +214,31 @@ func parseBoundedInt64Env(key string, defaultVal, minVal, maxVal int64) int64 {
 // ValidateJWTSecret rejects absent, example, and obviously weak signing keys.
 // Generate a random value (for example, openssl rand -hex 32); length alone is not entropy.
 func ValidateJWTSecret(secret string) error {
+	return validateHighEntropySecret("JWT_SECRET", secret)
+}
+
+// ValidateCronSecret validates an optional CRON_SECRET using the same entropy rules as JWT_SECRET.
+func ValidateCronSecret(secret string) error {
+	return validateHighEntropySecret("CRON_SECRET", secret)
+}
+
+func validateHighEntropySecret(envName, secret string) error {
 	unique := make(map[rune]bool)
 	for _, c := range secret {
 		unique[c] = true
 	}
 	lower := strings.ToLower(secret)
 	if len(secret) < 32 || len(unique) < 12 || strings.TrimSpace(secret) != secret {
-		return errors.New("JWT_SECRET must be a randomly generated key of at least 32 characters")
+		return errors.New(envName + " must be a randomly generated key of at least 32 characters")
 	}
 	for size := 1; size <= len(secret)/2; size++ {
 		if len(secret)%size == 0 && strings.Repeat(secret[:size], len(secret)/size) == secret {
-			return errors.New("JWT_SECRET must not be a repeating pattern")
+			return errors.New(envName + " must not be a repeating pattern")
 		}
 	}
 	for _, example := range []string{"default", "example", "change-in-production", "change-me", "changeme", "super-secret"} {
 		if strings.Contains(lower, example) {
-			return errors.New("JWT_SECRET must not be an example key")
+			return errors.New(envName + " must not be an example key")
 		}
 	}
 	return nil

@@ -9,6 +9,7 @@ import (
 
 	"github.com/adiputera/airrest-backend/core/domain"
 	"github.com/adiputera/airrest-backend/core/middleware"
+	"github.com/adiputera/airrest-backend/core/repository/postgres"
 	"github.com/adiputera/airrest-backend/core/service"
 	"github.com/google/uuid"
 )
@@ -72,6 +73,16 @@ func TestSyncHandler_Validation(t *testing.T) {
 
 			if w.Code != http.StatusBadRequest {
 				t.Fatalf("expected status 400 for %s, got %d", url, w.Code)
+			}
+		}
+	})
+
+	t.Run("writeSyncError maps not-found scope errors to 404", func(t *testing.T) {
+		for _, err := range []error{postgres.ErrWorkspaceNotFound, postgres.ErrProjectNotFound} {
+			w := httptest.NewRecorder()
+			writeSyncError(w, err)
+			if w.Code != http.StatusNotFound {
+				t.Fatalf("expected status 404 for %v, got %d", err, w.Code)
 			}
 		}
 	})

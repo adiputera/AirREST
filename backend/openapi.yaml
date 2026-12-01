@@ -554,7 +554,7 @@ paths:
       tags:
         - Workspaces
       summary: Delete workspace
-      description: Deletes private workspace. The initial default workspace cannot be deleted.
+      description: Soft-deletes a non-default private workspace (`deleted_at`/`deleted_by`), cascades tombstones to its active collections, collection items, and environments, and blocks subsequent access (404 Not Found). The initial default workspace cannot be deleted.
       security:
         - BearerAuth: []
       parameters:
@@ -3354,8 +3354,65 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/retention/cleanup:
+    post:
+      tags:
+        - Admin Management
+      summary: Purge expired soft-deleted resources and idempotency receipts
+      description: Permanently purges soft-deleted teams, projects, non-default workspaces, collections, collection items, and environments older than retention_days (default 90), plus expired idempotency receipts older than receipt_retention_days (default 30). Never deletes users. Protected by Superadmin Bearer JWT or optional X-Cron-Secret header, serialized with a transaction-scoped PostgreSQL advisory lock.
+      security:
+        - BearerAuth: []
+        - CronSecretAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetentionCleanupRequest'
+      responses:
+        '200':
+          description: Retention cleanup or dry-run inspection completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionCleanupResponseEnvelope'
+        '400':
+          description: Invalid JSON body, unknown field, or out-of-range retention/batch parameters.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden (Superadmin required when authenticating with BearerAuth).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: Another retention cleanup batch currently holds the advisory lock.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 components:
   securitySchemes:
+    CronSecretAuth:
+      type: apiKey
+      in: header
+      name: X-Cron-Secret
+      description: Optional shared server-to-server secret matching CRON_SECRET for scheduled retention cleanup jobs.
     BearerAuth:
       type: http
       scheme: bearer
@@ -3933,12 +3990,21 @@ components:
         is_default:
           type: boolean
           example: true
+        last_modified_by:
+          type: [string, 'null']
+          format: uuid
         created_at:
           type: string
           format: date-time
         updated_at:
           type: string
           format: date-time
+        deleted_at:
+          type: [string, 'null']
+          format: date-time
+        deleted_by:
+          type: [string, 'null']
+          format: uuid
 
     Team:
       type: object
@@ -5927,6 +5993,120 @@ components:
           example: true
         data:
           $ref: '#/components/schemas/CloudReportDetail'
+
+    RetentionCleanupRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        retention_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+          example: 90
+        receipt_retention_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+          example: 30
+        batch_size:
+          type: integer
+          minimum: 1
+          maximum: 5000
+          example: 500
+        dry_run:
+          type: boolean
+          example: false
+
+    RetentionCounts:
+      type: object
+      required:
+        - teams
+        - projects
+        - workspaces
+        - collections
+        - collection_items
+        - environments
+        - duplicate_operations
+        - item_example_operations
+        - collection_replace_operations
+      properties:
+        teams:
+          type: integer
+          format: int64
+        projects:
+          type: integer
+          format: int64
+        workspaces:
+          type: integer
+          format: int64
+        collections:
+          type: integer
+          format: int64
+        collection_items:
+          type: integer
+          format: int64
+        environments:
+          type: integer
+          format: int64
+        duplicate_operations:
+          type: integer
+          format: int64
+        item_example_operations:
+          type: integer
+          format: int64
+        collection_replace_operations:
+          type: integer
+          format: int64
+
+    RetentionCleanupResult:
+      type: object
+      required:
+        - dry_run
+        - retention_days
+        - receipt_retention_days
+        - batch_size
+        - cutoff_at
+        - receipt_cutoff_at
+        - batches_executed
+        - has_more
+        - duration_ms
+        - counts
+      properties:
+        dry_run:
+          type: boolean
+        retention_days:
+          type: integer
+        receipt_retention_days:
+          type: integer
+        batch_size:
+          type: integer
+        cutoff_at:
+          type: string
+          format: date-time
+        receipt_cutoff_at:
+          type: string
+          format: date-time
+        batches_executed:
+          type: integer
+        has_more:
+          type: boolean
+        duration_ms:
+          type: integer
+          format: int64
+        counts:
+          $ref: '#/components/schemas/RetentionCounts'
+
+    RetentionCleanupResponseEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: '#/components/schemas/RetentionCleanupResult'
   responses:
     PayloadTooLarge:
       description: 'PAYLOAD_TOO_LARGE: body exceeds 4194304 bytes. Sync/import may also return BATCH_LIMIT_EXCEEDED

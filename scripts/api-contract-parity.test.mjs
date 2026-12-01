@@ -172,8 +172,29 @@ test('user soft-delete/reactivate routes and audit actor metadata stay synchroni
     assert.ok(props?.deleted_by, `${schemaName}.deleted_by missing in OpenAPI`);
   }
 
+  assert.ok(openapi.components.schemas.Workspace?.properties?.last_modified_by, 'Workspace.last_modified_by missing in OpenAPI');
+  assert.ok(openapi.components.schemas.Workspace?.properties?.deleted_at, 'Workspace.deleted_at missing in OpenAPI');
+  assert.ok(openapi.components.schemas.Workspace?.properties?.deleted_by, 'Workspace.deleted_by missing in OpenAPI');
+
   assert.match(contract, /\/api\/v1\/admin\/users\/\{userId\}\/reactivate/);
   assert.match(contract, /created_by_inactive\?: boolean/);
+  assert.match(contract, /Soft delete workspace/);
   assert.match(contract, /Soft delete team/);
   assert.match(contract, /Soft delete project/);
+});
+
+test('retention cleanup route, CronSecretAuth, and schemas stay synchronized across OpenAPI, API_CONTRACT, and Postman', () => {
+  const openapi = JSON.parse(fs.readFileSync(new URL('../backend/openapi.json', import.meta.url), 'utf8'));
+  const contract = fs.readFileSync(new URL('../backend/API_CONTRACT.md', import.meta.url), 'utf8');
+  const collection = JSON.parse(fs.readFileSync(new URL('../backend/airrest_api_collection.json', import.meta.url), 'utf8'));
+  const requests = collectRequests(collection.item);
+
+  assert.ok(openapi.paths['/api/v1/admin/retention/cleanup']?.post, 'Missing POST /api/v1/admin/retention/cleanup in OpenAPI');
+  assert.ok(openapi.components.securitySchemes?.CronSecretAuth, 'Missing CronSecretAuth security scheme in OpenAPI');
+  for (const schemaName of ['RetentionCleanupRequest', 'RetentionCounts', 'RetentionCleanupResult', 'RetentionCleanupResponseEnvelope']) {
+    assert.ok(openapi.components.schemas[schemaName], `Missing ${schemaName} in OpenAPI`);
+  }
+  assert.match(contract, /\/api\/v1\/admin\/retention\/cleanup/);
+  assert.match(contract, /X-Cron-Secret/);
+  assert.ok(requests.find((item) => item.name === 'Retention Cleanup'), 'Missing Postman request: Retention Cleanup');
 });

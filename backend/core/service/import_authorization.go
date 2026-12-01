@@ -15,7 +15,10 @@ import (
 func authorizeImportScope(ctx context.Context, tx pgx.Tx, user *domain.User, workspaceID, projectID *uuid.UUID) (domain.ProjectRole, error) {
 	if workspaceID != nil {
 		var owner uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT owner_id FROM workspaces WHERE id=$1 FOR SHARE`, *workspaceID).Scan(&owner); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT owner_id FROM workspaces WHERE id = $1 AND deleted_at IS NULL FOR SHARE`, *workspaceID).Scan(&owner); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return "", postgres.ErrWorkspaceNotFound
+			}
 			return "", err
 		}
 		if !user.IsSuperadmin() && owner != user.ID {

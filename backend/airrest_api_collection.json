@@ -2114,6 +2114,40 @@
             },
             "description": "Restores a previously deactivated user account as superadmin."
           }
+        },
+        {
+          "name": "Retention Cleanup",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"retention_days\": 90,\n  \"receipt_retention_days\": 30,\n  \"batch_size\": 500,\n  \"dry_run\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/retention/cleanup",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "retention",
+                "cleanup"
+              ]
+            },
+            "description": "Purges soft-deleted resources older than retention_days (excluding users) and expired idempotency receipts. Supports Superadmin Bearer JWT or optional X-Cron-Secret header."
+          }
         }
       ]
     },

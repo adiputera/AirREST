@@ -168,7 +168,7 @@ Database integration suites (security, concurrent migrations, concurrent superad
 - `POST /api/v1/workspaces` — Create a new private workspace
 - `GET /api/v1/workspaces/{id}` — Get workspace details
 - `PUT /api/v1/workspaces/{id}` — Update workspace name/description
-- `DELETE /api/v1/workspaces/{id}` — Delete private workspace (default workspace protected)
+- `DELETE /api/v1/workspaces/{id}` — Soft-delete private workspace and cascade tombstones to active collections, items, and environments (default workspace protected)
 
 ### Teams (Superadmin & Team Admin)
 - `GET /api/v1/teams` — List accessible teams
@@ -221,6 +221,60 @@ Database integration suites (security, concurrent migrations, concurrent superad
 - `PUT /api/v1/admin/users/{userId}/password` — Reset / change user password directly
 - `DELETE /api/v1/admin/users/{userId}` — Deactivate (soft-delete) user account, revoke active sessions & team/project memberships, and preserve personal workspaces & historical audit metadata
 - `POST /api/v1/admin/users/{userId}/reactivate` — Restore a deactivated user account (`409 Conflict` if an active account already uses the email)
+- `POST /api/v1/admin/retention/cleanup` — Purge soft-deleted entities (`teams`, `projects`, non-default `workspaces`, `collections`, `collection_items`, `environments`) older than `RETENTION_DAYS` (`90` default) and expired idempotency receipts older than `RECEIPT_RETENTION_DAYS` (`30` default), excluding `users`. Accepts Superadmin Bearer JWT or optional `X-Cron-Secret` header (`CRON_SECRET`), and supports `{ "dry_run": true, "batch_size": 500 }`.
+
+### Scheduled Retention Cleanup (AKS CronJob Example)
+
+Configure optional environment variables on the backend:
+- `RETENTION_DAYS=90` (`1..3650`, default `90`)
+- `RECEIPT_RETENTION_DAYS=30` (`1..3650`, default `30`)
+- `CRON_SECRET` (optional 32+ char high-entropy secret for `X-Cron-Secret` server-to-server invocation)
+
+Example Kubernetes / AKS `CronJob` using Superadmin login -> Bearer token -> cleanup (or replace the login step with `-H "X-Cron-Secret: $CRON_SECRET"` when `CRON_SECRET` is configured):
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: airrest-retention-cleanup
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: retention-cleanup
+              image: curlimages/curl:8.10.1
+              env:
+                - name: API_BASE_URL
+                  value: "https://airrest-api.example.com"
+                - name: CRON_ADMIN_EMAIL
+                  valueFrom:
+                    secretKeyRef:
+                      name: airrest-cron-secret
+                      key: email
+                - name: CRON_ADMIN_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: airrest-cron-secret
+                      key: password
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  TOKEN=$(curl -fsS -X POST "${API_BASE_URL}/api/v1/auth/login" \
+                    -H "Content-Type: application/json" \
+                    -d "{\"email\":\"${CRON_ADMIN_EMAIL}\",\"password\":\"${CRON_ADMIN_PASSWORD}\"}" \
+                    | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+                  test -n "$TOKEN"
+                  curl -fsS -X POST "${API_BASE_URL}/api/v1/admin/retention/cleanup" \
+                    -H "Authorization: Bearer ${TOKEN}" \
+                    -H "Content-Type: application/json" \
+                    -d '{"dry_run":false}'
+```
 
 ---
 

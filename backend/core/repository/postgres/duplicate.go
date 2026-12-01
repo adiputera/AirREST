@@ -255,7 +255,7 @@ func authorizeScopeWithPermissionInTx(
 	}
 	if workspaceID != nil {
 		var ownerID uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT owner_id FROM workspaces WHERE id = $1 FOR SHARE`, *workspaceID).Scan(&ownerID)
+		err := tx.QueryRow(ctx, `SELECT owner_id FROM workspaces WHERE id = $1 AND deleted_at IS NULL FOR SHARE`, *workspaceID).Scan(&ownerID)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return "", ErrDuplicateNotFound
