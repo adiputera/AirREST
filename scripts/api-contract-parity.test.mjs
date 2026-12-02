@@ -198,3 +198,35 @@ test('retention cleanup route, CronSecretAuth, and schemas stay synchronized acr
   assert.match(contract, /X-Cron-Secret/);
   assert.ok(requests.find((item) => item.name === 'Retention Cleanup'), 'Missing Postman request: Retention Cleanup');
 });
+
+test('collection auth and item auth inheritance schemas stay synchronized across OpenAPI, API_CONTRACT, and Postman', () => {
+  const openapi = JSON.parse(fs.readFileSync(new URL('../backend/openapi.json', import.meta.url), 'utf8'));
+  const contract = fs.readFileSync(new URL('../backend/API_CONTRACT.md', import.meta.url), 'utf8');
+  const collection = JSON.parse(fs.readFileSync(new URL('../backend/airrest_api_collection.json', import.meta.url), 'utf8'));
+  const requests = collectRequests(collection.item);
+
+  const colAuthEnum = openapi.components.schemas.CollectionAuthConfig?.properties?.type?.enum;
+  const itemAuthEnum = openapi.components.schemas.AuthConfig?.properties?.type?.enum;
+  assert.deepEqual(colAuthEnum, ['none', 'bearer', 'basic', 'apikey', 'oauth2']);
+  assert.deepEqual(itemAuthEnum, ['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2']);
+  assert.ok(openapi.components.schemas.OAuth2Config?.properties?.grantType, 'OAuth2Config.grantType missing in OpenAPI');
+  assert.ok(openapi.components.schemas.OAuth2ExtraParam?.properties?.sendIn, 'OAuth2ExtraParam.sendIn missing in OpenAPI');
+  assert.ok(openapi.components.schemas.CollectionAuthConfig?.properties?.oauth2, 'CollectionAuthConfig.oauth2 missing in OpenAPI');
+  assert.ok(openapi.components.schemas.AuthConfig?.properties?.oauth2, 'AuthConfig.oauth2 missing in OpenAPI');
+
+  for (const schemaName of [
+    'Collection',
+    'CreateCollectionRequest',
+    'UpdateCollectionRequest',
+    'ImportCollectionRequest',
+    'ImportDuplicateCollectionPayload',
+  ]) {
+    assert.ok(openapi.components.schemas[schemaName]?.properties?.auth, `${schemaName}.auth missing in OpenAPI`);
+  }
+
+  assert.match(contract, /'inherit' \| 'none' \| 'bearer' \| 'basic' \| 'apikey' \| 'oauth2'/);
+  const createColReq = requests.find((item) => item.name === 'Create Collection');
+  const updateColReq = requests.find((item) => item.name === 'Update Collection (OCC)');
+  assert.match(createColReq?.request?.body?.raw || '', /"auth"/);
+  assert.match(updateColReq?.request?.body?.raw || '', /"auth"/);
+});

@@ -7,6 +7,10 @@ import {
   Environment,
   EnvironmentVariable,
   AuthConfig,
+  OAuth2Config,
+  OAuth2ExtraParam,
+  OAuth2ExtraParamTarget,
+  OAuth2GrantType,
   BinaryFileData,
   BodyType,
   RawType,
@@ -288,6 +292,50 @@ function extractRawUrl(url?: string | PostmanUrlObject): string {
   return built;
 }
 
+export interface PostmanAuthImportSummary {
+  unsupportedCount: number;
+  unsupportedTypes: string[];
+}
+
+export interface PostmanAuthParseResult {
+  status: 'missing' | 'supported' | 'unsupported';
+  auth?: AuthConfig;
+  rawType?: string;
+}
+
+function recordUnsupportedAuth(
+  summary: PostmanAuthImportSummary | undefined,
+  rawType: string
+): void {
+  if (!summary) return;
+  summary.unsupportedCount += 1;
+  const normalized = String(rawType || 'unknown').trim().toLowerCase() || 'unknown';
+  if (!summary.unsupportedTypes.includes(normalized)) {
+    summary.unsupportedTypes.push(normalized);
+  }
+}
+
+/**
+ * Detailed parser for Postman auth definitions distinguishing missing (inherit),
+ * supported (bearer, oauth2, basic, apikey, noauth), and unsupported schemes (e.g. awsv4, digest, ntlm).
+ */
+export function parsePostmanAuthDetailed(
+  rawAuth: PostmanAuth | Record<string, unknown> | null | undefined
+): PostmanAuthParseResult {
+  if (!rawAuth || typeof rawAuth !== 'object') {
+    return { status: 'missing' };
+  }
+  const authType = String(rawAuth.type || '').trim().toLowerCase();
+  if (!authType) {
+    return { status: 'missing' };
+  }
+  const parsed = parsePostmanAuth(rawAuth);
+  if (parsed) {
+    return { status: 'supported', auth: parsed };
+  }
+  return { status: 'unsupported', rawType: authType };
+}
+
 /**
  * Parses a Postman auth definition into an AuthConfig.
  * Supports Postman v2.0 & v2.1 formats for bearer, oauth2, basic, and apikey.
@@ -338,35 +386,135 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
     };
   }
 
-  // 2. OAuth 2.0 (seamlessly maps to Bearer token)
+  // 2. OAuth 2.0 (native OAuth 2.0 config preserving Postman v2.1 attributes & templates)
   if (authType === 'oauth2') {
-    let token = '';
+    const rawMap: Record<string, unknown> = {};
     if (Array.isArray(rawAuth.oauth2)) {
-      const tokenItem = (rawAuth.oauth2 as PostmanAuthAttribute[]).find((item) => {
-        if (!item || !item.key) return false;
-        const k = String(item.key).toLowerCase();
-        return k === 'accesstoken' || k === 'token' || k === 'value';
-      });
-      token = tokenItem ? String(tokenItem.value ?? '') : '';
-      if (!token && rawAuth.oauth2[0]?.value) {
-        token = String(rawAuth.oauth2[0].value ?? '');
+      for (const item of rawAuth.oauth2 as PostmanAuthAttribute[]) {
+        if (!item || !item.key) continue;
+        rawMap[String(item.key).toLowerCase()] = item.value;
       }
     } else if (rawAuth.oauth2 && typeof rawAuth.oauth2 === 'object') {
-      const oObj = rawAuth.oauth2 as Record<string, unknown>;
-      token = String(
-        oObj.accessToken ||
-        oObj.token ||
-        oObj.value ||
-        ''
-      );
+      for (const [k, v] of Object.entries(rawAuth.oauth2 as Record<string, unknown>)) {
+        rawMap[String(k).toLowerCase()] = v;
+      }
     }
 
-    if (!token && typeof rawAuth.accessToken === 'string') token = rawAuth.accessToken;
-    if (!token && typeof rawAuth.token === 'string') token = rawAuth.token;
+    const readStr = (...keys: string[]): string | undefined => {
+      for (const k of keys) {
+        const val = rawMap[k];
+        if (typeof val === 'string') return val;
+        if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+      }
+      return undefined;
+    };
+
+    const rawGrant = String(readStr('grant_type', 'granttype') ?? '').trim().toLowerCase();
+    let grantType: OAuth2GrantType = 'authorization_code_with_pkce';
+    if (rawGrant === 'authorization_code') grantType = 'authorization_code';
+    else if (rawGrant === 'authorization_code_with_pkce' || rawGrant === 'pkce') grantType = 'authorization_code_with_pkce';
+    else if (rawGrant === 'client_credentials') grantType = 'client_credentials';
+    else if (rawGrant === 'password_credentials' || rawGrant === 'password') grantType = 'password_credentials';
+    else if (rawGrant === 'refresh_token') grantType = 'refresh_token';
+
+    const rawAddTo = String(readStr('addtokento') ?? 'header').trim().toLowerCase();
+    const addTokenTo = rawAddTo === 'query' || rawAddTo === 'queryparams' ? 'query' : 'header';
+
+    const rawClientAuth = String(readStr('client_authentication', 'clientauthentication') ?? 'body').trim().toLowerCase();
+    const clientAuthentication = rawClientAuth === 'header' ? 'header' : 'body';
+
+    const rawChallenge = String(readStr('challengealgorithm', 'challengemethod', 'pkcemethod') ?? 'S256').trim().toUpperCase();
+    const pkceMethod = rawChallenge === 'PLAIN' ? 'plain' : 'S256';
+
+    const rawTokenSource = String(readStr('tokensource') ?? 'access_token').trim().toLowerCase();
+    const tokenSource = rawTokenSource === 'id_token' ? 'id_token' : 'access_token';
+
+    const parseExtraParamBucket = (rawVal: unknown, sendIn: OAuth2ExtraParamTarget): OAuth2ExtraParam[] => {
+      if (!Array.isArray(rawVal)) return [];
+      const out: OAuth2ExtraParam[] = [];
+      for (const entry of rawVal) {
+        if (!entry || typeof entry !== 'object') continue;
+        const obj = entry as Record<string, unknown>;
+        const k = String(obj.key ?? '').trim();
+        if (!k && obj.value === undefined) continue;
+        out.push({
+          id: typeof obj.id === 'string' && obj.id ? obj.id : generateId(),
+          key: k,
+          value: String(obj.value ?? ''),
+          sendIn,
+          enabled: obj.enabled !== false && obj.disabled !== true,
+        });
+      }
+      return out;
+    };
+
+    const extraParams: OAuth2ExtraParam[] = [
+      ...parseExtraParamBucket(rawMap.authrequestparams, 'auth'),
+      ...parseExtraParamBucket(rawMap.tokenrequestparams, 'token'),
+      ...parseExtraParamBucket(rawMap.refreshrequestparams, 'refresh'),
+    ];
+    if (Array.isArray(rawMap.extraparams)) {
+      for (const entry of rawMap.extraparams) {
+        if (!entry || typeof entry !== 'object') continue;
+        const obj = entry as Record<string, unknown>;
+        const targetRaw = String(obj.sendIn ?? 'auth').toLowerCase();
+        const sendIn: OAuth2ExtraParamTarget =
+          targetRaw === 'token' ? 'token' : targetRaw === 'refresh' ? 'refresh' : 'auth';
+        extraParams.push({
+          id: typeof obj.id === 'string' && obj.id ? obj.id : generateId(),
+          key: String(obj.key ?? '').trim(),
+          value: String(obj.value ?? ''),
+          sendIn,
+          enabled: obj.enabled !== false && obj.disabled !== true,
+        });
+      }
+    }
+
+    let accessToken = readStr('accesstoken', 'token', 'value') ?? '';
+    if (!accessToken && Array.isArray(rawAuth.oauth2) && rawAuth.oauth2[0]?.key === undefined && rawAuth.oauth2[0]?.value) {
+      accessToken = String(rawAuth.oauth2[0].value ?? '');
+    }
+    if (!accessToken && typeof rawAuth.accessToken === 'string') accessToken = rawAuth.accessToken;
+    if (!accessToken && typeof rawAuth.token === 'string') accessToken = rawAuth.token;
+
+    const headerPrefixRaw = readStr('headerprefix');
+    const queryParamKeyRaw = readStr('queryparamkey', 'queryparam', 'key');
+    const autoRefreshRaw = rawMap.autorefresh;
+
+    const oauth2: OAuth2Config = {
+      grantType,
+      addTokenTo,
+      ...(headerPrefixRaw !== undefined ? { headerPrefix: headerPrefixRaw } : {}),
+      ...(queryParamKeyRaw !== undefined && queryParamKeyRaw !== '' ? { queryParamKey: queryParamKeyRaw } : {}),
+      ...(tokenSource === 'id_token' ? { tokenSource } : {}),
+      ...(autoRefreshRaw === false || autoRefreshRaw === 'false' ? { autoRefresh: false } : {}),
+      ...(readStr('authurl') !== undefined ? { authUrl: readStr('authurl') } : {}),
+      ...(readStr('accesstokenurl') !== undefined ? { accessTokenUrl: readStr('accesstokenurl') } : {}),
+      ...(readStr('redirect_uri', 'redirecturi', 'callbackurl') !== undefined
+        ? { callbackUrl: readStr('redirect_uri', 'redirecturi', 'callbackurl') }
+        : {}),
+      ...(readStr('clientid') !== undefined ? { clientId: readStr('clientid') } : {}),
+      ...(readStr('clientsecret') !== undefined ? { clientSecret: readStr('clientsecret') } : {}),
+      ...(readStr('scope') !== undefined ? { scope: readStr('scope') } : {}),
+      ...(readStr('state') !== undefined ? { state: readStr('state') } : {}),
+      ...(readStr('username') !== undefined ? { username: readStr('username') } : {}),
+      ...(readStr('password') !== undefined ? { password: readStr('password') } : {}),
+      ...(readStr('refreshtoken') !== undefined ? { refreshToken: readStr('refreshtoken') } : {}),
+      ...(readStr('code_verifier', 'codeverifier') !== undefined
+        ? { codeVerifier: readStr('code_verifier', 'codeverifier') }
+        : {}),
+      ...(rawGrant === 'authorization_code_with_pkce' || readStr('challengealgorithm', 'challengemethod', 'pkcemethod') !== undefined
+        ? { pkceMethod }
+        : {}),
+      clientAuthentication,
+      ...(readStr('tokenname') !== undefined ? { tokenName: readStr('tokenname') } : {}),
+      ...(accessToken ? { accessToken } : {}),
+      ...(extraParams.length > 0 ? { extraParams } : {}),
+    };
 
     return {
-      type: 'bearer',
-      bearerToken: token,
+      type: 'oauth2',
+      oauth2,
     };
   }
 
@@ -664,10 +812,11 @@ function parsePostmanItemExamples(
 
 export function convertPostmanItem(
   item: PostmanRawItem,
-  inheritedAuth?: AuthConfig,
+  _inheritedAuth?: AuthConfig,
   depth: number = 0,
   exampleImportSummary?: PostmanExampleImportSummary,
   seenIds: Set<string> = new Set(),
+  authImportSummary?: PostmanAuthImportSummary,
 ): CollectionItem {
   const allocateItemId = (candidate?: string): string => {
     const trimmed = typeof candidate === 'string' ? candidate.trim() : '';
@@ -695,14 +844,19 @@ export function convertPostmanItem(
 
   const isFolder = Array.isArray(item.item);
 
-  // Folder auth overrides or falls back to inherited collection/parent auth
-  const folderAuth = parsePostmanAuth(item.auth) || inheritedAuth || { type: 'none' };
-
   if (isFolder) {
     if (Array.isArray(item.response) && item.response.length > 0) {
       recordSkippedExample(exampleImportSummary, 'Folders cannot contain saved examples.', item.response.length);
     } else if (item.response !== undefined && item.response !== null && !Array.isArray(item.response)) {
       recordSkippedExample(exampleImportSummary, 'Folders cannot contain saved examples.');
+    }
+    const parsedFolderAuth = parsePostmanAuthDetailed(item.auth);
+    let folderAuth: AuthConfig = { type: 'inherit' };
+    if (parsedFolderAuth.status === 'supported' && parsedFolderAuth.auth) {
+      folderAuth = parsedFolderAuth.auth;
+    } else if (parsedFolderAuth.status === 'unsupported') {
+      recordUnsupportedAuth(authImportSummary, parsedFolderAuth.rawType || 'unknown');
+      folderAuth = { type: 'none' };
     }
     const folderDesc = normalizePostmanDescription(item.description);
     return {
@@ -710,7 +864,10 @@ export function convertPostmanItem(
       name: item.name || 'Unnamed Folder',
       ...(folderDesc !== undefined && folderDesc !== '' ? { description: folderDesc } : {}),
       type: 'folder',
-      items: (item.item || []).map((child) => convertPostmanItem(child, folderAuth, depth + 1, exampleImportSummary, seenIds)),
+      auth: folderAuth,
+      items: (item.item || []).map((child) =>
+        convertPostmanItem(child, undefined, depth + 1, exampleImportSummary, seenIds, authImportSummary),
+      ),
     };
   }
 
@@ -897,20 +1054,22 @@ export function convertPostmanItem(
     }
   }
 
-  // Resolve authorization with priority:
-  // 1. Explicit request-level auth (rawReq.auth or item.auth)
-  // 2. Request Authorization header
-  // 3. Inherited folder/collection auth
-  // 4. Default { type: 'none' }
-  let auth: AuthConfig = { type: 'none' };
+  // Resolve authorization preserving Postman inheritance semantics:
+  // 1. Explicit request-level auth (rawReq.auth or item.auth):
+  //    - supported (bearer/oauth2/basic/apikey/noauth) -> use parsed config
+  //    - unsupported (awsv4/digest/ntlm/etc.) -> fallback to { type: 'none' } + record warning
+  // 2. Request Authorization header (when no explicit auth object is set)
+  // 3. Inherit from parent folder/collection -> { type: 'inherit' }
+  let auth: AuthConfig = { type: 'inherit' };
   let finalHeaders = headers;
 
-  const explicitAuth = parsePostmanAuth(rawReq.auth) || parsePostmanAuth(item.auth);
+  const rawExplicitAuth = rawReq.auth !== undefined ? rawReq.auth : item.auth;
+  const parsedExplicit = parsePostmanAuthDetailed(rawExplicitAuth);
 
-  if (explicitAuth && explicitAuth.type !== 'none') {
-    auth = explicitAuth;
-  } else if (explicitAuth && explicitAuth.type === 'none') {
-    // Explicitly set to noauth at request level
+  if (parsedExplicit.status === 'supported' && parsedExplicit.auth) {
+    auth = parsedExplicit.auth;
+  } else if (parsedExplicit.status === 'unsupported') {
+    recordUnsupportedAuth(authImportSummary, parsedExplicit.rawType || 'unknown');
     auth = { type: 'none' };
   } else {
     // Check if request headers has an explicit Authorization header
@@ -919,8 +1078,8 @@ export function convertPostmanItem(
       auth = fromHeader;
       // Strip redundant Authorization header to keep request headers clean
       finalHeaders = headers.filter((h) => h.key.trim().toLowerCase() !== 'authorization');
-    } else if (inheritedAuth && inheritedAuth.type !== 'none') {
-      auth = inheritedAuth;
+    } else {
+      auth = { type: 'inherit' };
     }
   }
 
@@ -974,6 +1133,7 @@ export function convertPostmanItem(
 export function importPostmanCollectionWithSummary(jsonString: string): {
   collection: Collection;
   exampleImportSummary: PostmanExampleImportSummary;
+  authImportSummary: PostmanAuthImportSummary;
 } {
   const parsed = JSON.parse(jsonString) as PostmanCollectionSchema;
 
@@ -985,8 +1145,21 @@ export function importPostmanCollectionWithSummary(jsonString: string): {
   const description = normalizePostmanDescription(parsed.info?.description) || '';
   const rawItems = Array.isArray(parsed.item) ? parsed.item : [];
 
-  // Parse collection-level authorization
-  const collectionAuth = parsePostmanAuth(parsed.auth) || { type: 'none' };
+  const authImportSummary: PostmanAuthImportSummary = {
+    unsupportedCount: 0,
+    unsupportedTypes: [],
+  };
+
+  // Parse collection-level authorization (preserved on Collection, never flattened)
+  const parsedColAuth = parsePostmanAuthDetailed(parsed.auth);
+  let collectionAuth: AuthConfig = { type: 'none' };
+  if (parsedColAuth.status === 'supported' && parsedColAuth.auth) {
+    collectionAuth = parsedColAuth.auth.type === 'inherit' ? { type: 'none' } : parsedColAuth.auth;
+  } else if (parsedColAuth.status === 'unsupported') {
+    recordUnsupportedAuth(authImportSummary, parsedColAuth.rawType || 'unknown');
+    collectionAuth = { type: 'none' };
+  }
+
   const exampleImportSummary: PostmanExampleImportSummary = {
     imported: 0,
     skipped: 0,
@@ -995,7 +1168,7 @@ export function importPostmanCollectionWithSummary(jsonString: string): {
 
   const seenIds = new Set<string>();
   const items: CollectionItem[] = rawItems.map((item) =>
-    convertPostmanItem(item, collectionAuth, 0, exampleImportSummary, seenIds),
+    convertPostmanItem(item, undefined, 0, exampleImportSummary, seenIds, authImportSummary),
   );
 
   const variables = (Array.isArray(parsed.variable) ? parsed.variable : [])
@@ -1017,13 +1190,160 @@ export function importPostmanCollectionWithSummary(jsonString: string): {
       id: generateId(),
       name,
       description,
+      auth: collectionAuth,
       items,
       ...(variables.length > 0 ? { variables } : {}),
       createdAt: Date.now(),
       updatedAt: Date.now(),
     },
     exampleImportSummary,
+    authImportSummary,
   };
+}
+
+/**
+ * Converts an internal AuthConfig to a Postman Collection v2.1 auth object.
+ * - Root collections: omit auth for 'none'/'inherit'.
+ * - Folders & requests: omit auth (undefined) for 'inherit', emit { type: 'noauth' } for 'none'.
+ */
+function authConfigToPostmanAuth(
+  auth: AuthConfig | undefined,
+  isRootCollection: boolean,
+): PostmanAuth | undefined {
+  if (!auth) return undefined;
+  if (auth.type === 'inherit') {
+    return undefined;
+  }
+  if (auth.type === 'none') {
+    return isRootCollection ? undefined : { type: 'noauth' };
+  }
+  if (auth.type === 'bearer') {
+    return {
+      type: 'bearer',
+      bearer: [
+        {
+          key: 'token',
+          value: auth.bearerToken || '',
+          type: 'string',
+        },
+      ],
+    };
+  }
+  if (auth.type === 'basic') {
+    return {
+      type: 'basic',
+      basic: [
+        {
+          key: 'username',
+          value: auth.basicUsername || '',
+          type: 'string',
+        },
+        {
+          key: 'password',
+          value: auth.basicPassword || '',
+          type: 'string',
+        },
+      ],
+    };
+  }
+  if (auth.type === 'apikey') {
+    return {
+      type: 'apikey',
+      apikey: [
+        {
+          key: 'key',
+          value: auth.apiKeyKey || '',
+          type: 'string',
+        },
+        {
+          key: 'value',
+          value: auth.apiKeyValue || '',
+          type: 'string',
+        },
+        {
+          key: 'in',
+          value: auth.apiKeyIn || 'header',
+          type: 'string',
+        },
+      ],
+    };
+  }
+  if (auth.type === 'oauth2') {
+    const o = auth.oauth2 || {};
+    const attrs: PostmanAuthAttribute[] = [];
+    const pushStr = (key: string, val: string | undefined) => {
+      if (val !== undefined && val !== '') {
+        attrs.push({ key, value: val, type: 'string' });
+      }
+    };
+
+    pushStr('tokenName', o.tokenName);
+    pushStr('grant_type', o.grantType || 'authorization_code_with_pkce');
+    pushStr('authUrl', o.authUrl);
+    pushStr('accessTokenUrl', o.accessTokenUrl);
+    pushStr('redirect_uri', o.callbackUrl);
+    pushStr('clientId', o.clientId);
+    pushStr('clientSecret', o.clientSecret);
+    pushStr('scope', o.scope);
+    pushStr('state', o.state);
+    pushStr('username', o.username);
+    pushStr('password', o.password);
+    pushStr('refreshToken', o.refreshToken);
+    pushStr('code_verifier', o.codeVerifier);
+    if (o.pkceMethod) {
+      attrs.push({ key: 'challengeAlgorithm', value: o.pkceMethod, type: 'string' });
+    }
+    attrs.push({ key: 'client_authentication', value: o.clientAuthentication || 'body', type: 'string' });
+    attrs.push({
+      key: 'headerPrefix',
+      value: o.headerPrefix !== undefined ? o.headerPrefix : 'Bearer',
+      type: 'string',
+    });
+    attrs.push({
+      key: 'addTokenTo',
+      value: o.addTokenTo === 'query' ? 'queryParams' : 'header',
+      type: 'string',
+    });
+    pushStr('queryParamKey', o.queryParamKey);
+    if (o.tokenSource === 'id_token') {
+      attrs.push({ key: 'tokenSource', value: 'id_token', type: 'string' });
+    }
+    if (o.autoRefresh === false) {
+      attrs.push({ key: 'autoRefresh', value: false, type: 'boolean' });
+    }
+    // Emit only explicit static/template accessToken; NEVER emit local runtime generated tokens or selectedTokenId
+    pushStr('accessToken', o.accessToken);
+
+    if (Array.isArray(o.extraParams) && o.extraParams.length > 0) {
+      const mapBucket = (target: OAuth2ExtraParamTarget) =>
+        o.extraParams!
+          .filter((p) => p && p.sendIn === target)
+          .map((p) => ({
+            key: p.key,
+            value: p.value,
+            enabled: p.enabled !== false,
+            type: 'string',
+          }));
+      const authReqParams = mapBucket('auth');
+      const tokenReqParams = mapBucket('token');
+      const refreshReqParams = mapBucket('refresh');
+      if (authReqParams.length > 0) {
+        attrs.push({ key: 'authRequestParams', value: authReqParams, type: 'any' });
+      }
+      if (tokenReqParams.length > 0) {
+        attrs.push({ key: 'tokenRequestParams', value: tokenReqParams, type: 'any' });
+      }
+      if (refreshReqParams.length > 0) {
+        attrs.push({ key: 'refreshRequestParams', value: refreshReqParams, type: 'any' });
+      }
+    }
+
+    return {
+      type: 'oauth2',
+      oauth2: attrs,
+    };
+  }
+  return undefined;
 }
 
 /**
@@ -1035,9 +1355,11 @@ export function importPostmanCollection(jsonString: string): Collection {
 
 function itemToPostmanJson(item: CollectionItem): PostmanRawItem {
   if (item.type === 'folder') {
+    const folderAuth = authConfigToPostmanAuth(item.auth, false);
     return {
       name: item.name,
       ...(item.description ? { description: item.description } : {}),
+      ...(folderAuth ? { auth: folderAuth } : {}),
       item: (item.items || []).map(itemToPostmanJson),
     };
   }
@@ -1174,57 +1496,8 @@ function itemToPostmanJson(item: CollectionItem): PostmanRawItem {
     });
   }
 
-  // Export authorization
-  let auth: PostmanAuth | undefined = undefined;
-  if (req.auth?.type === 'bearer' && req.auth.bearerToken) {
-    auth = {
-      type: 'bearer',
-      bearer: [
-        {
-          key: 'token',
-          value: req.auth.bearerToken,
-          type: 'string',
-        },
-      ],
-    };
-  } else if (req.auth?.type === 'basic') {
-    auth = {
-      type: 'basic',
-      basic: [
-        {
-          key: 'username',
-          value: req.auth.basicUsername || '',
-          type: 'string',
-        },
-        {
-          key: 'password',
-          value: req.auth.basicPassword || '',
-          type: 'string',
-        },
-      ],
-    };
-  } else if (req.auth?.type === 'apikey') {
-    auth = {
-      type: 'apikey',
-      apikey: [
-        {
-          key: 'key',
-          value: req.auth.apiKeyKey || '',
-          type: 'string',
-        },
-        {
-          key: 'value',
-          value: req.auth.apiKeyValue || '',
-          type: 'string',
-        },
-        {
-          key: 'in',
-          value: req.auth.apiKeyIn || 'header',
-          type: 'string',
-        },
-      ],
-    };
-  }
+  // Export authorization (inherit -> omitted/undefined, none -> { type: 'noauth' })
+  const auth = authConfigToPostmanAuth(req.auth, false);
 
   if (item.examplesLoaded === false && (item.exampleCount ?? 0) > 0) {
     throw new Error(`Cannot export collection: saved examples for "${item.name}" are not fully loaded.`);
@@ -1418,6 +1691,8 @@ export function exportPostmanCollection(collection: Collection): string {
       ...(v.enabled === false ? { disabled: true } : {}),
     }));
 
+  const collectionAuth = authConfigToPostmanAuth(collection.auth, true);
+
   const postmanFormat: PostmanCollectionSchema = {
     info: {
       _postman_id: collection.id,
@@ -1425,6 +1700,7 @@ export function exportPostmanCollection(collection: Collection): string {
       description: collection.description || '',
       schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
     },
+    ...(collectionAuth ? { auth: collectionAuth } : {}),
     item: (collection.items || []).map(itemToPostmanJson),
     ...(exportedVariables.length > 0 ? { variable: exportedVariables } : {}),
   };
@@ -1558,7 +1834,7 @@ export function exportPostmanEnvironment(env: Environment): string {
       })),
     _postman_variable_scope: 'environment',
     _postman_exported_at: new Date().toISOString(),
-    _postman_exported_using: 'AirREST/1.8.0',
+    _postman_exported_using: 'AirREST/1.9.0',
   };
 
   return JSON.stringify(postmanFormat, null, 2);

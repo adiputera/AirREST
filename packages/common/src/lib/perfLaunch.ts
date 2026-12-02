@@ -18,6 +18,13 @@ import {
   getPlatformPerformanceLimits,
 } from './loadProfileMath';
 import { flattenCollectionRequests } from './requestDiff';
+import {
+  normalizeCollectionAuth,
+  resolveEffectiveFolderAuth,
+  resolveEffectiveRequestAuth,
+  withEffectiveAuth,
+} from './authHeaders';
+import type { AuthConfig } from '../types/api';
 
 export function createDefaultFunctionalRunnerConfig(): FunctionalRunnerConfig {
   return {
@@ -210,16 +217,48 @@ export function reorderSetupItemIds(
   return appendRemainingSetupIds(next, setupItemIds);
 }
 
-export function buildPerformanceItemsFromCollection(items: CollectionItem[]): PerformanceRequestDescriptor[] {
-  return flattenCollectionRequests(items).map((entry) => ({
-    id: entry.id,
-    itemId: entry.id,
-    name: entry.name,
-    method: entry.request.method,
-    path: entry.path,
-    request: entry.request,
-    selected: true,
-  }));
+function collectPerformanceItemsWithAuth(
+  items: CollectionItem[],
+  inheritedAuth: AuthConfig,
+  prefix: string,
+  out: PerformanceRequestDescriptor[],
+  depth = 0
+): void {
+  if (depth > 64 || !Array.isArray(items)) return;
+  for (const item of items) {
+    if (!item) continue;
+    const itemPath = prefix ? `${prefix} / ${item.name}` : item.name;
+    if (item.type === 'folder') {
+      const folderEffectiveAuth =
+        !item.auth || item.auth.type === 'inherit'
+          ? inheritedAuth
+          : normalizeCollectionAuth(item.auth);
+      collectPerformanceItemsWithAuth(item.items || [], folderEffectiveAuth, itemPath, out, depth + 1);
+    } else if (item.type === 'request' && item.request) {
+      const reqEffectiveAuth =
+        item.request.auth?.type === 'inherit'
+          ? inheritedAuth
+          : normalizeCollectionAuth(item.request.auth);
+      out.push({
+        id: item.id,
+        itemId: item.id,
+        name: item.name,
+        method: item.request.method,
+        path: itemPath,
+        request: withEffectiveAuth(item.request, reqEffectiveAuth),
+        selected: true,
+      });
+    }
+  }
+}
+
+export function buildPerformanceItemsFromCollection(
+  items: CollectionItem[],
+  inheritedAuth: AuthConfig = { type: 'none' }
+): PerformanceRequestDescriptor[] {
+  const out: PerformanceRequestDescriptor[] = [];
+  collectPerformanceItemsWithAuth(items || [], normalizeCollectionAuth(inheritedAuth), '', out, 0);
+  return out;
 }
 
 export function formatRunnerTabTitle(baseName: string, runnerMode: RunnerMode): string {
@@ -250,7 +289,7 @@ export function buildCollectionPerformanceLaunchConfig(
   const limits = getPlatformPerformanceLimits(platformId);
   const loadProfile = createDefaultLoadProfileConfig(limits.maxVUs);
   const defaultTimeoutMs = computeDefaultPerformanceTimeoutMs(getDurationSeconds(loadProfile));
-  const items = buildPerformanceItemsFromCollection(collection.items || []);
+  const items = buildPerformanceItemsFromCollection(collection.items || [], normalizeCollectionAuth(collection.auth));
   return {
     title: formatRunnerTabTitle(collection.name, runnerMode),
     runnerMode,
@@ -278,12 +317,17 @@ export function buildFolderPerformanceLaunchConfig(
   collectionId: string,
   folder: CollectionItem,
   platformId?: 'extension' | 'desktop' | 'android' | 'web',
-  runnerMode: RunnerMode = 'performance'
+  runnerMode: RunnerMode = 'performance',
+  inheritedAuth: AuthConfig = { type: 'none' }
 ): Omit<OpenPerformanceTab, 'id' | 'createdAt' | 'viewMode'> {
   const limits = getPlatformPerformanceLimits(platformId);
   const loadProfile = createDefaultLoadProfileConfig(limits.maxVUs);
   const defaultTimeoutMs = computeDefaultPerformanceTimeoutMs(getDurationSeconds(loadProfile));
-  const items = buildPerformanceItemsFromCollection(folder.items || []);
+  const folderEffectiveAuth =
+    !folder.auth || folder.auth.type === 'inherit'
+      ? normalizeCollectionAuth(inheritedAuth)
+      : normalizeCollectionAuth(folder.auth);
+  const items = buildPerformanceItemsFromCollection(folder.items || [], folderEffectiveAuth);
   return {
     title: formatRunnerTabTitle(folder.name, runnerMode),
     runnerMode,
@@ -473,10 +517,10 @@ export function syncRunnerTabItemsFromSource(
   let liveItems: PerformanceRequestDescriptor[] | null = null;
   let setupSupplementItems: PerformanceRequestDescriptor[] = [];
 
-  const collectSetupSupplements = (colItems: Collection['items']) => {
+  const collectSetupSupplements = (col: Collection) => {
     if (existingSetupIds.length === 0) return [];
     const wanted = new Set(existingSetupIds);
-    return buildPerformanceItemsFromCollection(colItems).filter(
+    return buildPerformanceItemsFromCollection(col.items || [], normalizeCollectionAuth(col.auth)).filter(
       (item) => wanted.has(item.id) || wanted.has(item.itemId)
     );
   };
@@ -484,17 +528,18 @@ export function syncRunnerTabItemsFromSource(
   if (tab.sourceType === 'collection') {
     const col = collections.find((c) => c.id === (tab.collectionId || tab.sourceId));
     if (col && !col.isPartial) {
-      liveItems = buildPerformanceItemsFromCollection(col.items || []);
+      liveItems = buildPerformanceItemsFromCollection(col.items || [], normalizeCollectionAuth(col.auth));
     }
   } else if (tab.sourceType === 'folder') {
     const col = tab.collectionId
       ? collections.find((c) => c.id === tab.collectionId)
       : collections.find((c) => !c.isPartial && Boolean(findFolderInTree(c.items || [], tab.sourceId)));
     if (col && !col.isPartial) {
-      setupSupplementItems = collectSetupSupplements(col.items || []);
+      setupSupplementItems = collectSetupSupplements(col);
       const folder = findFolderInTree(col.items || [], tab.sourceId);
       if (folder) {
-        liveItems = buildPerformanceItemsFromCollection(folder.items || []);
+        const folderAuth = resolveEffectiveFolderAuth(folder, col).effectiveAuth;
+        liveItems = buildPerformanceItemsFromCollection(folder.items || [], folderAuth);
       } else {
         liveItems = [];
       }
@@ -503,6 +548,7 @@ export function syncRunnerTabItemsFromSource(
     const draftMatch = (openRequestDrafts || []).find((r) => r.id === tab.sourceId);
     if (draftMatch) {
       const label = draftMatch.name?.trim() || draftMatch.url?.trim() || 'Untitled Request';
+      const resolvedDraftAuth = resolveEffectiveRequestAuth(draftMatch, collections, tab.collectionId).effectiveAuth;
       liveItems = [
         {
           id: draftMatch.id,
@@ -510,14 +556,14 @@ export function syncRunnerTabItemsFromSource(
           name: label,
           method: draftMatch.method,
           path: draftMatch.url || label,
-          request: { ...draftMatch },
+          request: withEffectiveAuth({ ...draftMatch }, resolvedDraftAuth),
           selected: true,
         },
       ];
       if (tab.collectionId) {
         const parentCol = collections.find((c) => c.id === tab.collectionId);
         if (parentCol && !parentCol.isPartial) {
-          setupSupplementItems = collectSetupSupplements(parentCol.items || []);
+          setupSupplementItems = collectSetupSupplements(parentCol);
         }
       }
     } else {
@@ -529,7 +575,8 @@ export function syncRunnerTabItemsFromSource(
         if (c.isPartial) continue;
         const found = findRequestItemInTree(c.items || [], tab.sourceId);
         if (found?.item.request) {
-          setupSupplementItems = collectSetupSupplements(c.items || []);
+          setupSupplementItems = collectSetupSupplements(c);
+          const resolvedAuth = resolveEffectiveRequestAuth(found.item.request, [c], c.id).effectiveAuth;
           liveItems = [
             {
               id: found.item.id,
@@ -537,7 +584,7 @@ export function syncRunnerTabItemsFromSource(
               name: found.item.name,
               method: found.item.request.method,
               path: found.path,
-              request: { ...found.item.request },
+              request: withEffectiveAuth({ ...found.item.request }, resolvedAuth),
               selected: true,
             },
           ];

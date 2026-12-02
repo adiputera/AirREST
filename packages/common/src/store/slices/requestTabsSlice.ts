@@ -1,6 +1,7 @@
 import type {
   ApiRequest,
   ApiResponse,
+  AuthConfig,
   HistoryItem,
   KeyValuePair,
   OpenContainerTab,
@@ -27,7 +28,13 @@ import {
   stopFunctionalRunHook,
   syncVisualTabOrder,
 } from '../../lib/examples';
-import { executeApiRequest } from '../../lib/fetcher';
+import { executeApiRequest, interpolateVariables } from '../../lib/fetcher';
+import {
+  materializeAuthForTransport,
+  resolveEffectiveRequestAuth,
+  withEffectiveAuth,
+} from '../../lib/authHeaders';
+import { ensureFreshOAuth2Auth } from '../../lib/oauth2Client';
 import { executePostResponseScript, executePreRequestScript } from '../../lib/scriptRunner';
 import {
   applyVariableUpdatesToCurrentValues,
@@ -319,7 +326,11 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           if (id in (state.containerDescriptionDrafts || {})) {
             nextDrafts[id] = state.containerDescriptionDrafts[id];
           }
-          const nextSections: Record<string, 'description' | 'requests' | 'variables'> = {};
+          const nextAuthDrafts: Record<string, AuthConfig> = {};
+          if (id in (state.containerAuthDrafts || {})) {
+            nextAuthDrafts[id] = state.containerAuthDrafts[id];
+          }
+          const nextSections: Record<string, 'description' | 'requests' | 'variables' | 'auth'> = {};
           if (id in (state.containerActiveSectionById || {})) {
             nextSections[id] = state.containerActiveSectionById[id];
           }
@@ -332,6 +343,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             openPerformanceTabs: [],
             openContainerTabs: [currentContainer],
             containerDescriptionDrafts: nextDrafts,
+            containerAuthDrafts: nextAuthDrafts,
             containerActiveSectionById: nextSections,
             tabOrder: [currentContainer.id],
             selectedExample: null,
@@ -420,6 +432,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             openPerformanceTabs: [currentPerf],
             openContainerTabs: [],
             containerDescriptionDrafts: {},
+            containerAuthDrafts: {},
             containerActiveSectionById: {},
             tabOrder: [currentPerf.id],
             selectedExample: null,
@@ -499,6 +512,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             openPerformanceTabs: [],
             openContainerTabs: [],
             containerDescriptionDrafts: {},
+            containerAuthDrafts: {},
             containerActiveSectionById: {},
             tabOrder: [currentExample.id],
             selectedExample: {
@@ -600,6 +614,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           openPerformanceTabs: [],
           openContainerTabs: [],
           containerDescriptionDrafts: {},
+          containerAuthDrafts: {},
           containerActiveSectionById: {},
           tabOrder: [id],
           selectedExample: null,
@@ -657,6 +672,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           openPerformanceTabs: [],
           openContainerTabs: [],
           containerDescriptionDrafts: {},
+          containerAuthDrafts: {},
           containerActiveSectionById: {},
           tabOrder: [],
           selectedExample: null,
@@ -696,7 +712,11 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         for (const [cid, draft] of Object.entries(state.containerDescriptionDrafts || {})) {
           if (remainingContainerIds.has(cid)) nextContainerDrafts[cid] = draft;
         }
-        const nextContainerSections: Record<string, 'description' | 'requests' | 'variables'> = {};
+        const nextContainerAuthDrafts: Record<string, AuthConfig> = {};
+        for (const [cid, draft] of Object.entries(state.containerAuthDrafts || {})) {
+          if (remainingContainerIds.has(cid)) nextContainerAuthDrafts[cid] = draft;
+        }
+        const nextContainerSections: Record<string, 'description' | 'requests' | 'variables' | 'auth'> = {};
         for (const [cid, section] of Object.entries(state.containerActiveSectionById || {})) {
           if (remainingContainerIds.has(cid)) nextContainerSections[cid] = section;
         }
@@ -836,6 +856,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           openPerformanceTabs: remainingPerformanceTabs,
           openContainerTabs: remainingContainerTabs,
           containerDescriptionDrafts: nextContainerDrafts,
+          containerAuthDrafts: nextContainerAuthDrafts,
           containerActiveSectionById: nextContainerSections,
           tabOrder: remainingOrder,
           performanceReports: nextPerformanceReports,
@@ -1563,7 +1584,10 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
       const state = get();
       const activeReq = state.tabs.find((t) => t.id === state.activeTabId);
       if (!activeReq || !activeReq.url.trim() || state.isLoading) return;
-      const capturedRequest = cloneRequestPreservingAttachments(activeReq);
+      const owningCollection = findCollectionContainingItem(state.collections, activeReq.id);
+      const resolvedAuth = resolveEffectiveRequestAuth(activeReq, state.collections, owningCollection?.id);
+      const resolvedActiveReq = withEffectiveAuth(activeReq, resolvedAuth.effectiveAuth);
+      const capturedRequest = cloneRequestPreservingAttachments(resolvedActiveReq);
 
       const operation = beginAsyncOperation();
       refs.activeRequestOperation = operation;
@@ -1598,7 +1622,6 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         // 1. Collect active environment and owning collection variables
         const activeEnv = state.environments.find((e) => e.id === state.activeEnvironmentId);
         const envVarsMap = buildVariableMap(activeEnv?.variables);
-        const owningCollection = findCollectionContainingItem(state.collections, activeReq.id);
         const colVarsMap = buildVariableMap(owningCollection?.variables);
 
         // Construct script request snapshot
@@ -1701,16 +1724,16 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         });
 
         // If the script mutated the request (query params, headers, url):
-        let reqToSend = activeReq;
+        let reqToSend = resolvedActiveReq;
         if (scriptResult.mutatedRequest) {
           const { url: mutatedUrl, queryParams: mutatedQueryParams, headers: mutatedHeaders } = scriptResult.mutatedRequest;
-          let effectiveUrl = activeReq.url;
-          let effectiveParams = activeReq.params;
-          let effectiveHeaders = activeReq.headers;
+          let effectiveUrl = resolvedActiveReq.url;
+          let effectiveParams = resolvedActiveReq.params;
+          let effectiveHeaders = resolvedActiveReq.headers;
 
           if (mutatedQueryParams && mutatedQueryParams.length > 0) {
             effectiveParams = mutatedQueryParams.map((qp) => {
-              const existing = (activeReq.params || []).find((p) => p.key === qp.key);
+              const existing = (resolvedActiveReq.params || []).find((p) => p.key === qp.key);
               return {
                 id: existing?.id || generateId(),
                 key: qp.key,
@@ -1728,7 +1751,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
 
           if (mutatedHeaders && mutatedHeaders.length > 0) {
             effectiveHeaders = mutatedHeaders.map((mh) => {
-              const existing = (activeReq.headers || []).find((h) => h.key.toLowerCase() === mh.key.toLowerCase());
+              const existing = (resolvedActiveReq.headers || []).find((h) => h.key.toLowerCase() === mh.key.toLowerCase());
               return {
                 id: existing?.id || generateId(),
                 key: mh.key,
@@ -1740,16 +1763,61 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           }
 
           reqToSend = {
-            ...activeReq,
+            ...resolvedActiveReq,
             url: effectiveUrl,
             params: effectiveParams,
             headers: effectiveHeaders,
           };
         }
 
-        // 3. Dispatch API request with interpolated variables
-        const response = await executeApiRequest(
-          reqToSend,
+        // 3. Pre-flight OAuth 2.0 refresh, materialize concrete transport auth, and dispatch API request (with 1x 401 retry)
+        const oauth2ScopeKey = get().getActiveOAuth2ScopeKey();
+        let workingOAuth2Tokens = { ...(get().oauth2Tokens || {}) };
+        let effectiveDispatchAuth: AuthConfig = resolvedAuth.effectiveAuth;
+        let canRetryOAuth401 = false;
+
+        const recordRefreshedToken = (refreshed: import('../../types/api').StoredOAuth2Token) => {
+          workingOAuth2Tokens = { ...workingOAuth2Tokens, [refreshed.id]: refreshed };
+          if (!isAsyncOperationCurrent(operation) || refs.isStoreDisposed) return;
+          if (get().getActiveOAuth2ScopeKey() === oauth2ScopeKey) {
+            set((s) => ({
+              oauth2Tokens: {
+                ...(s.oauth2Tokens || {}),
+                [refreshed.id]: refreshed,
+              },
+              oauth2TokensScopeKey: oauth2ScopeKey,
+            }));
+          }
+        };
+
+        if (effectiveDispatchAuth.type === 'oauth2') {
+          const preflightOAuth = await ensureFreshOAuth2Auth({
+            auth: effectiveDispatchAuth,
+            scopeKey: oauth2ScopeKey,
+            interpolate: (tmpl) => interpolateVariables(tmpl, finalVariables),
+            localTokensById: workingOAuth2Tokens,
+            adapter: boundAdapter,
+            signal: operation.controller.signal,
+            onTokenRefreshed: recordRefreshedToken,
+          });
+          if (!isAsyncOperationCurrent(operation)) return;
+          effectiveDispatchAuth = preflightOAuth.auth;
+          canRetryOAuth401 = preflightOAuth.canRetryOn401;
+        }
+
+        const buildConcreteDispatchReq = (authCfg: AuthConfig) => {
+          if (authCfg.type !== 'oauth2') return reqToSend;
+          const materialized = materializeAuthForTransport(
+            authCfg,
+            workingOAuth2Tokens,
+            (tmpl) => interpolateVariables(tmpl, finalVariables),
+          );
+          return withEffectiveAuth(reqToSend, materialized);
+        };
+
+        let finalDispatchReq = buildConcreteDispatchReq(effectiveDispatchAuth);
+        let response = await executeApiRequest(
+          finalDispatchReq,
           finalVariables,
           operation.controller.signal,
           boundAdapter
@@ -1761,6 +1829,54 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           pendingResponseCleanup = null;
           return;
         }
+
+        if (
+          response.status === 401 &&
+          !response.failureKind &&
+          effectiveDispatchAuth.type === 'oauth2' &&
+          canRetryOAuth401
+        ) {
+          const retryOAuth = await ensureFreshOAuth2Auth({
+            auth: effectiveDispatchAuth,
+            scopeKey: oauth2ScopeKey,
+            interpolate: (tmpl) => interpolateVariables(tmpl, finalVariables),
+            localTokensById: workingOAuth2Tokens,
+            adapter: boundAdapter,
+            forceRefresh: true,
+            signal: operation.controller.signal,
+            onTokenRefreshed: recordRefreshedToken,
+          });
+          if (!isAsyncOperationCurrent(operation)) {
+            revokeBlobUrl(response.blobUrl);
+            safeReleaseRawBody(response.rawBodyId);
+            pendingResponseCleanup = null;
+            return;
+          }
+          if (retryOAuth.refreshedToken && !retryOAuth.refreshError) {
+            revokeBlobUrl(response.blobUrl);
+            safeReleaseRawBody(response.rawBodyId);
+            pendingResponseCleanup = null;
+            finalDispatchReq = buildConcreteDispatchReq(retryOAuth.auth);
+            response = await executeApiRequest(
+              finalDispatchReq,
+              finalVariables,
+              operation.controller.signal,
+              boundAdapter
+            );
+            pendingResponseCleanup = { blobUrl: response.blobUrl, rawBodyId: response.rawBodyId };
+            if (!isAsyncOperationCurrent(operation)) {
+              revokeBlobUrl(response.blobUrl);
+              safeReleaseRawBody(response.rawBodyId);
+              pendingResponseCleanup = null;
+              return;
+            }
+          }
+        }
+
+        const effectiveCapturedRequest =
+          effectiveDispatchAuth.type === 'oauth2'
+            ? cloneRequestPreservingAttachments(finalDispatchReq)
+            : capturedRequest;
 
         // 4. Execute Post-response script (tests, token extraction)
         let scriptError: string | undefined;
@@ -1842,12 +1958,12 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           testResults: postScriptTestResults,
           updatedEnvVars: updatedKeys.length > 0 ? updatedKeys : undefined,
           updatedCollectionVars: updatedCollectionKeys.length > 0 ? updatedCollectionKeys : undefined,
-          capturedRequest,
+          capturedRequest: effectiveCapturedRequest,
         };
 
         const historyEntry: HistoryItem = {
           id: generateId(),
-          request: cloneRequestPreservingAttachments(activeReq),
+          request: cloneRequestPreservingAttachments(effectiveCapturedRequest),
           response: finalResponse,
           timestamp: Date.now(),
         };

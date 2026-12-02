@@ -324,8 +324,25 @@ function loadStore({ executeApiRequest = async () => ({ status: 200, statusText:
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/markdownRenderer.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports: markdownRenderer, URL, TextEncoder });
+  const authHeaders = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/authHeaders.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: authHeaders, btoa, atob, TextDecoder, Uint8Array, encodeURIComponent, unescape, Set, Array, Object, String, Boolean });
+  modules.authHeaders = authHeaders;
   modules.markdownRenderer = markdownRenderer;
   modules.chainStorage = { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
+  modules.perfStorage = { buildPerfScopeKey: () => 'offline:ws-default-local' };
+  modules.oauth2Storage = {
+    listOAuth2Tokens: async () => [],
+    getOAuth2Token: async () => null,
+    saveOAuth2Token: async (_sk, t) => ({ id: t.id || 'oauth2_1', createdAt: 1, updatedAt: 1, ...t }),
+    deleteOAuth2Token: async () => {},
+    deleteExpiredOAuth2Tokens: async () => 0,
+    isOAuth2TokenExpired: () => false,
+  };
+  modules.oauth2Client = {
+    ensureFreshOAuth2Auth: async ({ auth }) => ({ auth, canRetryOn401: false, refreshAttempted: false }),
+  };
   const variables = {};
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/variables.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -1485,8 +1502,25 @@ function loadStoreWithRealBlobManager({ executeApiRequest, productPolicy } = {})
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/markdownRenderer.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports: markdownRenderer, URL, TextEncoder });
+  const authHeaders = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/authHeaders.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: authHeaders, btoa, atob, TextDecoder, Uint8Array, encodeURIComponent, unescape, Set, Array, Object, String, Boolean });
+  modules.authHeaders = authHeaders;
   modules.markdownRenderer = markdownRenderer;
   modules.chainStorage = { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
+  modules.perfStorage = { buildPerfScopeKey: () => 'offline:ws-default-local' };
+  modules.oauth2Storage = {
+    listOAuth2Tokens: async () => [],
+    getOAuth2Token: async () => null,
+    saveOAuth2Token: async (_sk, t) => ({ id: t.id || 'oauth2_1', createdAt: 1, updatedAt: 1, ...t }),
+    deleteOAuth2Token: async () => {},
+    deleteExpiredOAuth2Tokens: async () => 0,
+    isOAuth2TokenExpired: () => false,
+  };
+  modules.oauth2Client = {
+    ensureFreshOAuth2Auth: async ({ auth }) => ({ auth, canRetryOn401: false, refreshAttempted: false }),
+  };
   const variables = {};
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/variables.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },

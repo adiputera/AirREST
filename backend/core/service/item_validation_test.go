@@ -350,3 +350,99 @@ func TestValidateDescription_XSSAndFormatting(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateCollectionAndItemAuthInheritance(t *testing.T) {
+	// Collection auth allows none, bearer, basic, apikey, and nil/null, but rejects inherit.
+	validColAuths := []string{
+		`{"type":"none"}`,
+		`{"type":"bearer","bearerToken":"{{token}}"}`,
+		`{"type":"basic","basicUsername":"u","basicPassword":"p"}`,
+		`{"type":"apikey","apiKeyKey":"X-API-Key","apiKeyValue":"secret","apiKeyIn":"header"}`,
+		`{"type":"apikey","apiKeyKey":"api_key","apiKeyValue":"secret","apiKeyIn":"query"}`,
+	}
+	for _, payload := range validColAuths {
+		if err := ValidateCollectionAuthConfig(rawJSON(payload)); err != nil {
+			t.Fatalf("expected valid collection auth %s to pass, got: %v", payload, err)
+		}
+	}
+	if err := ValidateCollectionAuthConfig(nil); err != nil {
+		t.Fatalf("expected nil collection auth to pass, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"inherit"}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected collection auth with type=inherit to fail validation, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"awsv4"}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected collection auth with unsupported type to fail validation, got: %v", err)
+	}
+
+	// Folder and request items accept type=inherit as well as concrete auth types.
+	folderInherit := &domain.CollectionItem{
+		ID:           uuid.New(),
+		CollectionID: uuid.New(),
+		Type:         domain.ItemTypeFolder,
+		Name:         "Folder With Inherit",
+		Auth:         rawJSON(`{"type":"inherit"}`),
+	}
+	if err := ValidateCollectionItem(folderInherit); err != nil {
+		t.Fatalf("expected folder with inherit auth to pass, got: %v", err)
+	}
+
+	folderBearer := &domain.CollectionItem{
+		ID:           uuid.New(),
+		CollectionID: uuid.New(),
+		Type:         domain.ItemTypeFolder,
+		Name:         "Folder With Bearer",
+		Auth:         rawJSON(`{"type":"bearer","bearerToken":"{{folderToken}}"}`),
+	}
+	if err := ValidateCollectionItem(folderBearer); err != nil {
+		t.Fatalf("expected folder with bearer auth to pass, got: %v", err)
+	}
+
+	reqInherit := &domain.CollectionItem{
+		ID:           uuid.New(),
+		CollectionID: uuid.New(),
+		Type:         domain.ItemTypeRequest,
+		Name:         "Request With Inherit",
+		Method:       strPtr("GET"),
+		Auth:         rawJSON(`{"type":"inherit"}`),
+	}
+	if err := ValidateCollectionItem(reqInherit); err != nil {
+		t.Fatalf("expected request with inherit auth to pass, got: %v", err)
+	}
+
+	impFolder := &ImportItemRequest{
+		Name: "Imported Folder",
+		Type: "folder",
+		Auth: rawJSON(`{"type":"inherit"}`),
+	}
+	if err := ValidateImportItem(impFolder); err != nil {
+		t.Fatalf("expected imported folder with inherit auth to pass, got: %v", err)
+	}
+
+	// OAuth 2.0 valid payloads on collection, folder, and request
+	validOAuth2 := `{"type":"oauth2","oauth2":{"grantType":"authorization_code_with_pkce","tokenName":"Auth0","headerPrefix":"Bearer","addTokenTo":"header","tokenSource":"access_token","authUrl":"https://auth.example.com/authorize","accessTokenUrl":"https://auth.example.com/oauth/token","callbackUrl":"https://localhost/callback","clientId":"cid","scope":"openid profile","pkceMethod":"S256","clientAuthentication":"body","autoRefresh":true,"extraParams":[{"id":"ep1","key":"audience","value":"https://api.example.com","enabled":true,"sendIn":"auth"}]}}`
+	if err := ValidateCollectionAuthConfig(rawJSON(validOAuth2)); err != nil {
+		t.Fatalf("expected valid collection oauth2 auth to pass, got: %v", err)
+	}
+	itemOAuth2 := &domain.CollectionItem{
+		ID:           uuid.New(),
+		CollectionID: uuid.New(),
+		Type:         domain.ItemTypeRequest,
+		Name:         "OAuth2 Request",
+		Method:       strPtr("GET"),
+		Auth:         rawJSON(validOAuth2),
+	}
+	if err := ValidateCollectionItem(itemOAuth2); err != nil {
+		t.Fatalf("expected valid item oauth2 auth to pass, got: %v", err)
+	}
+
+	// OAuth 2.0 invalid grantType / sendIn / non-object oauth2
+	invalidGrant := `{"type":"oauth2","oauth2":{"grantType":"implicit_legacy"}}`
+	if err := ValidateCollectionAuthConfig(rawJSON(invalidGrant)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected invalid oauth2 grantType to fail, got: %v", err)
+	}
+	invalidSendIn := `{"type":"oauth2","oauth2":{"grantType":"client_credentials","extraParams":[{"id":"ep1","key":"audience","value":"x","enabled":true,"sendIn":"header"}]}}`
+	if err := ValidateCollectionAuthConfig(rawJSON(invalidSendIn)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected invalid oauth2 extraParams.sendIn to fail, got: %v", err)
+	}
+}

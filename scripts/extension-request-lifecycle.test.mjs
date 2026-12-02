@@ -324,12 +324,29 @@ function loadStore({ executePreRequestScript, executeApiRequest, cloudApi = {}, 
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/variables.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports: variablesExports, crypto, JSON, Set, Array, Object, String, Number, Boolean, Math });
+  const authHeadersExports = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/authHeaders.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: authHeadersExports, btoa, atob, TextDecoder, Uint8Array, encodeURIComponent, unescape, Set, Array, Object, String, Boolean });
+  modules.authHeaders = authHeadersExports;
   modules.variables = variablesExports;
   modules.markdownRenderer = markdownRendererExports;
   modules.chainStorage = {
     listSavedChains: async () => [],
     saveSavedChain: async () => {},
     deleteSavedChain: async () => {},
+  };
+  modules.perfStorage = { buildPerfScopeKey: () => 'offline:ws-default-local' };
+  modules.oauth2Storage = {
+    listOAuth2Tokens: async () => [],
+    getOAuth2Token: async () => null,
+    saveOAuth2Token: async (_sk, t) => ({ id: t.id || 'oauth2_1', createdAt: 1, updatedAt: 1, ...t }),
+    deleteOAuth2Token: async () => {},
+    deleteExpiredOAuth2Tokens: async () => 0,
+    isOAuth2TokenExpired: () => false,
+  };
+  modules.oauth2Client = {
+    ensureFreshOAuth2Auth: async ({ auth }) => ({ auth, canRetryOn401: false, refreshAttempted: false }),
   };
   modules.productPolicy = policyExports;
   modules.scopeSnapshot.snapshotWorkspaceResources = loadWorkspaceModule('scopeSnapshot').snapshotWorkspaceResources;

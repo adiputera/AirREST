@@ -219,6 +219,18 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
     jwt: { canModifyCollection: () => true, hasScopePermission: () => true },
     theme: { applyTheme: noop },
     storeContext: { StoreContext: {} },
+    perfStorage: { buildPerfScopeKey: () => 'offline:ws-default-local' },
+    oauth2Storage: {
+      listOAuth2Tokens: async () => [],
+      getOAuth2Token: async () => null,
+      saveOAuth2Token: async (_sk, t) => ({ id: t.id || 'oauth2_1', createdAt: 1, updatedAt: 1, ...t }),
+      deleteOAuth2Token: async () => {},
+      deleteExpiredOAuth2Tokens: async () => 0,
+      isOAuth2TokenExpired: () => false,
+    },
+    oauth2Client: {
+      ensureFreshOAuth2Auth: async ({ auth }) => ({ auth, canRetryOn401: false, refreshAttempted: false }),
+    },
   };
   modules.variables = transpileRun('../packages/common/src/lib/variables.ts', () => ({}));
 

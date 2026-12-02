@@ -867,6 +867,18 @@ test('D3 (P2): Multi-runtime isolation with production runtime and store instanc
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts', sandbox);
       if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts', sandbox);
       if (id.includes('chainStorage')) return { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
+      if (id.includes('perfStorage')) return { buildPerfScopeKey: () => 'offline:ws-default-local' };
+      if (id.includes('oauth2Storage')) return {
+        listOAuth2Tokens: async () => [],
+        getOAuth2Token: async () => null,
+        saveOAuth2Token: async (_sk, t) => ({ id: t.id || 'oauth2_1', createdAt: 1, updatedAt: 1, ...t }),
+        deleteOAuth2Token: async () => {},
+        deleteExpiredOAuth2Tokens: async () => 0,
+        isOAuth2TokenExpired: () => false,
+      };
+      if (id.includes('oauth2Client')) return {
+        ensureFreshOAuth2Auth: async ({ auth }) => ({ auth, canRetryOn401: false, refreshAttempted: false }),
+      };
       if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts', sandbox);
       if (id.includes('useApiStore')) return runModule('../packages/common/src/store/useApiStore.ts', sandbox);
       if (id.includes('runtime')) return runModule('../packages/common/src/runtime.ts', sandbox);
@@ -1086,6 +1098,18 @@ test('V1 (P1): Cross-origin refresh isolation - separate origins do not join or 
         if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
       if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
       if (id.includes('chainStorage')) return { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
+      if (id.includes('perfStorage')) return { buildPerfScopeKey: () => 'offline:ws-default-local' };
+      if (id.includes('oauth2Storage')) return {
+        listOAuth2Tokens: async () => [],
+        getOAuth2Token: async () => null,
+        saveOAuth2Token: async (_sk, t) => ({ id: t.id || 'oauth2_1', createdAt: 1, updatedAt: 1, ...t }),
+        deleteOAuth2Token: async () => {},
+        deleteExpiredOAuth2Tokens: async () => 0,
+        isOAuth2TokenExpired: () => false,
+      };
+      if (id.includes('oauth2Client')) return {
+        ensureFreshOAuth2Auth: async ({ auth }) => ({ auth, canRetryOn401: false, refreshAttempted: false }),
+      };
       if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts');
         if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts');
         if (id.includes('useApiStore')) return runModule('../packages/common/src/store/useApiStore.ts');
@@ -1227,6 +1251,18 @@ test('V2 (P2): Retried 401 after silent token rotation evicts the rotated token 
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
       if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
       if (id.includes('chainStorage')) return { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
+      if (id.includes('perfStorage')) return { buildPerfScopeKey: () => 'offline:ws-default-local' };
+      if (id.includes('oauth2Storage')) return {
+        listOAuth2Tokens: async () => [],
+        getOAuth2Token: async () => null,
+        saveOAuth2Token: async (_sk, t) => ({ id: t.id || 'oauth2_1', createdAt: 1, updatedAt: 1, ...t }),
+        deleteOAuth2Token: async () => {},
+        deleteExpiredOAuth2Tokens: async () => 0,
+        isOAuth2TokenExpired: () => false,
+      };
+      if (id.includes('oauth2Client')) return {
+        ensureFreshOAuth2Auth: async ({ auth }) => ({ auth, canRetryOn401: false, refreshAttempted: false }),
+      };
       if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts');
       if (id.includes('jwt')) return runModule('../packages/common/src/lib/jwt.ts');
       if (id.includes('requestDiff')) return runModule('../packages/common/src/lib/requestDiff.ts');
@@ -1419,6 +1455,18 @@ test('V5 (P2): runtime.dispose() aborts in-flight request signals and prevents l
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
       if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
       if (id.includes('chainStorage')) return { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
+      if (id.includes('perfStorage')) return { buildPerfScopeKey: () => 'offline:ws-default-local' };
+      if (id.includes('oauth2Storage')) return {
+        listOAuth2Tokens: async () => [],
+        getOAuth2Token: async () => null,
+        saveOAuth2Token: async (_sk, t) => ({ id: t.id || 'oauth2_1', createdAt: 1, updatedAt: 1, ...t }),
+        deleteOAuth2Token: async () => {},
+        deleteExpiredOAuth2Tokens: async () => 0,
+        isOAuth2TokenExpired: () => false,
+      };
+      if (id.includes('oauth2Client')) return {
+        ensureFreshOAuth2Auth: async ({ auth }) => ({ auth, canRetryOn401: false, refreshAttempted: false }),
+      };
       if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts');
       if (id.includes('jwt')) return runModule('../packages/common/src/lib/jwt.ts');
       if (id.includes('requestDiff')) return runModule('../packages/common/src/lib/requestDiff.ts');
@@ -1560,6 +1608,18 @@ test('R2 (P2): debounced environment cloud sync pending in transport is aborted 
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
       if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
       if (id.includes('chainStorage')) return { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
+      if (id.includes('perfStorage')) return { buildPerfScopeKey: () => 'offline:ws-default-local' };
+      if (id.includes('oauth2Storage')) return {
+        listOAuth2Tokens: async () => [],
+        getOAuth2Token: async () => null,
+        saveOAuth2Token: async (_sk, t) => ({ id: t.id || 'oauth2_1', createdAt: 1, updatedAt: 1, ...t }),
+        deleteOAuth2Token: async () => {},
+        deleteExpiredOAuth2Tokens: async () => 0,
+        isOAuth2TokenExpired: () => false,
+      };
+      if (id.includes('oauth2Client')) return {
+        ensureFreshOAuth2Auth: async ({ auth }) => ({ auth, canRetryOn401: false, refreshAttempted: false }),
+      };
       if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts');
       if (id.includes('jwt')) return runModule('../packages/common/src/lib/jwt.ts');
       if (id.includes('requestDiff')) return runModule('../packages/common/src/lib/requestDiff.ts');
@@ -1710,6 +1770,18 @@ export async function setupRuntimeModules(customStorage = null) {
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
       if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
       if (id.includes('chainStorage')) return { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
+      if (id.includes('perfStorage')) return { buildPerfScopeKey: () => 'offline:ws-default-local' };
+      if (id.includes('oauth2Storage')) return {
+        listOAuth2Tokens: async () => [],
+        getOAuth2Token: async () => null,
+        saveOAuth2Token: async (_sk, t) => ({ id: t.id || 'oauth2_1', createdAt: 1, updatedAt: 1, ...t }),
+        deleteOAuth2Token: async () => {},
+        deleteExpiredOAuth2Tokens: async () => 0,
+        isOAuth2TokenExpired: () => false,
+      };
+      if (id.includes('oauth2Client')) return {
+        ensureFreshOAuth2Auth: async ({ auth }) => ({ auth, canRetryOn401: false, refreshAttempted: false }),
+      };
       if (id.includes('duplicate')) return runModule('../packages/common/src/lib/duplicate.ts');
       if (id.includes('jwt')) return runModule('../packages/common/src/lib/jwt.ts');
       if (id.includes('requestDiff')) return runModule('../packages/common/src/lib/requestDiff.ts');
@@ -3104,7 +3176,7 @@ test('T-NAT-AUTH-HEADERS: nativeRequestHeaders preserves single Auth value when 
 
 test('T-EXT-SCOPE: fetchScopes preserves workspaceMode, activeScope, and scopesCache when fetchUserTeams throws transient network error', async () => {
   const { runtimeModule, cloudApiModule } = await setupRuntimeModules();
-  cloudApiModule.setCloudTransport({
+  const mockCloudTransport = {
     fetch: async (url) => {
       if (url.includes('/api/v1/workspaces')) {
         return new Response(JSON.stringify({ data: [{ id: 'ws-1', name: 'Personal' }] }), {
@@ -3120,10 +3192,12 @@ test('T-EXT-SCOPE: fetchScopes preserves workspaceMode, activeScope, and scopesC
         headers: { 'Content-Type': 'application/json' },
       });
     },
-  });
+  };
+  cloudApiModule.setCloudTransport(mockCloudTransport);
 
   const adapter = {
     id: 'test-adapter',
+    cloudTransport: mockCloudTransport,
     hasHostPermission: async () => true,
     requestHostPermission: async () => true,
     dispose: () => {},

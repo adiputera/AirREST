@@ -687,13 +687,13 @@ func (r *DuplicateRepository) DuplicateCollection(
 
 		var sourceCol domain.Collection
 		err = tx.QueryRow(ctx, `
-			SELECT id, workspace_id, project_id, name, description, variables, min_role, version, deleted_at
+			SELECT id, workspace_id, project_id, name, description, variables, auth, min_role, version, deleted_at
 			FROM collections
 			WHERE id = $1
 			FOR UPDATE
 		`, sourceCollectionID).Scan(
 			&sourceCol.ID, &sourceCol.WorkspaceID, &sourceCol.ProjectID, &sourceCol.Name,
-			&sourceCol.Description, &sourceCol.Variables, &sourceCol.MinRole, &sourceCol.Version, &sourceCol.DeletedAt,
+			&sourceCol.Description, &sourceCol.Variables, &sourceCol.Auth, &sourceCol.MinRole, &sourceCol.Version, &sourceCol.DeletedAt,
 		)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -759,10 +759,15 @@ func (r *DuplicateRepository) DuplicateCollection(
 			emptyVars := json.RawMessage("[]")
 			varsArg = &emptyVars
 		}
+		authArg := sourceCol.Auth
+		if authArg == nil {
+			defaultAuth := json.RawMessage(`{"type":"none"}`)
+			authArg = &defaultAuth
+		}
 		_, err = tx.Exec(ctx, `
-			INSERT INTO collections (id, workspace_id, project_id, name, description, variables, min_role, version, created_by, last_modified_by, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $8, $9, $9)
-		`, newColID, targetWorkspaceID, targetProjectID, newName, sourceCol.Description, varsArg, effectiveMinRole, user.ID, now)
+			INSERT INTO collections (id, workspace_id, project_id, name, description, variables, auth, min_role, version, created_by, last_modified_by, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $9, $10, $10)
+		`, newColID, targetWorkspaceID, targetProjectID, newName, sourceCol.Description, varsArg, authArg, effectiveMinRole, user.ID, now)
 		if err != nil {
 			return fmt.Errorf("failed to insert duplicated collection: %w", err)
 		}
@@ -819,6 +824,7 @@ func (r *DuplicateRepository) ImportDuplicateCollection(
 	name string,
 	description *string,
 	variables *json.RawMessage,
+	auth *json.RawMessage,
 	items []DuplicateImportItem,
 ) (*DuplicateCollectionReceipt, error) {
 	if (targetWorkspaceID == nil) == (targetProjectID == nil) {
@@ -864,10 +870,15 @@ func (r *DuplicateRepository) ImportDuplicateCollection(
 			emptyVars := json.RawMessage("[]")
 			varsArg = &emptyVars
 		}
+		authArg := auth
+		if authArg == nil {
+			defaultAuth := json.RawMessage(`{"type":"none"}`)
+			authArg = &defaultAuth
+		}
 		_, err = tx.Exec(ctx, `
-			INSERT INTO collections (id, workspace_id, project_id, name, description, variables, min_role, version, created_by, last_modified_by, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $8, $9, $9)
-		`, newColID, targetWorkspaceID, targetProjectID, validName, description, varsArg, minRole, user.ID, now)
+			INSERT INTO collections (id, workspace_id, project_id, name, description, variables, auth, min_role, version, created_by, last_modified_by, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $9, $10, $10)
+		`, newColID, targetWorkspaceID, targetProjectID, validName, description, varsArg, authArg, minRole, user.ID, now)
 		if err != nil {
 			return fmt.Errorf("failed to insert imported duplicate collection: %w", err)
 		}

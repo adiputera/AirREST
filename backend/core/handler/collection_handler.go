@@ -29,6 +29,7 @@ type CreateCollectionRequest struct {
 	Name        string           `json:"name"`
 	Description *string          `json:"description,omitempty"`
 	Variables   *json.RawMessage `json:"variables,omitempty"`
+	Auth        *json.RawMessage `json:"auth,omitempty"`
 	MinRole     *string          `json:"min_role,omitempty"`
 }
 
@@ -36,6 +37,7 @@ type UpdateCollectionRequest struct {
 	Name        string           `json:"name"`
 	Description *string          `json:"description,omitempty"`
 	Variables   *json.RawMessage `json:"variables,omitempty"`
+	Auth        *json.RawMessage `json:"auth,omitempty"`
 	MinRole     *string          `json:"min_role,omitempty"`
 	BaseVersion int64            `json:"base_version"`
 }
@@ -108,6 +110,7 @@ func (h *CollectionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Name:        req.Name,
 		Description: req.Description,
 		Variables:   req.Variables,
+		Auth:        req.Auth,
 		MinRole:     minRole,
 	}
 
@@ -157,6 +160,7 @@ func (h *CollectionHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Name:        req.Name,
 		Description: req.Description,
 		Variables:   req.Variables,
+		Auth:        req.Auth,
 	}
 	if req.MinRole != nil && *req.MinRole != "" {
 		col.MinRole = domain.ProjectRole(*req.MinRole)

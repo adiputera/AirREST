@@ -56,9 +56,13 @@ func (r *CollectionRepository) CreateCollection(ctx context.Context, c *domain.C
 		emptyVars := json.RawMessage("[]")
 		c.Variables = &emptyVars
 	}
+	if c.Auth == nil {
+		defaultAuth := json.RawMessage(`{"type":"none"}`)
+		c.Auth = &defaultAuth
+	}
 	query := `
-		INSERT INTO collections (id, workspace_id, project_id, name, description, variables, min_role, version, created_by, last_modified_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $8, clock_timestamp(), clock_timestamp())
+		INSERT INTO collections (id, workspace_id, project_id, name, description, variables, auth, min_role, version, created_by, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $9, clock_timestamp(), clock_timestamp())
 		RETURNING created_at, updated_at
 	`
 	if c.ID == uuid.Nil {
@@ -66,7 +70,7 @@ func (r *CollectionRepository) CreateCollection(ctx context.Context, c *domain.C
 	}
 	c.Version = 1
 
-	err := r.pool.QueryRow(ctx, query, c.ID, c.WorkspaceID, c.ProjectID, c.Name, c.Description, c.Variables, c.MinRole, c.CreatedBy).Scan(&c.CreatedAt, &c.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, c.ID, c.WorkspaceID, c.ProjectID, c.Name, c.Description, c.Variables, c.Auth, c.MinRole, c.CreatedBy).Scan(&c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to insert collection: %w", err)
 	}
@@ -78,7 +82,7 @@ func (r *CollectionRepository) CreateCollection(ctx context.Context, c *domain.C
 // GetCollectionByID gets a collection by ID (active or deleted)
 func (r *CollectionRepository) GetCollectionByID(ctx context.Context, id uuid.UUID) (*domain.Collection, error) {
 	query := fmt.Sprintf(`
-		SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.min_role, c.version,
+		SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.auth, c.min_role, c.version,
 		       c.created_by, c.last_modified_by, c.created_at, c.updated_at, c.deleted_at, c.deleted_by,
 		       %s
 		FROM collections c
@@ -87,7 +91,7 @@ func (r *CollectionRepository) GetCollectionByID(ctx context.Context, id uuid.UU
 	`, actorJoinSelectSQL, actorUsersJoinSQL("c"))
 	var c domain.Collection
 	err := r.pool.QueryRow(ctx, query, id).Scan(
-		&c.ID, &c.WorkspaceID, &c.ProjectID, &c.Name, &c.Description, &c.Variables, &c.MinRole,
+		&c.ID, &c.WorkspaceID, &c.ProjectID, &c.Name, &c.Description, &c.Variables, &c.Auth, &c.MinRole,
 		&c.Version, &c.CreatedBy, &c.LastModifiedBy, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt, &c.DeletedBy,
 		&c.CreatedByName, &c.CreatedByEmail, &c.CreatedByInactive,
 		&c.LastModifiedByName, &c.LastModifiedByEmail, &c.LastModifiedByInactive,
@@ -110,7 +114,7 @@ func (r *CollectionRepository) ListCollections(ctx context.Context, workspaceID,
 
 	if workspaceID != nil {
 		query = fmt.Sprintf(`
-			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.min_role, c.version,
+			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.auth, c.min_role, c.version,
 			       c.created_by, c.last_modified_by, c.created_at, c.updated_at, c.deleted_at, c.deleted_by,
 			       %s
 			FROM collections c
@@ -121,7 +125,7 @@ func (r *CollectionRepository) ListCollections(ctx context.Context, workspaceID,
 		rows, err = r.pool.Query(ctx, query, *workspaceID)
 	} else if projectID != nil {
 		query = fmt.Sprintf(`
-			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.min_role, c.version,
+			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.auth, c.min_role, c.version,
 			       c.created_by, c.last_modified_by, c.created_at, c.updated_at, c.deleted_at, c.deleted_by,
 			       %s
 			FROM collections c
@@ -143,7 +147,7 @@ func (r *CollectionRepository) ListCollections(ctx context.Context, workspaceID,
 	for rows.Next() {
 		var c domain.Collection
 		if err := rows.Scan(
-			&c.ID, &c.WorkspaceID, &c.ProjectID, &c.Name, &c.Description, &c.Variables, &c.MinRole,
+			&c.ID, &c.WorkspaceID, &c.ProjectID, &c.Name, &c.Description, &c.Variables, &c.Auth, &c.MinRole,
 			&c.Version, &c.CreatedBy, &c.LastModifiedBy, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt, &c.DeletedBy,
 			&c.CreatedByName, &c.CreatedByEmail, &c.CreatedByInactive,
 			&c.LastModifiedByName, &c.LastModifiedByEmail, &c.LastModifiedByInactive,
@@ -165,16 +169,20 @@ func (r *CollectionRepository) UpdateCollection(ctx context.Context, c *domain.C
 		emptyVars := json.RawMessage("[]")
 		c.Variables = &emptyVars
 	}
+	if c.Auth == nil {
+		defaultAuth := json.RawMessage(`{"type":"none"}`)
+		c.Auth = &defaultAuth
+	}
 	query := `
 		UPDATE collections
-		SET name = $1, description = $2, variables = $3, min_role = $4, version = version + 1, last_modified_by = $5, updated_at = clock_timestamp()
-		WHERE id = $6 AND version = $7 AND deleted_at IS NULL
+		SET name = $1, description = $2, variables = $3, auth = $4, min_role = $5, version = version + 1, last_modified_by = $6, updated_at = clock_timestamp()
+		WHERE id = $7 AND version = $8 AND deleted_at IS NULL
 		RETURNING updated_at
 	`
 	if c.MinRole == "" {
 		c.MinRole = domain.ProjectRoleReader
 	}
-	err := r.pool.QueryRow(ctx, query, c.Name, c.Description, c.Variables, c.MinRole, c.LastModifiedBy, c.ID, baseVersion).Scan(&c.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, c.Name, c.Description, c.Variables, c.Auth, c.MinRole, c.LastModifiedBy, c.ID, baseVersion).Scan(&c.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrVersionConflict

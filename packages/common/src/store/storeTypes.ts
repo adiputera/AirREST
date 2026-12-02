@@ -36,6 +36,7 @@ import type {
   SavedChain,
   SavedExample,
   ScopesCacheData,
+  StoredOAuth2Token,
   SyncStatus,
   ThemeMode,
   WorkspaceMode,
@@ -262,14 +263,18 @@ export interface ApiStoreState {
   selectedPerformanceTabId: string | null;
   selectedContainerTabId: string | null;
   containerDescriptionDrafts: Record<string, string>;
-  containerActiveSectionById: Record<string, 'description' | 'requests' | 'variables'>;
-  openCollectionTab: (collectionId: string) => void;
-  openFolderTab: (collectionId: string, folderId: string) => void;
+  containerAuthDrafts: Record<string, AuthConfig>;
+  containerActiveSectionById: Record<string, 'description' | 'requests' | 'variables' | 'auth'>;
+  openCollectionTab: (collectionId: string, initialSection?: 'description' | 'requests' | 'variables' | 'auth') => void;
+  openFolderTab: (collectionId: string, folderId: string, initialSection?: 'description' | 'requests' | 'auth') => void;
   selectContainerTab: (tabId: string | null) => void;
   closeContainerTab: (tabId: string) => void;
   setContainerDescriptionDraft: (tabId: string, draft: string | undefined) => void;
-  setContainerActiveSection: (tabId: string, section: 'description' | 'requests' | 'variables') => void;
+  setContainerAuthDraft: (tabId: string, draft: AuthConfig | undefined) => void;
+  setContainerActiveSection: (tabId: string, section: 'description' | 'requests' | 'variables' | 'auth') => void;
   updateCollectionDescription: (collectionId: string, description: string) => { success: boolean; error?: string };
+  updateCollectionAuth: (collectionId: string, auth: AuthConfig) => { success: boolean; error?: string };
+  updateFolderAuth: (collectionId: string, folderId: string, auth: AuthConfig) => { success: boolean; error?: string };
   addCollectionVariable: (collectionId: string) => void;
   updateCollectionVariable: (collectionId: string, varId: string, updates: Partial<EnvironmentVariable>) => void;
   removeCollectionVariable: (collectionId: string, varId: string) => void;
@@ -287,6 +292,20 @@ export interface ApiStoreState {
   chainedReports: Record<string, ChainedRunReport>;
   savedChains: SavedChain[];
   savedChainsScopeKey: string | null;
+  oauth2Tokens: Record<string, StoredOAuth2Token>;
+  oauth2TokensScopeKey: string | null;
+  getActiveOAuth2ScopeKey: () => string;
+  refreshOAuth2Tokens: (scopeKey?: string) => Promise<StoredOAuth2Token[]>;
+  saveOAuth2Token: (
+    token: Omit<StoredOAuth2Token, 'id' | 'createdAt' | 'updatedAt'> & {
+      id?: string;
+      createdAt?: number;
+      updatedAt?: number;
+    },
+    scopeKey?: string
+  ) => Promise<StoredOAuth2Token>;
+  deleteOAuth2Token: (tokenId: string, scopeKey?: string) => Promise<void>;
+  clearExpiredOAuth2Tokens: (scopeKey?: string) => Promise<number>;
   selectSavedExample: (selection: SelectedSavedExample | null) => void;
   closeExampleTab: (tabId: string) => void;
   openPerformanceTestTab: (

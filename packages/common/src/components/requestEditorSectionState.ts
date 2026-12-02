@@ -40,7 +40,7 @@ export function resolveInitialCurlSection(
   if (hasActiveHeaders) {
     return 'headers';
   }
-  if (request.auth && request.auth.type && request.auth.type !== 'none') {
+  if (request.auth && request.auth.type && request.auth.type !== 'none' && request.auth.type !== 'inherit') {
     return 'auth';
   }
   return DEFAULT_REQUEST_EDITOR_SECTION;

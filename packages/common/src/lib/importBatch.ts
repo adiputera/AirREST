@@ -411,13 +411,20 @@ export function parseImportBatchFiles(
         ];
       }
 
-      const { collection: parsedCol, exampleImportSummary } = importPostmanCollectionWithSummary(file.content);
+      const { collection: parsedCol, exampleImportSummary, authImportSummary } = importPostmanCollectionWithSummary(file.content);
       const normalized = normalizeImportName(parsedCol.name);
       const hasConflict = normalized !== '' && seenCollectionNames.has(normalized);
       if (normalized) seenCollectionNames.add(normalized);
 
       const reqCount = countCollectionRequests(parsedCol.items || []);
       const canWrite = context.canWriteCollection;
+      const authWarnings: string[] = [];
+      if (authImportSummary.unsupportedCount > 0) {
+        const typesLabel = authImportSummary.unsupportedTypes.join(', ');
+        authWarnings.push(
+          `${authImportSummary.unsupportedCount} item${authImportSummary.unsupportedCount === 1 ? '' : 's'} used unsupported Postman auth (${typesLabel}) and defaulted to No Auth.`
+        );
+      }
 
       return [
         {
@@ -436,6 +443,7 @@ export function parseImportBatchFiles(
                 skippedExamplesReasons: exampleImportSummary.skippedReasons,
               }
             : {}),
+          ...(authWarnings.length > 0 ? { importWarnings: authWarnings } : {}),
           error: canWrite
             ? undefined
             : 'Insufficient permission to import collections into this scope (requires collection:write).',

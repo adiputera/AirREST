@@ -1,0 +1,300 @@
+'use client';
+
+import React from 'react';
+import { ArrowUpRight, Folder, KeyRound, Layers, ShieldOff } from 'lucide-react';
+import type { AuthConfig, ItemAuthType } from '../types/api';
+import { formatAuthTypeLabel, type ResolvedInheritedAuth } from '../lib/authHeaders';
+import { OAuth2ConfigPanel } from './OAuth2ConfigPanel';
+import { VariableInput } from './VariableInput';
+
+export interface AuthConfigFieldsProps {
+  auth: AuthConfig;
+  allowedTypes: readonly ItemAuthType[];
+  disabledTypes?: readonly ItemAuthType[];
+  disabledTypeReason?: string;
+  onChange: (updates: Partial<AuthConfig>) => void;
+  maskResetKey: string;
+  readOnly?: boolean;
+  entityKind: 'collection' | 'folder' | 'request';
+  resolvedInherit?: ResolvedInheritedAuth;
+  onOpenInheritSource?: () => void;
+  detachedNotice?: string;
+}
+
+function authButtonLabel(type: ItemAuthType): string {
+  switch (type) {
+    case 'inherit':
+      return 'Inherit from parent';
+    case 'none':
+      return 'No Auth';
+    case 'bearer':
+      return 'Bearer';
+    case 'basic':
+      return 'Basic';
+    case 'apikey':
+      return 'API Key';
+    case 'oauth2':
+      return 'OAuth 2.0';
+  }
+}
+
+export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
+  auth,
+  allowedTypes,
+  disabledTypes = [],
+  disabledTypeReason,
+  onChange,
+  maskResetKey,
+  readOnly = false,
+  entityKind,
+  resolvedInherit,
+  onOpenInheritSource,
+  detachedNotice,
+}) => {
+  const activeType: ItemAuthType = auth?.type || (entityKind === 'collection' ? 'none' : 'none');
+  const disabledSet = new Set(disabledTypes);
+
+  const renderInheritPanel = () => {
+    if (detachedNotice) {
+      return (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
+          {detachedNotice}
+        </div>
+      );
+    }
+
+    const effective = resolvedInherit?.effectiveAuth ?? { type: 'none' };
+    const source = resolvedInherit?.source ?? { kind: 'none' };
+    const effectiveLabel = formatAuthTypeLabel(effective.type);
+    const hasActiveAuth = effective.type !== 'none';
+    const isFromFolder = source.kind === 'folder';
+    const isFromCollection = source.kind === 'collection';
+    const sourceContainerLabel = isFromFolder
+      ? `Folder "${source.name || 'Parent Folder'}"`
+      : isFromCollection
+        ? `Collection "${source.name || 'Parent Collection'}"`
+        : 'parent';
+
+    return (
+      <div className="rounded-lg border border-line bg-surface/80 p-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border ${
+                hasActiveAuth
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                  : 'border-line bg-element text-tx-muted'
+              }`}
+            >
+              {hasActiveAuth ? (
+                <KeyRound className="h-3 w-3" />
+              ) : (
+                <ShieldOff className="h-3 w-3" />
+              )}
+              <span>{effectiveLabel}</span>
+            </span>
+            <span className="text-tx-secondary flex items-center gap-1">
+              {isFromFolder && <Folder className="h-3.5 w-3.5 text-amber-500 shrink-0" />}
+              {isFromCollection && <Layers className="h-3.5 w-3.5 text-sky-500 shrink-0" />}
+              <span>
+                {hasActiveAuth
+                  ? `Inherited from ${sourceContainerLabel}`
+                  : isFromFolder || isFromCollection
+                    ? `No authorization configured on ${sourceContainerLabel}`
+                    : 'No parent authorization configured'}
+              </span>
+            </span>
+          </div>
+
+          {onOpenInheritSource && (isFromFolder || isFromCollection) && (
+            <button
+              type="button"
+              onClick={onOpenInheritSource}
+              className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 transition cursor-pointer"
+            >
+              <span>Open {isFromFolder ? 'Folder' : 'Collection'} Auth</span>
+              <ArrowUpRight className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+
+        <p className="text-[11px] text-tx-muted leading-relaxed">
+          {hasActiveAuth
+            ? `This ${entityKind} automatically uses the ${effectiveLabel} credentials defined on ${sourceContainerLabel}.`
+            : `Configure authorization on ${sourceContainerLabel} to share credentials automatically across child requests, or pick a specific auth type above to override.`}
+        </p>
+      </div>
+    );
+  };
+
+  return (
+    <div className="rounded-xl border border-line bg-card/50 p-4 space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="text-xs font-semibold text-tx-secondary">Type:</label>
+        <div className="flex flex-wrap gap-2">
+          {allowedTypes.map((type) => {
+            const isSelected = activeType === type;
+            const isDisabled = readOnly || disabledSet.has(type);
+            return (
+              <button
+                key={type}
+                type="button"
+                disabled={isDisabled}
+                title={disabledSet.has(type) ? disabledTypeReason : undefined}
+                onClick={() => {
+                  if (!isDisabled) onChange({ type });
+                }}
+                className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
+                  isSelected
+                    ? 'bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30'
+                    : 'border border-line text-tx-muted hover:bg-hover hover:text-tx-primary'
+                } ${isDisabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+              >
+                {authButtonLabel(type)}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {activeType === 'inherit' && (
+        <div className="pt-2 border-t border-line">{renderInheritPanel()}</div>
+      )}
+
+      {activeType === 'none' && (
+        <div className="pt-2 text-xs text-tx-muted">
+          {entityKind === 'collection'
+            ? 'This collection does not set default authorization. Select Bearer, Basic, API Key, or OAuth 2.0 above to share auth credentials with inheriting folders and requests.'
+            : entityKind === 'folder'
+              ? 'This folder explicitly disables authorization (blocking parent inheritance for child items set to Inherit).'
+              : 'This request does not use authorization. Select Inherit from parent, Bearer, Basic, API Key, or OAuth 2.0 above to configure auth credentials.'}
+        </div>
+      )}
+
+      {activeType === 'bearer' && (
+        <div className={`space-y-1.5 pt-2 border-t border-line ${readOnly ? 'pointer-events-none opacity-75' : ''}`}>
+          <label className="flex items-center gap-1.5 text-xs font-medium text-tx-secondary">
+            <KeyRound className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
+            <span>Bearer Token</span>
+          </label>
+          <VariableInput
+            key={`${maskResetKey}:auth:bearer`}
+            type="password"
+            maskResetKey={maskResetKey}
+            value={auth?.bearerToken || ''}
+            onChange={(bearerToken) => {
+              if (!readOnly) onChange({ bearerToken });
+            }}
+            placeholder="Bearer token or {{token}}..."
+            showPreview={true}
+          />
+        </div>
+      )}
+
+      {activeType === 'basic' && (
+        <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-line ${readOnly ? 'pointer-events-none opacity-75' : ''}`}>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-tx-secondary">Username</label>
+            <VariableInput
+              value={auth?.basicUsername || ''}
+              onChange={(basicUsername) => {
+                if (!readOnly) onChange({ basicUsername });
+              }}
+              placeholder="Username or {{username}}"
+              showPreview={true}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-tx-secondary">Password</label>
+            <VariableInput
+              key={`${maskResetKey}:auth:basic-password`}
+              type="password"
+              maskResetKey={maskResetKey}
+              value={auth?.basicPassword || ''}
+              onChange={(basicPassword) => {
+                if (!readOnly) onChange({ basicPassword });
+              }}
+              placeholder="Password or {{password}}"
+              showPreview={true}
+            />
+          </div>
+        </div>
+      )}
+
+      {activeType === 'apikey' && (
+        <div className={`space-y-3 pt-2 border-t border-line ${readOnly ? 'pointer-events-none opacity-75' : ''}`}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-tx-secondary">Key Name</label>
+              <VariableInput
+                value={auth?.apiKeyKey || ''}
+                onChange={(apiKeyKey) => {
+                  if (!readOnly) onChange({ apiKeyKey });
+                }}
+                placeholder="e.g. X-API-Key or api_key"
+                autocompleteMode={auth?.apiKeyIn !== 'query' ? 'header-name' : 'variable-only'}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-tx-secondary">Key Value</label>
+              <VariableInput
+                key={`${maskResetKey}:auth:apikey-value`}
+                type="password"
+                maskResetKey={maskResetKey}
+                value={auth?.apiKeyValue || ''}
+                onChange={(apiKeyValue) => {
+                  if (!readOnly) onChange({ apiKeyValue });
+                }}
+                placeholder="e.g. secret_value or {{apiKey}}"
+                showPreview={true}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-medium text-tx-secondary">Add to:</label>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => {
+                  if (!readOnly) onChange({ apiKeyIn: 'header' });
+                }}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  auth?.apiKeyIn !== 'query'
+                    ? 'bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30'
+                    : 'border border-line text-tx-muted hover:text-tx-primary'
+                } ${readOnly ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+              >
+                Header
+              </button>
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => {
+                  if (!readOnly) onChange({ apiKeyIn: 'query' });
+                }}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  auth?.apiKeyIn === 'query'
+                    ? 'bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30'
+                    : 'border border-line text-tx-muted hover:text-tx-primary'
+                } ${readOnly ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+              >
+                Query Params
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeType === 'oauth2' && (
+        <OAuth2ConfigPanel
+          auth={auth}
+          onChange={onChange}
+          maskResetKey={maskResetKey}
+          readOnly={readOnly}
+        />
+      )}
+    </div>
+  );
+};

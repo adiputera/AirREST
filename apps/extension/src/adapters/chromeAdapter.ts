@@ -167,6 +167,67 @@ export const chromeAdapter: PlatformAdapter = {
   },
   hasHostPermission,
   requestHostPermission,
+  launchOAuthBrowserFlow: async (request) => {
+    const chromeApi = (globalThis as any).chrome;
+    if (!chromeApi?.runtime?.sendMessage) {
+      return { status: 'manual_required' };
+    }
+    return await new Promise((resolve) => {
+      let finished = false;
+      const onAbort = () => {
+        if (finished) return;
+        finished = true;
+        try {
+          chromeApi.runtime.sendMessage({
+            type: 'AIRREST_CANCEL_OAUTH_FLOW',
+            flowId: request.flowId,
+          });
+        } catch {
+          // ignore cleanup failure
+        }
+        resolve({ status: 'cancelled', error: 'Authorization flow cancelled.' });
+      };
+
+      if (request.signal?.aborted) {
+        onAbort();
+        return;
+      }
+      request.signal?.addEventListener('abort', onAbort, { once: true });
+
+      try {
+        chromeApi.runtime.sendMessage(
+          {
+            type: 'AIRREST_START_OAUTH_FLOW',
+            flowId: request.flowId,
+            authorizationUrl: request.authorizationUrl,
+            callbackUrl: request.callbackUrl,
+            timeoutMs: request.timeoutMs,
+          },
+          (response: any) => {
+            request.signal?.removeEventListener('abort', onAbort);
+            if (finished) return;
+            finished = true;
+            if (chromeApi.runtime?.lastError || !response) {
+              resolve({ status: 'manual_required' });
+              return;
+            }
+            resolve(response);
+          }
+        );
+      } catch {
+        request.signal?.removeEventListener('abort', onAbort);
+        if (!finished) {
+          finished = true;
+          resolve({ status: 'manual_required' });
+        }
+      }
+    });
+  },
+  openExternalUrl: async (url) => {
+    if (typeof window !== 'undefined' && typeof window.open === 'function') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  },
   dispose: () => {
     resetSandboxIframe();
   },

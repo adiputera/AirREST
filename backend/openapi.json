@@ -6556,6 +6556,9 @@
               "$ref": "#/components/schemas/EnvironmentVariable"
             }
           },
+          "auth": {
+            "$ref": "#/components/schemas/CollectionAuthConfig"
+          },
           "min_role": {
             "$ref": "#/components/schemas/ProjectRole"
           },
@@ -6723,8 +6726,136 @@
           }
         }
       },
-      "AuthConfig": {
+      "OAuth2ExtraParam": {
         "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "sendIn": {
+            "type": "string",
+            "enum": [
+              "auth",
+              "token",
+              "refresh"
+            ]
+          }
+        }
+      },
+      "OAuth2Config": {
+        "type": "object",
+        "description": "OAuth 2.0 authorization configuration (local runtime tokens are stored separately and never persisted upstream).",
+        "properties": {
+          "grantType": {
+            "type": "string",
+            "enum": [
+              "authorization_code",
+              "authorization_code_with_pkce",
+              "client_credentials",
+              "password_credentials",
+              "refresh_token"
+            ],
+            "example": "authorization_code_with_pkce"
+          },
+          "tokenName": {
+            "type": "string"
+          },
+          "accessToken": {
+            "type": "string",
+            "description": "Optional manual token or {{variable}} placeholder."
+          },
+          "headerPrefix": {
+            "type": "string",
+            "example": "Bearer"
+          },
+          "addTokenTo": {
+            "type": "string",
+            "enum": [
+              "header",
+              "query"
+            ]
+          },
+          "queryParamKey": {
+            "type": "string",
+            "example": "access_token"
+          },
+          "tokenSource": {
+            "type": "string",
+            "enum": [
+              "access_token",
+              "id_token"
+            ]
+          },
+          "authUrl": {
+            "type": "string"
+          },
+          "accessTokenUrl": {
+            "type": "string"
+          },
+          "callbackUrl": {
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientSecret": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "pkceMethod": {
+            "type": "string",
+            "enum": [
+              "S256",
+              "plain"
+            ]
+          },
+          "codeVerifier": {
+            "type": "string"
+          },
+          "clientAuthentication": {
+            "type": "string",
+            "enum": [
+              "header",
+              "body"
+            ]
+          },
+          "autoRefresh": {
+            "type": "boolean"
+          },
+          "extraParams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OAuth2ExtraParam"
+            }
+          }
+        }
+      },
+      "CollectionAuthConfig": {
+        "type": "object",
+        "description": "Collection-level authorization configuration (root container; cannot use 'inherit').",
         "required": [
           "type"
         ],
@@ -6735,7 +6866,8 @@
               "none",
               "bearer",
               "basic",
-              "apikey"
+              "apikey",
+              "oauth2"
             ],
             "example": "bearer"
           },
@@ -6761,6 +6893,56 @@
               "header",
               "query"
             ]
+          },
+          "oauth2": {
+            "$ref": "#/components/schemas/OAuth2Config"
+          }
+        }
+      },
+      "AuthConfig": {
+        "type": "object",
+        "description": "Folder or request authorization configuration. 'inherit' resolves dynamically up the parent folder/collection chain.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "inherit",
+              "none",
+              "bearer",
+              "basic",
+              "apikey",
+              "oauth2"
+            ],
+            "example": "bearer"
+          },
+          "bearerToken": {
+            "type": "string",
+            "example": "{{token}}"
+          },
+          "basicUsername": {
+            "type": "string"
+          },
+          "basicPassword": {
+            "type": "string"
+          },
+          "apiKeyKey": {
+            "type": "string"
+          },
+          "apiKeyValue": {
+            "type": "string"
+          },
+          "apiKeyIn": {
+            "type": "string",
+            "enum": [
+              "header",
+              "query"
+            ]
+          },
+          "oauth2": {
+            "$ref": "#/components/schemas/OAuth2Config"
           }
         }
       },
@@ -7530,6 +7712,9 @@
               "$ref": "#/components/schemas/EnvironmentVariable"
             }
           },
+          "auth": {
+            "$ref": "#/components/schemas/CollectionAuthConfig"
+          },
           "items": {
             "type": "array",
             "items": {
@@ -7801,6 +7986,9 @@
               "$ref": "#/components/schemas/EnvironmentVariable"
             }
           },
+          "auth": {
+            "$ref": "#/components/schemas/CollectionAuthConfig"
+          },
           "min_role": {
             "$ref": "#/components/schemas/ProjectRole"
           }
@@ -7825,6 +8013,9 @@
             "items": {
               "$ref": "#/components/schemas/EnvironmentVariable"
             }
+          },
+          "auth": {
+            "$ref": "#/components/schemas/CollectionAuthConfig"
           },
           "min_role": {
             "$ref": "#/components/schemas/ProjectRole"
@@ -7912,6 +8103,9 @@
             "items": {
               "$ref": "#/components/schemas/EnvironmentVariable"
             }
+          },
+          "auth": {
+            "$ref": "#/components/schemas/CollectionAuthConfig"
           },
           "items": {
             "type": "array",

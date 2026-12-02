@@ -1,0 +1,1026 @@
+'use client';
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Check,
+  KeyRound,
+  Loader2,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Sliders,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
+import type {
+  AuthConfig,
+  OAuth2ClientAuthMethod,
+  OAuth2Config,
+  OAuth2ExtraParam,
+  OAuth2ExtraParamTarget,
+  OAuth2GrantType,
+  OAuth2PkceChallengeMethod,
+  OAuth2TokenSource,
+  StoredOAuth2Token,
+} from '../types/api';
+import { useApiStore } from '../store/useApiStore';
+import { useStoreContext } from '../store/storeContext';
+import { usePlatformAdapter } from '../context';
+import {
+  buildOAuth2AuthorizationUrl,
+  canAutoRefreshOAuth2,
+  computePkceCodeChallenge,
+  exchangeOAuth2Token,
+  generateOAuth2State,
+  generatePkceCodeVerifier,
+  parseOAuth2CallbackInput,
+} from '../lib/oauth2Client';
+import { isOAuth2TokenExpired } from '../lib/oauth2Storage';
+import { interpolateVariables } from '../lib/fetcher';
+import {
+  buildVariableMap,
+  findCollectionContainingItem,
+  resolveEffectiveVariables,
+} from '../lib/variables';
+import { VariableInput } from './VariableInput';
+import { OAuth2ManageTokensModal } from './OAuth2ManageTokensModal';
+import { OAuth2ManualCallbackModal } from './OAuth2ManualCallbackModal';
+
+export interface OAuth2ConfigPanelProps {
+  auth: AuthConfig;
+  onChange: (updates: Partial<AuthConfig>) => void;
+  maskResetKey: string;
+  readOnly?: boolean;
+}
+
+const GRANT_TYPE_OPTIONS: ReadonlyArray<{ value: OAuth2GrantType; label: string }> = [
+  { value: 'authorization_code_with_pkce', label: 'Authorization Code (with PKCE)' },
+  { value: 'authorization_code', label: 'Authorization Code' },
+  { value: 'client_credentials', label: 'Client Credentials' },
+  { value: 'password_credentials', label: 'Password Credentials' },
+  { value: 'refresh_token', label: 'Refresh Token' },
+];
+
+const EXTRA_PARAM_TARGETS: ReadonlyArray<{ value: OAuth2ExtraParamTarget; label: string }> = [
+  { value: 'auth', label: 'Auth Request' },
+  { value: 'token', label: 'Token Request' },
+  { value: 'refresh', label: 'Refresh Request' },
+];
+
+function createFlowId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `oauthflow_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function defaultCallbackSuggestion(platformId?: string): string {
+  if (platformId === 'desktop') return 'http://127.0.0.1/callback';
+  return 'https://localhost/callback';
+}
+
+export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
+  auth,
+  onChange,
+  maskResetKey,
+  readOnly = false,
+}) => {
+  const activeStore = useStoreContext() || useApiStore;
+  const runtimeAdapter = usePlatformAdapter();
+
+  const environments = activeStore((s) => s.environments);
+  const activeEnvironmentId = activeStore((s) => s.activeEnvironmentId);
+  const collections = activeStore((s) => s.collections);
+  const activeTabId = activeStore((s) => s.activeTabId);
+  const selectedContainerTabId = activeStore((s) => s.selectedContainerTabId);
+  const openContainerTabs = activeStore((s) => s.openContainerTabs);
+  const oauth2Tokens = activeStore((s) => s.oauth2Tokens);
+  const saveOAuth2Token = activeStore((s) => s.saveOAuth2Token);
+  const deleteOAuth2Token = activeStore((s) => s.deleteOAuth2Token);
+  const clearExpiredOAuth2Tokens = activeStore((s) => s.clearExpiredOAuth2Tokens);
+
+  const oauth2: OAuth2Config = auth?.oauth2 || {};
+  const grantType: OAuth2GrantType = oauth2.grantType || 'authorization_code_with_pkce';
+  const addTokenTo = oauth2.addTokenTo === 'query' ? 'query' : 'header';
+  const headerPrefix = oauth2.headerPrefix !== undefined ? oauth2.headerPrefix : 'Bearer';
+  const queryParamKey = oauth2.queryParamKey ?? 'access_token';
+  const tokenSource: OAuth2TokenSource = oauth2.tokenSource === 'id_token' ? 'id_token' : 'access_token';
+  const autoRefresh = oauth2.autoRefresh !== false;
+  const challengeMethod: OAuth2PkceChallengeMethod = oauth2.pkceMethod === 'plain' ? 'plain' : 'S256';
+  const clientAuthentication: OAuth2ClientAuthMethod =
+    oauth2.clientAuthentication === 'header' ? 'header' : 'body';
+
+  const selectedToken = oauth2.selectedTokenId ? oauth2Tokens?.[oauth2.selectedTokenId] : undefined;
+  const sortedSavedTokens = useMemo(
+    () =>
+      Object.values(oauth2Tokens || {}).sort(
+        (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
+      ),
+    [oauth2Tokens]
+  );
+
+  // Resolve owning collection + active environment variables for live token flows
+  const effectiveVariables = useMemo(() => {
+    const activeEnv = environments.find((e) => e.id === activeEnvironmentId);
+    const activeContainer = (openContainerTabs || []).find((c) => c.id === selectedContainerTabId);
+    const owningCol = activeContainer
+      ? collections.find((c) => c.id === activeContainer.collectionId)
+      : findCollectionContainingItem(collections, activeTabId);
+    return resolveEffectiveVariables({
+      collectionVariables: buildVariableMap(owningCol?.variables),
+      environmentVariables: buildVariableMap(activeEnv?.variables),
+    });
+  }, [environments, activeEnvironmentId, openContainerTabs, selectedContainerTabId, collections, activeTabId]);
+
+  const interpolate = (input: string) => interpolateVariables(input, effectiveVariables);
+
+  const [showAdvanced, setShowAdvanced] = useState(
+    () => Array.isArray(oauth2.extraParams) && oauth2.extraParams.length > 0
+  );
+  const [isObtaining, setIsObtaining] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [copiedCallback, setCopiedCallback] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [isManageOpen, setIsManageOpen] = useState(false);
+  const [manualModalState, setManualModalState] = useState<{
+    isOpen: boolean;
+    authorizationUrl: string;
+    expectedState: string;
+    effectiveCallbackUrl: string;
+    codeVerifier?: string;
+  } | null>(null);
+
+  const flowAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      flowAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    setStatusMessage(null);
+  }, [maskResetKey]);
+
+  const updateOAuth2 = (patch: Partial<OAuth2Config>) => {
+    if (readOnly) return;
+    onChange({
+      oauth2: {
+        ...oauth2,
+        ...patch,
+      },
+    });
+  };
+
+  const usesAuthEndpoint =
+    grantType === 'authorization_code' || grantType === 'authorization_code_with_pkce';
+
+  const handleCopyCallback = async () => {
+    const val = oauth2.callbackUrl?.trim() || defaultCallbackSuggestion(runtimeAdapter?.platformId);
+    try {
+      await navigator.clipboard?.writeText?.(val);
+      setCopiedCallback(true);
+      setTimeout(() => setCopiedCallback(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const completeCodeExchange = async (params: {
+    code: string;
+    callbackUrl: string;
+    codeVerifier?: string;
+    signal?: AbortSignal;
+  }) => {
+    const tokenRes = await exchangeOAuth2Token({
+      config: oauth2,
+      interpolate,
+      code: params.code,
+      codeVerifier: params.codeVerifier,
+      callbackUrl: params.callbackUrl,
+      adapter: runtimeAdapter || undefined,
+      signal: params.signal,
+    });
+    const saved = await saveOAuth2Token({
+      name:
+        oauth2.tokenName?.trim() ||
+        `OAuth 2.0 (${GRANT_TYPE_OPTIONS.find((g) => g.value === grantType)?.label || grantType})`,
+      accessToken: tokenRes.accessToken,
+      tokenType: tokenRes.tokenType,
+      refreshToken: tokenRes.refreshToken,
+      idToken: tokenRes.idToken,
+      scope: tokenRes.scope || oauth2.scope,
+      expiresIn: tokenRes.expiresIn,
+      expiresAt: tokenRes.expiresAt,
+      grantType,
+      accessTokenUrl: interpolate(String(oauth2.accessTokenUrl ?? '')).trim(),
+      clientId: interpolate(String(oauth2.clientId ?? '')).trim(),
+    });
+    updateOAuth2({ selectedTokenId: saved.id });
+    setStatusMessage({ kind: 'success', text: `Obtained and selected "${saved.name}".` });
+  };
+
+  const handleGetNewToken = async () => {
+    if (readOnly || isObtaining) return;
+    setStatusMessage(null);
+
+    if (!String(oauth2.accessTokenUrl ?? '').trim()) {
+      setStatusMessage({ kind: 'error', text: 'Access Token URL is required.' });
+      return;
+    }
+
+    const abortController = new AbortController();
+    flowAbortRef.current = abortController;
+    setIsObtaining(true);
+
+    try {
+      // Direct grants (no interactive browser step)
+      if (!usesAuthEndpoint) {
+        const tokenRes = await exchangeOAuth2Token({
+          config: oauth2,
+          interpolate,
+          adapter: runtimeAdapter || undefined,
+          signal: abortController.signal,
+        });
+        if (abortController.signal.aborted) return;
+        const saved = await saveOAuth2Token({
+          name:
+            oauth2.tokenName?.trim() ||
+            `OAuth 2.0 (${GRANT_TYPE_OPTIONS.find((g) => g.value === grantType)?.label || grantType})`,
+          accessToken: tokenRes.accessToken,
+          tokenType: tokenRes.tokenType,
+          refreshToken: tokenRes.refreshToken,
+          idToken: tokenRes.idToken,
+          scope: tokenRes.scope || oauth2.scope,
+          expiresIn: tokenRes.expiresIn,
+          expiresAt: tokenRes.expiresAt,
+          grantType,
+          accessTokenUrl: interpolate(String(oauth2.accessTokenUrl ?? '')).trim(),
+          clientId: interpolate(String(oauth2.clientId ?? '')).trim(),
+        });
+        updateOAuth2({ selectedTokenId: saved.id });
+        setStatusMessage({ kind: 'success', text: `Obtained and selected "${saved.name}".` });
+        return;
+      }
+
+      // Interactive Authorization Code / PKCE flow
+      if (!String(oauth2.authUrl ?? '').trim()) {
+        setStatusMessage({ kind: 'error', text: 'Auth URL is required for Authorization Code flows.' });
+        return;
+      }
+
+      const flowId = createFlowId();
+      const rawCallback = interpolate(String(oauth2.callbackUrl ?? '')).trim();
+      let effectiveCallback = rawCallback || defaultCallbackSuggestion(runtimeAdapter?.platformId);
+
+      // On Desktop native, bind ephemeral loopback port before constructing authorization URL when port isn't fixed
+      if (runtimeAdapter?.prepareOAuthLoopbackCallback) {
+        try {
+          const parsedCb = new URL(effectiveCallback);
+          const isLoopback =
+            parsedCb.protocol === 'http:' &&
+            (parsedCb.hostname === '127.0.0.1' || parsedCb.hostname === 'localhost');
+          if (isLoopback && !parsedCb.port) {
+            const prepared = await runtimeAdapter.prepareOAuthLoopbackCallback({
+              flowId,
+              path: parsedCb.pathname || '/callback',
+            });
+            if (prepared?.actualCallbackUrl) {
+              effectiveCallback = prepared.actualCallbackUrl;
+            }
+          }
+        } catch {
+          // Non-URL or non-loopback falls back to configured callback URL
+        }
+      }
+
+      const state = interpolate(String(oauth2.state ?? '')).trim() || generateOAuth2State();
+      let codeVerifier: string | undefined;
+      let codeChallenge: string | undefined;
+      if (grantType === 'authorization_code_with_pkce') {
+        codeVerifier = interpolate(String(oauth2.codeVerifier ?? '')).trim() || generatePkceCodeVerifier();
+        codeChallenge = await computePkceCodeChallenge(codeVerifier, challengeMethod);
+      }
+
+      const authorizationUrl = buildOAuth2AuthorizationUrl(oauth2, interpolate, {
+        state,
+        callbackUrl: effectiveCallback,
+        codeChallenge,
+        codeChallengeMethod: challengeMethod,
+      });
+
+      if (runtimeAdapter?.launchOAuthBrowserFlow) {
+        const flowResult = await runtimeAdapter.launchOAuthBrowserFlow({
+          flowId,
+          authorizationUrl,
+          callbackUrl: effectiveCallback,
+          timeoutMs: 300_000,
+          signal: abortController.signal,
+        });
+
+        if (abortController.signal.aborted) return;
+
+        if (flowResult.status === 'captured' && flowResult.callbackUrl) {
+          const parsed = parseOAuth2CallbackInput(flowResult.callbackUrl, state);
+          if (!parsed.code) {
+            setStatusMessage({ kind: 'error', text: 'Callback did not include an authorization code.' });
+            return;
+          }
+          await completeCodeExchange({
+            code: parsed.code,
+            callbackUrl: effectiveCallback,
+            codeVerifier,
+            signal: abortController.signal,
+          });
+          return;
+        }
+
+        if (flowResult.status === 'manual_required') {
+          setManualModalState({
+            isOpen: true,
+            authorizationUrl,
+            expectedState: state,
+            effectiveCallbackUrl: effectiveCallback,
+            codeVerifier,
+          });
+          return;
+        }
+
+        setStatusMessage({
+          kind: 'error',
+          text: flowResult.error || 'OAuth 2.0 browser authorization was cancelled.',
+        });
+        return;
+      }
+
+      // Web fallback: open tab/popup & show Manual Callback Paste modal
+      await runtimeAdapter?.openExternalUrl?.(authorizationUrl);
+      if (typeof window !== 'undefined' && !runtimeAdapter?.openExternalUrl) {
+        window.open(authorizationUrl, '_blank', 'noopener,noreferrer');
+      }
+      setManualModalState({
+        isOpen: true,
+        authorizationUrl,
+        expectedState: state,
+        effectiveCallbackUrl: effectiveCallback,
+        codeVerifier,
+      });
+    } catch (err) {
+      if (!abortController.signal.aborted) {
+        setStatusMessage({
+          kind: 'error',
+          text: err instanceof Error ? err.message : 'Failed to obtain OAuth 2.0 access token.',
+        });
+      }
+    } finally {
+      flowAbortRef.current = null;
+      setIsObtaining(false);
+    }
+  };
+
+  const handleQuickRefresh = async (targetToken?: StoredOAuth2Token) => {
+    if (readOnly || isRefreshing) return;
+    const tok = targetToken || selectedToken;
+    if (!canAutoRefreshOAuth2({ ...oauth2, autoRefresh: true }, tok)) {
+      setStatusMessage({
+        kind: 'error',
+        text: 'This token cannot be refreshed (missing refresh token or Client Credentials settings).',
+      });
+      return;
+    }
+    setIsRefreshing(true);
+    setStatusMessage(null);
+    try {
+      const refreshTok = tok?.refreshToken || interpolate(String(oauth2.refreshToken ?? '')).trim();
+      const res = await exchangeOAuth2Token({
+        config: oauth2,
+        interpolate,
+        grantTypeOverride: refreshTok ? 'refresh_token' : 'client_credentials',
+        refreshTokenOverride: refreshTok || undefined,
+        adapter: runtimeAdapter || undefined,
+      });
+      const saved = await saveOAuth2Token({
+        id: tok?.id,
+        name: tok?.name || oauth2.tokenName || 'OAuth 2.0 Token',
+        accessToken: res.accessToken,
+        tokenType: res.tokenType || tok?.tokenType,
+        refreshToken: res.refreshToken || refreshTok || tok?.refreshToken,
+        idToken: res.idToken || tok?.idToken,
+        scope: res.scope || tok?.scope || oauth2.scope,
+        expiresIn: res.expiresIn,
+        expiresAt: res.expiresAt,
+        grantType: tok?.grantType || grantType,
+        accessTokenUrl: interpolate(String(oauth2.accessTokenUrl ?? '')).trim() || tok?.accessTokenUrl,
+        clientId: interpolate(String(oauth2.clientId ?? '')).trim() || tok?.clientId,
+        createdAt: tok?.createdAt,
+      });
+      updateOAuth2({ selectedTokenId: saved.id });
+      setStatusMessage({ kind: 'success', text: `Refreshed "${saved.name}".` });
+    } catch (err) {
+      setStatusMessage({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Token refresh failed.',
+      });
+      throw err;
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  const extraParams = Array.isArray(oauth2.extraParams) ? oauth2.extraParams : [];
+  const updateExtraParam = (idx: number, patch: Partial<OAuth2ExtraParam>) => {
+    const next = extraParams.map((item, i) => (i === idx ? { ...item, ...patch } : item));
+    updateOAuth2({ extraParams: next });
+  };
+  const addExtraParam = () => {
+    updateOAuth2({
+      extraParams: [
+        ...extraParams,
+        { id: createFlowId(), key: '', value: '', sendIn: 'auth', enabled: true },
+      ],
+    });
+  };
+  const removeExtraParam = (idx: number) => {
+    updateOAuth2({ extraParams: extraParams.filter((_, i) => i !== idx) });
+  };
+
+  const tokenExpired = selectedToken ? isOAuth2TokenExpired(selectedToken, 0) : false;
+
+  return (
+    <div className={`space-y-4 pt-2 border-t border-line ${readOnly ? 'pointer-events-none opacity-75' : ''}`}>
+      {/* Current Token & Dispatch Settings */}
+      <div className="rounded-xl border border-line bg-surface/60 p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-3.5 w-3.5 text-sky-500" />
+            <span className="text-xs font-semibold text-tx-primary">Current Token</span>
+            {selectedToken ? (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-medium border ${
+                  tokenExpired
+                    ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                    : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                }`}
+              >
+                {tokenExpired ? 'Local · Expired' : 'Local · Active'}
+              </span>
+            ) : oauth2.accessToken ? (
+              <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-400">
+                Manual / Template
+              </span>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {canAutoRefreshOAuth2({ ...oauth2, autoRefresh: true }, selectedToken) && (
+              <button
+                type="button"
+                disabled={readOnly || isRefreshing}
+                onClick={() => void handleQuickRefresh().catch(() => {})}
+                className="inline-flex items-center gap-1 rounded-md border border-line bg-card px-2 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-sky-500 disabled:opacity-50 transition cursor-pointer"
+                title="Refresh active token now"
+              >
+                <RefreshCw className={`h-3 w-3 ${isRefreshing ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsManageOpen(true)}
+              className="rounded-md border border-line bg-card px-2.5 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
+            >
+              Manage Tokens ({sortedSavedTokens.length})
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-tx-secondary">Token Selection</label>
+            <div className="flex gap-1.5">
+              <select
+                value={oauth2.selectedTokenId || ''}
+                onChange={(e) => updateOAuth2({ selectedTokenId: e.target.value || undefined })}
+                className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
+              >
+                <option value="">Manual / Variable Token</option>
+                {oauth2.selectedTokenId && !selectedToken && (
+                  <option value={oauth2.selectedTokenId}>Unavailable Local Token ({oauth2.selectedTokenId.slice(0, 12)})</option>
+                )}
+                {sortedSavedTokens.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} {isOAuth2TokenExpired(t, 0) ? '(Expired)' : ''}
+                  </option>
+                ))}
+              </select>
+              {oauth2.selectedTokenId && (
+                <button
+                  type="button"
+                  onClick={() => updateOAuth2({ selectedTokenId: undefined })}
+                  className="shrink-0 rounded-lg border border-line bg-card px-2 py-1 text-[11px] text-tx-muted hover:text-tx-primary hover:bg-hover transition cursor-pointer"
+                  title="Clear selected local token"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-tx-secondary">
+              {selectedToken ? 'Manual Fallback Token' : 'Access Token / {{variable}}'}
+            </label>
+            <VariableInput
+              key={`${maskResetKey}:oauth2:manual-access-token`}
+              type="password"
+              maskResetKey={maskResetKey}
+              value={oauth2.accessToken || ''}
+              onChange={(accessToken) => updateOAuth2({ accessToken })}
+              placeholder={
+                selectedToken
+                  ? `Using local token "${selectedToken.name}"`
+                  : 'Access token or {{oauth_token}}'
+              }
+              showPreview={true}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-tx-secondary">Add auth data to</label>
+            <select
+              value={addTokenTo}
+              onChange={(e) =>
+                updateOAuth2({ addTokenTo: e.target.value === 'query' ? 'query' : 'header' })
+              }
+              className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
+            >
+              <option value="header">Request Headers</option>
+              <option value="query">Request URL (Query Params)</option>
+            </select>
+          </div>
+
+          {addTokenTo === 'header' ? (
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-tx-secondary">Header Prefix</label>
+              <VariableInput
+                value={headerPrefix}
+                onChange={(val) => updateOAuth2({ headerPrefix: val })}
+                placeholder="Bearer (leave empty for raw token)"
+              />
+            </div>
+          ) : (
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-tx-secondary">Query Param Key</label>
+              <VariableInput
+                value={queryParamKey}
+                onChange={(val) => updateOAuth2({ queryParamKey: val })}
+                placeholder="access_token"
+              />
+            </div>
+          )}
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-tx-secondary">Token Source</label>
+            <select
+              value={tokenSource}
+              onChange={(e) =>
+                updateOAuth2({ tokenSource: e.target.value === 'id_token' ? 'id_token' : 'access_token' })
+              }
+              className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
+            >
+              <option value="access_token">Access Token (access_token)</option>
+              <option value="id_token">ID Token (id_token / OIDC)</option>
+            </select>
+          </div>
+        </div>
+
+        <label className="inline-flex items-center gap-2 text-xs text-tx-secondary cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={autoRefresh}
+            onChange={(e) => updateOAuth2({ autoRefresh: e.target.checked })}
+            className="h-3.5 w-3.5 rounded border-line accent-sky-500"
+          />
+          <span>Auto-refresh expired token before Send &amp; retry once on HTTP 401</span>
+        </label>
+      </div>
+
+      {/* Configure New Token */}
+      <div className="rounded-xl border border-line bg-surface/40 p-3.5 space-y-3">
+        <div className="flex items-center gap-2">
+          <KeyRound className="h-3.5 w-3.5 text-amber-500" />
+          <span className="text-xs font-semibold text-tx-primary">Configure New Token</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-tx-secondary">Token Name</label>
+            <VariableInput
+              value={oauth2.tokenName || ''}
+              onChange={(tokenName) => updateOAuth2({ tokenName })}
+              placeholder="e.g. Staging API Token"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-tx-secondary">Grant Type</label>
+            <select
+              value={grantType}
+              onChange={(e) => updateOAuth2({ grantType: e.target.value as OAuth2GrantType })}
+              className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
+            >
+              {GRANT_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {usesAuthEndpoint && (
+          <>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-medium text-tx-secondary">Callback URL</label>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateOAuth2({ callbackUrl: defaultCallbackSuggestion(runtimeAdapter?.platformId) })
+                    }
+                    className="rounded px-1.5 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 transition cursor-pointer"
+                  >
+                    Use Default
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyCallback}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition cursor-pointer"
+                  >
+                    {copiedCallback ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                    <span>{copiedCallback ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+              </div>
+              <VariableInput
+                value={oauth2.callbackUrl || ''}
+                onChange={(callbackUrl) => updateOAuth2({ callbackUrl })}
+                placeholder={defaultCallbackSuggestion(runtimeAdapter?.platformId)}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-tx-secondary">Auth URL</label>
+              <VariableInput
+                value={oauth2.authUrl || ''}
+                onChange={(authUrl) => updateOAuth2({ authUrl })}
+                placeholder="https://auth.example.com/oauth/authorize"
+              />
+            </div>
+          </>
+        )}
+
+        <div className="space-y-1">
+          <label className="text-[11px] font-medium text-tx-secondary">Access Token URL</label>
+          <VariableInput
+            value={oauth2.accessTokenUrl || ''}
+            onChange={(accessTokenUrl) => updateOAuth2({ accessTokenUrl })}
+            placeholder="https://auth.example.com/oauth/token"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-tx-secondary">Client ID</label>
+            <VariableInput
+              value={oauth2.clientId || ''}
+              onChange={(clientId) => updateOAuth2({ clientId })}
+              placeholder="{{client_id}}"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-tx-secondary">Client Secret</label>
+            <VariableInput
+              key={`${maskResetKey}:oauth2:client-secret`}
+              type="password"
+              maskResetKey={maskResetKey}
+              value={oauth2.clientSecret || ''}
+              onChange={(clientSecret) => updateOAuth2({ clientSecret })}
+              placeholder="{{client_secret}} (optional for public PKCE)"
+              showPreview={true}
+            />
+          </div>
+        </div>
+
+        {grantType === 'authorization_code_with_pkce' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-tx-secondary">Code Challenge Method</label>
+              <select
+                value={challengeMethod}
+                onChange={(e) =>
+                  updateOAuth2({ pkceMethod: e.target.value === 'plain' ? 'plain' : 'S256' })
+                }
+                className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
+              >
+                <option value="S256">SHA-256 (Recommended)</option>
+                <option value="plain">Plain</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-tx-secondary">Code Verifier (Optional)</label>
+              <VariableInput
+                key={`${maskResetKey}:oauth2:code-verifier`}
+                type="password"
+                maskResetKey={maskResetKey}
+                value={oauth2.codeVerifier || ''}
+                onChange={(codeVerifier) => updateOAuth2({ codeVerifier })}
+                placeholder="Auto-generated if empty"
+                showPreview={true}
+              />
+            </div>
+          </div>
+        )}
+
+        {grantType === 'password_credentials' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-tx-secondary">Username</label>
+              <VariableInput
+                value={oauth2.username || ''}
+                onChange={(username) => updateOAuth2({ username })}
+                placeholder="{{username}}"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-tx-secondary">Password</label>
+              <VariableInput
+                key={`${maskResetKey}:oauth2:password`}
+                type="password"
+                maskResetKey={maskResetKey}
+                value={oauth2.password || ''}
+                onChange={(password) => updateOAuth2({ password })}
+                placeholder="{{password}}"
+                showPreview={true}
+              />
+            </div>
+          </div>
+        )}
+
+        {grantType === 'refresh_token' && (
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-tx-secondary">Refresh Token</label>
+            <VariableInput
+              key={`${maskResetKey}:oauth2:refresh-token`}
+              type="password"
+              maskResetKey={maskResetKey}
+              value={oauth2.refreshToken || ''}
+              onChange={(refreshToken) => updateOAuth2({ refreshToken })}
+              placeholder="{{refresh_token}}"
+              showPreview={true}
+            />
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-tx-secondary">Scope</label>
+            <VariableInput
+              value={oauth2.scope || ''}
+              onChange={(scope) => updateOAuth2({ scope })}
+              placeholder="e.g. read write openid"
+            />
+          </div>
+
+          {usesAuthEndpoint && (
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-tx-secondary">State (Optional)</label>
+              <VariableInput
+                value={oauth2.state || ''}
+                onChange={(state) => updateOAuth2({ state })}
+                placeholder="Auto-generated CSRF state"
+              />
+            </div>
+          )}
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-tx-secondary">Client Authentication</label>
+            <select
+              value={clientAuthentication}
+              onChange={(e) =>
+                updateOAuth2({ clientAuthentication: e.target.value === 'header' ? 'header' : 'body' })
+              }
+              className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
+            >
+              <option value="body">Send client credentials in body</option>
+              <option value="header">Send as Basic Auth header</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Collapsible Advanced Options (Extra Request Parameters) */}
+        <div className="pt-1 border-t border-line/70">
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="flex items-center gap-1.5 text-[11px] font-medium text-tx-secondary hover:text-tx-primary transition cursor-pointer"
+          >
+            {showAdvanced ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            <Sliders className="h-3 w-3 text-tx-muted" />
+            <span>Advanced Options</span>
+            {extraParams.length > 0 && (
+              <span className="rounded-full bg-element px-1.5 py-0.2 text-[10px] font-mono text-tx-muted">
+                {extraParams.length}
+              </span>
+            )}
+          </button>
+
+          {showAdvanced && (
+            <div className="mt-2.5 space-y-2 rounded-lg border border-line bg-card/40 p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] text-tx-muted">
+                  Custom query/body parameters appended to Auth, Token, or Refresh requests (e.g.{' '}
+                  <code className="font-mono text-sky-500">audience</code>,{' '}
+                  <code className="font-mono text-sky-500">prompt</code>)
+                </span>
+                <button
+                  type="button"
+                  onClick={addExtraParam}
+                  className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 transition cursor-pointer shrink-0"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Add Param</span>
+                </button>
+              </div>
+
+              {extraParams.length > 0 && (
+                <div className="space-y-1.5">
+                  {extraParams.map((param, idx) => (
+                    <div key={idx} className="grid grid-cols-12 items-center gap-1.5">
+                      <div className="col-span-1 flex justify-center">
+                        <input
+                          type="checkbox"
+                          checked={param.enabled !== false}
+                          onChange={(e) => updateExtraParam(idx, { enabled: e.target.checked })}
+                          className="h-3.5 w-3.5 rounded border-line accent-sky-500"
+                          title="Enable parameter"
+                        />
+                      </div>
+                      <div className="col-span-3">
+                        <VariableInput
+                          value={param.key}
+                          onChange={(key) => updateExtraParam(idx, { key })}
+                          placeholder="Key"
+                        />
+                      </div>
+                      <div className="col-span-4">
+                        <VariableInput
+                          value={param.value}
+                          onChange={(value) => updateExtraParam(idx, { value })}
+                          placeholder="Value or {{var}}"
+                        />
+                      </div>
+                      <div className="col-span-3">
+                        <select
+                          value={param.sendIn || 'auth'}
+                          onChange={(e) =>
+                            updateExtraParam(idx, { sendIn: e.target.value as OAuth2ExtraParamTarget })
+                          }
+                          className="w-full rounded-lg border border-line bg-card px-2 py-1.5 text-[11px] text-tx-primary focus:border-sky-500 focus:outline-none"
+                        >
+                          {EXTRA_PARAM_TARGETS.map((t) => (
+                            <option key={t.value} value={t.value}>
+                              {t.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="col-span-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => removeExtraParam(idx)}
+                          className="rounded p-1 text-tx-muted hover:bg-hover hover:text-rose-500 transition cursor-pointer"
+                          title="Remove parameter"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Action Buttons & Feedback */}
+        <div className="flex flex-wrap items-center gap-2 pt-2">
+          <button
+            type="button"
+            disabled={readOnly || isObtaining}
+            onClick={() => void handleGetNewToken()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-amber-400 disabled:opacity-50 transition cursor-pointer"
+          >
+            {isObtaining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+            <span>{isObtaining ? 'Authorizing...' : 'Get New Access Token'}</span>
+          </button>
+
+          {isObtaining && (
+            <button
+              type="button"
+              onClick={() => flowAbortRef.current?.abort()}
+              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition cursor-pointer"
+            >
+              <XCircle className="h-3.5 w-3.5" />
+              <span>Cancel</span>
+            </button>
+          )}
+        </div>
+
+        {statusMessage && (
+          <div
+            className={`rounded-lg border px-3 py-2 text-xs ${
+              statusMessage.kind === 'error'
+                ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+            }`}
+          >
+            {statusMessage.text}
+          </div>
+        )}
+      </div>
+
+      <OAuth2ManageTokensModal
+        isOpen={isManageOpen}
+        tokens={oauth2Tokens || {}}
+        selectedTokenId={oauth2.selectedTokenId}
+        onSelectToken={(tokenId) => updateOAuth2({ selectedTokenId: tokenId })}
+        onDeleteToken={async (tokenId) => {
+          await deleteOAuth2Token(tokenId);
+          if (oauth2.selectedTokenId === tokenId) {
+            updateOAuth2({ selectedTokenId: undefined });
+          }
+        }}
+        onClearExpired={() => clearExpiredOAuth2Tokens()}
+        onRefreshToken={(tok) => handleQuickRefresh(tok)}
+        onClose={() => setIsManageOpen(false)}
+      />
+
+      {manualModalState && (
+        <OAuth2ManualCallbackModal
+          isOpen={manualModalState.isOpen}
+          authorizationUrl={manualModalState.authorizationUrl}
+          expectedState={manualModalState.expectedState}
+          onReopenUrl={() => {
+            if (runtimeAdapter?.openExternalUrl) {
+              void runtimeAdapter.openExternalUrl(manualModalState.authorizationUrl);
+            } else if (typeof window !== 'undefined') {
+              window.open(manualModalState.authorizationUrl, '_blank', 'noopener,noreferrer');
+            }
+          }}
+          onSubmit={async (rawInput) => {
+            let parsedCode: string | undefined;
+            try {
+              parsedCode = parseOAuth2CallbackInput(rawInput, manualModalState.expectedState).code;
+            } catch (err) {
+              setStatusMessage({
+                kind: 'error',
+                text: err instanceof Error ? err.message : 'Invalid OAuth callback input.',
+              });
+              return;
+            }
+            if (!parsedCode) return;
+            const snapshot = manualModalState;
+            setManualModalState(null);
+            setIsObtaining(true);
+            setStatusMessage(null);
+            try {
+              await completeCodeExchange({
+                code: parsedCode,
+                callbackUrl: snapshot.effectiveCallbackUrl,
+                codeVerifier: snapshot.codeVerifier,
+              });
+            } catch (err) {
+              setStatusMessage({
+                kind: 'error',
+                text: err instanceof Error ? err.message : 'Authorization code exchange failed.',
+              });
+            } finally {
+              setIsObtaining(false);
+            }
+          }}
+          onCancel={() => {
+            setManualModalState(null);
+            setStatusMessage({ kind: 'error', text: 'Manual OAuth 2.0 callback cancelled.' });
+          }}
+        />
+      )}
+    </div>
+  );
+};

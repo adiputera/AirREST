@@ -7,7 +7,6 @@ import {
   Sliders,
   AlignLeft,
   Sparkles,
-  KeyRound,
   Plus,
   Trash2,
   Paperclip,
@@ -45,7 +44,14 @@ import { exportRequestAsHttp } from '../lib/httpFile';
 import { VariableInput } from './VariableInput';
 import { VariableTextarea } from './VariableTextarea';
 import { interpolateVariables } from '../lib/fetcher';
-import { analyzeHeadersForEditor, interpolateStaticVariables } from '../lib/authHeaders';
+import {
+  analyzeHeadersForEditor,
+  analyzeQueryParamsForEditor,
+  interpolateStaticVariables,
+  resolveEffectiveRequestAuth,
+  withEffectiveAuth,
+} from '../lib/authHeaders';
+import { AuthConfigFields } from './AuthConfigFields';
 import { buildVariableMap, findCollectionContainingItem, resolveEffectiveVariables } from '../lib/variables';
 import { beautifyXml, beautifyGraphQL, beautifyJson } from '../lib/formatters';
 import {
@@ -127,6 +133,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   const canUndoActiveRequest = useApiStore((state) => state.canUndoActiveRequest);
   const canRedoActiveRequest = useApiStore((state) => state.canRedoActiveRequest);
   const openPerformanceTestTab = useApiStore((state) => state.openPerformanceTestTab);
+  const oauth2Tokens = useApiStore((state) => state.oauth2Tokens);
   const runtimeAdapter = usePlatformAdapter();
 
   const [sectionsByRequestId, setSectionsByRequestId] = useState<Record<string, RequestEditorSection>>({});
@@ -453,17 +460,40 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
     environmentVariables: buildVariableMap(activeEnv?.variables),
   });
 
+  const staticVarResolver = (input: string) => interpolateStaticVariables(input, envVarsMap);
+  const resolvedRequestAuth = resolveEffectiveRequestAuth(currentTab, collections, owningCollection?.id);
+  const effectiveRequestAuth = resolvedRequestAuth.effectiveAuth;
+
   const headersAnalysis = analyzeHeadersForEditor(
     Array.isArray(currentTab?.headers) ? currentTab.headers : [],
-    currentTab?.auth,
-    (input) => interpolateStaticVariables(input, envVarsMap),
+    effectiveRequestAuth,
+    staticVarResolver,
     {
       method: currentTab?.method,
       bodyType: currentTab?.bodyType,
       rawType: currentTab?.rawType,
       bodyBinaryFile: currentTab?.bodyBinaryFile,
-    }
+    },
+    oauth2Tokens
   );
+
+  const openAuthOrParentSource = () => {
+    if (resolvedRequestAuth.isInherited) {
+      if (
+        resolvedRequestAuth.source.kind === 'folder' &&
+        resolvedRequestAuth.source.collectionId &&
+        resolvedRequestAuth.source.folderId
+      ) {
+        openFolderTab(resolvedRequestAuth.source.collectionId, resolvedRequestAuth.source.folderId, 'auth');
+        return;
+      }
+      if (resolvedRequestAuth.source.kind === 'collection' && resolvedRequestAuth.source.collectionId) {
+        openCollectionTab(resolvedRequestAuth.source.collectionId, 'auth');
+        return;
+      }
+    }
+    handleTabClick('auth');
+  };
 
   const derivedReadonlyRows: ReadonlyKeyValueRow[] = [];
   if (headersAnalysis.authPreview) {
@@ -472,10 +502,38 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
       key: headersAnalysis.authPreview.key,
       value: headersAnalysis.authPreview.value,
       valueType: headersAnalysis.authPreview.valueType,
-      badgeText: 'From Auth',
-      actionLabel: 'Edit in Auth',
-      actionTitle: 'Open Auth tab to modify this header',
-      onActionClick: () => handleTabClick('auth'),
+      badgeText: resolvedRequestAuth.isInherited ? 'Auth · Inherited' : 'From Auth',
+      actionLabel: resolvedRequestAuth.isInherited
+        ? `Open ${resolvedRequestAuth.source.kind === 'folder' ? 'Folder' : 'Collection'} Auth`
+        : 'Edit in Auth',
+      actionTitle: resolvedRequestAuth.isInherited
+        ? 'Open parent Authorization tab to modify this inherited header'
+        : 'Open Auth tab to modify this header',
+      onActionClick: openAuthOrParentSource,
+    });
+  }
+
+  const queryParamsAnalysis = analyzeQueryParamsForEditor(
+    Array.isArray(currentTab?.params) ? currentTab.params : [],
+    effectiveRequestAuth,
+    staticVarResolver,
+    oauth2Tokens
+  );
+  const derivedQueryReadonlyRows: ReadonlyKeyValueRow[] = [];
+  if (queryParamsAnalysis.authPreview) {
+    derivedQueryReadonlyRows.push({
+      id: `${queryParamsAnalysis.authPreview.id}:${currentTab?.id || 'no-tab'}:${queryParamsAnalysis.authPreview.key}`,
+      key: queryParamsAnalysis.authPreview.key,
+      value: queryParamsAnalysis.authPreview.value,
+      valueType: queryParamsAnalysis.authPreview.valueType,
+      badgeText: resolvedRequestAuth.isInherited ? 'Auth · Inherited' : 'From Auth',
+      actionLabel: resolvedRequestAuth.isInherited
+        ? `Open ${resolvedRequestAuth.source.kind === 'folder' ? 'Folder' : 'Collection'} Auth`
+        : 'Edit in Auth',
+      actionTitle: resolvedRequestAuth.isInherited
+        ? 'Open parent Authorization tab to modify this inherited API Key query parameter'
+        : 'Open Auth tab to modify this API Key query parameter',
+      onActionClick: openAuthOrParentSource,
     });
   }
   if (headersAnalysis.bodyContentTypePreview) {
@@ -535,7 +593,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
     setCopyCurlError(null);
     setCopiedCurl(false);
     try {
-      const curlCmd = generateCurlCommand(currentTab, envVarsMap);
+      const curlCmd = generateCurlCommand(currentTab, envVarsMap, effectiveRequestAuth, oauth2Tokens);
       const copied = await copyTextWithFallback(curlCmd);
 
       if (copied) {
@@ -569,7 +627,10 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
     setCopyHttpError(null);
     setCopiedHttp(false);
     try {
-      const httpSnippet = exportRequestAsHttp(currentTab, { includeSeparator: false });
+      const httpSnippet = exportRequestAsHttp(currentTab, {
+        includeSeparator: false,
+        inheritedAuth: effectiveRequestAuth,
+      });
       const copied = await copyTextWithFallback(httpSnippet);
 
       if (copied) {
@@ -876,7 +937,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                   onClick={() => {
                     if (!currentTab) return;
                     const config = buildSingleRequestPerformanceLaunchConfig(
-                      currentTab,
+                      withEffectiveAuth(currentTab, effectiveRequestAuth),
                       savedRequestInfo?.collection.id,
                       runtimeAdapter?.platformId,
                       'functional'
@@ -896,7 +957,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                   onClick={() => {
                     if (!currentTab) return;
                     const config = buildSingleRequestPerformanceLaunchConfig(
-                      currentTab,
+                      withEffectiveAuth(currentTab, effectiveRequestAuth),
                       savedRequestInfo?.collection.id,
                       runtimeAdapter?.platformId,
                       'performance'
@@ -1136,10 +1197,10 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             >
               <Sliders className="h-3.5 w-3.5" />
               <span>Params</span>
-              {(((Array.isArray(currentTab?.params) ? currentTab.params : []).filter((p) => p && p.enabled && p.key?.trim()).length +
-                (Array.isArray(currentTab?.pathVariables) ? currentTab.pathVariables : []).filter((p) => p && p.enabled && p.key?.trim()).length)) > 0 && (
+              {(queryParamsAnalysis.effectiveCount +
+                (Array.isArray(currentTab?.pathVariables) ? currentTab.pathVariables : []).filter((p) => p && p.enabled && p.key?.trim()).length) > 0 && (
                   <span className="rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 px-1.5 text-[10px]">
-                    {(Array.isArray(currentTab?.params) ? currentTab.params : []).filter((p) => p && p.enabled && p.key?.trim()).length +
+                    {queryParamsAnalysis.effectiveCount +
                       (Array.isArray(currentTab?.pathVariables) ? currentTab.pathVariables : []).filter((p) => p && p.enabled && p.key?.trim()).length}
                   </span>
                 )}
@@ -1172,11 +1233,21 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             >
               <Lock className="h-3.5 w-3.5" />
               <span>Auth</span>
-              {(currentTab?.auth?.type || 'none') !== 'none' && (
+              {(currentTab?.auth?.type || 'none') === 'inherit' ? (
+                <span className={`rounded-full px-1.5 text-[10px] border ${
+                  effectiveRequestAuth.type !== 'none'
+                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                    : 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20'
+                }`}>
+                  {effectiveRequestAuth.type !== 'none'
+                    ? `inherit · ${effectiveRequestAuth.type}`
+                    : 'inherit'}
+                </span>
+              ) : (currentTab?.auth?.type || 'none') !== 'none' ? (
                 <span className="rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-1.5 text-[10px]">
                   {currentTab?.auth?.type}
                 </span>
-              )}
+              ) : null}
             </button>
 
             <button
@@ -1344,6 +1415,8 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     onRemove={removeParam}
                     keyPlaceholder="Parameter name"
                     valuePlaceholder="Value or {{variable}}"
+                    readonlyRows={derivedQueryReadonlyRows}
+                    rowWarnings={queryParamsAnalysis.warningsById}
                   />
                 </div>
 
@@ -1425,132 +1498,36 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             )}
 
             {activeTab === 'auth' && (
-              <div className="rounded-xl border border-line bg-card/50 p-4 space-y-4">
-                <div className="flex items-center gap-3">
-                  <label className="text-xs font-semibold text-tx-secondary">Type:</label>
-                  <div className="flex flex-wrap gap-2">
-                    {(['none', 'bearer', 'basic', 'apikey'] as const).map((type) => (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() => updateAuth({ type })}
-                        className={`rounded-lg px-3 py-1 text-xs font-medium capitalize transition ${(currentTab?.auth?.type || 'none') === type
-                            ? 'bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30'
-                            : 'border border-line text-tx-muted hover:bg-hover hover:text-tx-primary'
-                          }`}
-                      >
-                        {type === 'apikey' ? 'API Key' : type}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {(currentTab?.auth?.type || 'none') === 'none' && (
-                  <div className="pt-2 text-xs text-tx-muted">
-                    This request does not use authorization. Select Bearer, Basic, or API Key above to configure auth credentials.
-                  </div>
-                )}
-
-                {currentTab?.auth?.type === 'bearer' && (
-                  <div className="space-y-1.5 pt-2 border-t border-line">
-                    <label className="flex items-center gap-1.5 text-xs font-medium text-tx-secondary">
-                      <KeyRound className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                      <span>Bearer Token</span>
-                    </label>
-                    <VariableInput
-                      key={`${currentTab?.id || 'no-tab'}:auth:bearer`}
-                      type="password"
-                      maskResetKey={currentTab?.id || 'no-tab'}
-                      value={currentTab?.auth?.bearerToken || ''}
-                      onChange={(bearerToken) => updateAuth({ bearerToken })}
-                      placeholder="Bearer token or {{token}}..."
-                      showPreview={true}
-                    />
-                  </div>
-                )}
-
-                {currentTab?.auth?.type === 'basic' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-line">
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-tx-secondary">Username</label>
-                      <VariableInput
-                        value={currentTab?.auth?.basicUsername || ''}
-                        onChange={(basicUsername) => updateAuth({ basicUsername })}
-                        placeholder="Username or {{username}}"
-                        showPreview={true}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-tx-secondary">Password</label>
-                      <VariableInput
-                        key={`${currentTab?.id || 'no-tab'}:auth:basic-password`}
-                        type="password"
-                        maskResetKey={currentTab?.id || 'no-tab'}
-                        value={currentTab?.auth?.basicPassword || ''}
-                        onChange={(basicPassword) => updateAuth({ basicPassword })}
-                        placeholder="Password or {{password}}"
-                        showPreview={true}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {currentTab?.auth?.type === 'apikey' && (
-                  <div className="space-y-3 pt-2 border-t border-line">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-medium text-tx-secondary">Key Name</label>
-                        <VariableInput
-                          value={currentTab?.auth?.apiKeyKey || ''}
-                          onChange={(apiKeyKey) => updateAuth({ apiKeyKey })}
-                          placeholder="e.g. X-API-Key or api_key"
-                          autocompleteMode={
-                            currentTab?.auth?.apiKeyIn !== 'query' ? 'header-name' : 'variable-only'
-                          }
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-medium text-tx-secondary">Key Value</label>
-                        <VariableInput
-                          key={`${currentTab?.id || 'no-tab'}:auth:apikey-value`}
-                          type="password"
-                          maskResetKey={currentTab?.id || 'no-tab'}
-                          value={currentTab?.auth?.apiKeyValue || ''}
-                          onChange={(apiKeyValue) => updateAuth({ apiKeyValue })}
-                          placeholder="e.g. secret_value or {{apiKey}}"
-                          showPreview={true}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <label className="text-xs font-medium text-tx-secondary">Add to:</label>
-                      <div className="flex gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => updateAuth({ apiKeyIn: 'header' })}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${currentTab?.auth?.apiKeyIn !== 'query'
-                              ? 'bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30'
-                              : 'border border-line text-tx-muted hover:text-tx-primary'
-                            }`}
-                        >
-                          Header
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateAuth({ apiKeyIn: 'query' })}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${currentTab?.auth?.apiKeyIn === 'query'
-                              ? 'bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30'
-                              : 'border border-line text-tx-muted hover:text-tx-primary'
-                            }`}
-                        >
-                          Query Params
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
+              <AuthConfigFields
+                auth={currentTab?.auth || { type: 'none' }}
+                allowedTypes={['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2']}
+                disabledTypes={!savedRequestInfo ? ['inherit'] : []}
+                disabledTypeReason="Save this request to a collection first to inherit authorization from its parent folder or collection."
+                onChange={(updates) => updateAuth(updates)}
+                maskResetKey={currentTab?.id || 'no-tab'}
+                entityKind="request"
+                resolvedInherit={resolvedRequestAuth}
+                detachedNotice={
+                  !savedRequestInfo && currentTab?.auth?.type === 'inherit'
+                    ? 'This request is not saved in a collection. Save it to a collection to inherit parent authorization, or choose Bearer, Basic, API Key, OAuth 2.0, or No Auth above.'
+                    : undefined
+                }
+                onOpenInheritSource={
+                  resolvedRequestAuth.source.kind === 'folder' &&
+                  resolvedRequestAuth.source.collectionId &&
+                  resolvedRequestAuth.source.folderId
+                    ? () =>
+                        openFolderTab(
+                          resolvedRequestAuth.source.collectionId!,
+                          resolvedRequestAuth.source.folderId!,
+                          'auth'
+                        )
+                    : resolvedRequestAuth.source.kind === 'collection' &&
+                        resolvedRequestAuth.source.collectionId
+                      ? () => openCollectionTab(resolvedRequestAuth.source.collectionId!, 'auth')
+                      : undefined
+                }
+              />
             )}
 
             {activeTab === 'body' && (

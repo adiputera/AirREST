@@ -246,6 +246,7 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
           openContainerTabs: [],
           selectedContainerTabId: null,
           containerDescriptionDrafts: {},
+          containerAuthDrafts: {},
           containerActiveSectionById: {},
           tabOrder: transition.targetResources.tabs.map((t) => t.id),
           selectedExample: null,
@@ -255,6 +256,8 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
           chainedReports: {},
           savedChains: [],
           savedChainsScopeKey: null,
+          oauth2Tokens: {},
+          oauth2TokensScopeKey: null,
           activeResponse: null,
           tabResponses: {},
           isLoading: false,
@@ -266,6 +269,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         safeSetTimeout(() => {
           set({ isSwitchingWorkspace: false });
         }, 250);
+        safeSetTimeout(() => {
+          void get().refreshOAuth2Tokens().catch(() => {});
+        }, 0);
       } else {
         const nextOfflineScopeCache = stripBackgroundCacheBlobUrls(transition.offlineScopeCache);
         revokeUnreferencedTabBlobs(
@@ -293,6 +299,7 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
           openContainerTabs: [],
           selectedContainerTabId: null,
           containerDescriptionDrafts: {},
+          containerAuthDrafts: {},
           containerActiveSectionById: {},
           tabOrder: transition.targetResources.tabs.map((t) => t.id),
           selectedExample: null,
@@ -302,6 +309,8 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
           chainedReports: {},
           savedChains: [],
           savedChainsScopeKey: null,
+          oauth2Tokens: {},
+          oauth2TokensScopeKey: null,
           activeResponse: null,
           tabResponses: {},
           isLoading: false,
@@ -404,12 +413,15 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
             openContainerTabs: [],
             selectedContainerTabId: null,
             containerDescriptionDrafts: {},
+            containerAuthDrafts: {},
             containerActiveSectionById: {},
             performanceReports: {},
             functionalReports: {},
           chainedReports: {},
           savedChains: [],
           savedChainsScopeKey: null,
+          oauth2Tokens: {},
+          oauth2TokensScopeKey: null,
             tabOrder: [],
             environmentOccConflict: null,
             isLoading: false,
@@ -980,6 +992,7 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         openContainerTabs: [],
         selectedContainerTabId: null,
         containerDescriptionDrafts: {},
+        containerAuthDrafts: {},
         containerActiveSectionById: {},
         tabOrder: transition.targetResources.tabs.map((t) => t.id),
         activeResponse: null,
@@ -991,6 +1004,8 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
           chainedReports: {},
           savedChains: [],
           savedChainsScopeKey: null,
+          oauth2Tokens: {},
+          oauth2TokensScopeKey: null,
         isLoading: false,
         history: transition.targetResources.history,
         lastSyncedAt: transition.targetCache?.lastSyncedAt || null,
@@ -1001,6 +1016,7 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
       // The policy is global, but refresh it on every cloud scope change so
       // a user does not keep an old capability snapshot while navigating.
       void get().refreshFeaturePolicy(true);
+      void get().refreshOAuth2Tokens().catch(() => {});
 
       if (!transition.isFresh) {
         set({ isSwitchingWorkspace: true });
@@ -1076,6 +1092,7 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         openContainerTabs: [],
         selectedContainerTabId: null,
         containerDescriptionDrafts: {},
+        containerAuthDrafts: {},
         containerActiveSectionById: {},
         tabOrder: restoredResources.tabs.map((t) => t.id),
         activeResponse: null,
@@ -1087,6 +1104,8 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
           chainedReports: {},
           savedChains: [],
           savedChainsScopeKey: null,
+          oauth2Tokens: {},
+          oauth2TokensScopeKey: null,
         isLoading: false,
         history: restoredResources.history,
         scopeCache: {},
@@ -1113,6 +1132,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
       safeSetTimeout(() => {
         set({ isSwitchingWorkspace: false });
       }, 250);
+      safeSetTimeout(() => {
+        void get().refreshOAuth2Tokens().catch(() => {});
+      }, 0);
     },
 
     setSyncStatus: (syncStatus, syncError = null) => set({ syncStatus, syncError }),
@@ -2020,6 +2042,7 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         openContainerTabs: [],
         selectedContainerTabId: null,
         containerDescriptionDrafts: {},
+        containerAuthDrafts: {},
         containerActiveSectionById: {},
         tabOrder: restoredTabs.map((t) => t.id),
         activeResponse: null,
@@ -2031,6 +2054,8 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
           chainedReports: {},
           savedChains: [],
           savedChainsScopeKey: null,
+          oauth2Tokens: {},
+          oauth2TokensScopeKey: null,
         isLoading: false,
         history: targetEntry.history || [],
         canUndoActiveRequest: false,
@@ -2042,6 +2067,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
       safeSetTimeout(() => {
         set({ isSwitchingWorkspace: false });
       }, 80);
+      safeSetTimeout(() => {
+        void get().refreshOAuth2Tokens().catch(() => {});
+      }, 0);
     },
 
     renameOfflineWorkspace: (id, name) => {

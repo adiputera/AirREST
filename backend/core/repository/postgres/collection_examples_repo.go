@@ -363,6 +363,7 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 	name string,
 	description *string,
 	variables *json.RawMessage,
+	auth *json.RawMessage,
 	flatItems []ReplaceFlatItem,
 	beforeCommitCheck func(col *domain.Collection) error,
 ) (*ReplaceCollectionReceipt, error) {
@@ -585,7 +586,17 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 	}
 
 	var nextVersion int64
-	if variables != nil {
+	switch {
+	case variables != nil && auth != nil:
+		if err := tx.QueryRow(ctx, `
+			UPDATE collections
+			SET name = $2, description = $3, variables = $4, auth = $5, version = version + 1, updated_at = $6, last_modified_by = $7
+			WHERE id = $1 AND deleted_at IS NULL
+			RETURNING version
+		`, collectionID, name, description, variables, auth, now, actorID).Scan(&nextVersion); err != nil {
+			return nil, fmt.Errorf("failed to update collection metadata: %w", err)
+		}
+	case variables != nil:
 		if err := tx.QueryRow(ctx, `
 			UPDATE collections
 			SET name = $2, description = $3, variables = $4, version = version + 1, updated_at = $5, last_modified_by = $6
@@ -594,7 +605,16 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 		`, collectionID, name, description, variables, now, actorID).Scan(&nextVersion); err != nil {
 			return nil, fmt.Errorf("failed to update collection metadata: %w", err)
 		}
-	} else {
+	case auth != nil:
+		if err := tx.QueryRow(ctx, `
+			UPDATE collections
+			SET name = $2, description = $3, auth = $4, version = version + 1, updated_at = $5, last_modified_by = $6
+			WHERE id = $1 AND deleted_at IS NULL
+			RETURNING version
+		`, collectionID, name, description, auth, now, actorID).Scan(&nextVersion); err != nil {
+			return nil, fmt.Errorf("failed to update collection metadata: %w", err)
+		}
+	default:
 		if err := tx.QueryRow(ctx, `
 			UPDATE collections
 			SET name = $2, description = $3, version = version + 1, updated_at = $4, last_modified_by = $5

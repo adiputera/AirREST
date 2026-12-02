@@ -1,5 +1,20 @@
-import { ApiRequest, HttpMethod, KeyValuePair, AuthConfig, FormDataItem, BinaryFileData, RawType } from '../types/api';
-import { decodeBasicCredentials, resolveBodyContentTypeHeader, resolveEffectiveAuthHeader, resolveManualHeaders } from './authHeaders';
+import {
+  ApiRequest,
+  HttpMethod,
+  KeyValuePair,
+  AuthConfig,
+  FormDataItem,
+  BinaryFileData,
+  RawType,
+  StoredOAuth2Token,
+} from '../types/api';
+import {
+  decodeBasicCredentials,
+  resolveBodyContentTypeHeader,
+  resolveEffectiveAuthHeader,
+  resolveEffectiveAuthQueryParam,
+  resolveManualHeaders,
+} from './authHeaders';
 import { interpolateVariables } from './fetcher';
 import { compileEffectiveJsonPayload } from './formatters';
 import {
@@ -937,8 +952,15 @@ function appendOrReplaceQueryParamsInUrl(
  */
 export function generateCurlCommand(
   request: ApiRequest,
-  variables: Record<string, string> = {}
+  variables: Record<string, string> = {},
+  inheritedAuth?: AuthConfig,
+  localTokensById: Record<string, StoredOAuth2Token> = {}
 ): string {
+  const effectiveRequestAuth: AuthConfig | undefined =
+    request.auth?.type === 'inherit' && inheritedAuth
+      ? inheritedAuth
+      : request.auth;
+  const resolveVar = (input: string) => interpolateVariables(input, variables);
   let url = interpolateVariables(request?.url || '', variables);
 
   // Substitute path variables
@@ -955,22 +977,14 @@ export function generateCurlCommand(
     url = appendOrReplaceQueryParamsInUrl(url, request.params, variables);
   }
 
-  // If API Key is configured in query parameters, attach it before any #fragment
-  if (
-    request.auth?.type === 'apikey' &&
-    request.auth?.apiKeyIn === 'query' &&
-    request.auth?.apiKeyKey?.trim() &&
-    request.auth?.apiKeyValue?.trim()
-  ) {
-    const k = interpolateVariables(request.auth.apiKeyKey.trim(), variables).trim();
-    const v = interpolateVariables(request.auth.apiKeyValue.trim(), variables);
-    if (k) {
-      url = appendOrReplaceQueryParamsInUrl(
-        url,
-        [{ id: 'auth-api-key', key: k, value: v, enabled: true }],
-        {}
-      );
-    }
+  // If API Key or OAuth 2.0 is configured in query parameters, attach it before any #fragment
+  const effectiveAuthQuery = resolveEffectiveAuthQueryParam(effectiveRequestAuth, resolveVar, localTokensById);
+  if (effectiveAuthQuery) {
+    url = appendOrReplaceQueryParamsInUrl(
+      url,
+      [{ id: 'auth-query-param', key: effectiveAuthQuery.key, value: effectiveAuthQuery.value, enabled: true }],
+      {}
+    );
   }
 
   const safeMethod = /^[A-Z]+$/i.test(String(request.method || '').trim())
@@ -979,8 +993,7 @@ export function generateCurlCommand(
   const parts: string[] = [`curl -X ${safeMethod} ${quoteCurlShellArg(url)}`];
 
   // Headers (excluding manual headers overridden by active Auth or runtime-managed form-data Content-Type)
-  const resolveVar = (input: string) => interpolateVariables(input, variables);
-  const effectiveAuth = resolveEffectiveAuthHeader(request.auth, resolveVar);
+  const effectiveAuth = resolveEffectiveAuthHeader(effectiveRequestAuth, resolveVar, localTokensById);
   const bodyContentType = resolveBodyContentTypeHeader(request);
   const resolvedManualHeaders = resolveManualHeaders(
     request.headers || [],

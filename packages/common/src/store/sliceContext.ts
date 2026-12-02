@@ -179,6 +179,7 @@ export interface StoreSliceHelpers {
       | 'openContainerTabs'
       | 'selectedContainerTabId'
       | 'containerDescriptionDrafts'
+      | 'containerAuthDrafts'
       | 'containerActiveSectionById'
       | 'tabOrder'
       | 'tabs'
@@ -189,6 +190,7 @@ export interface StoreSliceHelpers {
     | 'openContainerTabs'
     | 'selectedContainerTabId'
     | 'containerDescriptionDrafts'
+    | 'containerAuthDrafts'
     | 'containerActiveSectionById'
     | 'tabOrder'
   >;

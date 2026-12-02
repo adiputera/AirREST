@@ -11,8 +11,11 @@ import type {
 } from '../types/api';
 import {
   decodeBasicCredentials,
+  normalizeCollectionAuth,
   resolveBodyContentTypeHeader,
   resolveEffectiveAuthHeader,
+  resolveEffectiveAuthQueryParam,
+  withEffectiveAuth,
 } from './authHeaders';
 import { parsePathVariablesFromUrl, parseQueryParamsFromUrl } from './urlParams';
 
@@ -990,16 +993,11 @@ function serializeRequestBlock(
   }
 
   let effectiveUrl = String(request.url || '').trim() || 'https://example.com';
-  // Inject API key in query auth if present and not already appended
-  if (
-    request.auth?.type === 'apikey' &&
-    request.auth.apiKeyIn === 'query' &&
-    request.auth.apiKeyKey?.trim()
-  ) {
-    const k = request.auth.apiKeyKey.trim();
-    const v = request.auth.apiKeyValue ?? '';
-    if (!effectiveUrl.includes(`${k}=`)) {
-      effectiveUrl += (effectiveUrl.includes('?') ? '&' : '?') + `${k}=${v}`;
+  // Inject API key or manual/variable OAuth 2.0 query auth if present and not already appended
+  const authQueryParam = resolveEffectiveAuthQueryParam(request.auth);
+  if (authQueryParam) {
+    if (!effectiveUrl.includes(`${authQueryParam.key}=`)) {
+      effectiveUrl += (effectiveUrl.includes('?') ? '&' : '?') + `${authQueryParam.key}=${authQueryParam.value}`;
     }
   }
 
@@ -1105,21 +1103,44 @@ function serializeRequestBlock(
   return lines.join('\n');
 }
 
+function resolveChildAuthForExport(
+  childAuth: AuthConfig | undefined,
+  inheritedAuth: AuthConfig,
+): AuthConfig {
+  if (!childAuth || childAuth.type === 'inherit') {
+    return inheritedAuth;
+  }
+  return normalizeCollectionAuth(childAuth);
+}
+
 function collectExportBlocksFromItems(
   items: readonly CollectionItem[],
   parentFolderPath: string,
   includeFolders: boolean,
   includeDescriptions: boolean,
   blocksOut: string[],
+  inheritedAuth: AuthConfig = { type: 'none' },
 ): void {
   for (const item of items) {
     if (!item) continue;
     if (item.type === 'folder') {
       const nextPath = parentFolderPath ? `${parentFolderPath} / ${item.name}` : item.name;
-      collectExportBlocksFromItems(item.items || [], nextPath, includeFolders, includeDescriptions, blocksOut);
+      const folderEffectiveAuth = resolveChildAuthForExport(item.auth, inheritedAuth);
+      collectExportBlocksFromItems(
+        item.items || [],
+        nextPath,
+        includeFolders,
+        includeDescriptions,
+        blocksOut,
+        folderEffectiveAuth,
+      );
     } else if (item.type === 'request' && item.request) {
+      const effectiveAuth =
+        item.request.auth?.type === 'inherit'
+          ? inheritedAuth
+          : normalizeCollectionAuth(item.request.auth);
       blocksOut.push(
-        serializeRequestBlock(item.request, {
+        serializeRequestBlock(withEffectiveAuth(item.request, effectiveAuth), {
           folderPath: includeFolders && parentFolderPath ? parentFolderPath : undefined,
           includeDescriptions,
           includeSeparator: true,
@@ -1170,12 +1191,14 @@ export function exportCollectionAsHttp(
   }
 
   const requestBlocks: string[] = [];
+  const rootAuth = normalizeCollectionAuth(collection.auth);
   collectExportBlocksFromItems(
     collection.items || [],
     options.folderPathPrefix || '',
     includeFolders,
     includeDescriptions,
     requestBlocks,
+    rootAuth,
   );
 
   const sections: string[] = [];
@@ -1185,16 +1208,24 @@ export function exportCollectionAsHttp(
 }
 
 /**
- * Exports a single Folder subtree (and optional parent Collection Variables) to `.http` / `.rest` format.
+ * Exports a single Folder subtree (and optional parent Collection Variables/Auth) to `.http` / `.rest` format.
  */
 export function exportFolderAsHttp(
   folder: CollectionItem,
-  options: HttpFileExportOptions & { collectionVariables?: readonly EnvironmentVariable[] } = {},
+  options: HttpFileExportOptions & {
+    collectionVariables?: readonly EnvironmentVariable[];
+    inheritedAuth?: AuthConfig;
+  } = {},
 ): string {
+  const effectiveFolderAuth = resolveChildAuthForExport(
+    folder.auth,
+    normalizeCollectionAuth(options.inheritedAuth),
+  );
   const wrappedCollection: Collection = {
     id: folder.id,
     name: folder.name,
     description: folder.description,
+    auth: effectiveFolderAuth,
     items: folder.items || [],
     variables: options.collectionVariables ? [...options.collectionVariables] : undefined,
     createdAt: Date.now(),
@@ -1208,9 +1239,13 @@ export function exportFolderAsHttp(
  */
 export function exportRequestAsHttp(
   request: NonNullable<CollectionItem['request']>,
-  options: { includeDescriptions?: boolean; includeSeparator?: boolean } = {},
+  options: { includeDescriptions?: boolean; includeSeparator?: boolean; inheritedAuth?: AuthConfig } = {},
 ): string {
-  return `${serializeRequestBlock(request, {
+  const effectiveAuth =
+    request.auth?.type === 'inherit'
+      ? normalizeCollectionAuth(options.inheritedAuth)
+      : normalizeCollectionAuth(request.auth);
+  return `${serializeRequestBlock(withEffectiveAuth(request, effectiveAuth), {
     includeDescriptions: options.includeDescriptions !== false,
     includeSeparator: options.includeSeparator === true,
   })}\n`;

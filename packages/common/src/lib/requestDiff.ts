@@ -57,6 +57,9 @@ function normalizeAuth(auth?: AuthConfig) {
   if (!auth || auth.type === 'none') {
     return { type: 'none' };
   }
+  if (auth.type === 'inherit') {
+    return { type: 'inherit' };
+  }
   if (auth.type === 'bearer') {
     return { type: 'bearer', bearerToken: String(auth.bearerToken ?? '').trim() };
   }
@@ -73,6 +76,44 @@ function normalizeAuth(auth?: AuthConfig) {
       key: String(auth.apiKeyKey ?? '').trim(),
       value: String(auth.apiKeyValue ?? '').trim(),
       in: auth.apiKeyIn || 'header',
+    };
+  }
+  if (auth.type === 'oauth2') {
+    const o = auth.oauth2 || {};
+    return {
+      type: 'oauth2',
+      oauth2: {
+        grantType: o.grantType || 'authorization_code_with_pkce',
+        addTokenTo: o.addTokenTo || 'header',
+        headerPrefix: o.headerPrefix ?? 'Bearer',
+        queryParamKey: o.queryParamKey ?? 'access_token',
+        tokenSource: o.tokenSource || 'access_token',
+        autoRefresh: o.autoRefresh !== false,
+        authUrl: String(o.authUrl ?? '').trim(),
+        accessTokenUrl: String(o.accessTokenUrl ?? '').trim(),
+        callbackUrl: String(o.callbackUrl ?? '').trim(),
+        clientId: String(o.clientId ?? '').trim(),
+        clientSecret: String(o.clientSecret ?? '').trim(),
+        scope: String(o.scope ?? '').trim(),
+        state: String(o.state ?? '').trim(),
+        username: String(o.username ?? '').trim(),
+        password: String(o.password ?? '').trim(),
+        refreshToken: String(o.refreshToken ?? '').trim(),
+        codeVerifier: String(o.codeVerifier ?? '').trim(),
+        pkceMethod: o.pkceMethod || 'S256',
+        clientAuthentication: o.clientAuthentication || 'body',
+        tokenName: String(o.tokenName ?? '').trim(),
+        accessToken: String(o.accessToken ?? '').trim(),
+        selectedTokenId: String(o.selectedTokenId ?? '').trim(),
+        extraParams: Array.isArray(o.extraParams)
+          ? o.extraParams.map((p) => ({
+              key: String(p?.key ?? '').trim(),
+              value: String(p?.value ?? '').trim(),
+              sendIn: p?.sendIn || 'auth',
+              enabled: p?.enabled !== false,
+            }))
+          : [],
+      },
     };
   }
   return { type: 'none' };
@@ -131,7 +172,7 @@ export function isBlankRequest(req?: ApiRequest | null): boolean {
     norm.binaryFile === null &&
     norm.preRequestScript === '' &&
     norm.postResponseScript === '' &&
-    norm.auth.type === 'none' &&
+    (norm.auth.type === 'none' || norm.auth.type === 'inherit') &&
     (norm.bodyType === 'none' || norm.bodyType === 'raw' || norm.bodyType === 'json')
   );
 }
@@ -514,6 +555,7 @@ export function cloneCollectionWithNewIds(col: Collection, newName: string): Col
         return {
           ...item,
           id: newItemId,
+          ...(item.auth ? { auth: { ...item.auth } } : {}),
           items: cloneItems(item.items || []),
         };
       }
@@ -542,6 +584,7 @@ export function cloneCollectionWithNewIds(col: Collection, newName: string): Col
     ...col,
     id: newColId,
     name: newName,
+    ...(col.auth ? { auth: { ...col.auth } } : {}),
     items: cloneItems(col.items || []),
     ...(Array.isArray(col.variables)
       ? { variables: col.variables.map((v) => ({ ...v, id: makeUUID() })) }

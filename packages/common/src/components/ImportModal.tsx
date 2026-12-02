@@ -1055,7 +1055,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
           return;
         }
 
-        const { collection: incomingCol, exampleImportSummary } = importPostmanCollectionWithSummary(jsonText);
+        const { collection: incomingCol, exampleImportSummary, authImportSummary } = importPostmanCollectionWithSummary(jsonText);
         const existingCol = liveState.collections.find(
           (c) =>
             String(c.name ?? '').trim().toLowerCase() ===
@@ -1075,10 +1075,19 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
 
         await addCollection(incomingCol, { target });
         if (!isRunCurrent(runId, target)) return;
-        const skippedNote = exampleImportSummary.skipped > 0
-          ? ` (${exampleImportSummary.skipped} invalid/unsupported response example${exampleImportSummary.skipped === 1 ? '' : 's'} skipped${exampleImportSummary.skippedReasons.length > 0 ? `: ${exampleImportSummary.skippedReasons[0]}` : ''})`
-          : '';
-        setSuccessMsg(`Postman Collection "${incomingCol.name}" imported and synced!${skippedNote}`);
+        const notes: string[] = [];
+        if (exampleImportSummary.skipped > 0) {
+          notes.push(
+            `${exampleImportSummary.skipped} invalid/unsupported response example${exampleImportSummary.skipped === 1 ? '' : 's'} skipped${exampleImportSummary.skippedReasons.length > 0 ? `: ${exampleImportSummary.skippedReasons[0]}` : ''}`
+          );
+        }
+        if (authImportSummary.unsupportedCount > 0) {
+          notes.push(
+            `${authImportSummary.unsupportedCount} item${authImportSummary.unsupportedCount === 1 ? '' : 's'} used unsupported Postman auth (${authImportSummary.unsupportedTypes.join(', ')}) and defaulted to No Auth`
+          );
+        }
+        const notesSuffix = notes.length > 0 ? ` (${notes.join('; ')})` : '';
+        setSuccessMsg(`Postman Collection "${incomingCol.name}" imported and synced!${notesSuffix}`);
         clearCloseTimer();
         closeTimerRef.current = setTimeout(() => {
           if (!isRunCurrent(runId, target)) return;

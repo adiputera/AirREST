@@ -253,7 +253,7 @@ The Frontend UI, store reducers, and routing logic explicitly switch on the foll
 | **`method`** | HTTP Method (`CollectionItem`, `ApiRequest`) | `'GET'`, `'POST'`, `'PUT'`, `'PATCH'`, `'DELETE'`, `'HEAD'`, `'OPTIONS'` | Displayed as colored method pill badges in the UI. |
 | **`body_type`** | Request Body Type | `'none'`, `'json'`, `'xml'`, `'raw'`, `'x-www-form-urlencoded'`, `'form-data'`, `'binary'`, `'graphql'` | Switches active editor panel in Request Editor tab. |
 | **`raw_type`** | Raw Body Subtype | `'text'`, `'json'`, `'xml'`, `'html'` | Configures Monaco syntax highlighting mode for raw payload editor. |
-| **`auth.type`** | Auth Configuration | `'none'`, `'bearer'`, `'basic'`, `'apikey'` | Switches authentication configuration form fields. |
+| **`auth.type`** | Auth Configuration (`Collection`, `CollectionItem`) | Collection: `'none'`, `'bearer'`, `'basic'`, `'apikey'`, `'oauth2'`; Folder/Request: `'inherit'`, `'none'`, `'bearer'`, `'basic'`, `'apikey'`, `'oauth2'` | Switches authorization configuration fields; `'inherit'` resolves dynamically up ancestor folders to the parent collection. Generated OAuth 2.0 runtime tokens remain strictly local and are never uploaded. |
 | **`token_version`** | Access and refresh JWTs (internal) | Nonnegative integer (int64), required | Compared to `users.token_version`; never exposed in User JSON. |
 | **`action`** | Sync Push Changeset (`SyncPushRequest`) | `'create'`, `'update'`, `'delete'` | Informs backend whether to insert, update with OCC, or set tombstone. |
 | **`type`** | Sync Conflict (`SyncConflictReport`) | `'collection'`, `'item'`, `'environment'` | Maps conflict report to corresponding entity table for user resolution. |
@@ -496,6 +496,38 @@ interface User {
 
 ### 2. Collection
 ```typescript
+interface OAuth2Config {
+  grantType?: 'authorization_code' | 'authorization_code_with_pkce' | 'client_credentials' | 'password_credentials' | 'refresh_token';
+  selectedTokenId?: string;
+  tokenName?: string;
+  accessToken?: string;
+  headerPrefix?: string;
+  addTokenTo?: 'header' | 'query';
+  queryParamKey?: string;
+  tokenSource?: 'access_token' | 'id_token';
+  authUrl?: string;
+  accessTokenUrl?: string;
+  callbackUrl?: string;
+  clientId?: string;
+  clientSecret?: string;
+  scope?: string;
+  state?: string;
+  username?: string;
+  password?: string;
+  refreshToken?: string;
+  pkceMethod?: 'S256' | 'plain';
+  codeVerifier?: string;
+  clientAuthentication?: 'header' | 'body';
+  autoRefresh?: boolean;
+  extraParams?: Array<{
+    id: string;
+    key: string;
+    value: string;
+    enabled: boolean;
+    sendIn?: 'auth' | 'token' | 'refresh';
+  }>;
+}
+
 interface Collection {
   id: string; // UUID
   workspace_id?: string | null;
@@ -503,6 +535,16 @@ interface Collection {
   name: string;
   description?: string | null;
   variables?: EnvironmentVariable[];
+  auth?: {
+    type: 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2'; // Root collection auth (cannot use 'inherit'); omitting auth on update preserves existing server auth
+    bearerToken?: string;
+    basicUsername?: string;
+    basicPassword?: string;
+    apiKeyKey?: string;
+    apiKeyValue?: string;
+    apiKeyIn?: 'header' | 'query';
+    oauth2?: OAuth2Config;
+  };
   min_role: 'admin' | 'maintainer' | 'contributor' | 'reader';
   version: number; // int64 OCC counter
   created_by: string; // UUID
@@ -540,13 +582,14 @@ interface CollectionItem {
   path_variables?: Array<{ id: string; key: string; value: string; enabled: boolean; description?: string }>;
   headers?: Array<{ id: string; key: string; value: string; enabled: boolean; description?: string }>;
   auth?: {
-    type: 'none' | 'bearer' | 'basic' | 'apikey';
+    type: 'inherit' | 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2'; // Supported on both 'folder' and 'request' items; omitting auth on update preserves existing server auth
     bearerToken?: string;
     basicUsername?: string;
     basicPassword?: string;
     apiKeyKey?: string;
     apiKeyValue?: string;
     apiKeyIn?: 'header' | 'query';
+    oauth2?: OAuth2Config;
   };
   body_type?: 'none' | 'json' | 'xml' | 'raw' | 'x-www-form-urlencoded' | 'form-data' | 'binary' | 'graphql';
   raw_type?: 'text' | 'json' | 'xml' | 'html';

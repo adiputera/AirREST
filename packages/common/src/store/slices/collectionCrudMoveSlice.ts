@@ -15,6 +15,7 @@ import {
   syncVisualTabOrder,
 } from '../../lib/examples';
 import { validateDescriptionSafety } from '../../lib/markdownRenderer';
+import { normalizeCollectionAuth, normalizeItemAuth } from '../../lib/authHeaders';
 import { canModifyCollection, getUserScopeRank, hasScopePermission } from '../../lib/jwt';
 import { detectPostmanJsonType, importPostmanCollection } from '../../lib/postman';
 import {
@@ -48,6 +49,8 @@ export type CollectionCrudMoveSlice = Pick<
   | 'createCollectionAsync'
   | 'renameCollection'
   | 'updateCollectionDescription'
+  | 'updateCollectionAuth'
+  | 'updateFolderAuth'
   | 'addCollectionVariable'
   | 'updateCollectionVariable'
   | 'removeCollectionVariable'
@@ -670,6 +673,165 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
       return { success: true };
     },
 
+    updateCollectionAuth: (collectionId, rawAuth) => {
+      const { workspaceMode, cloudConfig, collections: storeCols } = get();
+      if (movingCollections.has(collectionId) || duplicatingCollections.has(collectionId)) {
+        const error = 'Wait for the collection move or duplicate to finish before updating authorization.';
+        set({ syncError: error });
+        return { success: false, error };
+      }
+      const col = storeCols.find((c) => c.id === collectionId);
+      if (!col) {
+        return { success: false, error: 'Collection not found.' };
+      }
+      if (col._needsMoveReconciliation || col.isPartial) {
+        const error = col.isPartial
+          ? 'Wait for collection details to finish loading before updating authorization.'
+          : 'Sync the workspace to confirm the previous move before updating authorization.';
+        set({ syncError: error });
+        return { success: false, error };
+      }
+      if (!canModifyCollection(col.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)) {
+        return { success: false, error: `Collection "${col.name}" is read-only.` };
+      }
+
+      const normalizedAuth = normalizeCollectionAuth(rawAuth);
+      const shouldSync = !isOfflineOnly && workspaceMode === 'cloud' && isCloudSessionActive(cloudConfig) && Boolean(cloudConfig.activeScope);
+      if (shouldSync) {
+        pendingReorderBaseSnapshots.delete(collectionId);
+      }
+
+      const tabId = makeCollectionTabId(collectionId);
+      const actorPatch = shouldSync ? buildCloudActorModifyPatch(cloudConfig.user) : {};
+      set((state) => {
+        const nextAuthDrafts = { ...(state.containerAuthDrafts || {}) };
+        delete nextAuthDrafts[tabId];
+        return {
+          collections: state.collections.map((c) => {
+            if (c.id !== collectionId) return c;
+            return {
+              ...c,
+              auth: normalizedAuth,
+              updatedAt: Date.now(),
+              ...actorPatch,
+              ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
+            };
+          }),
+          containerAuthDrafts: nextAuthDrafts,
+        };
+      });
+
+      const updatedCols = get().collections;
+      if (shouldSync && cloudConfig.activeScope) {
+        const updatedCol = updatedCols.find((c) => c.id === collectionId);
+        if (updatedCol) {
+          const revision = (collectionSaveSyncRevisions.get(collectionId) ?? 0) + 1;
+          collectionSaveSyncRevisions.set(collectionId, revision);
+          queueSavedCollectionSync(
+            cloneCollectionPreservingAttachments(updatedCol),
+            cloudConfig.activeScope,
+            cloudConfig,
+            revision,
+            get,
+            set,
+            'Failed to sync collection authorization to cloud',
+          );
+        }
+      }
+      return { success: true };
+    },
+
+    updateFolderAuth: (collectionId, folderId, rawAuth) => {
+      const { workspaceMode, cloudConfig, collections: storeCols } = get();
+      if (movingCollections.has(collectionId) || duplicatingCollections.has(collectionId)) {
+        const error = 'Wait for the collection move or duplicate to finish before updating folder authorization.';
+        set({ syncError: error });
+        return { success: false, error };
+      }
+      const col = storeCols.find((c) => c.id === collectionId);
+      if (!col) {
+        return { success: false, error: 'Collection not found.' };
+      }
+      if (col._needsMoveReconciliation || col.isPartial) {
+        const error = col.isPartial
+          ? 'Wait for collection details to finish loading before updating folder authorization.'
+          : 'Sync the workspace to confirm the previous move before updating folder authorization.';
+        set({ syncError: error });
+        return { success: false, error };
+      }
+      if (!canModifyCollection(col.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)) {
+        return { success: false, error: `Collection "${col.name}" is read-only.` };
+      }
+
+      const targetItem = findCollectionItemById(col.items, folderId);
+      if (!targetItem || targetItem.type !== 'folder') {
+        return { success: false, error: 'Folder not found.' };
+      }
+
+      const normalizedAuth = normalizeItemAuth(rawAuth, 'inherit');
+      const shouldSync = !isOfflineOnly && workspaceMode === 'cloud' && isCloudSessionActive(cloudConfig) && Boolean(cloudConfig.activeScope);
+      if (shouldSync) {
+        pendingReorderBaseSnapshots.delete(collectionId);
+      }
+
+      const folderTabId = makeFolderTabId(collectionId, folderId);
+      const now = Date.now();
+      const actorPatch = shouldSync ? buildCloudActorModifyPatch(cloudConfig.user) : {};
+      set((state) => {
+        const updateItems = (items: CollectionItem[]): CollectionItem[] =>
+          items.map((item) => {
+            if (item.id === folderId && item.type === 'folder') {
+              return {
+                ...item,
+                auth: normalizedAuth,
+                updatedAt: now,
+                ...actorPatch,
+              };
+            }
+            if (item.type === 'folder' && item.items) {
+              return { ...item, items: updateItems(item.items) };
+            }
+            return item;
+          });
+
+        const nextAuthDrafts = { ...(state.containerAuthDrafts || {}) };
+        delete nextAuthDrafts[folderTabId];
+
+        return {
+          collections: state.collections.map((c) => {
+            if (c.id !== collectionId) return c;
+            return {
+              ...c,
+              items: updateItems(c.items),
+              updatedAt: now,
+              ...actorPatch,
+              ...(shouldSync ? { _syncStatus: 'pending' as const } : {}),
+            };
+          }),
+          containerAuthDrafts: nextAuthDrafts,
+        };
+      });
+
+      const updatedCols = get().collections;
+      if (shouldSync && cloudConfig.activeScope) {
+        const updatedCol = updatedCols.find((c) => c.id === collectionId);
+        if (updatedCol) {
+          const revision = (collectionSaveSyncRevisions.get(collectionId) ?? 0) + 1;
+          collectionSaveSyncRevisions.set(collectionId, revision);
+          queueSavedCollectionSync(
+            cloneCollectionPreservingAttachments(updatedCol),
+            cloudConfig.activeScope,
+            cloudConfig,
+            revision,
+            get,
+            set,
+            'Failed to sync folder authorization to cloud',
+          );
+        }
+      }
+      return { success: true };
+    },
+
     addCollectionVariable: (collectionId) => {
       const { workspaceMode, cloudConfig, collections: storeCols } = get();
       if (movingCollections.has(collectionId) || duplicatingCollections.has(collectionId)) {
@@ -1024,6 +1186,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         id: newFolderId,
         name: folderName,
         type: 'folder',
+        auth: { type: 'inherit' },
         createdAt: now,
         updatedAt: now,
         ...createActorPatch,
@@ -1125,7 +1288,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         url: '',
         params: [{ id: generateId(), key: '', value: '', enabled: true }],
         headers: [{ id: generateId(), key: '', value: '', enabled: true }],
-        auth: { type: 'none' },
+        auth: { type: 'inherit' },
         bodyType: 'none',
         rawType: 'text',
         bodyContent: '',

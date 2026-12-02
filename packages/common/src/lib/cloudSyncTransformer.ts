@@ -2,6 +2,7 @@ import { AuditActorMetadata, Collection, CollectionItem, Environment, Environmen
 import { buildExampleSummariesFromExamples, cloneSavedExamplesList, cloneSavedExampleSummaries } from './examples';
 import { parsePathVariablesFromUrl } from './urlParams';
 import { normalizeVariablesArray } from './variables';
+import { normalizeCollectionAuth, normalizeItemAuth } from './authHeaders';
 
 function extractAuditActorMetadata(raw: Record<string, any> | null | undefined): AuditActorMetadata {
   if (!raw || typeof raw !== 'object') return {};
@@ -39,6 +40,7 @@ export function buildCollectionFromDetails(bc: any): Collection {
     name: bc.name,
     description: bc.description || '',
     variables: normalizeVariablesArray(bc.variables),
+    auth: normalizeCollectionAuth(safeJsonObject(bc.auth, { type: 'none' }) as any),
     items: nestedItems,
     version: typeof bc.version === 'number' ? bc.version : undefined,
     minRole: bc.min_role || 'reader',
@@ -97,10 +99,14 @@ export function buildItemTree(
     const itemUpdatedAt = parseTimestampMs(item.updated_at);
 
     if (item.type === 'folder') {
+      const folderRawAuth = item.auth !== undefined && item.auth !== null
+        ? safeJsonObject(item.auth, undefined as any)
+        : undefined;
       return [{
         id: item.id,
         name: item.name,
         ...(typeof item.description === 'string' && item.description ? { description: item.description } : {}),
+        ...(folderRawAuth ? { auth: normalizeItemAuth(folderRawAuth as any, 'inherit') } : {}),
         type: 'folder' as const,
         ...(typeof item.version === 'number' ? { version: item.version } : {}),
         ...(itemCreatedAt !== undefined ? { createdAt: itemCreatedAt } : {}),

@@ -16,10 +16,13 @@ import {
   NativePerformanceTickPayload,
   NativePerformanceCompletePayload,
   NativePerformanceRunHandle,
+  OAuthBrowserFlowRequest,
+  OAuthBrowserFlowResult,
 } from '@airrest/common/platform';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { save as tauriSave, open as tauriOpen } from '@tauri-apps/plugin-dialog';
 import {
   writeFile as tauriWriteFile,
@@ -42,6 +45,8 @@ import type { NativeCredentialStorage } from '@airrest/common/platform';
 export const MAX_IMPORT_FILE_BYTES = 16 * 1024 * 1024; // 16 MiB
 export const MAX_IMPORT_BATCH_FILES = 50;
 export const MAX_IMPORT_BATCH_TOTAL_BYTES = 64 * 1024 * 1024; // 64 MiB
+
+const preparedOAuthLoopbackFlows = new Set<string>();
 
 export function extractFilename(filePath: string): string {
   if (filePath.startsWith('content:')) {
@@ -974,6 +979,96 @@ export const tauriAdapter: PlatformAdapter = {
   },
   hasHostPermission: async () => true,
   requestHostPermission: async () => true,
+  openExternalUrl: async (url: string) => {
+    await openUrl(url);
+  },
+  prepareOAuthLoopbackCallback: async (options) => {
+    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
+    if (isAndroid) return null;
+    try {
+      const prepared = await invoke<{ actualCallbackUrl: string; port: number }>(
+        'prepare_oauth_loopback',
+        {
+          flowId: options.flowId,
+          port: options.port ?? null,
+          path: options.path ?? '/callback',
+          originHost: '127.0.0.1',
+        }
+      );
+      preparedOAuthLoopbackFlows.add(options.flowId);
+      return { actualCallbackUrl: prepared.actualCallbackUrl };
+    } catch {
+      return null;
+    }
+  },
+  launchOAuthBrowserFlow: async (request: OAuthBrowserFlowRequest): Promise<OAuthBrowserFlowResult> => {
+    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
+    if (isAndroid) {
+      await openUrl(request.authorizationUrl);
+      return { status: 'manual_required' };
+    }
+
+    let parsedCb: URL | null = null;
+    try {
+      parsedCb = new URL(request.callbackUrl);
+    } catch {
+      parsedCb = null;
+    }
+
+    const isLoopback =
+      parsedCb !== null &&
+      parsedCb.protocol === 'http:' &&
+      (parsedCb.hostname === '127.0.0.1' ||
+        parsedCb.hostname === 'localhost' ||
+        parsedCb.hostname === '[::1]');
+
+    if (!isLoopback || !parsedCb) {
+      await openUrl(request.authorizationUrl);
+      return { status: 'manual_required' };
+    }
+
+    const wasPrepared = preparedOAuthLoopbackFlows.has(request.flowId);
+    if (!wasPrepared) {
+      const parsedPort = parsedCb.port ? Number(parsedCb.port) : undefined;
+      await invoke<{ actualCallbackUrl: string; port: number }>('prepare_oauth_loopback', {
+        flowId: request.flowId,
+        port: Number.isFinite(parsedPort) && (parsedPort as number) > 0 ? parsedPort : null,
+        path: parsedCb.pathname || '/',
+        originHost: parsedCb.hostname === 'localhost' ? 'localhost' : '127.0.0.1',
+      });
+    } else {
+      preparedOAuthLoopbackFlows.delete(request.flowId);
+    }
+
+    const onAbort = () => {
+      void invoke('cancel_oauth_loopback', { flowId: request.flowId }).catch(() => {});
+    };
+
+    if (request.signal?.aborted) {
+      onAbort();
+      return { status: 'cancelled', error: 'Authorization flow cancelled.' };
+    }
+    request.signal?.addEventListener('abort', onAbort, { once: true });
+
+    try {
+      await openUrl(request.authorizationUrl);
+      const waitRes = await invoke<{ status: 'captured' | 'cancelled'; callbackUrl?: string; error?: string }>(
+        'wait_oauth_loopback',
+        {
+          flowId: request.flowId,
+          timeoutMs: request.timeoutMs ?? null,
+        }
+      );
+      return waitRes;
+    } catch (err) {
+      return {
+        status: 'cancelled',
+        error: err instanceof Error ? err.message : 'OAuth loopback failed.',
+      };
+    } finally {
+      request.signal?.removeEventListener('abort', onAbort);
+    }
+  },
   dispose: () => {
     tauriScriptExecutor.dispose();
     tauriPerfScriptExecutor.dispose();

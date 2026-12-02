@@ -11,6 +11,9 @@
     "allow-start-performance-run",
     "allow-stop-performance-run",
     "allow-update-performance-variables",
-    "allow-check-performance-capacity"
+    "allow-check-performance-capacity",
+    "allow-prepare-oauth-loopback",
+    "allow-wait-oauth-loopback",
+    "allow-cancel-oauth-loopback"
   ]
 }

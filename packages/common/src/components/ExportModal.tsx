@@ -19,6 +19,8 @@ import {
   exportRequestAsHttp,
 } from '../lib/httpFile';
 import { exportHttpClientEnvironments } from '../lib/httpEnv';
+import { resolveEffectiveFolderAuth, resolveEffectiveRequestAuth } from '../lib/authHeaders';
+import { useApiStore } from '../store/useApiStore';
 import { usePlatformAdapter } from '../context';
 import { useBackHandler } from '../lib/backNavigation';
 
@@ -78,6 +80,7 @@ async function saveTextWithAdapter(
  */
 export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, target }) => {
   const runtimeAdapter = usePlatformAdapter();
+  const collections = useApiStore((state) => state.collections);
 
   const [collectionFormat, setCollectionFormat] = useState<CollectionExportFormat>('postman');
   const [envFormat, setEnvFormat] = useState<EnvironmentExportFormat>('postman-env');
@@ -168,11 +171,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
 
       if (target.kind === 'folder') {
         const slug = sanitizeSlug(target.folder.name, 'folder');
+        const resolvedFolderAuth = target.collection
+          ? resolveEffectiveFolderAuth(target.folder, target.collection).effectiveAuth
+          : undefined;
         const httpText = exportFolderAsHttp(target.folder, {
           includeVariables,
           includeFolders,
           includeDescriptions,
           collectionVariables: target.collection?.variables,
+          inheritedAuth: resolvedFolderAuth,
         });
         return {
           content: httpText,
@@ -187,9 +194,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
       if (target.kind === 'request') {
         const reqName = target.itemName || target.request.name;
         const slug = sanitizeSlug(reqName, 'request');
+        const resolvedReqAuth = resolveEffectiveRequestAuth(target.request, collections).effectiveAuth;
         const httpText = exportRequestAsHttp(
           { ...target.request, name: reqName },
-          { includeDescriptions, includeSeparator: false }
+          { includeDescriptions, includeSeparator: false, inheritedAuth: resolvedReqAuth }
         );
         return {
           content: httpText,
@@ -240,6 +248,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
     }
   }, [
     target,
+    collections,
     collectionFormat,
     envFormat,
     httpExtension,

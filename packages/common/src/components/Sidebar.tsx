@@ -63,6 +63,7 @@ import {
   buildSavedChainLaunchConfig,
   createDefaultChainedRunnerConfig,
 } from '../lib/perfLaunch';
+import { resolveEffectiveFolderAuth } from '../lib/authHeaders';
 import { buildPerfScopeKey } from '../lib/perfStorage';
 import { exportSavedChainJson, parseImportedChainJson } from '../lib/chainStorage';
 import { canModifyCollection, hasScopePermission } from '../lib/jwt';
@@ -1988,11 +1989,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
       const targetFolder = fullCol
         ? findUnprunedCollectionItem(fullCol.items || [], folder.id) || folder
         : folder;
+      const folderInheritedAuth = fullCol
+        ? resolveEffectiveFolderAuth(targetFolder, fullCol).effectiveAuth
+        : undefined;
       const config = buildFolderPerformanceLaunchConfig(
         collectionId,
         targetFolder,
         runtimeAdapter?.platformId,
-        runnerMode
+        runnerMode,
+        folderInheritedAuth
       );
       if (config.items.length === 0) {
         setCollectionActionError('This folder has no requests to test.');

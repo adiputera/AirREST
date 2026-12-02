@@ -121,6 +121,18 @@ function createStoreHarness({ cloudClientOverrides = {}, storage: customStorageO
     saveSavedChain: async () => {},
     deleteSavedChain: async () => {},
   };
+  modules.perfStorage = { buildPerfScopeKey: () => 'offline:ws-default-local' };
+  modules.oauth2Storage = {
+    listOAuth2Tokens: async () => [],
+    getOAuth2Token: async () => null,
+    saveOAuth2Token: async (_sk, t) => ({ id: t.id || 'oauth2_1', createdAt: 1, updatedAt: 1, ...t }),
+    deleteOAuth2Token: async () => {},
+    deleteExpiredOAuth2Tokens: async () => 0,
+    isOAuth2TokenExpired: () => false,
+  };
+  modules.oauth2Client = {
+    ensureFreshOAuth2Auth: async ({ auth }) => ({ auth, canRetryOn401: false, refreshAttempted: false }),
+  };
   modules.cloudSyncTransformer = loadTsModule('../packages/common/src/lib/cloudSyncTransformer.ts');
   modules.asyncOperationCoordinator = loadTsModule('../packages/common/src/store/asyncOperationCoordinator.ts');
   modules.scopeCache = loadTsModule('../packages/common/src/workspace/scopeCache.ts');

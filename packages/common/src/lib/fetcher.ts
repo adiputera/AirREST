@@ -1,6 +1,11 @@
-import { ApiRequest, ApiResponse, NetworkErrorCategory } from '../types/api';
+import { ApiRequest, ApiResponse, NetworkErrorCategory, StoredOAuth2Token } from '../types/api';
 import { PlatformAdapter, TestRequestOptions } from '../types/platform';
-import { resolveBodyContentTypeHeader, resolveEffectiveAuthHeader, resolveManualHeaders } from './authHeaders';
+import {
+  resolveBodyContentTypeHeader,
+  resolveEffectiveAuthHeader,
+  resolveEffectiveAuthQueryParam,
+  resolveManualHeaders,
+} from './authHeaders';
 import { createTrackedBlobUrl, createTrackedRawBody, getTrackedRawBody } from './blobManager';
 import { compileEffectiveJsonPayload } from './formatters';
 import { substitutePathVariables } from './urlParams';
@@ -184,7 +189,8 @@ export function interpolateVariables(input: string, variables: Record<string, st
  */
 export function prepareRequest(
   request: ApiRequest,
-  variables: Record<string, string> = {}
+  variables: Record<string, string> = {},
+  localTokensById: Record<string, StoredOAuth2Token> = {}
 ): {
   finalUrl: string;
   finalHeaders: Record<string, string>;
@@ -231,7 +237,7 @@ export function prepareRequest(
 
   // Construct headers and enforce Auth + managed Body Content-Type precedence (case-insensitive)
   const resolveVar = (input: string) => interpolateVariables(input, variables);
-  const effectiveAuth = resolveEffectiveAuthHeader(request.auth, resolveVar);
+  const effectiveAuth = resolveEffectiveAuthHeader(request.auth, resolveVar, localTokensById);
   const bodyContentType = resolveBodyContentTypeHeader(request);
   const resolvedManualHeaders = resolveManualHeaders(
     request.headers || [],
@@ -260,23 +266,15 @@ export function prepareRequest(
     headers[effectiveAuth.key] = effectiveAuth.value;
   }
 
-  // Add API Key to query params if configured
-  if (
-    request.auth?.type === 'apikey' &&
-    request.auth?.apiKeyIn === 'query' &&
-    request.auth?.apiKeyKey?.trim() &&
-    request.auth?.apiKeyValue?.trim()
-  ) {
-    const key = interpolateVariables(request.auth.apiKeyKey.trim(), variables).trim();
-    const val = interpolateVariables(request.auth.apiKeyValue.trim(), variables);
-    if (key) {
-      try {
-        const parsedUrl = new URL(rawUrl);
-        parsedUrl.searchParams.set(key, val);
-        rawUrl = parsedUrl.toString();
-      } catch {
-        // ignore URL parse errors
-      }
+  // Add API Key or OAuth 2.0 token to query params if configured
+  const effectiveAuthQuery = resolveEffectiveAuthQueryParam(request.auth, resolveVar, localTokensById);
+  if (effectiveAuthQuery) {
+    try {
+      const parsedUrl = new URL(rawUrl);
+      parsedUrl.searchParams.set(effectiveAuthQuery.key, effectiveAuthQuery.value);
+      rawUrl = parsedUrl.toString();
+    } catch {
+      // ignore URL parse errors
     }
   }
 
@@ -622,7 +620,7 @@ export async function executeApiRequest(
   variables: Record<string, string> = {},
   signal?: AbortSignal,
   adapter?: PlatformAdapter,
-  options?: TestRequestOptions
+  options?: TestRequestOptions & { localTokensById?: Record<string, StoredOAuth2Token> }
 ): Promise<ApiResponse> {
   const resolvedAdapter = adapter || defaultPlatformAdapter || undefined;
   const startTime = performance.now();
@@ -638,7 +636,11 @@ export async function executeApiRequest(
   }, REQUEST_TIMEOUT_MS);
 
   try {
-    const { finalUrl: preparedUrl, finalHeaders, finalBody } = prepareRequest(request, variables);
+    const { finalUrl: preparedUrl, finalHeaders, finalBody } = prepareRequest(
+      request,
+      variables,
+      options?.localTokensById
+    );
     finalUrl = preparedUrl;
 
     let parsedUrl: URL;

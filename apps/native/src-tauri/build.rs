@@ -10,6 +10,9 @@ fn main() {
             "stop_performance_run",
             "update_performance_variables",
             "check_performance_capacity",
+            "prepare_oauth_loopback",
+            "wait_oauth_loopback",
+            "cancel_oauth_loopback",
         ]))
         .plugin(
             "android-update",

@@ -1,4 +1,6 @@
 #[cfg(desktop)]
+mod oauth_loopback;
+#[cfg(desktop)]
 mod perf_histogram;
 #[cfg(desktop)]
 mod perf_runner;
@@ -174,6 +176,9 @@ fn register_app_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Bu
         perf_runner::stop_performance_run,
         perf_runner::update_performance_variables,
         perf_runner::check_performance_capacity,
+        oauth_loopback::prepare_oauth_loopback,
+        oauth_loopback::wait_oauth_loopback,
+        oauth_loopback::cancel_oauth_loopback,
     ])
 }
 
@@ -236,16 +241,19 @@ pub fn run() {
         }
         builder
             .manage(perf_runner::PerfRunnerManager::default())
+            .manage(oauth_loopback::OAuthLoopbackManager::default())
             .on_window_event(|window, event| {
                 if matches!(
                     event,
                     tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
                 ) {
                     window.state::<perf_runner::PerfRunnerManager>().stop_all();
+                    window.state::<oauth_loopback::OAuthLoopbackManager>().cancel_all();
                 }
             })
             .on_page_load(|webview, _payload| {
                 webview.state::<perf_runner::PerfRunnerManager>().stop_all();
+                webview.state::<oauth_loopback::OAuthLoopbackManager>().cancel_all();
             })
             .plugin(
                 tauri::plugin::Builder::<tauri::Wry>::new("native-credential")

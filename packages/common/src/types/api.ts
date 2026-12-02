@@ -39,14 +39,85 @@ export type RawType = 'text' | 'json' | 'xml' | 'html';
 
 export type BodyType = 'none' | 'json' | 'xml' | 'raw' | 'x-www-form-urlencoded' | 'form-data' | 'binary' | 'graphql';
 
+export type OAuth2GrantType =
+  | 'authorization_code'
+  | 'authorization_code_with_pkce'
+  | 'client_credentials'
+  | 'password_credentials'
+  | 'refresh_token';
+
+export type OAuth2ClientAuthMethod = 'header' | 'body';
+export type OAuth2PkceChallengeMethod = 'S256' | 'plain';
+export type OAuth2TokenSource = 'access_token' | 'id_token';
+export type OAuth2ExtraParamTarget = 'auth' | 'token' | 'refresh';
+
+export interface OAuth2ExtraParam {
+  id: string;
+  key: string;
+  value: string;
+  enabled: boolean;
+  sendIn?: OAuth2ExtraParamTarget;
+}
+
+export interface OAuth2Config {
+  grantType?: OAuth2GrantType;
+  /** References a locally stored token in oauth2Storage (never synced upstream or exported). */
+  selectedTokenId?: string;
+  tokenName?: string;
+  /** Optional manual token or {{variable}} placeholder. */
+  accessToken?: string;
+  /** Prefix for Authorization header (defaults to 'Bearer'; empty string omits prefix). */
+  headerPrefix?: string;
+  addTokenTo?: 'header' | 'query';
+  queryParamKey?: string;
+  tokenSource?: OAuth2TokenSource;
+  authUrl?: string;
+  accessTokenUrl?: string;
+  callbackUrl?: string;
+  clientId?: string;
+  clientSecret?: string;
+  scope?: string;
+  state?: string;
+  username?: string;
+  password?: string;
+  refreshToken?: string;
+  pkceMethod?: OAuth2PkceChallengeMethod;
+  codeVerifier?: string;
+  clientAuthentication?: OAuth2ClientAuthMethod;
+  autoRefresh?: boolean;
+  extraParams?: OAuth2ExtraParam[];
+}
+
+export interface StoredOAuth2Token {
+  id: string;
+  name: string;
+  accessToken: string;
+  tokenType?: string;
+  refreshToken?: string;
+  idToken?: string;
+  scope?: string;
+  expiresIn?: number;
+  expiresAt?: number;
+  grantType: OAuth2GrantType;
+  accessTokenUrl?: string;
+  /** Optional fingerprint of the config that generated this token for matching/debugging. */
+  clientId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type CollectionAuthType = 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2';
+export type ItemAuthType = 'inherit' | CollectionAuthType;
+
 export interface AuthConfig {
-  type: 'none' | 'bearer' | 'basic' | 'apikey';
+  type: ItemAuthType;
   bearerToken?: string;
   basicUsername?: string;
   basicPassword?: string;
   apiKeyKey?: string;
   apiKeyValue?: string;
   apiKeyIn?: 'header' | 'query';
+  oauth2?: OAuth2Config;
 }
 
 export interface AuditActorMetadata {
@@ -176,6 +247,8 @@ export interface CollectionItem extends AuditActorMetadata {
   name: string;
   description?: string;
   type: 'folder' | 'request';
+  /** Folder-level authorization configuration (when type === 'folder'). */
+  auth?: AuthConfig;
   request?: ApiRequest;
   items?: CollectionItem[];
   version?: number;
@@ -196,6 +269,8 @@ export interface Collection extends AuditActorMetadata {
   name: string;
   description?: string;
   variables?: EnvironmentVariable[];
+  /** Collection-level authorization configuration (root container; never 'inherit'). */
+  auth?: AuthConfig;
   items: CollectionItem[];
   version?: number;
   minRole?: ProjectRole;

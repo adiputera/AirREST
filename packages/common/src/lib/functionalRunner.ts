@@ -6,12 +6,13 @@ import type {
   PerformanceDataFileMeta,
   PerformanceNetworkOptions,
   PerformanceRequestDescriptor,
+  StoredOAuth2Token,
 } from '../types/api';
 import type { PlatformAdapter, ScriptTestResult } from '../types/platform';
 import { interpolateVariables } from './fetcher';
 import {
   applyScriptMutatedRequest,
-  executePerfHttpStep,
+  executePerfHttpStepWithOAuth2Retry,
   toScriptRequest,
 } from './perfRunner';
 import {
@@ -110,6 +111,9 @@ export interface StartFunctionalRunParams {
   initialCollectionVariables?: Record<string, string>;
   /** Optional initial local variables (e.g. pm.variables snapshot from prior run on Re-run Failed). */
   initialLocalVariables?: Record<string, string>;
+  oauth2ScopeKey?: string;
+  oauth2Tokens?: Record<string, StoredOAuth2Token>;
+  onOAuth2TokenRefreshed?: (token: StoredOAuth2Token) => void;
   adapter?: PlatformAdapter;
   onCommitEnvironmentUpdates?: (
     finalEnv: Record<string, string>,
@@ -524,15 +528,18 @@ export async function startFunctionalRun(
             continue;
           }
 
-          const httpRes = await executePerfHttpStep(
-            reqToRun,
-            buildEffectiveVars(),
-            abortController.signal,
-            params.adapter,
+          const httpRes = await executePerfHttpStepWithOAuth2Retry({
+            request: reqToRun,
+            variables: buildEffectiveVars(),
+            signal: abortController.signal,
+            adapter: params.adapter,
             network,
-            true,
-            effectiveConfig.persistResponses
-          );
+            needTextBody: true,
+            capturePrepared: effectiveConfig.persistResponses,
+            oauth2ScopeKey: params.oauth2ScopeKey,
+            localTokensById: params.oauth2Tokens,
+            onTokenRefreshed: params.onOAuth2TokenRefreshed,
+          });
 
           if (abortController.signal.aborted && httpRes.errorCategory === 'cancelled') {
             break outerLoop;

@@ -10,6 +10,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  KeyRound,
   Layers,
   List,
   Lock,
@@ -29,7 +30,14 @@ import { extractDescriptionSnippet } from '../lib/markdownRenderer';
 import { MethodBadge } from './MethodBadge';
 import { MarkdownDescriptionPanel } from './MarkdownDescriptionPanel';
 import { OverviewMetadataCard } from './OverviewMetadataCard';
-import type { CollectionItem } from '../types/api';
+import { AuthConfigFields } from './AuthConfigFields';
+import {
+  areAuthConfigsEqual,
+  normalizeCollectionAuth,
+  normalizeItemAuth,
+  resolveEffectiveFolderAuth,
+} from '../lib/authHeaders';
+import type { AuthConfig, CollectionItem } from '../types/api';
 
 function countTreeItems(items: CollectionItem[] = []): { folders: number; requests: number } {
   let folders = 0;
@@ -93,6 +101,7 @@ export const ContainerTabView: React.FC = () => {
   const openContainerTabs = useApiStore((state) => state.openContainerTabs);
   const selectedContainerTabId = useApiStore((state) => state.selectedContainerTabId);
   const containerDescriptionDrafts = useApiStore((state) => state.containerDescriptionDrafts);
+  const containerAuthDrafts = useApiStore((state) => state.containerAuthDrafts);
   const containerActiveSectionById = useApiStore((state) => state.containerActiveSectionById);
   const workspaceMode = useApiStore((state) => state.workspaceMode);
   const cloudConfig = useApiStore((state) => state.cloudConfig);
@@ -101,10 +110,13 @@ export const ContainerTabView: React.FC = () => {
   const openFolderTab = useApiStore((state) => state.openFolderTab);
   const closeContainerTab = useApiStore((state) => state.closeContainerTab);
   const setContainerDescriptionDraft = useApiStore((state) => state.setContainerDescriptionDraft);
+  const setContainerAuthDraft = useApiStore((state) => state.setContainerAuthDraft);
   const setContainerActiveSection = useApiStore((state) => state.setContainerActiveSection);
   const renameCollection = useApiStore((state) => state.renameCollection);
   const renameCollectionItem = useApiStore((state) => state.renameCollectionItem);
   const updateCollectionDescription = useApiStore((state) => state.updateCollectionDescription);
+  const updateCollectionAuth = useApiStore((state) => state.updateCollectionAuth);
+  const updateFolderAuth = useApiStore((state) => state.updateFolderAuth);
   const updateItemDescription = useApiStore((state) => state.updateItemDescription);
   const createFolder = useApiStore((state) => state.createFolder);
   const createRequestInCollection = useApiStore((state) => state.createRequestInCollection);
@@ -125,6 +137,8 @@ export const ContainerTabView: React.FC = () => {
   const [draftKeys, setDraftKeys] = useState<Record<string, string>>({});
   const [draftInitialValues, setDraftInitialValues] = useState<Record<string, string>>({});
   const [varNotice, setVarNotice] = useState<string | null>(null);
+  const [authSaveError, setAuthSaveError] = useState<string | null>(null);
+  const [authSaveNotice, setAuthSaveNotice] = useState<string | null>(null);
 
   const containerTab = useMemo(
     () => (openContainerTabs || []).find((tab) => tab.id === selectedContainerTabId) || null,
@@ -154,6 +168,8 @@ export const ContainerTabView: React.FC = () => {
     setDraftKeys({});
     setDraftInitialValues({});
     setVarNotice(null);
+    setAuthSaveError(null);
+    setAuthSaveNotice(null);
   }, [selectedContainerTabId]);
 
   if (!containerTab) return null;
@@ -193,9 +209,22 @@ export const ContainerTabView: React.FC = () => {
   const savedDescription = isFolder ? (folderItem!.description || '') : (collection.description || '');
   const hasDraft = Object.prototype.hasOwnProperty.call(containerDescriptionDrafts || {}, containerTab.id);
   const currentDescription = hasDraft ? containerDescriptionDrafts[containerTab.id] : savedDescription;
-  const isDirty = hasDraft && currentDescription !== savedDescription;
+  const isDescriptionDirty = hasDraft && currentDescription !== savedDescription;
+
+  const savedAuth: AuthConfig = isFolder
+    ? normalizeItemAuth(folderItem!.auth, 'inherit')
+    : normalizeCollectionAuth(collection.auth);
+  const hasAuthDraft = Object.prototype.hasOwnProperty.call(containerAuthDrafts || {}, containerTab.id);
+  const currentAuth: AuthConfig = hasAuthDraft ? containerAuthDrafts[containerTab.id] : savedAuth;
+  const isAuthDirty = hasAuthDraft && !areAuthConfigsEqual(currentAuth, savedAuth);
+  const isDirty = isDescriptionDirty || isAuthDirty;
+
+  const resolvedFolderAuth = isFolder && folderItem
+    ? resolveEffectiveFolderAuth({ ...folderItem, auth: currentAuth }, collection)
+    : undefined;
+
   const rawSection = (containerActiveSectionById || {})[containerTab.id] || 'description';
-  const activeSection: 'description' | 'requests' | 'variables' =
+  const activeSection: 'description' | 'requests' | 'variables' | 'auth' =
     isFolder && rawSection === 'variables' ? 'description' : rawSection;
   const collectionVariables = collection.variables || [];
   const canEditCurrentVars = !collection.isPartial && !collection._needsMoveReconciliation;
@@ -252,6 +281,35 @@ export const ContainerTabView: React.FC = () => {
   const handleCancelDescription = () => {
     setSaveError(null);
     setContainerDescriptionDraft(containerTab.id, undefined);
+  };
+
+  const handleAuthDraftChange = (updates: Partial<AuthConfig>) => {
+    setAuthSaveError(null);
+    setAuthSaveNotice(null);
+    const nextAuth: AuthConfig = { ...currentAuth, ...updates };
+    if (areAuthConfigsEqual(nextAuth, savedAuth)) {
+      setContainerAuthDraft(containerTab.id, undefined);
+    } else {
+      setContainerAuthDraft(containerTab.id, nextAuth);
+    }
+  };
+
+  const handleSaveAuth = () => {
+    setAuthSaveError(null);
+    const res = isFolder && folderItem
+      ? updateFolderAuth(collection.id, folderItem.id, currentAuth)
+      : updateCollectionAuth(collection.id, currentAuth);
+    if (!res.success) {
+      setAuthSaveError(res.error || 'Failed to save authorization.');
+      return;
+    }
+    setAuthSaveNotice('Authorization saved.');
+  };
+
+  const handleDiscardAuth = () => {
+    setAuthSaveError(null);
+    setAuthSaveNotice(null);
+    setContainerAuthDraft(containerTab.id, undefined);
   };
 
   const handleCreateRequest = () => {
@@ -514,6 +572,32 @@ export const ContainerTabView: React.FC = () => {
             </span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setContainerActiveSection(containerTab.id, 'auth')}
+            className={`flex items-center gap-1.5 border-b-2 pb-2 transition cursor-pointer ${
+              activeSection === 'auth'
+                ? 'border-emerald-500 font-semibold text-tx-primary'
+                : 'border-transparent hover:text-tx-secondary'
+            }`}
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            <span>Authorization</span>
+            {currentAuth.type !== 'none' && currentAuth.type !== 'inherit' && (
+              <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-1.5 text-[10px] text-emerald-600 dark:text-emerald-400">
+                {currentAuth.type}
+              </span>
+            )}
+            {isFolder && currentAuth.type === 'inherit' && resolvedFolderAuth && resolvedFolderAuth.effectiveAuth.type !== 'none' && (
+              <span className="rounded-full border border-sky-500/20 bg-sky-500/10 px-1.5 text-[10px] text-sky-600 dark:text-sky-400">
+                inherit · {resolvedFolderAuth.effectiveAuth.type}
+              </span>
+            )}
+            {isAuthDirty && (
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" title="Unsaved authorization changes" />
+            )}
+          </button>
+
           {!isFolder && (
             <button
               type="button"
@@ -538,7 +622,78 @@ export const ContainerTabView: React.FC = () => {
 
       {/* Inner Tab Content */}
       <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
-        {activeSection === 'variables' && !isFolder ? (
+        {activeSection === 'auth' ? (
+          <div className="mx-auto flex max-w-4xl flex-col gap-3">
+            {authSaveError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300"
+              >
+                {authSaveError}
+              </div>
+            )}
+            {authSaveNotice && !isAuthDirty && (
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-700 dark:text-emerald-300">
+                {authSaveNotice}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-tx-muted">
+                {isFolder
+                  ? 'Requests and subfolders inside this folder with "Inherit from parent" will automatically use this authorization.'
+                  : 'Folders and requests inside this collection with "Inherit from parent" will automatically use this authorization.'}
+              </p>
+              {canEdit && (
+                <div className="flex items-center gap-2 shrink-0">
+                  {isAuthDirty && (
+                    <button
+                      type="button"
+                      onClick={handleDiscardAuth}
+                      className="rounded-md border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
+                    >
+                      Discard
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!isAuthDirty}
+                    onClick={handleSaveAuth}
+                    className={`inline-flex items-center gap-1 rounded-md px-3 py-1 text-xs font-medium transition ${
+                      isAuthDirty
+                        ? 'bg-sky-500 text-white hover:bg-sky-600 cursor-pointer'
+                        : 'border border-line bg-element text-tx-muted opacity-60 cursor-not-allowed'
+                    }`}
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>Save Authorization</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <AuthConfigFields
+              auth={currentAuth}
+              allowedTypes={
+                isFolder
+                  ? ['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2']
+                  : ['none', 'bearer', 'basic', 'apikey', 'oauth2']
+              }
+              onChange={handleAuthDraftChange}
+              maskResetKey={containerTab.id}
+              readOnly={!canEdit}
+              entityKind={isFolder ? 'folder' : 'collection'}
+              resolvedInherit={resolvedFolderAuth}
+              onOpenInheritSource={
+                resolvedFolderAuth?.source.kind === 'folder' && resolvedFolderAuth.source.collectionId && resolvedFolderAuth.source.folderId
+                  ? () => openFolderTab(resolvedFolderAuth.source.collectionId!, resolvedFolderAuth.source.folderId!, 'auth')
+                  : resolvedFolderAuth?.source.kind === 'collection' && resolvedFolderAuth.source.collectionId
+                    ? () => openCollectionTab(resolvedFolderAuth.source.collectionId!, 'auth')
+                    : undefined
+              }
+            />
+          </div>
+        ) : activeSection === 'variables' && !isFolder ? (
           <div className="mx-auto flex max-w-5xl flex-col gap-3">
             {varNotice && (
               <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-700 dark:text-emerald-300">
@@ -846,7 +1001,7 @@ export const ContainerTabView: React.FC = () => {
               value={currentDescription}
               canEdit={canEdit}
               saveMode="explicit"
-              isDirty={isDirty}
+              isDirty={isDescriptionDirty}
               onChange={handleDraftChange}
               onSave={handleSaveDescription}
               onCancel={handleCancelDescription}

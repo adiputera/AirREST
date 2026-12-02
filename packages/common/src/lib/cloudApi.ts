@@ -130,6 +130,20 @@ function sanitizeCollectionVariablesForUpstream(vars: Collection['variables']) {
   }));
 }
 
+function sanitizeAuthConfigForUpstream<T extends { type?: string; oauth2?: Record<string, any> } | undefined | null>(
+  auth: T,
+): T {
+  if (!auth || typeof auth !== 'object' || auth.type !== 'oauth2' || !auth.oauth2) {
+    return auth;
+  }
+  const restOAuth2 = { ...auth.oauth2 };
+  delete restOAuth2.selectedTokenId;
+  return {
+    ...auth,
+    oauth2: restOAuth2,
+  } as T;
+}
+
 export interface TokenRefreshCallback {
   (tokens: { token: string; refreshToken: string; expiresAt?: string; previousRefreshToken?: string }): void;
 }
@@ -947,6 +961,7 @@ export async function batchImportToScope(
     name: c.name,
     description: c.description || '',
     variables: sanitizeCollectionVariablesForUpstream(c.variables),
+    auth: sanitizeAuthConfigForUpstream(c.auth && c.auth.type !== 'inherit' ? c.auth : { type: 'none' }),
     items: (c.items || []).map((item) => formatImportItem(item, includeExamples)),
   }));
 
@@ -1049,6 +1064,7 @@ export interface ImportDuplicateCollectionBody {
   name: string;
   description?: string;
   variables?: any[];
+  auth?: any;
   items: any[];
 }
 
@@ -1233,7 +1249,7 @@ function formatImportItem(item: any, includeExamples = true): any {
     params: item.request?.params || [],
     path_variables: item.request?.pathVariables || [],
     headers: item.request?.headers || [],
-    auth: item.request?.auth || { type: 'none' },
+    auth: sanitizeAuthConfigForUpstream(itemType === 'folder' ? (item.auth || { type: 'inherit' }) : (item.request?.auth || { type: 'none' })),
     body_type: item.request?.bodyType || 'none',
     raw_type: item.request?.rawType || 'text',
     body_content: item.request?.bodyContent || '',
@@ -1400,6 +1416,7 @@ export async function replaceScopeCollection(
       name: collection.name,
       description: collection.description || '',
       variables: sanitizeCollectionVariablesForUpstream(collection.variables),
+      auth: sanitizeAuthConfigForUpstream(collection.auth && collection.auth.type !== 'inherit' ? collection.auth : { type: 'none' }),
       ...(collection.minRole ? { min_role: collection.minRole } : {}),
       items: (collection.items || []).map((item) => formatImportItem(item, true)),
     },
@@ -1652,6 +1669,7 @@ export async function updateScopeCollection(
     name?: string;
     description?: string;
     variables?: any[];
+    auth?: any;
     min_role?: ProjectRole;
     base_version: number;
   },
@@ -1659,13 +1677,16 @@ export async function updateScopeCollection(
   signal?: AbortSignal,
   client = defaultCloudClientState,
 ) {
+  const sanitizedUpdates = updates.auth !== undefined
+    ? { ...updates, auth: sanitizeAuthConfigForUpstream(updates.auth) }
+    : updates;
   const res = await fetchWithAuth(`/api/v1/collections/${collectionId}`, {
     method: 'PUT',
     apiUrl,
     token,
     refreshToken,
     signal,
-    body: JSON.stringify(updates),
+    body: JSON.stringify(sanitizedUpdates),
   }, client);
 
   const json = await safeJson(res);
@@ -2038,7 +2059,7 @@ export function createCloudClient(config: CloudClientConfig = {}) {
       apiUrl: string,
       token: string | undefined,
       collectionId: string,
-      updates: { name?: string; description?: string; variables?: any[]; min_role?: ProjectRole; base_version: number },
+      updates: { name?: string; description?: string; variables?: any[]; auth?: any; min_role?: ProjectRole; base_version: number },
       refreshToken?: string,
       signal?: AbortSignal,
     ) => updateScopeCollection(apiUrl, token, collectionId, updates, refreshToken, signal, state),

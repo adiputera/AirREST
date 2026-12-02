@@ -697,12 +697,15 @@ export function createApiStore(
           selectedPerformanceTabId: null,
           selectedContainerTabId: null,
           containerDescriptionDrafts: {},
+          containerAuthDrafts: {},
           containerActiveSectionById: {},
           performanceReports: {},
           functionalReports: {},
           chainedReports: {},
           savedChains: [],
           savedChainsScopeKey: null,
+          oauth2Tokens: {},
+          oauth2TokensScopeKey: null,
           pendingExampleIntents: {},
           pendingDuplicateIntents: {},
           activeDuplicateOperationIds: {},
@@ -1053,12 +1056,15 @@ export function createApiStore(
             state.selectedPerformanceTabId = null;
             state.selectedContainerTabId = null;
             state.containerDescriptionDrafts = {};
+            state.containerAuthDrafts = {};
             state.containerActiveSectionById = {};
             state.performanceReports = {};
             state.functionalReports = {};
             state.chainedReports = {};
             state.savedChains = [];
             state.savedChainsScopeKey = null;
+            state.oauth2Tokens = {};
+            state.oauth2TokensScopeKey = null;
             state.tabOrder = state.tabs.map((t) => t.id);
           };
         },
@@ -1067,6 +1073,10 @@ export function createApiStore(
   );
 
   refs.store = store;
+
+  safeSetTimeout(() => {
+    void store.getState().refreshOAuth2Tokens().catch(() => {});
+  }, 0);
 
   const originalSetState = store.setState;
   Object.defineProperty(store, 'productPolicy', { value: productPolicy, enumerable: false });

@@ -18,6 +18,7 @@ import type {
   PerformanceSetupStepResult,
   PerformanceThresholdConfig,
   PerformanceTimeBucket,
+  StoredOAuth2Token,
 } from '../types/api';
 import type {
   NativePerformanceAttachmentPayload,
@@ -26,6 +27,8 @@ import type {
   ScriptExecutor,
   ScriptRequest,
 } from '../types/platform';
+import { materializeAuthForTransport, withEffectiveAuth } from './authHeaders';
+import { ensureFreshOAuth2Auth } from './oauth2Client';
 import {
   getActiveChainedRunState,
   getActiveFunctionalRunState,
@@ -435,6 +438,104 @@ export async function executePerfHttpStep(
   }
 }
 
+/**
+ * Resolves OAuth 2.0 tokens with pre-flight expiry refresh, materializes concrete headers/query params,
+ * and retries once automatically on HTTP 401 for Functional and Chained runners.
+ */
+export async function executePerfHttpStepWithOAuth2Retry(params: {
+  request: ApiRequest;
+  variables: Record<string, string>;
+  signal: AbortSignal;
+  adapter: PlatformAdapter | undefined;
+  network: PerformanceNetworkOptions;
+  needTextBody: boolean;
+  capturePrepared?: boolean;
+  oauth2ScopeKey?: string;
+  localTokensById?: Record<string, StoredOAuth2Token>;
+  onTokenRefreshed?: (token: StoredOAuth2Token) => void;
+}): Promise<SingleHttpExecutionResult> {
+  const { request, variables, signal, adapter, network, needTextBody, capturePrepared } = params;
+  if (request.auth?.type !== 'oauth2') {
+    return executePerfHttpStep(request, variables, signal, adapter, network, needTextBody, capturePrepared);
+  }
+
+  const workingTokens = params.localTokensById || {};
+  const recordToken = (tok: StoredOAuth2Token) => {
+    workingTokens[tok.id] = tok;
+    params.onTokenRefreshed?.(tok);
+  };
+
+  const interpolate = (tmpl: string) => interpolateVariables(tmpl, variables);
+  const preflight = await ensureFreshOAuth2Auth({
+    auth: request.auth,
+    scopeKey: params.oauth2ScopeKey || '',
+    interpolate,
+    localTokensById: workingTokens,
+    adapter,
+    signal,
+    onTokenRefreshed: recordToken,
+  });
+
+  if (signal.aborted) {
+    return {
+      status: 0,
+      statusText: 'Cancelled',
+      timeMs: 0,
+      sizeBytes: 0,
+      headers: {},
+      data: '',
+      isError: true,
+      errorCategory: 'cancelled',
+      errorMessage: 'Request aborted.',
+      finalUrl: request.url || '',
+    };
+  }
+
+  const materializeStepReq = (authCfg: typeof request.auth) =>
+    withEffectiveAuth(request, materializeAuthForTransport(authCfg, workingTokens, interpolate));
+
+  const firstRes = await executePerfHttpStep(
+    materializeStepReq(preflight.auth),
+    variables,
+    signal,
+    adapter,
+    network,
+    needTextBody,
+    capturePrepared
+  );
+
+  if (
+    firstRes.status === 401 &&
+    !firstRes.isError &&
+    !signal.aborted &&
+    preflight.canRetryOn401
+  ) {
+    const retryCheck = await ensureFreshOAuth2Auth({
+      auth: preflight.auth,
+      scopeKey: params.oauth2ScopeKey || '',
+      interpolate,
+      localTokensById: workingTokens,
+      adapter,
+      forceRefresh: true,
+      signal,
+      onTokenRefreshed: recordToken,
+    });
+    if (!signal.aborted && retryCheck.refreshedToken && !retryCheck.refreshError) {
+      return executePerfHttpStep(
+        materializeStepReq(retryCheck.auth),
+        variables,
+        signal,
+        adapter,
+        network,
+        needTextBody,
+        capturePrepared
+      );
+    }
+  }
+
+  return firstRes;
+}
+
 export interface ExecutePreRunSetupResult {
   success: boolean;
   variables: Record<string, string>;
@@ -814,6 +915,9 @@ export interface StartPerformanceRunParams {
   thresholds?: PerformanceThresholdConfig;
   initialVariables: Record<string, string>;
   initialCollectionVariables?: Record<string, string>;
+  oauth2ScopeKey?: string;
+  oauth2Tokens?: Record<string, StoredOAuth2Token>;
+  onOAuth2TokenRefreshed?: (token: StoredOAuth2Token) => void;
   adapter?: PlatformAdapter;
   onUpdate: (report: PerformanceRunReport) => void;
   onFinish: (report: PerformanceRunReport) => void;
@@ -1279,9 +1383,57 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
         };
       };
 
+      // Materialize OAuth 2.0 configs into concrete headers/query params before native/JS loop execution
+      const workingOAuth2Tokens: Record<string, StoredOAuth2Token> = { ...(params.oauth2Tokens || {}) };
+      const materializeDescriptorOAuth2 = async (
+        itemsList: PerformanceRequestDescriptor[],
+        varsMap: Record<string, string>
+      ): Promise<PerformanceRequestDescriptor[]> => {
+        const out: PerformanceRequestDescriptor[] = [];
+        for (const item of itemsList) {
+          if (item.request.auth?.type !== 'oauth2') {
+            out.push(item);
+            continue;
+          }
+          const interpolateFn = (tmpl: string) => interpolateVariables(tmpl, varsMap);
+          const fresh = await ensureFreshOAuth2Auth({
+            auth: item.request.auth,
+            scopeKey: params.oauth2ScopeKey || '',
+            interpolate: interpolateFn,
+            localTokensById: workingOAuth2Tokens,
+            adapter,
+            signal: abortController.signal,
+            onTokenRefreshed: (tok) => {
+              workingOAuth2Tokens[tok.id] = tok;
+              params.onOAuth2TokenRefreshed?.(tok);
+            },
+          });
+          if (abortController.signal.aborted) break;
+          const concrete = materializeAuthForTransport(fresh.auth, workingOAuth2Tokens, interpolateFn);
+          out.push({
+            ...item,
+            request: withEffectiveAuth(item.request, concrete),
+          });
+        }
+        return out;
+      };
+
+      const materializedLoopItems = await materializeDescriptorOAuth2(loopItems, runVariables);
+      if (abortController.signal.aborted) {
+        const finishedAt = Date.now();
+        clearRunIfCurrent();
+        params.onFinish({
+          ...baseReport,
+          status: 'stopped',
+          finishedAt,
+          durationMs: Math.max(0, finishedAt - startedAt),
+        });
+        return;
+      }
+
       // Path A: Native Rust High-Concurrency Engine
       if (canUseNativeFastPath && adapter?.performanceRunner) {
-        const serializedItems = await serializeNativeRequests(loopItems);
+        const serializedItems = await serializeNativeRequests(materializedLoopItems);
         const liveBuckets: PerformanceTimeBucket[] = [];
 
         await new Promise<void>((resolve, reject) => {
@@ -1365,7 +1517,7 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
       // Path B: Bounded JS / Hybrid VU Scheduler
       const rawFinalReport = await runJsPerformanceEngine({
         baseReport,
-        loopItems,
+        loopItems: materializedLoopItems,
         sharedBaseVarsRef,
         loadProfile: effectiveProfile,
         network: effectiveNetwork,

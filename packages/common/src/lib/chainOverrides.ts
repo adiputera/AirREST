@@ -6,6 +6,7 @@ import type {
   KeyValuePair,
 } from '../types/api';
 import { flattenCollectionRequests } from './requestDiff';
+import { normalizeItemAuth, resolveEffectiveRequestAuth, withEffectiveAuth } from './authHeaders';
 
 export interface ResolvedChainStepRequest {
   found: boolean;
@@ -36,9 +37,10 @@ export function resolveLiveChainStepRequest(
     const flat = flattenCollectionRequests(col.items || []);
     const match = flat.find((e) => e.id === step.itemId || e.request.id === step.itemId);
     if (match) {
+      const resolvedAuth = resolveEffectiveRequestAuth(match.request, [col], col.id);
       return {
         found: true,
-        request: match.request,
+        request: withEffectiveAuth(match.request, resolvedAuth.effectiveAuth),
         liveName: match.name || step.fallbackName,
         livePath: `${col.name} / ${match.path}`,
       };
@@ -140,7 +142,7 @@ export function applyChainStepOverride(baseRequest: ApiRequest, override?: Chain
       params: (baseRequest.params || []).map((p) => ({ ...p })),
       pathVariables: (baseRequest.pathVariables || []).map((p) => ({ ...p })),
       headers: (baseRequest.headers || []).map((h) => ({ ...h })),
-      auth: baseRequest.auth ? { ...baseRequest.auth } : { type: 'none' },
+      auth: normalizeItemAuth(baseRequest.auth, 'none'),
       bodyUrlEncoded: baseRequest.bodyUrlEncoded?.map((u) => ({ ...u })),
       bodyFormData: baseRequest.bodyFormData?.map((f) => ({ ...f })),
     };
@@ -161,7 +163,7 @@ export function applyChainStepOverride(baseRequest: ApiRequest, override?: Chain
       override.headers && override.headers.length > 0
         ? mergeKeyValueOverrides(baseRequest.headers, override.headers, true)
         : (baseRequest.headers || []).map((h) => ({ ...h })),
-    auth: override.auth !== undefined ? { ...override.auth } : baseRequest.auth ? { ...baseRequest.auth } : { type: 'none' },
+    auth: normalizeItemAuth(override.auth !== undefined ? override.auth : baseRequest.auth, 'none'),
     bodyType: override.bodyType !== undefined ? override.bodyType : baseRequest.bodyType,
     rawType: override.rawType !== undefined ? override.rawType : baseRequest.rawType,
     bodyContent: override.bodyContent !== undefined ? override.bodyContent : baseRequest.bodyContent,
@@ -218,6 +220,33 @@ export function collectStepReferencedVariables(request: ApiRequest): string[] {
     scanTemplatePlaceholders(request.auth.basicPassword, vars);
     scanTemplatePlaceholders(request.auth.apiKeyKey, vars);
     scanTemplatePlaceholders(request.auth.apiKeyValue, vars);
+    if (request.auth.oauth2) {
+      const o = request.auth.oauth2;
+      for (const field of [
+        o.authUrl,
+        o.accessTokenUrl,
+        o.callbackUrl,
+        o.clientId,
+        o.clientSecret,
+        o.scope,
+        o.state,
+        o.username,
+        o.password,
+        o.refreshToken,
+        o.codeVerifier,
+        o.accessToken,
+        o.headerPrefix,
+        o.queryParamKey,
+      ]) {
+        scanTemplatePlaceholders(field, vars);
+      }
+      for (const param of o.extraParams || []) {
+        if (param && param.enabled !== false) {
+          scanTemplatePlaceholders(param.key, vars);
+          scanTemplatePlaceholders(param.value, vars);
+        }
+      }
+    }
   }
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {

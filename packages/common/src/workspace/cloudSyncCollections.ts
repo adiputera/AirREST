@@ -1,11 +1,13 @@
-import type { Collection, EnvironmentVariable } from '../types/api';
+import type { AuthConfig, Collection, EnvironmentVariable } from '../types/api';
 import { normalizeVariablesArray } from '../lib/variables';
+import { normalizeCollectionAuth } from '../lib/authHeaders';
 
 export interface CloudCollectionMetadata {
   id: string;
   name: string;
   description?: string;
   variables?: EnvironmentVariable[];
+  auth?: AuthConfig;
   min_role?: Collection['minRole'];
   version?: number;
   created_at?: string;
@@ -52,6 +54,11 @@ export function createPartialCloudCollection(
       ? { variables: existing.variables }
       : metadata.variables
         ? { variables: normalizeVariablesArray(metadata.variables) }
+        : {}),
+    ...(existing?.auth
+      ? { auth: existing.auth }
+      : metadata.auth
+        ? { auth: normalizeCollectionAuth(metadata.auth) }
         : {}),
     items: existing?.items || [],
     minRole: metadata.min_role || existing?.minRole || 'reader',

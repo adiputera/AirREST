@@ -29,6 +29,8 @@ export type {
   NativePerformanceRunInput,
   NativePerformanceRunner,
   NativePerformanceTickPayload,
+  OAuthBrowserFlowRequest,
+  OAuthBrowserFlowResult,
 } from '../types/platform';
 export type { NativeCredentialRecord, NativeCredentialScope, NativeCredentialStorage } from '../types/credentials';
 export { categorizeNetworkError, getChromiumNetworkError } from '../lib/fetcher';

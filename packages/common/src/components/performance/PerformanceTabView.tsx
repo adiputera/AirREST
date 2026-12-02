@@ -148,6 +148,7 @@ export const PerformanceTabView: React.FC = () => {
   const upsertSavedChain = activeStore((s) => s.upsertSavedChain);
   const applyEnvironmentVariableUpdates = activeStore((s) => s.applyEnvironmentVariableUpdates);
   const applyCollectionVariableMutations = activeStore((s) => s.applyCollectionVariableMutations);
+  const oauth2Tokens = activeStore((s) => s.oauth2Tokens);
 
   const tab: OpenPerformanceTab | undefined = useMemo(
     () => (openPerformanceTabs || []).find((p) => p.id === selectedPerformanceTabId),
@@ -658,6 +659,15 @@ export const PerformanceTabView: React.FC = () => {
     const isRunStillBound = () => isImportTargetMatching(activeStore.getState(), targetBinding);
     const hasOpenRunnerTab = () =>
       (activeStore.getState().openPerformanceTabs || []).some((p) => p.id === capturedTabId);
+    const handleOAuth2TokenRefreshed = (tok: import('../../types/api').StoredOAuth2Token) => {
+      if (!isRunStillBound()) return;
+      if (activeStore.getState().getActiveOAuth2ScopeKey() === capturedScopeKey) {
+        activeStore.setState((s) => ({
+          oauth2Tokens: { ...(s.oauth2Tokens || {}), [tok.id]: tok },
+          oauth2TokensScopeKey: capturedScopeKey,
+        }));
+      }
+    };
 
     const runTitle = replaceRunnerTabTitleMode(tab.title, 'performance');
     const res = await startPerformanceTest({
@@ -677,6 +687,9 @@ export const PerformanceTabView: React.FC = () => {
       thresholds: tab.thresholds,
       initialVariables,
       initialCollectionVariables,
+      oauth2ScopeKey: capturedScopeKey,
+      oauth2Tokens: { ...(oauth2Tokens || {}) },
+      onOAuth2TokenRefreshed: handleOAuth2TokenRefreshed,
       adapter: adapter || undefined,
       onUpdate: (liveReport) => {
         if (!isRunStillBound()) return;
@@ -762,6 +775,15 @@ export const PerformanceTabView: React.FC = () => {
     const isRunStillBound = () => isImportTargetMatching(activeStore.getState(), targetBinding);
     const hasOpenRunnerTab = () =>
       (activeStore.getState().openPerformanceTabs || []).some((p) => p.id === capturedTabId);
+    const handleOAuth2TokenRefreshed = (tok: import('../../types/api').StoredOAuth2Token) => {
+      if (!isRunStillBound()) return;
+      if (activeStore.getState().getActiveOAuth2ScopeKey() === capturedScopeKey) {
+        activeStore.setState((s) => ({
+          oauth2Tokens: { ...(s.oauth2Tokens || {}), [tok.id]: tok },
+          oauth2TokensScopeKey: capturedScopeKey,
+        }));
+      }
+    };
 
     const runTitle = replaceRunnerTabTitleMode(tab.title, 'functional');
     const res = await startFunctionalRun({
@@ -778,6 +800,9 @@ export const PerformanceTabView: React.FC = () => {
       initialVariables,
       initialCollectionVariables,
       initialLocalVariables: chainedSnapshot?.vars,
+      oauth2ScopeKey: capturedScopeKey,
+      oauth2Tokens: { ...(oauth2Tokens || {}) },
+      onOAuth2TokenRefreshed: handleOAuth2TokenRefreshed,
       adapter: adapter || undefined,
       onCommitEnvironmentUpdates: (updates, unsetKeys) => {
         if (!capturedEnvId || !isRunStillBound()) return [];
@@ -852,6 +877,15 @@ export const PerformanceTabView: React.FC = () => {
     const isRunStillBound = () => isImportTargetMatching(activeStore.getState(), targetBinding);
     const hasOpenRunnerTab = () =>
       (activeStore.getState().openPerformanceTabs || []).some((p) => p.id === capturedTabId);
+    const handleOAuth2TokenRefreshed = (tok: import('../../types/api').StoredOAuth2Token) => {
+      if (!isRunStillBound()) return;
+      if (activeStore.getState().getActiveOAuth2ScopeKey() === capturedScopeKey) {
+        activeStore.setState((s) => ({
+          oauth2Tokens: { ...(s.oauth2Tokens || {}), [tok.id]: tok },
+          oauth2TokensScopeKey: capturedScopeKey,
+        }));
+      }
+    };
 
     const runTitle = isSavedChainTab ? tab.title : replaceRunnerTabTitleMode(tab.title, 'chained');
     const res = await startChainedRun({
@@ -871,6 +905,9 @@ export const PerformanceTabView: React.FC = () => {
       dataRows: dataRowsInMemory,
       initialEnvironmentVariables: baseEnvVariables,
       initialCollectionVariables,
+      oauth2ScopeKey: capturedScopeKey,
+      oauth2Tokens: { ...(oauth2Tokens || {}) },
+      onOAuth2TokenRefreshed: handleOAuth2TokenRefreshed,
       adapter: adapter || undefined,
       onCommitEnvironmentUpdates: (updates, unsetKeys) => {
         if (!capturedEnvId || !isRunStillBound()) return [];

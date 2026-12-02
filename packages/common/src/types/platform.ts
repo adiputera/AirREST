@@ -190,6 +190,20 @@ export interface NativePerformanceRunner {
   checkCapacity?(): Promise<{ softFdLimit?: number; hardFdLimit?: number }>;
 }
 
+export interface OAuthBrowserFlowRequest {
+  flowId: string;
+  authorizationUrl: string;
+  callbackUrl: string;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export interface OAuthBrowserFlowResult {
+  status: 'captured' | 'cancelled' | 'manual_required';
+  callbackUrl?: string;
+  error?: string;
+}
+
 export interface PlatformAdapter {
   platformId: 'extension' | 'desktop' | 'android' | 'web';
   capabilities: PlatformCapabilities;
@@ -200,6 +214,13 @@ export interface PlatformAdapter {
   scriptExecutor: ScriptExecutor;
   perfScriptExecutor?: ScriptExecutor;
   performanceRunner?: NativePerformanceRunner;
+  prepareOAuthLoopbackCallback?(options: {
+    flowId: string;
+    port?: number;
+    path?: string;
+  }): Promise<{ actualCallbackUrl: string } | null>;
+  launchOAuthBrowserFlow?(request: OAuthBrowserFlowRequest): Promise<OAuthBrowserFlowResult>;
+  openExternalUrl?(url: string): Promise<void>;
   saveFile(
     filename: string,
     content: string | Uint8Array,

@@ -350,6 +350,9 @@ func (s *CollectionService) ReplaceCollection(
 	if err := ValidateVariablesArray(req.Collection.Variables); err != nil {
 		return nil, err
 	}
+	if err := ValidateCollectionAuthConfig(req.Collection.Auth); err != nil {
+		return nil, err
+	}
 	if err := validateImport([]ImportCollectionRequest{req.Collection}); err != nil {
 		return nil, err
 	}
@@ -434,6 +437,7 @@ func (s *CollectionService) ReplaceCollection(
 		trimmedName,
 		req.Collection.Description,
 		req.Collection.Variables,
+		req.Collection.Auth,
 		flatItems,
 		func(lockedCol *domain.Collection) error {
 			return s.CheckCollectionAccess(ctx, user, lockedCol, true)

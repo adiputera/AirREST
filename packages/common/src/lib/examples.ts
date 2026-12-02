@@ -177,6 +177,8 @@ let activeChainedRunState: { runId: string; tabId: string } | null = null;
 let cloudPerfCleanupHandler: ((userId?: string | null, cloudApiUrl?: string | null) => Promise<void>) | null = null;
 let offlinePerfCleanupHandler: ((offlineWorkspaceId: string) => Promise<void>) | null = null;
 let offlineChainsCleanupHandler: ((offlineWorkspaceId: string) => Promise<void>) | null = null;
+let cloudOAuth2CleanupHandler: ((userId?: string | null, cloudApiUrl?: string | null) => Promise<void>) | null = null;
+let offlineOAuth2CleanupHandler: ((offlineWorkspaceId: string) => Promise<void>) | null = null;
 let perfDataRowsCleanupHandler: ((tabId?: string) => void) | null = null;
 let functionalSessionCleanupHandler: ((tabId?: string) => void) | null = null;
 let functionalRunStopHandler: ((tabId?: string) => Promise<void> | void) | null = null;
@@ -224,6 +226,9 @@ export function triggerCloudPerfCleanup(userId?: string | null, cloudApiUrl?: st
   if (cloudPerfCleanupHandler) {
     void cloudPerfCleanupHandler(userId, cloudApiUrl);
   }
+  if (cloudOAuth2CleanupHandler) {
+    void cloudOAuth2CleanupHandler(userId, cloudApiUrl);
+  }
 }
 
 export function registerOfflinePerfCleanup(handler: (offlineWorkspaceId: string) => Promise<void>): void {
@@ -237,10 +242,21 @@ export function triggerOfflinePerfCleanup(offlineWorkspaceId: string): void {
   if (offlineChainsCleanupHandler) {
     void offlineChainsCleanupHandler(offlineWorkspaceId);
   }
+  if (offlineOAuth2CleanupHandler) {
+    void offlineOAuth2CleanupHandler(offlineWorkspaceId);
+  }
 }
 
 export function registerOfflineChainsCleanup(handler: (offlineWorkspaceId: string) => Promise<void>): void {
   offlineChainsCleanupHandler = handler;
+}
+
+export function registerOAuth2TokensCleanup(handlers: {
+  cloud?: (userId?: string | null, cloudApiUrl?: string | null) => Promise<void>;
+  offline?: (offlineWorkspaceId: string) => Promise<void>;
+}): void {
+  if (handlers.cloud) cloudOAuth2CleanupHandler = handlers.cloud;
+  if (handlers.offline) offlineOAuth2CleanupHandler = handlers.offline;
 }
 
 export function registerPerfDataRowsCleanup(handler: (tabId?: string) => void): void {
@@ -987,6 +1003,23 @@ function hasTemplatePlaceholder(value: string): boolean {
   return /\{\{[^{}]+\}\}/.test(value);
 }
 
+function resolveSnapshotOAuth2Fallback(auth?: AuthConfig | null): {
+  rawToken: string;
+  addToQuery: boolean;
+  queryParamKey: string;
+  headerPrefix: string;
+} | null {
+  if (!auth || auth.type !== 'oauth2') return null;
+  const rawToken = String(auth.oauth2?.accessToken ?? '').trim();
+  if (!rawToken) return null;
+  return {
+    rawToken,
+    addToQuery: auth.oauth2?.addTokenTo === 'query',
+    queryParamKey: String(auth.oauth2?.queryParamKey ?? '').trim() || 'access_token',
+    headerPrefix: auth.oauth2?.headerPrefix !== undefined ? String(auth.oauth2.headerPrefix).trim() : 'Bearer',
+  };
+}
+
 function resolveSnapshotAuthHeader(auth?: AuthConfig | null): { key: string; normalizedKey: string; value: string } | null {
   if (!auth || auth.type === 'none') return null;
 
@@ -1023,6 +1056,16 @@ function resolveSnapshotAuthHeader(auth?: AuthConfig | null): { key: string; nor
       key: rawKey,
       normalizedKey: normalizeHeaderKey(rawKey),
       value: rawValue,
+    };
+  }
+
+  if (auth.type === 'oauth2') {
+    const fallback = resolveSnapshotOAuth2Fallback(auth);
+    if (!fallback || fallback.addToQuery) return null;
+    return {
+      key: 'Authorization',
+      normalizedKey: 'authorization',
+      value: fallback.headerPrefix ? `${fallback.headerPrefix} ${fallback.rawToken}` : fallback.rawToken,
     };
   }
 
@@ -1332,6 +1375,31 @@ export function buildOriginalRequestSnapshot(
         { key: 'in', value: req.auth.apiKeyIn || 'header', type: 'string' },
       ],
     };
+  } else if (req.auth?.type === 'oauth2') {
+    const fallback = resolveSnapshotOAuth2Fallback(req.auth);
+    if (fallback) {
+      if (fallback.addToQuery) {
+        auth = {
+          type: 'apikey',
+          apikey: [
+            { key: 'key', value: fallback.queryParamKey, type: 'string' },
+            { key: 'value', value: fallback.rawToken, type: 'string' },
+            { key: 'in', value: 'query', type: 'string' },
+          ],
+        };
+      } else if (fallback.headerPrefix === 'Bearer') {
+        auth = { type: 'bearer', bearer: [{ key: 'token', value: fallback.rawToken, type: 'string' }] };
+      } else {
+        auth = {
+          type: 'apikey',
+          apikey: [
+            { key: 'key', value: 'Authorization', type: 'string' },
+            { key: 'value', value: fallback.headerPrefix ? `${fallback.headerPrefix} ${fallback.rawToken}` : fallback.rawToken, type: 'string' },
+            { key: 'in', value: 'header', type: 'string' },
+          ],
+        };
+      }
+    }
   }
 
   return sanitizeJsonValue({

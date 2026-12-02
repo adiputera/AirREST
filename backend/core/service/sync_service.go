@@ -111,7 +111,7 @@ func (s *SyncService) PullDelta(
 	var colParam uuid.UUID
 	if workspaceID != nil {
 		colQuery = fmt.Sprintf(`
-			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.min_role, c.version,
+			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.auth, c.min_role, c.version,
 			       c.created_by, c.last_modified_by, c.created_at, c.updated_at, c.deleted_at, c.deleted_by,
 			       %s
 			FROM collections c
@@ -121,7 +121,7 @@ func (s *SyncService) PullDelta(
 		colParam = *workspaceID
 	} else if projectID != nil {
 		colQuery = fmt.Sprintf(`
-			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.min_role, c.version,
+			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.auth, c.min_role, c.version,
 			       c.created_by, c.last_modified_by, c.created_at, c.updated_at, c.deleted_at, c.deleted_by,
 			       %s
 			FROM collections c
@@ -142,7 +142,7 @@ func (s *SyncService) PullDelta(
 	for colRows.Next() {
 		var c domain.Collection
 		if err := colRows.Scan(
-			&c.ID, &c.WorkspaceID, &c.ProjectID, &c.Name, &c.Description, &c.Variables, &c.MinRole,
+			&c.ID, &c.WorkspaceID, &c.ProjectID, &c.Name, &c.Description, &c.Variables, &c.Auth, &c.MinRole,
 			&c.Version, &c.CreatedBy, &c.LastModifiedBy, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt, &c.DeletedBy,
 			&c.CreatedByName, &c.CreatedByEmail, &c.CreatedByInactive,
 			&c.LastModifiedByName, &c.LastModifiedByEmail, &c.LastModifiedByInactive,
@@ -605,6 +605,7 @@ type ImportCollectionRequest struct {
 	Name        string              `json:"name"`
 	Description *string             `json:"description,omitempty"`
 	Variables   *json.RawMessage    `json:"variables,omitempty"`
+	Auth        *json.RawMessage    `json:"auth,omitempty"`
 	Items       []ImportItemRequest `json:"items,omitempty"`
 }
 
@@ -667,6 +668,9 @@ func (s *SyncService) ImportBatchWithSummary(ctx context.Context, user *domain.U
 			return nil, err
 		}
 		if err := ValidateVariablesArray(collections[i].Variables); err != nil {
+			return nil, err
+		}
+		if err := ValidateCollectionAuthConfig(collections[i].Auth); err != nil {
 			return nil, err
 		}
 	}
@@ -766,9 +770,14 @@ func (s *SyncService) importBatchTxAttempt(ctx context.Context, user *domain.Use
 		seenColIDs[colID] = struct{}{}
 
 		if exists {
-			if colReq.Variables != nil {
+			switch {
+			case colReq.Variables != nil && colReq.Auth != nil:
+				_, err = tx.Exec(ctx, `UPDATE collections SET name=$2, description=$3, variables=$4, auth=$5, version=version+1, last_modified_by=$6, updated_at=$7 WHERE id=$1`, colID, colName, colReq.Description, colReq.Variables, colReq.Auth, user.ID, now)
+			case colReq.Variables != nil:
 				_, err = tx.Exec(ctx, `UPDATE collections SET name=$2, description=$3, variables=$4, version=version+1, last_modified_by=$5, updated_at=$6 WHERE id=$1`, colID, colName, colReq.Description, colReq.Variables, user.ID, now)
-			} else {
+			case colReq.Auth != nil:
+				_, err = tx.Exec(ctx, `UPDATE collections SET name=$2, description=$3, auth=$4, version=version+1, last_modified_by=$5, updated_at=$6 WHERE id=$1`, colID, colName, colReq.Description, colReq.Auth, user.ID, now)
+			default:
 				_, err = tx.Exec(ctx, `UPDATE collections SET name=$2, description=$3, version=version+1, last_modified_by=$4, updated_at=$5 WHERE id=$1`, colID, colName, colReq.Description, user.ID, now)
 			}
 		} else {
@@ -777,9 +786,14 @@ func (s *SyncService) importBatchTxAttempt(ctx context.Context, user *domain.Use
 				emptyVars := json.RawMessage("[]")
 				varsArg = &emptyVars
 			}
+			authArg := colReq.Auth
+			if authArg == nil {
+				defaultAuth := json.RawMessage(`{"type":"none"}`)
+				authArg = &defaultAuth
+			}
 			var affected int64
-			res, insertErr := tx.Exec(ctx, `INSERT INTO collections (id, workspace_id, project_id, name, description, variables, min_role, version, created_by, last_modified_by, created_at, updated_at)
-    VALUES ($1,$2,$3,$4,$5,$6,'reader',1,$7,$7,$8,$8) ON CONFLICT (id) DO NOTHING`, colID, workspaceID, projectID, colName, colReq.Description, varsArg, user.ID, now)
+			res, insertErr := tx.Exec(ctx, `INSERT INTO collections (id, workspace_id, project_id, name, description, variables, auth, min_role, version, created_by, last_modified_by, created_at, updated_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,'reader',1,$8,$8,$9,$9) ON CONFLICT (id) DO NOTHING`, colID, workspaceID, projectID, colName, colReq.Description, varsArg, authArg, user.ID, now)
 			err = insertErr
 			if err == nil {
 				affected = res.RowsAffected()

@@ -145,6 +145,9 @@ func (s *CollectionService) CreateCollection(ctx context.Context, user *domain.U
 	if err := ValidateVariablesArray(c.Variables); err != nil {
 		return err
 	}
+	if err := ValidateCollectionAuthConfig(c.Auth); err != nil {
+		return err
+	}
 
 	if c.MinRole == "" {
 		c.MinRole = domain.ProjectRoleReader
@@ -291,6 +294,11 @@ func (s *CollectionService) UpdateCollection(ctx context.Context, user *domain.U
 	if c.Variables == nil {
 		c.Variables = existing.Variables
 	} else if err := ValidateVariablesArray(c.Variables); err != nil {
+		return nil, err
+	}
+	if c.Auth == nil {
+		c.Auth = existing.Auth
+	} else if err := ValidateCollectionAuthConfig(c.Auth); err != nil {
 		return nil, err
 	}
 	if c.MinRole == "" {
@@ -556,6 +564,9 @@ func (s *CollectionService) UpdateItem(ctx context.Context, user *domain.User, i
 
 	if item.Description == nil {
 		item.Description = existing.Description
+	}
+	if item.Auth == nil {
+		item.Auth = existing.Auth
 	}
 	item.CollectionID = existing.CollectionID
 	copyItemCreatedActor(item, existing)

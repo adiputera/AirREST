@@ -243,7 +243,7 @@ func validateKeyValueArray(raw *json.RawMessage, fieldName string) error {
 	return nil
 }
 
-func validateAuthConfig(raw *json.RawMessage) error {
+func validateAuthConfigWithMode(raw *json.RawMessage, allowInherit bool) error {
 	if raw == nil {
 		return nil
 	}
@@ -267,8 +267,12 @@ func validateAuthConfig(raw *json.RawMessage) error {
 	}
 
 	switch typeStr {
-	case "none", "bearer", "basic", "apikey":
+	case "none", "bearer", "basic", "apikey", "oauth2":
 		// valid
+	case "inherit":
+		if !allowInherit {
+			return newValidationError("auth.type", "collection auth cannot use 'inherit'")
+		}
 	default:
 		return newValidationError("auth.type", "unsupported auth type")
 	}
@@ -288,7 +292,133 @@ func validateAuthConfig(raw *json.RawMessage) error {
 		}
 	}
 
+	if oauth2Val, exists := authMap["oauth2"]; exists && oauth2Val != nil {
+		if err := validateOAuth2Config(oauth2Val); err != nil {
+			return err
+		}
+	}
+
 	return nil
+}
+
+func validateOAuth2Config(raw any) error {
+	oauthMap, ok := raw.(map[string]any)
+	if !ok {
+		return newValidationError("auth.oauth2", "must be a JSON object")
+	}
+
+	if grantVal, exists := oauthMap["grantType"]; exists && grantVal != nil {
+		grantStr, ok := grantVal.(string)
+		if !ok {
+			return newValidationError("auth.oauth2.grantType", "must be a string")
+		}
+		switch grantStr {
+		case "authorization_code", "authorization_code_with_pkce", "client_credentials", "password_credentials", "refresh_token":
+		default:
+			return newValidationError("auth.oauth2.grantType", "unsupported grantType")
+		}
+	}
+
+	if addToVal, exists := oauthMap["addTokenTo"]; exists && addToVal != nil {
+		addToStr, ok := addToVal.(string)
+		if !ok || (addToStr != "header" && addToStr != "query") {
+			return newValidationError("auth.oauth2.addTokenTo", "must be 'header' or 'query'")
+		}
+	}
+
+	if clientAuthVal, exists := oauthMap["clientAuthentication"]; exists && clientAuthVal != nil {
+		clientAuthStr, ok := clientAuthVal.(string)
+		if !ok || (clientAuthStr != "header" && clientAuthStr != "body") {
+			return newValidationError("auth.oauth2.clientAuthentication", "must be 'header' or 'body'")
+		}
+	}
+
+	if pkceVal, exists := oauthMap["pkceMethod"]; exists && pkceVal != nil {
+		pkceStr, ok := pkceVal.(string)
+		if !ok || (pkceStr != "S256" && pkceStr != "plain") {
+			return newValidationError("auth.oauth2.pkceMethod", "must be 'S256' or 'plain'")
+		}
+	}
+
+	if sourceVal, exists := oauthMap["tokenSource"]; exists && sourceVal != nil {
+		sourceStr, ok := sourceVal.(string)
+		if !ok || (sourceStr != "access_token" && sourceStr != "id_token") {
+			return newValidationError("auth.oauth2.tokenSource", "must be 'access_token' or 'id_token'")
+		}
+	}
+
+	if autoRefreshVal, exists := oauthMap["autoRefresh"]; exists && autoRefreshVal != nil {
+		if _, ok := autoRefreshVal.(bool); !ok {
+			return newValidationError("auth.oauth2.autoRefresh", "must be a boolean")
+		}
+	}
+
+	for _, strField := range []string{
+		"selectedTokenId",
+		"tokenName",
+		"accessToken",
+		"headerPrefix",
+		"queryParamKey",
+		"authUrl",
+		"accessTokenUrl",
+		"callbackUrl",
+		"clientId",
+		"clientSecret",
+		"scope",
+		"state",
+		"username",
+		"password",
+		"refreshToken",
+		"codeVerifier",
+	} {
+		if val, exists := oauthMap[strField]; exists && val != nil {
+			if _, ok := val.(string); !ok {
+				return newValidationError("auth.oauth2."+strField, "must be a string")
+			}
+		}
+	}
+
+	if extraVal, exists := oauthMap["extraParams"]; exists && extraVal != nil {
+		extraSlice, ok := extraVal.([]any)
+		if !ok {
+			return newValidationError("auth.oauth2.extraParams", "must be an array")
+		}
+		for i, elem := range extraSlice {
+			paramMap, ok := elem.(map[string]any)
+			if !ok {
+				return newValidationError(fmt.Sprintf("auth.oauth2.extraParams[%d]", i), "must be an object")
+			}
+			for _, sf := range []string{"id", "key", "value"} {
+				if v, ok := paramMap[sf]; ok && v != nil {
+					if _, isStr := v.(string); !isStr {
+						return newValidationError(fmt.Sprintf("auth.oauth2.extraParams[%d].%s", i, sf), "must be a string")
+					}
+				}
+			}
+			if en, ok := paramMap["enabled"]; ok && en != nil {
+				if _, isBool := en.(bool); !isBool {
+					return newValidationError(fmt.Sprintf("auth.oauth2.extraParams[%d].enabled", i), "must be a boolean")
+				}
+			}
+			if target, ok := paramMap["sendIn"]; ok && target != nil {
+				tStr, isStr := target.(string)
+				if !isStr || (tStr != "auth" && tStr != "token" && tStr != "refresh") {
+					return newValidationError(fmt.Sprintf("auth.oauth2.extraParams[%d].sendIn", i), "must be 'auth', 'token', or 'refresh'")
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+// ValidateCollectionAuthConfig validates collection-level auth (disallowing 'inherit').
+func ValidateCollectionAuthConfig(raw *json.RawMessage) error {
+	return validateAuthConfigWithMode(raw, false)
+}
+
+func validateAuthConfig(raw *json.RawMessage) error {
+	return validateAuthConfigWithMode(raw, true)
 }
 
 func validateFormDataArray(raw *json.RawMessage) error {

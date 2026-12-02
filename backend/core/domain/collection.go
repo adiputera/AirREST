@@ -14,6 +14,7 @@ type Collection struct {
 	Name                   string           `json:"name"`
 	Description            *string          `json:"description,omitempty"`
 	Variables              *json.RawMessage `json:"variables,omitempty"`
+	Auth                   *json.RawMessage `json:"auth,omitempty"`
 	MinRole                ProjectRole      `json:"min_role"`
 	Version                int64            `json:"version"`
 	CreatedBy              uuid.UUID        `json:"created_by"`

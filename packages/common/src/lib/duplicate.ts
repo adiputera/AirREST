@@ -306,9 +306,20 @@ export function inspectDuplicateAttachments(items: CollectionItem[] | undefined)
   };
 }
 
-function cloneAuthConfig(auth?: AuthConfig): AuthConfig {
+function cloneAuthConfig(auth?: AuthConfig, sanitizeForCloud = false): AuthConfig {
   if (!auth || typeof auth !== 'object') {
     return { type: 'none' };
+  }
+  const clonedOAuth2 = auth.oauth2
+    ? {
+        ...auth.oauth2,
+        ...(Array.isArray(auth.oauth2.extraParams)
+          ? { extraParams: auth.oauth2.extraParams.map((p) => ({ ...p })) }
+          : {}),
+      }
+    : undefined;
+  if (clonedOAuth2 && sanitizeForCloud) {
+    delete clonedOAuth2.selectedTokenId;
   }
   return {
     type: auth.type || 'none',
@@ -318,6 +329,7 @@ function cloneAuthConfig(auth?: AuthConfig): AuthConfig {
     ...(auth.apiKeyKey !== undefined ? { apiKeyKey: auth.apiKeyKey } : {}),
     ...(auth.apiKeyValue !== undefined ? { apiKeyValue: auth.apiKeyValue } : {}),
     ...(auth.apiKeyIn !== undefined ? { apiKeyIn: auth.apiKeyIn } : {}),
+    ...(auth.type === 'oauth2' && clonedOAuth2 ? { oauth2: clonedOAuth2 } : {}),
   };
 }
 
@@ -424,7 +436,7 @@ function cloneApiRequest(
     params: cloneKeyValuePairs(request.params, generateId),
     pathVariables: cloneKeyValuePairs(request.pathVariables, generateId),
     headers: cloneKeyValuePairs(request.headers, generateId),
-    auth: cloneAuthConfig(request.auth),
+    auth: cloneAuthConfig(request.auth, sanitizeForCloud),
     bodyType: request.bodyType || 'none',
     ...(request.rawType !== undefined ? { rawType: request.rawType } : {}),
     bodyContent: String(request.bodyContent ?? ''),
@@ -455,6 +467,7 @@ function cloneItemNode(
       id: newItemId,
       name: finalName,
       ...(item.description !== undefined ? { description: String(item.description) } : {}),
+      ...(item.auth !== undefined ? { auth: cloneAuthConfig(item.auth, sanitizeForCloud) } : {}),
       type: 'folder',
       items: (item.items || []).map((child) =>
         cloneItemNode(child, null, timestamp, generateId, sanitizeForCloud),
@@ -533,11 +546,15 @@ export function duplicateCollectionTree(
       }))
     : undefined;
 
+  const clonedColAuth = source.auth !== undefined ? cloneAuthConfig(source.auth, sanitizeForCloud) : undefined;
+  const safeColAuth = clonedColAuth && clonedColAuth.type === 'inherit' ? { type: 'none' as const } : clonedColAuth;
+
   return {
     id: generateId(),
     name: newCollectionName,
     ...(source.description !== undefined ? { description: source.description } : {}),
     ...(clonedVariables ? { variables: clonedVariables } : {}),
+    ...(safeColAuth !== undefined ? { auth: safeColAuth } : {}),
     items: clonedItems,
     ...(sanitizeForCloud
       ? { minRole: 'reader' as const }
@@ -803,6 +820,7 @@ export function formatImportDuplicateCollectionPayload(col: Collection): {
   name: string;
   description: string;
   variables?: any[];
+  auth?: AuthConfig;
   items: any[];
 } {
   const formatItem = (item: CollectionItem, sortOrder: number): any => {
@@ -811,6 +829,7 @@ export function formatImportDuplicateCollectionPayload(col: Collection): {
         type: 'folder',
         name: item.name,
         description: item.description || '',
+        ...(item.auth ? { auth: cloneAuthConfig(item.auth, true) } : {}),
         sort_order: sortOrder,
         items: (item.items || []).map((child, idx) => formatItem(child, idx)),
       };
@@ -827,7 +846,7 @@ export function formatImportDuplicateCollectionPayload(col: Collection): {
       params: req?.params || [],
       path_variables: req?.pathVariables || [],
       headers: req?.headers || [],
-      auth: req?.auth || { type: 'none' },
+      auth: cloneAuthConfig(req?.auth, true),
       body_type: req?.bodyType || 'none',
       raw_type: req?.rawType || 'text',
       body_content: req?.bodyContent || '',
@@ -846,10 +865,15 @@ export function formatImportDuplicateCollectionPayload(col: Collection): {
     };
   };
 
+  const normalizedColAuth = col.auth
+    ? (col.auth.type === 'inherit' ? { type: 'none' as const } : cloneAuthConfig(col.auth, true))
+    : { type: 'none' as const };
+
   return {
     name: col.name,
     description: col.description || '',
     variables: sanitizeVariablesForUpstreamList(col.variables),
+    auth: normalizedColAuth,
     items: (col.items || []).map((item, idx) => formatItem(item, idx)),
   };
 }

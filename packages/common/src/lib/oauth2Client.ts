@@ -1,0 +1,645 @@
+import type {
+  AuthConfig,
+  OAuth2Config,
+  OAuth2ExtraParam,
+  OAuth2ExtraParamTarget,
+  OAuth2GrantType,
+  OAuth2PkceChallengeMethod,
+  StoredOAuth2Token,
+} from '../types/api';
+import type { PlatformAdapter } from '../types/platform';
+import { encodeBasicCredentials } from './authHeaders';
+import {
+  getOAuth2Token,
+  isOAuth2TokenExpired,
+  saveOAuth2Token,
+} from './oauth2Storage';
+
+export interface OAuth2TokenResponse {
+  accessToken: string;
+  tokenType?: string;
+  refreshToken?: string;
+  idToken?: string;
+  expiresIn?: number;
+  expiresAt?: number;
+  scope?: string;
+  raw?: Record<string, unknown>;
+}
+
+export interface ParsedOAuth2Callback {
+  code?: string;
+  state?: string;
+  error?: string;
+  errorDescription?: string;
+}
+
+export type VariableInterpolator = (input: string) => string;
+
+const DEFAULT_INTERPOLATOR: VariableInterpolator = (s) => s;
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function randomBytes(length: number): Uint8Array {
+  const bytes = new Uint8Array(length);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return bytes;
+}
+
+/**
+ * Generates a CSPRNG OAuth 2.0 state token.
+ */
+export function generateOAuth2State(): string {
+  return bytesToBase64Url(randomBytes(24));
+}
+
+/**
+ * Generates an RFC 7636 compliant PKCE code_verifier (43-128 unreserved URL-safe chars).
+ */
+export function generatePkceCodeVerifier(): string {
+  return bytesToBase64Url(randomBytes(48)); // 64 base64url chars
+}
+
+/**
+ * Computes the PKCE code_challenge for a given code_verifier using 'S256' or 'plain'.
+ */
+export async function computePkceCodeChallenge(
+  verifier: string,
+  method: OAuth2PkceChallengeMethod = 'S256',
+): Promise<string> {
+  if (method === 'plain') {
+    return verifier;
+  }
+  const encoded = new TextEncoder().encode(verifier);
+  if (typeof crypto !== 'undefined' && crypto.subtle && typeof crypto.subtle.digest === 'function') {
+    const digest = await crypto.subtle.digest('SHA-256', encoded);
+    return bytesToBase64Url(new Uint8Array(digest));
+  }
+  throw new Error('Web Crypto SHA-256 is unavailable in this environment for PKCE S256.');
+}
+
+function collectEnabledExtraParams(
+  extraParams: readonly OAuth2ExtraParam[] | undefined,
+  target: OAuth2ExtraParamTarget,
+  interpolate: VariableInterpolator,
+): Array<[string, string]> {
+  if (!Array.isArray(extraParams)) return [];
+  const out: Array<[string, string]> = [];
+  for (const p of extraParams) {
+    if (!p || p.enabled === false) continue;
+    const sendIn = p.sendIn || 'auth';
+    if (sendIn !== target) continue;
+    const key = interpolate(String(p.key ?? '')).trim();
+    if (!key) continue;
+    const val = interpolate(String(p.value ?? ''));
+    out.push([key, val]);
+  }
+  return out;
+}
+
+/**
+ * Builds the OAuth 2.0 authorization endpoint URL for Authorization Code (+ PKCE) flows.
+ */
+export function buildOAuth2AuthorizationUrl(
+  config: OAuth2Config,
+  interpolate: VariableInterpolator = DEFAULT_INTERPOLATOR,
+  runtime: {
+    state: string;
+    callbackUrl: string;
+    codeChallenge?: string;
+    codeChallengeMethod?: OAuth2PkceChallengeMethod;
+  },
+): string {
+  const rawAuthUrl = interpolate(String(config.authUrl ?? '')).trim();
+  if (!rawAuthUrl) {
+    throw new Error('Authorization URL is required.');
+  }
+  let url: URL;
+  try {
+    url = new URL(rawAuthUrl);
+  } catch {
+    throw new Error('Authorization URL must be a valid absolute HTTP/HTTPS URL.');
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error('Authorization URL must use http:// or https://.');
+  }
+
+  const clientId = interpolate(String(config.clientId ?? '')).trim();
+  if (!clientId) {
+    throw new Error('Client ID is required.');
+  }
+
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('client_id', clientId);
+  if (runtime.callbackUrl.trim()) {
+    url.searchParams.set('redirect_uri', runtime.callbackUrl.trim());
+  }
+  const scope = interpolate(String(config.scope ?? '')).trim();
+  if (scope) {
+    url.searchParams.set('scope', scope);
+  }
+  if (runtime.state) {
+    url.searchParams.set('state', runtime.state);
+  }
+  if (runtime.codeChallenge) {
+    url.searchParams.set('code_challenge', runtime.codeChallenge);
+    url.searchParams.set('code_challenge_method', runtime.codeChallengeMethod || 'S256');
+  }
+
+  for (const [k, v] of collectEnabledExtraParams(config.extraParams, 'auth', interpolate)) {
+    url.searchParams.set(k, v);
+  }
+
+  return url.toString();
+}
+
+/**
+ * Parses a captured or manually pasted OAuth 2.0 callback URL, query string, or raw authorization code.
+ * Rejects mismatched CSRF state when `expectedState` is provided and callback includes `state`.
+ */
+export function parseOAuth2CallbackInput(
+  rawInput: string,
+  expectedState?: string,
+): ParsedOAuth2Callback {
+  const trimmed = String(rawInput ?? '').trim();
+  if (!trimmed) {
+    throw new Error('Callback URL or authorization code is empty.');
+  }
+
+  let params: URLSearchParams | null = null;
+  if (/^https?:\/\//i.test(trimmed)) {
+    const parsed = new URL(trimmed);
+    params = parsed.searchParams;
+    if (!params.get('code') && !params.get('error') && parsed.hash) {
+      const hashStr = parsed.hash.replace(/^#/, '');
+      if (hashStr.includes('=')) {
+        params = new URLSearchParams(hashStr);
+      }
+    }
+  } else if (trimmed.startsWith('?') || (trimmed.includes('=') && (trimmed.includes('code=') || trimmed.includes('error=')))) {
+    params = new URLSearchParams(trimmed.replace(/^[?#]/, ''));
+  }
+
+  if (!params) {
+    // Treated as raw authorization code pasted by user
+    return { code: trimmed };
+  }
+
+  const errCode = params.get('error') || undefined;
+  const errDesc = params.get('error_description') || undefined;
+  const returnedState = params.get('state') || undefined;
+
+  if (expectedState && returnedState && returnedState !== expectedState) {
+    throw new Error('OAuth 2.0 state mismatch detected. Authorization aborted for security.');
+  }
+
+  if (errCode) {
+    const detail = errDesc ? `${errCode}: ${errDesc}` : errCode;
+    throw new Error(`Authorization failed (${detail})`);
+  }
+
+  const code = params.get('code') || undefined;
+  if (!code) {
+    throw new Error('Callback URL did not contain an authorization code (?code=...).');
+  }
+
+  if (expectedState && !returnedState) {
+    throw new Error('Callback URL is missing the expected state parameter.');
+  }
+
+  return {
+    code,
+    state: returnedState,
+  };
+}
+
+function parseTokenResponsePayload(rawText: string, contentType: string): Record<string, unknown> {
+  const trimmed = rawText.trim();
+  if (!trimmed) return {};
+  const lowerCt = contentType.toLowerCase();
+  if (lowerCt.includes('application/x-www-form-urlencoded') && !trimmed.startsWith('{')) {
+    const out: Record<string, unknown> = {};
+    const sp = new URLSearchParams(trimmed);
+    sp.forEach((v, k) => {
+      out[k] = v;
+    });
+    return out;
+  }
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    if (trimmed.includes('=') && !trimmed.startsWith('<')) {
+      const out: Record<string, unknown> = {};
+      const sp = new URLSearchParams(trimmed);
+      sp.forEach((v, k) => {
+        out[k] = v;
+      });
+      return out;
+    }
+  }
+  return {};
+}
+
+async function performTokenFetch(
+  url: string,
+  init: RequestInit,
+  adapter?: PlatformAdapter,
+): Promise<Response> {
+  if (adapter?.transport?.fetch) {
+    return adapter.transport.fetch(
+      url,
+      {
+        method: init.method,
+        headers: init.headers,
+        body: init.body,
+        signal: init.signal ?? new AbortController().signal,
+      },
+      { followRedirects: true },
+    );
+  }
+  return fetch(url, init);
+}
+
+/**
+ * Exchanges credentials, an authorization code, or a refresh token at the OAuth 2.0 Token Endpoint.
+ */
+export async function exchangeOAuth2Token(params: {
+  config: OAuth2Config;
+  interpolate?: VariableInterpolator;
+  grantTypeOverride?: OAuth2GrantType;
+  code?: string;
+  codeVerifier?: string;
+  callbackUrl?: string;
+  refreshTokenOverride?: string;
+  adapter?: PlatformAdapter;
+  signal?: AbortSignal;
+}): Promise<OAuth2TokenResponse> {
+  const interpolate = params.interpolate || DEFAULT_INTERPOLATOR;
+  const config = params.config || {};
+  const tokenUrl = interpolate(String(config.accessTokenUrl ?? '')).trim();
+  if (!tokenUrl) {
+    throw new Error('Access Token URL is required.');
+  }
+  let parsedTokenUrl: URL;
+  try {
+    parsedTokenUrl = new URL(tokenUrl);
+  } catch {
+    throw new Error('Access Token URL must be a valid absolute HTTP/HTTPS URL.');
+  }
+  if (parsedTokenUrl.protocol !== 'https:' && parsedTokenUrl.protocol !== 'http:') {
+    throw new Error('Access Token URL must use http:// or https://.');
+  }
+
+  const effectiveGrant: OAuth2GrantType = params.grantTypeOverride || config.grantType || 'authorization_code';
+  const clientId = interpolate(String(config.clientId ?? '')).trim();
+  const clientSecret = interpolate(String(config.clientSecret ?? ''));
+  const clientAuthMethod = config.clientAuthentication === 'body' ? 'body' : 'header';
+
+  const bodyParams = new URLSearchParams();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/x-www-form-urlencoded',
+    Accept: 'application/json',
+  };
+
+  if (clientAuthMethod === 'header' && clientId) {
+    headers.Authorization = `Basic ${encodeBasicCredentials(clientId, clientSecret)}`;
+  } else {
+    if (clientId) bodyParams.set('client_id', clientId);
+    if (clientSecret) bodyParams.set('client_secret', clientSecret);
+  }
+
+  let extraTarget: OAuth2ExtraParamTarget = 'token';
+
+  if (effectiveGrant === 'authorization_code' || effectiveGrant === 'authorization_code_with_pkce') {
+    bodyParams.set('grant_type', 'authorization_code');
+    if (!params.code?.trim()) {
+      throw new Error('Authorization code is required for token exchange.');
+    }
+    bodyParams.set('code', params.code.trim());
+    const cb = (params.callbackUrl ?? interpolate(String(config.callbackUrl ?? ''))).trim();
+    if (cb) {
+      bodyParams.set('redirect_uri', cb);
+    }
+    const verifier = (params.codeVerifier ?? interpolate(String(config.codeVerifier ?? ''))).trim();
+    if (effectiveGrant === 'authorization_code_with_pkce' || verifier) {
+      if (!verifier) {
+        throw new Error('PKCE code_verifier is missing for token exchange.');
+      }
+      bodyParams.set('code_verifier', verifier);
+    }
+  } else if (effectiveGrant === 'client_credentials') {
+    bodyParams.set('grant_type', 'client_credentials');
+    const scope = interpolate(String(config.scope ?? '')).trim();
+    if (scope) bodyParams.set('scope', scope);
+  } else if (effectiveGrant === 'password_credentials') {
+    bodyParams.set('grant_type', 'password');
+    const username = interpolate(String(config.username ?? ''));
+    const password = interpolate(String(config.password ?? ''));
+    if (!username) {
+      throw new Error('Username is required for Password Credentials grant.');
+    }
+    bodyParams.set('username', username);
+    bodyParams.set('password', password);
+    const scope = interpolate(String(config.scope ?? '')).trim();
+    if (scope) bodyParams.set('scope', scope);
+  } else if (effectiveGrant === 'refresh_token') {
+    extraTarget = 'refresh';
+    bodyParams.set('grant_type', 'refresh_token');
+    const refreshTok = (params.refreshTokenOverride ?? interpolate(String(config.refreshToken ?? ''))).trim();
+    if (!refreshTok) {
+      throw new Error('Refresh token is required.');
+    }
+    bodyParams.set('refresh_token', refreshTok);
+    const scope = interpolate(String(config.scope ?? '')).trim();
+    if (scope) bodyParams.set('scope', scope);
+  }
+
+  for (const [k, v] of collectEnabledExtraParams(config.extraParams, extraTarget, interpolate)) {
+    bodyParams.set(k, v);
+  }
+
+  const response = await performTokenFetch(
+    parsedTokenUrl.toString(),
+    {
+      method: 'POST',
+      headers,
+      body: bodyParams.toString(),
+      signal: params.signal,
+    },
+    params.adapter,
+  );
+
+  const rawText = await response.text();
+  const payload = parseTokenResponsePayload(rawText, response.headers.get('content-type') || '');
+
+  if (!response.ok) {
+    const errCode = typeof payload.error === 'string' ? payload.error : `HTTP ${response.status}`;
+    const errDesc =
+      typeof payload.error_description === 'string'
+        ? payload.error_description
+        : typeof payload.message === 'string'
+          ? payload.message
+          : rawText.slice(0, 240).trim();
+    throw new Error(errDesc ? `OAuth 2.0 token error (${errCode}): ${errDesc}` : `OAuth 2.0 token request failed (${errCode})`);
+  }
+
+  if (typeof payload.error === 'string' && payload.error) {
+    const errDesc = typeof payload.error_description === 'string' ? `: ${payload.error_description}` : '';
+    throw new Error(`OAuth 2.0 token error (${payload.error})${errDesc}`);
+  }
+
+  const accessToken = typeof payload.access_token === 'string' ? payload.access_token : '';
+  const idToken = typeof payload.id_token === 'string' ? payload.id_token : undefined;
+  if (!accessToken && !idToken) {
+    throw new Error('Token endpoint response did not include access_token or id_token.');
+  }
+
+  let expiresIn: number | undefined;
+  if (typeof payload.expires_in === 'number' && Number.isFinite(payload.expires_in)) {
+    expiresIn = payload.expires_in;
+  } else if (typeof payload.expires_in === 'string' && payload.expires_in.trim()) {
+    const parsedNum = Number(payload.expires_in.trim());
+    if (Number.isFinite(parsedNum)) expiresIn = parsedNum;
+  }
+
+  const now = Date.now();
+  const expiresAt = expiresIn !== undefined && expiresIn > 0 ? now + expiresIn * 1000 : undefined;
+
+  return {
+    accessToken,
+    tokenType: typeof payload.token_type === 'string' ? payload.token_type : undefined,
+    refreshToken: typeof payload.refresh_token === 'string' ? payload.refresh_token : undefined,
+    idToken,
+    expiresIn,
+    expiresAt,
+    scope: typeof payload.scope === 'string' ? payload.scope : undefined,
+    raw: payload,
+  };
+}
+
+/**
+ * Resolves the active raw OAuth 2.0 token string (without header prefix) from either
+ * the selected local token or the manual/variable accessToken field.
+ */
+export function resolveOAuth2TokenValue(
+  config: OAuth2Config | undefined,
+  localTokensById: Record<string, StoredOAuth2Token> = {},
+  interpolate: VariableInterpolator = DEFAULT_INTERPOLATOR,
+): {
+  tokenValue: string;
+  storedToken?: StoredOAuth2Token;
+  source: 'stored' | 'manual' | 'none';
+} {
+  if (!config) return { tokenValue: '', source: 'none' };
+
+  const selectedId = String(config.selectedTokenId ?? '').trim();
+  const stored = selectedId ? localTokensById[selectedId] : undefined;
+  const preferIdToken = config.tokenSource === 'id_token';
+
+  if (stored) {
+    const candidate = preferIdToken ? (stored.idToken || stored.accessToken) : stored.accessToken;
+    if (candidate && candidate.trim()) {
+      return {
+        tokenValue: candidate.trim(),
+        storedToken: stored,
+        source: 'stored',
+      };
+    }
+  }
+
+  const manualRaw = String(config.accessToken ?? '').trim();
+  if (manualRaw) {
+    return {
+      tokenValue: interpolate(manualRaw).trim(),
+      source: 'manual',
+    };
+  }
+
+  return { tokenValue: '', source: 'none' };
+}
+
+/**
+ * Strips local-only token IDs before syncing to Cloud or exporting to Postman.
+ */
+export function sanitizeOAuth2ConfigForPersistence(config?: OAuth2Config | null): OAuth2Config | undefined {
+  if (!config || typeof config !== 'object') return undefined;
+  const copy: OAuth2Config = { ...config };
+  delete copy.selectedTokenId;
+  if (Array.isArray(copy.extraParams)) {
+    copy.extraParams = copy.extraParams.map((p) => ({ ...p }));
+  }
+  return copy;
+}
+
+/**
+ * Sanitizes an AuthConfig (removing local-only OAuth 2.0 selectedTokenId) for Cloud/duplicate payloads.
+ */
+export function sanitizeAuthConfigForUpstream(auth?: AuthConfig | null): AuthConfig {
+  if (!auth || typeof auth !== 'object') return { type: 'none' };
+  if (auth.type !== 'oauth2') return { ...auth };
+  return {
+    type: 'oauth2',
+    ...(auth.oauth2 ? { oauth2: sanitizeOAuth2ConfigForPersistence(auth.oauth2) } : {}),
+  };
+}
+
+const inflightRefreshes = new Map<string, Promise<StoredOAuth2Token | null>>();
+
+/**
+ * Checks whether an OAuth 2.0 configuration can refresh automatically (either via refreshToken
+ * on a stored token / config or via client_credentials grant).
+ */
+export function canAutoRefreshOAuth2(
+  config: OAuth2Config | undefined,
+  storedToken?: StoredOAuth2Token | null,
+): boolean {
+  if (!config || config.autoRefresh === false) return false;
+  if (storedToken?.refreshToken) return true;
+  if (config.grantType === 'client_credentials' && config.accessTokenUrl?.trim() && config.clientId?.trim()) {
+    return true;
+  }
+  if (config.grantType === 'refresh_token' && config.refreshToken?.trim() && config.accessTokenUrl?.trim()) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Ensures an OAuth 2.0 AuthConfig has a fresh token before request dispatch (or on 401 retry).
+ * Deduplicates concurrent refreshes for the same token/config and returns a resolved concrete AuthConfig
+ * carrying the fresh token value for immediate transport materialization.
+ */
+export async function ensureFreshOAuth2Auth(params: {
+  auth: AuthConfig;
+  scopeKey: string;
+  interpolate?: VariableInterpolator;
+  localTokensById?: Record<string, StoredOAuth2Token>;
+  adapter?: PlatformAdapter;
+  forceRefresh?: boolean;
+  onTokenRefreshed?: (token: StoredOAuth2Token) => void;
+  signal?: AbortSignal;
+}): Promise<{
+  auth: AuthConfig;
+  refreshedToken?: StoredOAuth2Token;
+  canRetryOn401: boolean;
+  refreshAttempted: boolean;
+  refreshError?: string;
+}> {
+  const { auth, scopeKey } = params;
+  if (!auth || auth.type !== 'oauth2' || !auth.oauth2) {
+    return { auth, canRetryOn401: false, refreshAttempted: false };
+  }
+
+  const config = auth.oauth2;
+  const interpolate = params.interpolate || DEFAULT_INTERPOLATOR;
+  const selectedId = String(config.selectedTokenId ?? '').trim();
+
+  let storedToken = selectedId ? params.localTokensById?.[selectedId] : undefined;
+  if (!storedToken && selectedId && scopeKey) {
+    storedToken = (await getOAuth2Token(scopeKey, selectedId)) || undefined;
+  }
+
+  const refreshable = canAutoRefreshOAuth2(config, storedToken);
+  const needsRefresh =
+    Boolean(params.forceRefresh) ||
+    (storedToken ? isOAuth2TokenExpired(storedToken) : false) ||
+    (!storedToken &&
+      !String(config.accessToken ?? '').trim() &&
+      config.autoRefresh !== false &&
+      config.grantType === 'client_credentials' &&
+      Boolean(config.accessTokenUrl?.trim() && config.clientId?.trim()));
+
+  if (!needsRefresh || !refreshable) {
+    return {
+      auth,
+      canRetryOn401: refreshable && !params.forceRefresh,
+      refreshAttempted: false,
+    };
+  }
+
+  const dedupeKey = `${scopeKey}::${selectedId || config.accessTokenUrl || 'oauth2'}::${config.clientId || ''}`;
+  let refreshPromise = inflightRefreshes.get(dedupeKey);
+
+  if (!refreshPromise) {
+    refreshPromise = (async (): Promise<StoredOAuth2Token | null> => {
+      const refreshTok = storedToken?.refreshToken || interpolate(String(config.refreshToken ?? '')).trim();
+      const useRefreshGrant = Boolean(refreshTok);
+
+      const res = await exchangeOAuth2Token({
+        config,
+        interpolate,
+        grantTypeOverride: useRefreshGrant ? 'refresh_token' : 'client_credentials',
+        refreshTokenOverride: refreshTok || undefined,
+        adapter: params.adapter,
+        signal: params.signal,
+      });
+
+      const saved = await saveOAuth2Token(scopeKey, {
+        id: storedToken?.id || selectedId || undefined,
+        name: storedToken?.name || config.tokenName || 'OAuth 2.0 Token',
+        accessToken: res.accessToken,
+        tokenType: res.tokenType || storedToken?.tokenType,
+        refreshToken: res.refreshToken || refreshTok || storedToken?.refreshToken,
+        idToken: res.idToken || storedToken?.idToken,
+        scope: res.scope || storedToken?.scope || config.scope,
+        expiresIn: res.expiresIn,
+        expiresAt: res.expiresAt,
+        grantType: storedToken?.grantType || config.grantType || 'client_credentials',
+        accessTokenUrl: interpolate(String(config.accessTokenUrl ?? '')).trim() || storedToken?.accessTokenUrl,
+        clientId: interpolate(String(config.clientId ?? '')).trim() || storedToken?.clientId,
+        createdAt: storedToken?.createdAt,
+      });
+      return saved;
+    })().finally(() => {
+      inflightRefreshes.delete(dedupeKey);
+    });
+    inflightRefreshes.set(dedupeKey, refreshPromise);
+  }
+
+  try {
+    const refreshed = await refreshPromise;
+    if (!refreshed) {
+      return {
+        auth,
+        canRetryOn401: false,
+        refreshAttempted: true,
+        refreshError: 'Token refresh returned empty result.',
+      };
+    }
+    params.onTokenRefreshed?.(refreshed);
+    const updatedAuth: AuthConfig = {
+      ...auth,
+      oauth2: {
+        ...config,
+        selectedTokenId: refreshed.id,
+      },
+    };
+    return {
+      auth: updatedAuth,
+      refreshedToken: refreshed,
+      canRetryOn401: !params.forceRefresh,
+      refreshAttempted: true,
+    };
+  } catch (err) {
+    return {
+      auth,
+      canRetryOn401: false,
+      refreshAttempted: true,
+      refreshError: err instanceof Error ? err.message : 'OAuth 2.0 token refresh failed.',
+    };
+  }
+}

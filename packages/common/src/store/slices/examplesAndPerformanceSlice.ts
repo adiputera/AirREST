@@ -1,5 +1,6 @@
 import type {
   ActiveScope,
+  AuthConfig,
   Collection,
   CollectionItem,
   OpenContainerTab,
@@ -8,7 +9,15 @@ import type {
   SavedChain,
   SavedExample,
   SavedExampleSummary,
+  StoredOAuth2Token,
 } from '../../types/api';
+import {
+  deleteOAuth2Token as deleteOAuth2TokenStorage,
+  deleteExpiredOAuth2Tokens as deleteExpiredOAuth2TokensStorage,
+  listOAuth2Tokens as listOAuth2TokensStorage,
+  saveOAuth2Token as saveOAuth2TokenStorage,
+} from '../../lib/oauth2Storage';
+import { buildPerfScopeKey } from '../../lib/perfStorage';
 import {
   deleteSavedChain as deleteSavedChainStorage,
   listSavedChains as listSavedChainsStorage,
@@ -64,6 +73,7 @@ export type ExamplesAndPerformanceSlice = Pick<
   | 'selectContainerTab'
   | 'closeContainerTab'
   | 'setContainerDescriptionDraft'
+  | 'setContainerAuthDraft'
   | 'setContainerActiveSection'
   | 'selectSavedExample'
   | 'closeExampleTab'
@@ -81,6 +91,11 @@ export type ExamplesAndPerformanceSlice = Pick<
   | 'upsertSavedChain'
   | 'removeSavedChain'
   | 'duplicateSavedChain'
+  | 'getActiveOAuth2ScopeKey'
+  | 'refreshOAuth2Tokens'
+  | 'saveOAuth2Token'
+  | 'deleteOAuth2Token'
+  | 'clearExpiredOAuth2Tokens'
   | 'saveResponseAsExample'
   | 'renameSavedExample'
   | 'deleteSavedExample'
@@ -149,6 +164,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
       | 'openContainerTabs'
       | 'selectedContainerTabId'
       | 'containerDescriptionDrafts'
+      | 'containerAuthDrafts'
       | 'containerActiveSectionById'
       | 'tabOrder'
       | 'tabs'
@@ -159,6 +175,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
     | 'openContainerTabs'
     | 'selectedContainerTabId'
     | 'containerDescriptionDrafts'
+    | 'containerAuthDrafts'
     | 'containerActiveSectionById'
     | 'tabOrder'
   > => {
@@ -172,7 +189,11 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
     for (const [id, draft] of Object.entries(state.containerDescriptionDrafts || {})) {
       if (keptIds.has(id)) nextDrafts[id] = draft;
     }
-    const nextSections: Record<string, 'description' | 'requests' | 'variables'> = {};
+    const nextAuthDrafts: Record<string, AuthConfig> = {};
+    for (const [id, draft] of Object.entries(state.containerAuthDrafts || {})) {
+      if (keptIds.has(id)) nextAuthDrafts[id] = draft;
+    }
+    const nextSections: Record<string, 'description' | 'requests' | 'variables' | 'auth'> = {};
     for (const [id, section] of Object.entries(state.containerActiveSectionById || {})) {
       if (keptIds.has(id)) nextSections[id] = section;
     }
@@ -180,6 +201,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
       openContainerTabs: nextContainerTabs,
       selectedContainerTabId: nextSelected,
       containerDescriptionDrafts: nextDrafts,
+      containerAuthDrafts: nextAuthDrafts,
       containerActiveSectionById: nextSections,
       tabOrder: syncVisualTabOrder(
         state.tabs,
@@ -586,7 +608,10 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
   helpers.executeExampleIntent = executeExampleIntent;
   helpers.replayPendingExampleIntentsForScope = replayPendingExampleIntentsForScope;
 
-  const openOrFocusContainerTab = (tab: OpenContainerTab) => {
+  const openOrFocusContainerTab = (
+    tab: OpenContainerTab,
+    initialSection?: 'description' | 'requests' | 'variables' | 'auth',
+  ) => {
     set((state) => {
       const exists = (state.openContainerTabs || []).some((c) => c.id === tab.id);
       const nextContainerTabs = exists
@@ -600,8 +625,12 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
         state.openContainerTabs,
       );
       const nextTabOrder = exists ? currentOrder : [...currentOrder, tab.id];
+      const nextSections = initialSection
+        ? { ...(state.containerActiveSectionById || {}), [tab.id]: initialSection }
+        : state.containerActiveSectionById;
       return {
         openContainerTabs: nextContainerTabs,
+        containerActiveSectionById: nextSections,
         tabOrder: nextTabOrder,
         selectedContainerTabId: tab.id,
         selectedExample: null,
@@ -612,25 +641,31 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
   };
 
   return {
-    openCollectionTab: (collectionId) => {
+    openCollectionTab: (collectionId, initialSection) => {
       if (!collectionId) return;
       const tabId = makeCollectionTabId(collectionId);
-      openOrFocusContainerTab({
-        id: tabId,
-        kind: 'collection',
-        collectionId,
-      });
+      openOrFocusContainerTab(
+        {
+          id: tabId,
+          kind: 'collection',
+          collectionId,
+        },
+        initialSection,
+      );
     },
 
-    openFolderTab: (collectionId, folderId) => {
+    openFolderTab: (collectionId, folderId, initialSection) => {
       if (!collectionId || !folderId) return;
       const tabId = makeFolderTabId(collectionId, folderId);
-      openOrFocusContainerTab({
-        id: tabId,
-        kind: 'folder',
-        collectionId,
-        folderId,
-      });
+      openOrFocusContainerTab(
+        {
+          id: tabId,
+          kind: 'folder',
+          collectionId,
+          folderId,
+        },
+        initialSection,
+      );
     },
 
     selectContainerTab: (tabId) => {
@@ -665,6 +700,8 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
 
         const nextDrafts = { ...(state.containerDescriptionDrafts || {}) };
         delete nextDrafts[tabId];
+        const nextAuthDrafts = { ...(state.containerAuthDrafts || {}) };
+        delete nextAuthDrafts[tabId];
         const nextSections = { ...(state.containerActiveSectionById || {}) };
         delete nextSections[tabId];
 
@@ -673,6 +710,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
           return {
             openContainerTabs: nextContainerTabs,
             containerDescriptionDrafts: nextDrafts,
+            containerAuthDrafts: nextAuthDrafts,
             containerActiveSectionById: nextSections,
             tabOrder: nextTabOrder,
           };
@@ -687,6 +725,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
           return {
             openContainerTabs: nextContainerTabs,
             containerDescriptionDrafts: nextDrafts,
+            containerAuthDrafts: nextAuthDrafts,
             containerActiveSectionById: nextSections,
             tabOrder: nextTabOrder,
             selectedExample: null,
@@ -703,6 +742,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
           return {
             openContainerTabs: nextContainerTabs,
             containerDescriptionDrafts: nextDrafts,
+            containerAuthDrafts: nextAuthDrafts,
             containerActiveSectionById: nextSections,
             tabOrder: nextTabOrder,
             selectedContainerTabId: adj.id,
@@ -716,6 +756,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
           return {
             openContainerTabs: nextContainerTabs,
             containerDescriptionDrafts: nextDrafts,
+            containerAuthDrafts: nextAuthDrafts,
             containerActiveSectionById: nextSections,
             tabOrder: nextTabOrder,
             selectedContainerTabId: null,
@@ -733,6 +774,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
           return {
             openContainerTabs: nextContainerTabs,
             containerDescriptionDrafts: nextDrafts,
+            containerAuthDrafts: nextAuthDrafts,
             containerActiveSectionById: nextSections,
             tabOrder: nextTabOrder,
             selectedContainerTabId: null,
@@ -745,6 +787,7 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
         return {
           openContainerTabs: nextContainerTabs,
           containerDescriptionDrafts: nextDrafts,
+          containerAuthDrafts: nextAuthDrafts,
           containerActiveSectionById: nextSections,
           tabOrder: nextTabOrder,
           selectedContainerTabId: null,
@@ -768,6 +811,18 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
           nextDrafts[tabId] = draft;
         }
         return { containerDescriptionDrafts: nextDrafts };
+      });
+    },
+
+    setContainerAuthDraft: (tabId, draft) => {
+      set((state) => {
+        const nextDrafts = { ...(state.containerAuthDrafts || {}) };
+        if (draft === undefined) {
+          delete nextDrafts[tabId];
+        } else {
+          nextDrafts[tabId] = draft;
+        }
+        return { containerAuthDrafts: nextDrafts };
       });
     },
 
@@ -1864,6 +1919,65 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
       set((state) => ({
         pendingExampleIntents: withoutPendingExampleIntent(state.pendingExampleIntents, operationId),
       }));
+    },
+
+    getActiveOAuth2ScopeKey: () => {
+      const s = get();
+      return buildPerfScopeKey({
+        workspaceMode: s.workspaceMode,
+        activeOfflineWorkspaceId: s.activeOfflineWorkspaceId,
+        cloudApiUrl: s.cloudConfig?.apiUrl,
+        cloudUserId: s.cloudConfig?.user?.id,
+        activeScopeType: s.cloudConfig?.activeScope?.type,
+        activeScopeId: s.cloudConfig?.activeScope?.id,
+      });
+    },
+
+    refreshOAuth2Tokens: async (scopeKey) => {
+      const targetScope = scopeKey || get().getActiveOAuth2ScopeKey();
+      const list = await listOAuth2TokensStorage(targetScope);
+      if (!scopeKey || get().getActiveOAuth2ScopeKey() === targetScope) {
+        const mapped: Record<string, StoredOAuth2Token> = {};
+        for (const item of list) {
+          mapped[item.id] = item;
+        }
+        set({ oauth2Tokens: mapped, oauth2TokensScopeKey: targetScope });
+      }
+      return list;
+    },
+
+    saveOAuth2Token: async (token, scopeKey) => {
+      const targetScope = scopeKey || get().getActiveOAuth2ScopeKey();
+      const saved = await saveOAuth2TokenStorage(targetScope, token);
+      if (get().getActiveOAuth2ScopeKey() === targetScope) {
+        set((state) => ({
+          oauth2Tokens: {
+            ...(state.oauth2Tokens || {}),
+            [saved.id]: saved,
+          },
+          oauth2TokensScopeKey: targetScope,
+        }));
+      }
+      return saved;
+    },
+
+    deleteOAuth2Token: async (tokenId, scopeKey) => {
+      const targetScope = scopeKey || get().getActiveOAuth2ScopeKey();
+      await deleteOAuth2TokenStorage(targetScope, tokenId);
+      if (get().getActiveOAuth2ScopeKey() === targetScope) {
+        set((state) => {
+          const next = { ...(state.oauth2Tokens || {}) };
+          delete next[tokenId];
+          return { oauth2Tokens: next, oauth2TokensScopeKey: targetScope };
+        });
+      }
+    },
+
+    clearExpiredOAuth2Tokens: async (scopeKey) => {
+      const targetScope = scopeKey || get().getActiveOAuth2ScopeKey();
+      const removed = await deleteExpiredOAuth2TokensStorage(targetScope);
+      await get().refreshOAuth2Tokens(targetScope);
+      return removed;
     },
   };
 }
