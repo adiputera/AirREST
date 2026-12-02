@@ -993,6 +993,7 @@ export const tauriAdapter: PlatformAdapter = {
           port: options.port ?? null,
           path: options.path ?? '/callback',
           originHost: '127.0.0.1',
+          captureFragment: Boolean(options.captureFragment),
         }
       );
       preparedOAuthLoopbackFlows.add(options.flowId);
@@ -1035,6 +1036,7 @@ export const tauriAdapter: PlatformAdapter = {
         port: Number.isFinite(parsedPort) && (parsedPort as number) > 0 ? parsedPort : null,
         path: parsedCb.pathname || '/',
         originHost: parsedCb.hostname === 'localhost' ? 'localhost' : '127.0.0.1',
+        captureFragment: request.responseType === 'token',
       });
     } else {
       preparedOAuthLoopbackFlows.delete(request.flowId);

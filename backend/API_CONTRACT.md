@@ -497,7 +497,7 @@ interface User {
 ### 2. Collection
 ```typescript
 interface OAuth2Config {
-  grantType?: 'authorization_code' | 'authorization_code_with_pkce' | 'client_credentials' | 'password_credentials' | 'refresh_token';
+  grantType?: 'authorization_code' | 'authorization_code_with_pkce' | 'implicit' | 'client_credentials' | 'password_credentials' | 'refresh_token';
   selectedTokenId?: string;
   tokenName?: string;
   accessToken?: string;

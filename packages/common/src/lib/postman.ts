@@ -413,6 +413,7 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
     let grantType: OAuth2GrantType = 'authorization_code_with_pkce';
     if (rawGrant === 'authorization_code') grantType = 'authorization_code';
     else if (rawGrant === 'authorization_code_with_pkce' || rawGrant === 'pkce') grantType = 'authorization_code_with_pkce';
+    else if (rawGrant === 'implicit') grantType = 'implicit';
     else if (rawGrant === 'client_credentials') grantType = 'client_credentials';
     else if (rawGrant === 'password_credentials' || rawGrant === 'password') grantType = 'password_credentials';
     else if (rawGrant === 'refresh_token') grantType = 'refresh_token';
@@ -478,7 +479,7 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
     if (!accessToken && typeof rawAuth.token === 'string') accessToken = rawAuth.token;
 
     const headerPrefixRaw = readStr('headerprefix');
-    const queryParamKeyRaw = readStr('queryparamkey', 'queryparam', 'key');
+    const queryParamKeyRaw = readStr('queryparamkey', 'queryparam');
     const autoRefreshRaw = rawMap.autorefresh;
 
     const oauth2: OAuth2Config = {
@@ -1290,10 +1291,12 @@ function authConfigToPostmanAuth(
     pushStr('password', o.password);
     pushStr('refreshToken', o.refreshToken);
     pushStr('code_verifier', o.codeVerifier);
-    if (o.pkceMethod) {
+    if (o.pkceMethod && o.grantType !== 'implicit') {
       attrs.push({ key: 'challengeAlgorithm', value: o.pkceMethod, type: 'string' });
     }
-    attrs.push({ key: 'client_authentication', value: o.clientAuthentication || 'body', type: 'string' });
+    if (o.grantType !== 'implicit') {
+      attrs.push({ key: 'client_authentication', value: o.clientAuthentication || 'body', type: 'string' });
+    }
     attrs.push({
       key: 'headerPrefix',
       value: o.headerPrefix !== undefined ? o.headerPrefix : 'Bearer',

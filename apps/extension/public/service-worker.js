@@ -90,6 +90,7 @@ async function startOAuthFlow(message) {
   const flowId = typeof message?.flowId === 'string' ? message.flowId.trim() : '';
   const authorizationUrl = typeof message?.authorizationUrl === 'string' ? message.authorizationUrl.trim() : '';
   const callbackUrl = typeof message?.callbackUrl === 'string' ? message.callbackUrl.trim() : '';
+  const responseType = message?.responseType === 'token' ? 'token' : 'code';
   const rawTimeout = Number(message?.timeoutMs);
   const timeoutMs = Number.isFinite(rawTimeout)
     ? Math.max(10000, Math.min(600000, rawTimeout))
@@ -164,6 +165,12 @@ async function startOAuthFlow(message) {
       if (chrome.webRequest?.onBeforeRequest?.hasListener?.(onBeforeRequest)) {
         chrome.webRequest.onBeforeRequest.removeListener(onBeforeRequest);
       }
+      if (chrome.webRequest?.onBeforeRedirect?.hasListener?.(onBeforeRedirect)) {
+        chrome.webRequest.onBeforeRedirect.removeListener(onBeforeRedirect);
+      }
+      if (chrome.tabs?.onUpdated?.hasListener?.(onTabUpdated)) {
+        chrome.tabs.onUpdated.removeListener(onTabUpdated);
+      }
       if (chrome.tabs?.onRemoved?.hasListener?.(onTabRemoved)) {
         chrome.tabs.onRemoved.removeListener(onTabRemoved);
       }
@@ -181,10 +188,44 @@ async function startOAuthFlow(message) {
       resolve(result);
     };
 
+    const hasImplicitFragmentOrError = (rawUrl) => {
+      try {
+        const u = new URL(rawUrl);
+        return Boolean(
+          (u.hash && u.hash.length > 1) ||
+          u.searchParams.has('error') ||
+          u.searchParams.has('access_token') ||
+          u.searchParams.has('id_token') ||
+          u.searchParams.has('code')
+        );
+      } catch {
+        return false;
+      }
+    };
+
     const onBeforeRequest = (details) => {
       if (details.tabId !== openedTabId) return;
       if (!matchesOAuthCallbackUrl(details.url, callbackUrl)) return;
+      if (responseType === 'token' && !hasImplicitFragmentOrError(details.url)) {
+        // Wait for onBeforeRedirect or tabs.onUpdated so #access_token=... URL fragments aren't dropped
+        return;
+      }
       finish({ status: 'captured', callbackUrl: details.url });
+    };
+
+    const onBeforeRedirect = (details) => {
+      if (details.tabId !== openedTabId || !details.redirectUrl) return;
+      if (!matchesOAuthCallbackUrl(details.redirectUrl, callbackUrl)) return;
+      if (responseType === 'token' && !hasImplicitFragmentOrError(details.redirectUrl)) return;
+      finish({ status: 'captured', callbackUrl: details.redirectUrl });
+    };
+
+    const onTabUpdated = (tabId, changeInfo, tab) => {
+      if (tabId !== openedTabId) return;
+      const nextUrl = changeInfo?.url || tab?.url || '';
+      if (!nextUrl || !matchesOAuthCallbackUrl(nextUrl, callbackUrl)) return;
+      if (responseType === 'token' && !hasImplicitFragmentOrError(nextUrl)) return;
+      finish({ status: 'captured', callbackUrl: nextUrl });
     };
 
     const onTabRemoved = (tabId) => {
@@ -200,6 +241,16 @@ async function startOAuthFlow(message) {
         tabId: openedTabId,
         types: ['main_frame'],
       });
+      if (chrome.webRequest?.onBeforeRedirect) {
+        chrome.webRequest.onBeforeRedirect.addListener(onBeforeRedirect, {
+          urls: ['<all_urls>'],
+          tabId: openedTabId,
+          types: ['main_frame'],
+        });
+      }
+      if (chrome.tabs?.onUpdated) {
+        chrome.tabs.onUpdated.addListener(onTabUpdated);
+      }
     } else {
       finish({ status: 'manual_required' });
       return;

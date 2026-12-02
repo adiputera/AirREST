@@ -28,6 +28,11 @@ export interface OAuth2TokenResponse {
 
 export interface ParsedOAuth2Callback {
   code?: string;
+  accessToken?: string;
+  idToken?: string;
+  tokenType?: string;
+  expiresIn?: number;
+  scope?: string;
   state?: string;
   error?: string;
   errorDescription?: string;
@@ -109,7 +114,7 @@ function collectEnabledExtraParams(
 }
 
 /**
- * Builds the OAuth 2.0 authorization endpoint URL for Authorization Code (+ PKCE) flows.
+ * Builds the OAuth 2.0 authorization endpoint URL for Authorization Code (+ PKCE) and Implicit flows.
  */
 export function buildOAuth2AuthorizationUrl(
   config: OAuth2Config,
@@ -117,6 +122,7 @@ export function buildOAuth2AuthorizationUrl(
   runtime: {
     state: string;
     callbackUrl: string;
+    responseType?: 'code' | 'token';
     codeChallenge?: string;
     codeChallengeMethod?: OAuth2PkceChallengeMethod;
   },
@@ -140,7 +146,8 @@ export function buildOAuth2AuthorizationUrl(
     throw new Error('Client ID is required.');
   }
 
-  url.searchParams.set('response_type', 'code');
+  const effectiveResponseType = runtime.responseType || (config.grantType === 'implicit' ? 'token' : 'code');
+  url.searchParams.set('response_type', effectiveResponseType);
   url.searchParams.set('client_id', clientId);
   if (runtime.callbackUrl.trim()) {
     url.searchParams.set('redirect_uri', runtime.callbackUrl.trim());
@@ -165,12 +172,14 @@ export function buildOAuth2AuthorizationUrl(
 }
 
 /**
- * Parses a captured or manually pasted OAuth 2.0 callback URL, query string, or raw authorization code.
+ * Parses a captured or manually pasted OAuth 2.0 callback URL, fragment/query string, or raw authorization code.
+ * Supports Authorization Code (?code=...) and Implicit (#access_token=... / #id_token=...) callbacks.
  * Rejects mismatched CSRF state when `expectedState` is provided and callback includes `state`.
  */
 export function parseOAuth2CallbackInput(
   rawInput: string,
   expectedState?: string,
+  options?: { grantType?: OAuth2GrantType },
 ): ParsedOAuth2Callback {
   const trimmed = String(rawInput ?? '').trim();
   if (!trimmed) {
@@ -180,18 +189,32 @@ export function parseOAuth2CallbackInput(
   let params: URLSearchParams | null = null;
   if (/^https?:\/\//i.test(trimmed)) {
     const parsed = new URL(trimmed);
-    params = parsed.searchParams;
-    if (!params.get('code') && !params.get('error') && parsed.hash) {
+    const merged = new URLSearchParams(parsed.searchParams);
+    if (parsed.hash) {
       const hashStr = parsed.hash.replace(/^#/, '');
       if (hashStr.includes('=')) {
-        params = new URLSearchParams(hashStr);
+        const hashParams = new URLSearchParams(hashStr);
+        hashParams.forEach((v, k) => merged.set(k, v));
       }
     }
-  } else if (trimmed.startsWith('?') || (trimmed.includes('=') && (trimmed.includes('code=') || trimmed.includes('error=')))) {
+    params = merged;
+  } else if (
+    trimmed.startsWith('?') ||
+    trimmed.startsWith('#') ||
+    (trimmed.includes('=') &&
+      (trimmed.includes('code=') ||
+        trimmed.includes('access_token=') ||
+        trimmed.includes('id_token=') ||
+        trimmed.includes('error=')))
+  ) {
     params = new URLSearchParams(trimmed.replace(/^[?#]/, ''));
   }
 
   if (!params) {
+    if (options?.grantType === 'implicit') {
+      // Allow pasting raw access token or fragment payload; treat raw non-URL string as direct access token
+      return { accessToken: trimmed };
+    }
     // Treated as raw authorization code pasted by user
     return { code: trimmed };
   }
@@ -210,16 +233,37 @@ export function parseOAuth2CallbackInput(
   }
 
   const code = params.get('code') || undefined;
-  if (!code) {
-    throw new Error('Callback URL did not contain an authorization code (?code=...).');
+  const accessToken = params.get('access_token') || undefined;
+  const idToken = params.get('id_token') || undefined;
+
+  if (!code && !accessToken && !idToken) {
+    throw new Error(
+      options?.grantType === 'implicit'
+        ? 'Callback URL did not contain an access_token or id_token (#access_token=...).'
+        : 'Callback URL did not contain an authorization code (?code=...).'
+    );
   }
 
   if (expectedState && !returnedState) {
     throw new Error('Callback URL is missing the expected state parameter.');
   }
 
+  let expiresIn: number | undefined;
+  const rawExpires = params.get('expires_in');
+  if (rawExpires && rawExpires.trim()) {
+    const n = Number(rawExpires.trim());
+    if (Number.isFinite(n) && n > 0) {
+      expiresIn = n;
+    }
+  }
+
   return {
-    code,
+    ...(code ? { code } : {}),
+    ...(accessToken ? { accessToken } : {}),
+    ...(idToken ? { idToken } : {}),
+    ...(params.get('token_type') ? { tokenType: params.get('token_type') || undefined } : {}),
+    ...(expiresIn !== undefined ? { expiresIn } : {}),
+    ...(params.get('scope') ? { scope: params.get('scope') || undefined } : {}),
     state: returnedState,
   };
 }
@@ -305,6 +349,9 @@ export async function exchangeOAuth2Token(params: {
   }
 
   const effectiveGrant: OAuth2GrantType = params.grantTypeOverride || config.grantType || 'authorization_code';
+  if (effectiveGrant === 'implicit') {
+    throw new Error('Implicit grant returns tokens directly from the authorization callback URL and does not use the Token Endpoint.');
+  }
   const clientId = interpolate(String(config.clientId ?? '')).trim();
   const clientSecret = interpolate(String(config.clientSecret ?? ''));
   const clientAuthMethod = config.clientAuthentication === 'body' ? 'body' : 'header';

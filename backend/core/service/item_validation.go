@@ -313,7 +313,7 @@ func validateOAuth2Config(raw any) error {
 			return newValidationError("auth.oauth2.grantType", "must be a string")
 		}
 		switch grantStr {
-		case "authorization_code", "authorization_code_with_pkce", "client_credentials", "password_credentials", "refresh_token":
+		case "authorization_code", "authorization_code_with_pkce", "implicit", "client_credentials", "password_credentials", "refresh_token":
 		default:
 			return newValidationError("auth.oauth2.grantType", "unsupported grantType")
 		}

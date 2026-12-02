@@ -436,6 +436,11 @@ func TestValidateCollectionAndItemAuthInheritance(t *testing.T) {
 		t.Fatalf("expected valid item oauth2 auth to pass, got: %v", err)
 	}
 
+	validImplicit := `{"type":"oauth2","oauth2":{"grantType":"implicit","authUrl":"https://auth.example.com/authorize","callbackUrl":"https://localhost/callback","clientId":"cid","scope":"read"}}`
+	if err := ValidateCollectionAuthConfig(rawJSON(validImplicit)); err != nil {
+		t.Fatalf("expected valid implicit oauth2 auth to pass, got: %v", err)
+	}
+
 	// OAuth 2.0 invalid grantType / sendIn / non-object oauth2
 	invalidGrant := `{"type":"oauth2","oauth2":{"grantType":"implicit_legacy"}}`
 	if err := ValidateCollectionAuthConfig(rawJSON(invalidGrant)); !errors.Is(err, ErrInvalidItemPayload) {

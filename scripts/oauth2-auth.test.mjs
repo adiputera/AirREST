@@ -200,6 +200,52 @@ test('parseOAuth2CallbackInput parses callback URLs, raw codes, and rejects CSRF
       ),
     /access_denied.*User denied/i
   );
+
+  // Implicit Grant URL generation + fragment (#access_token=... & #id_token=...) parsing
+  const implicitAuthUrl = oauth2Client.buildOAuth2AuthorizationUrl(
+    {
+      grantType: 'implicit',
+      authUrl: 'https://auth.example.com/authorize',
+      clientId: 'imp-cid',
+      scope: 'openid read',
+    },
+    (s) => s,
+    { state: 'imp-st', callbackUrl: 'http://127.0.0.1:8123/callback' }
+  );
+  const parsedImpUrl = new URL(implicitAuthUrl);
+  assert.equal(parsedImpUrl.searchParams.get('response_type'), 'token');
+  assert.equal(parsedImpUrl.searchParams.get('code_challenge'), null);
+
+  const impCallback = oauth2Client.parseOAuth2CallbackInput(
+    'http://127.0.0.1:8123/callback#access_token=imp_tok_9&id_token=imp_id_1&token_type=Bearer&expires_in=7200&scope=read&state=imp-st',
+    'imp-st',
+    { grantType: 'implicit' }
+  );
+  assert.deepEqual(plain(impCallback), {
+    accessToken: 'imp_tok_9',
+    idToken: 'imp_id_1',
+    tokenType: 'Bearer',
+    expiresIn: 7200,
+    scope: 'read',
+    state: 'imp-st',
+  });
+
+  const impFragmentOnly = oauth2Client.parseOAuth2CallbackInput(
+    '#access_token=frag_only&state=s9',
+    's9',
+    { grantType: 'implicit' }
+  );
+  assert.deepEqual(plain(impFragmentOnly), { accessToken: 'frag_only', state: 's9' });
+
+  assert.throws(
+    () =>
+      oauth2Client.parseOAuth2CallbackInput(
+        'http://127.0.0.1:8123/callback#access_token=x&state=bad',
+        'good',
+        { grantType: 'implicit' }
+      ),
+    /state mismatch/i
+  );
 });
 
 test('exchangeOAuth2Token supports all 5 grants, Basic vs Body client auth, form-urlencoded fallback, and extraParams', async () => {
@@ -726,4 +772,171 @@ test('Saved example fallback materializes static/template OAuth 2.0 accessToken 
   assert.equal(authHeader?.value, 'Bearer {{oauth_access_token}}');
   assert.equal(saved.originalRequest.auth?.type, 'bearer');
   assert.equal(JSON.stringify(saved).includes('local-only-secret-token-id'), false);
+});
+
+test('Postman v2.1 multi-level folder/request OAuth2 round-trip, .http collection export, and cloneCollectionWithNewIds preserve full config safely', () => {
+  const tree = {
+    id: 'col-tree',
+    name: 'Multi-Level OAuth2',
+    auth: {
+      type: 'oauth2',
+      oauth2: {
+        grantType: 'authorization_code_with_pkce',
+        authUrl: 'https://auth.example.com/authorize',
+        accessTokenUrl: 'https://auth.example.com/token',
+        clientId: '{{root_cid}}',
+        selectedTokenId: 'local-root-secret',
+        accessToken: '{{root_static_tok}}',
+      },
+    },
+    items: [
+      {
+        id: 'req-root-inherit',
+        name: 'Root Inherited Call',
+        type: 'request',
+        request: {
+          id: 'req-root-inherit',
+          name: 'Root Inherited Call',
+          method: 'GET',
+          url: 'https://api.example.com/root',
+          params: [],
+          headers: [],
+          auth: { type: 'inherit' },
+          bodyType: 'none',
+          bodyContent: '',
+        },
+      },
+      {
+        id: 'folder-oauth',
+        name: 'Partner API',
+        type: 'folder',
+        auth: {
+          type: 'oauth2',
+          oauth2: {
+            grantType: 'client_credentials',
+            accessTokenUrl: 'https://partner.example.com/token',
+            clientId: '{{partner_cid}}',
+            clientSecret: '{{partner_sec}}',
+            addTokenTo: 'query',
+            queryParamKey: 'oauth_token',
+            tokenSource: 'id_token',
+            autoRefresh: false,
+            selectedTokenId: 'local-folder-secret',
+            extraParams: [
+              { id: 'f1', key: 'scope_hint', value: 'partner', sendIn: 'refresh', enabled: true },
+            ],
+          },
+        },
+        items: [
+          {
+            id: 'req-inherit',
+            name: 'Inherited Partner Call',
+            type: 'request',
+            request: {
+              id: 'req-inherit',
+              name: 'Inherited Partner Call',
+              method: 'GET',
+              url: 'https://partner.example.com/v1/orders',
+              params: [],
+              headers: [],
+              auth: { type: 'inherit' },
+              bodyType: 'none',
+              bodyContent: '',
+            },
+          },
+          {
+            id: 'req-override',
+            name: 'Direct OAuth Request',
+            type: 'request',
+            request: {
+              id: 'req-override',
+              name: 'Direct OAuth Request',
+              method: 'POST',
+              url: 'https://api.example.com/token-check',
+              params: [],
+              headers: [],
+              auth: {
+                type: 'oauth2',
+                oauth2: {
+                  grantType: 'password_credentials',
+                  accessTokenUrl: 'https://auth.example.com/token',
+                  clientId: 'pw-cid',
+                  username: '{{user}}',
+                  password: '{{pass}}',
+                  selectedTokenId: 'local-req-secret',
+                },
+              },
+              bodyType: 'none',
+              bodyContent: '',
+            },
+          },
+        ],
+      },
+    ],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  // 1. Postman export -> import round-trip at collection, folder, and request levels
+  const pmJson = postman.exportPostmanCollection(tree);
+  assert.equal(pmJson.includes('local-root-secret'), false);
+  assert.equal(pmJson.includes('local-folder-secret'), false);
+  assert.equal(pmJson.includes('local-req-secret'), false);
+
+  const reimported = postman.importPostmanCollection(pmJson);
+  const reFolder = reimported.items[1];
+  const reInheritReq = reFolder.items[0].request;
+  const reDirectReq = reFolder.items[1].request;
+
+  assert.equal(reimported.items[0].request.auth.type, 'inherit');
+  assert.equal(reFolder.auth.type, 'oauth2');
+  assert.equal(reFolder.auth.oauth2.grantType, 'client_credentials');
+  assert.equal(reFolder.auth.oauth2.addTokenTo, 'query');
+  assert.equal(reFolder.auth.oauth2.queryParamKey, 'oauth_token');
+  assert.equal(reFolder.auth.oauth2.tokenSource, 'id_token');
+  assert.equal(reFolder.auth.oauth2.autoRefresh, false);
+  assert.equal(reFolder.auth.oauth2.extraParams[0].sendIn, 'refresh');
+  assert.equal(reFolder.auth.oauth2.selectedTokenId, undefined);
+  assert.equal(reInheritReq.auth.type, 'inherit');
+  assert.equal(reDirectReq.auth.type, 'oauth2');
+  assert.equal(reDirectReq.auth.oauth2.grantType, 'password_credentials');
+  assert.equal(reDirectReq.auth.oauth2.selectedTokenId, undefined);
+
+  // Postman Schema parity check for Implicit grant
+  const implicitPostmanInput = JSON.stringify({
+    info: { name: 'Implicit PM', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
+    auth: {
+      type: 'oauth2',
+      oauth2: [
+        { key: 'grant_type', value: 'implicit', type: 'string' },
+        { key: 'authUrl', value: 'https://auth.example.com/authorize', type: 'string' },
+        { key: 'redirect_uri', value: 'https://oauth.pstmn.io/v1/callback', type: 'string' },
+        { key: 'clientId', value: 'pm-imp-cid', type: 'string' },
+        { key: 'addTokenTo', value: 'header', type: 'string' },
+        { key: 'headerPrefix', value: 'Bearer', type: 'string' },
+      ],
+    },
+    item: [],
+  });
+  const impCol = postman.importPostmanCollection(implicitPostmanInput);
+  assert.equal(impCol.auth.type, 'oauth2');
+  assert.equal(impCol.auth.oauth2.grantType, 'implicit');
+  assert.equal(impCol.auth.oauth2.callbackUrl, 'https://oauth.pstmn.io/v1/callback');
+  const impReExport = JSON.parse(postman.exportPostmanCollection(impCol));
+  const impAttrs = new Map(impReExport.auth.oauth2.map((a) => [a.key, a.value]));
+  assert.equal(impAttrs.get('grant_type'), 'implicit');
+  assert.equal(impAttrs.has('client_authentication'), false);
+  assert.equal(impAttrs.has('challengeAlgorithm'), false);
+
+  // 2. .http collection export resolves inherited OAuth2 static/template without leaking local tokens
+  const httpCollectionText = httpFile.exportCollectionAsHttp(tree);
+  assert.equal(httpCollectionText.includes('Authorization: Bearer {{root_static_tok}}'), true);
+  assert.equal(httpCollectionText.includes('local-root-secret'), false);
+  assert.equal(httpCollectionText.includes('local-folder-secret'), false);
+  assert.equal(httpCollectionText.includes('local-req-secret'), false);
+
+  // 3. cloneCollectionWithNewIds deep-clones nested oauth2.extraParams across folder & request
+  const copied = requestDiff.cloneCollectionWithNewIds(tree, 'Copy');
+  copied.items[1].auth.oauth2.extraParams[0].value = 'mutated';
+  assert.equal(tree.items[1].auth.oauth2.extraParams[0].value, 'partner');
 });

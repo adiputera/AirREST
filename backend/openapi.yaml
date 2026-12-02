@@ -4344,7 +4344,7 @@ components:
       properties:
         grantType:
           type: string
-          enum: [authorization_code, authorization_code_with_pkce, client_credentials, password_credentials, refresh_token]
+          enum: [authorization_code, authorization_code_with_pkce, implicit, client_credentials, password_credentials, refresh_token]
           example: authorization_code_with_pkce
         tokenName:
           type: string

@@ -42,6 +42,7 @@ export type BodyType = 'none' | 'json' | 'xml' | 'raw' | 'x-www-form-urlencoded'
 export type OAuth2GrantType =
   | 'authorization_code'
   | 'authorization_code_with_pkce'
+  | 'implicit'
   | 'client_credentials'
   | 'password_credentials'
   | 'refresh_token';

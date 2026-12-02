@@ -59,6 +59,7 @@ export interface OAuth2ConfigPanelProps {
 const GRANT_TYPE_OPTIONS: ReadonlyArray<{ value: OAuth2GrantType; label: string }> = [
   { value: 'authorization_code_with_pkce', label: 'Authorization Code (with PKCE)' },
   { value: 'authorization_code', label: 'Authorization Code' },
+  { value: 'implicit', label: 'Implicit' },
   { value: 'client_credentials', label: 'Client Credentials' },
   { value: 'password_credentials', label: 'Password Credentials' },
   { value: 'refresh_token', label: 'Refresh Token' },
@@ -147,6 +148,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
   const [isManageOpen, setIsManageOpen] = useState(false);
   const [manualModalState, setManualModalState] = useState<{
     isOpen: boolean;
+    grantType: OAuth2GrantType;
     authorizationUrl: string;
     expectedState: string;
     effectiveCallbackUrl: string;
@@ -176,7 +178,10 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
   };
 
   const usesAuthEndpoint =
-    grantType === 'authorization_code' || grantType === 'authorization_code_with_pkce';
+    grantType === 'authorization_code' ||
+    grantType === 'authorization_code_with_pkce' ||
+    grantType === 'implicit';
+  const usesTokenEndpoint = grantType !== 'implicit';
 
   const handleCopyCallback = async () => {
     const val = oauth2.callbackUrl?.trim() || defaultCallbackSuggestion(runtimeAdapter?.platformId);
@@ -187,6 +192,35 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
     } catch {
       // ignore
     }
+  };
+
+  const saveTokenAndSelect = async (params: {
+    accessToken: string;
+    tokenType?: string;
+    refreshToken?: string;
+    idToken?: string;
+    scope?: string;
+    expiresIn?: number;
+    expiresAt?: number;
+    targetGrantType: OAuth2GrantType;
+  }) => {
+    const saved = await saveOAuth2Token({
+      name:
+        oauth2.tokenName?.trim() ||
+        `OAuth 2.0 (${GRANT_TYPE_OPTIONS.find((g) => g.value === params.targetGrantType)?.label || params.targetGrantType})`,
+      accessToken: params.accessToken,
+      tokenType: params.tokenType,
+      refreshToken: params.refreshToken,
+      idToken: params.idToken,
+      scope: params.scope || oauth2.scope,
+      expiresIn: params.expiresIn,
+      expiresAt: params.expiresAt,
+      grantType: params.targetGrantType,
+      accessTokenUrl: usesTokenEndpoint ? interpolate(String(oauth2.accessTokenUrl ?? '')).trim() : undefined,
+      clientId: interpolate(String(oauth2.clientId ?? '')).trim(),
+    });
+    updateOAuth2({ selectedTokenId: saved.id });
+    setStatusMessage({ kind: 'success', text: `Obtained and selected "${saved.name}".` });
   };
 
   const completeCodeExchange = async (params: {
@@ -204,30 +238,43 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
       adapter: runtimeAdapter || undefined,
       signal: params.signal,
     });
-    const saved = await saveOAuth2Token({
-      name:
-        oauth2.tokenName?.trim() ||
-        `OAuth 2.0 (${GRANT_TYPE_OPTIONS.find((g) => g.value === grantType)?.label || grantType})`,
+    await saveTokenAndSelect({
       accessToken: tokenRes.accessToken,
       tokenType: tokenRes.tokenType,
       refreshToken: tokenRes.refreshToken,
       idToken: tokenRes.idToken,
-      scope: tokenRes.scope || oauth2.scope,
+      scope: tokenRes.scope,
       expiresIn: tokenRes.expiresIn,
       expiresAt: tokenRes.expiresAt,
-      grantType,
-      accessTokenUrl: interpolate(String(oauth2.accessTokenUrl ?? '')).trim(),
-      clientId: interpolate(String(oauth2.clientId ?? '')).trim(),
+      targetGrantType: grantType,
     });
-    updateOAuth2({ selectedTokenId: saved.id });
-    setStatusMessage({ kind: 'success', text: `Obtained and selected "${saved.name}".` });
+  };
+
+  const completeImplicitCallback = async (rawCallbackInput: string, expectedState: string) => {
+    const parsed = parseOAuth2CallbackInput(rawCallbackInput, expectedState, { grantType: 'implicit' });
+    if (!parsed.accessToken && !parsed.idToken) {
+      throw new Error('Callback did not include an access_token or id_token.');
+    }
+    const expiresAt =
+      parsed.expiresIn !== undefined && parsed.expiresIn > 0
+        ? Date.now() + parsed.expiresIn * 1000
+        : undefined;
+    await saveTokenAndSelect({
+      accessToken: parsed.accessToken || parsed.idToken || '',
+      tokenType: parsed.tokenType || 'Bearer',
+      idToken: parsed.idToken,
+      scope: parsed.scope,
+      expiresIn: parsed.expiresIn,
+      expiresAt,
+      targetGrantType: 'implicit',
+    });
   };
 
   const handleGetNewToken = async () => {
     if (readOnly || isObtaining) return;
     setStatusMessage(null);
 
-    if (!String(oauth2.accessTokenUrl ?? '').trim()) {
+    if (usesTokenEndpoint && !String(oauth2.accessTokenUrl ?? '').trim()) {
       setStatusMessage({ kind: 'error', text: 'Access Token URL is required.' });
       return;
     }
@@ -246,35 +293,35 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           signal: abortController.signal,
         });
         if (abortController.signal.aborted) return;
-        const saved = await saveOAuth2Token({
-          name:
-            oauth2.tokenName?.trim() ||
-            `OAuth 2.0 (${GRANT_TYPE_OPTIONS.find((g) => g.value === grantType)?.label || grantType})`,
+        await saveTokenAndSelect({
           accessToken: tokenRes.accessToken,
           tokenType: tokenRes.tokenType,
           refreshToken: tokenRes.refreshToken,
           idToken: tokenRes.idToken,
-          scope: tokenRes.scope || oauth2.scope,
+          scope: tokenRes.scope,
           expiresIn: tokenRes.expiresIn,
           expiresAt: tokenRes.expiresAt,
-          grantType,
-          accessTokenUrl: interpolate(String(oauth2.accessTokenUrl ?? '')).trim(),
-          clientId: interpolate(String(oauth2.clientId ?? '')).trim(),
+          targetGrantType: grantType,
         });
-        updateOAuth2({ selectedTokenId: saved.id });
-        setStatusMessage({ kind: 'success', text: `Obtained and selected "${saved.name}".` });
         return;
       }
 
-      // Interactive Authorization Code / PKCE flow
+      // Interactive Authorization Code / PKCE / Implicit flow
       if (!String(oauth2.authUrl ?? '').trim()) {
-        setStatusMessage({ kind: 'error', text: 'Auth URL is required for Authorization Code flows.' });
+        setStatusMessage({
+          kind: 'error',
+          text:
+            grantType === 'implicit'
+              ? 'Auth URL is required for Implicit grant flow.'
+              : 'Auth URL is required for Authorization Code flows.',
+        });
         return;
       }
 
       const flowId = createFlowId();
       const rawCallback = interpolate(String(oauth2.callbackUrl ?? '')).trim();
       let effectiveCallback = rawCallback || defaultCallbackSuggestion(runtimeAdapter?.platformId);
+      const isImplicitFlow = grantType === 'implicit';
 
       // On Desktop native, bind ephemeral loopback port before constructing authorization URL when port isn't fixed
       if (runtimeAdapter?.prepareOAuthLoopbackCallback) {
@@ -287,6 +334,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
             const prepared = await runtimeAdapter.prepareOAuthLoopbackCallback({
               flowId,
               path: parsedCb.pathname || '/callback',
+              captureFragment: isImplicitFlow,
             });
             if (prepared?.actualCallbackUrl) {
               effectiveCallback = prepared.actualCallbackUrl;
@@ -308,6 +356,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
       const authorizationUrl = buildOAuth2AuthorizationUrl(oauth2, interpolate, {
         state,
         callbackUrl: effectiveCallback,
+        responseType: isImplicitFlow ? 'token' : 'code',
         codeChallenge,
         codeChallengeMethod: challengeMethod,
       });
@@ -317,6 +366,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           flowId,
           authorizationUrl,
           callbackUrl: effectiveCallback,
+          responseType: isImplicitFlow ? 'token' : 'code',
           timeoutMs: 300_000,
           signal: abortController.signal,
         });
@@ -324,7 +374,11 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
         if (abortController.signal.aborted) return;
 
         if (flowResult.status === 'captured' && flowResult.callbackUrl) {
-          const parsed = parseOAuth2CallbackInput(flowResult.callbackUrl, state);
+          if (isImplicitFlow) {
+            await completeImplicitCallback(flowResult.callbackUrl, state);
+            return;
+          }
+          const parsed = parseOAuth2CallbackInput(flowResult.callbackUrl, state, { grantType });
           if (!parsed.code) {
             setStatusMessage({ kind: 'error', text: 'Callback did not include an authorization code.' });
             return;
@@ -341,6 +395,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
         if (flowResult.status === 'manual_required') {
           setManualModalState({
             isOpen: true,
+            grantType,
             authorizationUrl,
             expectedState: state,
             effectiveCallbackUrl: effectiveCallback,
@@ -363,6 +418,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
       }
       setManualModalState({
         isOpen: true,
+        grantType,
         authorizationUrl,
         expectedState: state,
         effectiveCallbackUrl: effectiveCallback,
@@ -686,16 +742,18 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           </>
         )}
 
-        <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Access Token URL</label>
-          <VariableInput
-            value={oauth2.accessTokenUrl || ''}
-            onChange={(accessTokenUrl) => updateOAuth2({ accessTokenUrl })}
-            placeholder="https://auth.example.com/oauth/token"
-          />
-        </div>
+        {usesTokenEndpoint && (
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-tx-secondary">Access Token URL</label>
+            <VariableInput
+              value={oauth2.accessTokenUrl || ''}
+              onChange={(accessTokenUrl) => updateOAuth2({ accessTokenUrl })}
+              placeholder="https://auth.example.com/oauth/token"
+            />
+          </div>
+        )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className={usesTokenEndpoint ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'space-y-1'}>
           <div className="space-y-1">
             <label className="text-[11px] font-medium text-tx-secondary">Client ID</label>
             <VariableInput
@@ -704,18 +762,20 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               placeholder="{{client_id}}"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Client Secret</label>
-            <VariableInput
-              key={`${maskResetKey}:oauth2:client-secret`}
-              type="password"
-              maskResetKey={maskResetKey}
-              value={oauth2.clientSecret || ''}
-              onChange={(clientSecret) => updateOAuth2({ clientSecret })}
-              placeholder="{{client_secret}} (optional for public PKCE)"
-              showPreview={true}
-            />
-          </div>
+          {usesTokenEndpoint && (
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-tx-secondary">Client Secret</label>
+              <VariableInput
+                key={`${maskResetKey}:oauth2:client-secret`}
+                type="password"
+                maskResetKey={maskResetKey}
+                value={oauth2.clientSecret || ''}
+                onChange={(clientSecret) => updateOAuth2({ clientSecret })}
+                placeholder="{{client_secret}} (optional for public PKCE)"
+                showPreview={true}
+              />
+            </div>
+          )}
         </div>
 
         {grantType === 'authorization_code_with_pkce' && (
@@ -809,19 +869,21 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
             </div>
           )}
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Client Authentication</label>
-            <select
-              value={clientAuthentication}
-              onChange={(e) =>
-                updateOAuth2({ clientAuthentication: e.target.value === 'header' ? 'header' : 'body' })
-              }
-              className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
-            >
-              <option value="body">Send client credentials in body</option>
-              <option value="header">Send as Basic Auth header</option>
-            </select>
-          </div>
+          {usesTokenEndpoint && (
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-tx-secondary">Client Authentication</label>
+              <select
+                value={clientAuthentication}
+                onChange={(e) =>
+                  updateOAuth2({ clientAuthentication: e.target.value === 'header' ? 'header' : 'body' })
+                }
+                className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
+              >
+                <option value="body">Send client credentials in body</option>
+                <option value="header">Send as Basic Auth header</option>
+              </select>
+            </div>
+          )}
         </div>
 
         {/* Collapsible Advanced Options (Extra Request Parameters) */}
@@ -975,6 +1037,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
       {manualModalState && (
         <OAuth2ManualCallbackModal
           isOpen={manualModalState.isOpen}
+          mode={manualModalState.grantType === 'implicit' ? 'implicit' : 'code'}
           authorizationUrl={manualModalState.authorizationUrl}
           expectedState={manualModalState.expectedState}
           onReopenUrl={() => {
@@ -985,9 +1048,38 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
             }
           }}
           onSubmit={async (rawInput) => {
+            const snapshot = manualModalState;
+            if (snapshot.grantType === 'implicit') {
+              try {
+                parseOAuth2CallbackInput(rawInput, snapshot.expectedState, { grantType: 'implicit' });
+              } catch (err) {
+                setStatusMessage({
+                  kind: 'error',
+                  text: err instanceof Error ? err.message : 'Invalid OAuth implicit callback input.',
+                });
+                return;
+              }
+              setManualModalState(null);
+              setIsObtaining(true);
+              setStatusMessage(null);
+              try {
+                await completeImplicitCallback(rawInput, snapshot.expectedState);
+              } catch (err) {
+                setStatusMessage({
+                  kind: 'error',
+                  text: err instanceof Error ? err.message : 'Failed to save OAuth implicit token.',
+                });
+              } finally {
+                setIsObtaining(false);
+              }
+              return;
+            }
+
             let parsedCode: string | undefined;
             try {
-              parsedCode = parseOAuth2CallbackInput(rawInput, manualModalState.expectedState).code;
+              parsedCode = parseOAuth2CallbackInput(rawInput, snapshot.expectedState, {
+                grantType: snapshot.grantType,
+              }).code;
             } catch (err) {
               setStatusMessage({
                 kind: 'error',
@@ -996,7 +1088,6 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               return;
             }
             if (!parsedCode) return;
-            const snapshot = manualModalState;
             setManualModalState(null);
             setIsObtaining(true);
             setStatusMessage(null);

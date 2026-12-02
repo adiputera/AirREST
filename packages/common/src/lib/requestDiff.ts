@@ -538,9 +538,26 @@ export function generateCopyRequestName(baseName: string, existingNames: string[
   return candidate;
 }
 
+function cloneAuthShallowOrDeep(auth?: AuthConfig): AuthConfig | undefined {
+  if (!auth) return undefined;
+  if (auth.type !== 'oauth2' || !auth.oauth2) {
+    return { ...auth };
+  }
+  return {
+    ...auth,
+    oauth2: {
+      ...auth.oauth2,
+      ...(Array.isArray(auth.oauth2.extraParams)
+        ? { extraParams: auth.oauth2.extraParams.map((p) => ({ ...p })) }
+        : {}),
+    },
+  };
+}
+
 export function cloneCollectionWithNewIds(col: Collection, newName: string): Collection {
   const cloneRequest = (request: ApiRequest): ApiRequest => ({
     ...request,
+    ...(request.auth ? { auth: cloneAuthShallowOrDeep(request.auth) } : {}),
     params: (request.params || []).map((pair) => ({ ...pair })),
     headers: (request.headers || []).map((pair) => ({ ...pair })),
     bodyFormData: request.bodyFormData?.map((field) => ({ ...field })),
@@ -555,7 +572,7 @@ export function cloneCollectionWithNewIds(col: Collection, newName: string): Col
         return {
           ...item,
           id: newItemId,
-          ...(item.auth ? { auth: { ...item.auth } } : {}),
+          ...(item.auth ? { auth: cloneAuthShallowOrDeep(item.auth) } : {}),
           items: cloneItems(item.items || []),
         };
       }
@@ -584,7 +601,7 @@ export function cloneCollectionWithNewIds(col: Collection, newName: string): Col
     ...col,
     id: newColId,
     name: newName,
-    ...(col.auth ? { auth: { ...col.auth } } : {}),
+    ...(col.auth ? { auth: cloneAuthShallowOrDeep(col.auth) } : {}),
     items: cloneItems(col.items || []),
     ...(Array.isArray(col.variables)
       ? { variables: col.variables.map((v) => ({ ...v, id: makeUUID() })) }

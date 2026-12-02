@@ -201,6 +201,7 @@ export const chromeAdapter: PlatformAdapter = {
             flowId: request.flowId,
             authorizationUrl: request.authorizationUrl,
             callbackUrl: request.callbackUrl,
+            responseType: request.responseType,
             timeoutMs: request.timeoutMs,
           },
           (response: any) => {

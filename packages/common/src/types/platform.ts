@@ -194,6 +194,7 @@ export interface OAuthBrowserFlowRequest {
   flowId: string;
   authorizationUrl: string;
   callbackUrl: string;
+  responseType?: 'code' | 'token';
   timeoutMs?: number;
   signal?: AbortSignal;
 }
@@ -218,6 +219,7 @@ export interface PlatformAdapter {
     flowId: string;
     port?: number;
     path?: string;
+    captureFragment?: boolean;
   }): Promise<{ actualCallbackUrl: string } | null>;
   launchOAuthBrowserFlow?(request: OAuthBrowserFlowRequest): Promise<OAuthBrowserFlowResult>;
   openExternalUrl?(url: string): Promise<void>;

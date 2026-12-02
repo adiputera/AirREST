@@ -7,6 +7,7 @@ import { useBackHandler } from '../lib/backNavigation';
 
 export interface OAuth2ManualCallbackModalProps {
   isOpen: boolean;
+  mode?: 'code' | 'implicit';
   authorizationUrl: string;
   expectedState?: string;
   onReopenUrl?: () => void;
@@ -16,12 +17,14 @@ export interface OAuth2ManualCallbackModalProps {
 
 export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps> = ({
   isOpen,
+  mode = 'code',
   authorizationUrl,
   expectedState,
   onReopenUrl,
   onSubmit,
   onCancel,
 }) => {
+  const isImplicit = mode === 'implicit';
   const [input, setInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -51,12 +54,23 @@ export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps>
     e.preventDefault();
     const trimmed = input.trim();
     if (!trimmed) {
-      setError('Paste the redirected callback URL (or authorization code) to continue.');
+      setError(
+        isImplicit
+          ? 'Paste the redirected callback URL (containing #access_token=...) to continue.'
+          : 'Paste the redirected callback URL (or authorization code) to continue.'
+      );
       return;
     }
     try {
-      const parsed = parseOAuth2CallbackInput(trimmed, expectedState);
-      if (!parsed.code) {
+      const parsed = parseOAuth2CallbackInput(trimmed, expectedState, {
+        grantType: isImplicit ? 'implicit' : 'authorization_code',
+      });
+      if (isImplicit) {
+        if (!parsed.accessToken && !parsed.idToken) {
+          setError('Could not find an access_token or id_token in the pasted input.');
+          return;
+        }
+      } else if (!parsed.code) {
         setError('Could not find an authorization code in the pasted input.');
         return;
       }
@@ -93,8 +107,18 @@ export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <p className="text-xs text-tx-secondary leading-relaxed">
-            Sign in using the opened browser page. Once redirected, copy the full callback URL from the browser
-            address bar (or just the <code className="font-mono text-sky-500">code</code> value) and paste it below.
+            {isImplicit ? (
+              <>
+                Sign in using the opened browser page. Once redirected, copy the full callback URL containing{' '}
+                <code className="font-mono text-sky-500">#access_token=...</code> from the browser address bar and paste it
+                below.
+              </>
+            ) : (
+              <>
+                Sign in using the opened browser page. Once redirected, copy the full callback URL from the browser
+                address bar (or just the <code className="font-mono text-sky-500">code</code> value) and paste it below.
+              </>
+            )}
           </p>
 
           <div className="rounded-lg border border-line bg-card/70 p-2.5 space-y-2">
@@ -128,7 +152,9 @@ export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps>
 
           <div className="space-y-1.5">
             <label className="block text-xs font-medium text-tx-secondary">
-              Redirected Callback URL or Authorization Code
+              {isImplicit
+                ? 'Redirected Callback URL (#access_token=...)'
+                : 'Redirected Callback URL or Authorization Code'}
             </label>
             <textarea
               value={input}
@@ -138,7 +164,11 @@ export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps>
               }}
               rows={3}
               autoFocus
-              placeholder="https://localhost/callback?code=...&state=..."
+              placeholder={
+                isImplicit
+                  ? 'https://localhost/callback#access_token=...&state=...'
+                  : 'https://localhost/callback?code=...&state=...'
+              }
               className="w-full rounded-lg border border-line bg-card px-3 py-2 font-mono text-xs text-tx-primary placeholder:text-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500/50 resize-y"
             />
           </div>
@@ -162,7 +192,7 @@ export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps>
               disabled={!input.trim()}
               className="rounded-lg bg-sky-500 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-50 transition cursor-pointer"
             >
-              Exchange Code for Token
+              {isImplicit ? 'Save Access Token' : 'Exchange Code for Token'}
             </button>
           </div>
         </form>
