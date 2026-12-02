@@ -30,14 +30,17 @@ dependencies = [
 
 [[package]]
 name = "airrest-desktop"
-version = "1.9.0"
+version = "1.10.0"
 dependencies = [
  "base64 0.22.1",
+ "hex",
+ "hmac",
  "keyring",
  "libc",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

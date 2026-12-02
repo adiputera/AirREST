@@ -371,7 +371,7 @@ func TestValidateCollectionAndItemAuthInheritance(t *testing.T) {
 	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"inherit"}`)); !errors.Is(err, ErrInvalidItemPayload) {
 		t.Fatalf("expected collection auth with type=inherit to fail validation, got: %v", err)
 	}
-	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"awsv4"}`)); !errors.Is(err, ErrInvalidItemPayload) {
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"digest"}`)); !errors.Is(err, ErrInvalidItemPayload) {
 		t.Fatalf("expected collection auth with unsupported type to fail validation, got: %v", err)
 	}
 
@@ -449,5 +449,30 @@ func TestValidateCollectionAndItemAuthInheritance(t *testing.T) {
 	invalidSendIn := `{"type":"oauth2","oauth2":{"grantType":"client_credentials","extraParams":[{"id":"ep1","key":"audience","value":"x","enabled":true,"sendIn":"header"}]}}`
 	if err := ValidateCollectionAuthConfig(rawJSON(invalidSendIn)); !errors.Is(err, ErrInvalidItemPayload) {
 		t.Fatalf("expected invalid oauth2 extraParams.sendIn to fail, got: %v", err)
+	}
+
+	// AWS Signature v4 valid & invalid payloads
+	validAwsV4 := `{"type":"awsv4","awsv4":{"accessKey":"AKIAIOSFODNN7EXAMPLE","secretKey":"{{aws_secret}}","region":"us-east-1","service":"s3","sessionToken":"{{aws_session}}","addAuthDataToQuery":true,"expires":300}}`
+	if err := ValidateCollectionAuthConfig(rawJSON(validAwsV4)); err != nil {
+		t.Fatalf("expected valid collection awsv4 auth to pass, got: %v", err)
+	}
+	itemAwsV4 := &domain.CollectionItem{
+		ID:           uuid.New(),
+		CollectionID: uuid.New(),
+		Type:         domain.ItemTypeFolder,
+		Name:         "S3 Folder",
+		Auth:         rawJSON(validAwsV4),
+	}
+	if err := ValidateCollectionItem(itemAwsV4); err != nil {
+		t.Fatalf("expected valid folder awsv4 auth to pass, got: %v", err)
+	}
+
+	invalidAwsExpires := `{"type":"awsv4","awsv4":{"accessKey":"AKIA...","expires":999999}}`
+	if err := ValidateCollectionAuthConfig(rawJSON(invalidAwsExpires)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected out-of-range awsv4 expires to fail, got: %v", err)
+	}
+	invalidAwsObj := `{"type":"awsv4","awsv4":"bad"}`
+	if err := ValidateCollectionAuthConfig(rawJSON(invalidAwsObj)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected non-object awsv4 to fail, got: %v", err)
 	}
 }

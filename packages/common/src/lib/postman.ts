@@ -7,6 +7,7 @@ import {
   Environment,
   EnvironmentVariable,
   AuthConfig,
+  AwsV4Config,
   OAuth2Config,
   OAuth2ExtraParam,
   OAuth2ExtraParamTarget,
@@ -108,6 +109,7 @@ export interface PostmanAuth {
   type?: string;
   bearer?: PostmanAuthAttribute[] | Record<string, unknown> | string;
   oauth2?: PostmanAuthAttribute[] | Record<string, unknown>;
+  awsv4?: PostmanAuthAttribute[] | Record<string, unknown>;
   basic?: PostmanAuthAttribute[] | Record<string, unknown>;
   apikey?: PostmanAuthAttribute[] | Record<string, unknown>;
   token?: string;
@@ -590,7 +592,56 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
     };
   }
 
-  // 5. Explicitly No Auth
+  // 5. AWS Signature v4
+  if (authType === 'awsv4') {
+    const rawMap: Record<string, unknown> = {};
+    if (Array.isArray(rawAuth.awsv4)) {
+      for (const item of rawAuth.awsv4 as PostmanAuthAttribute[]) {
+        if (!item || !item.key) continue;
+        rawMap[String(item.key).toLowerCase()] = item.value;
+      }
+    } else if (rawAuth.awsv4 && typeof rawAuth.awsv4 === 'object') {
+      for (const [k, v] of Object.entries(rawAuth.awsv4 as Record<string, unknown>)) {
+        rawMap[String(k).toLowerCase()] = v;
+      }
+    }
+
+    const readStr = (...keys: string[]): string | undefined => {
+      for (const k of keys) {
+        const val = rawMap[k];
+        if (typeof val === 'string') return val;
+        if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+      }
+      return undefined;
+    };
+
+    const accessKey = readStr('accesskey', 'access_key') ?? (typeof rawAuth.accessKey === 'string' ? rawAuth.accessKey : undefined);
+    const secretKey = readStr('secretkey', 'secret_key') ?? (typeof rawAuth.secretKey === 'string' ? rawAuth.secretKey : undefined);
+    const region = readStr('region');
+    const service = readStr('service');
+    const sessionToken = readStr('sessiontoken', 'session_token');
+    const rawAddQuery = rawMap.addauthdatatoquery;
+    const addAuthDataToQuery = rawAddQuery === true || rawAddQuery === 'true';
+    const rawExpires = readStr('expires');
+    const parsedExpires = rawExpires && /^\d+$/.test(rawExpires.trim()) ? Number(rawExpires.trim()) : undefined;
+
+    const awsv4: AwsV4Config = {
+      ...(accessKey !== undefined ? { accessKey } : {}),
+      ...(secretKey !== undefined ? { secretKey } : {}),
+      ...(region !== undefined ? { region } : {}),
+      ...(service !== undefined ? { service } : {}),
+      ...(sessionToken !== undefined ? { sessionToken } : {}),
+      ...(addAuthDataToQuery ? { addAuthDataToQuery: true } : {}),
+      ...(parsedExpires !== undefined && parsedExpires >= 1 && parsedExpires <= 604800 ? { expires: parsedExpires } : {}),
+    };
+
+    return {
+      type: 'awsv4',
+      awsv4,
+    };
+  }
+
+  // 6. Explicitly No Auth
   if (authType === 'noauth' || authType === 'none') {
     return { type: 'none' };
   }
@@ -1346,6 +1397,30 @@ function authConfigToPostmanAuth(
       oauth2: attrs,
     };
   }
+  if (auth.type === 'awsv4') {
+    const a = auth.awsv4 || {};
+    const attrs: PostmanAuthAttribute[] = [];
+    const pushStr = (key: string, val: string | undefined) => {
+      if (val !== undefined && val !== '') {
+        attrs.push({ key, value: val, type: 'string' });
+      }
+    };
+    pushStr('accessKey', a.accessKey);
+    pushStr('secretKey', a.secretKey);
+    pushStr('region', a.region);
+    pushStr('service', a.service);
+    pushStr('sessionToken', a.sessionToken);
+    if (a.addAuthDataToQuery) {
+      attrs.push({ key: 'addAuthDataToQuery', value: true, type: 'boolean' });
+    }
+    if (typeof a.expires === 'number' && Number.isFinite(a.expires) && a.expires !== 300) {
+      attrs.push({ key: 'expires', value: Math.max(1, Math.min(604800, Math.trunc(a.expires))), type: 'number' });
+    }
+    return {
+      type: 'awsv4',
+      awsv4: attrs,
+    };
+  }
   return undefined;
 }
 
@@ -1837,7 +1912,7 @@ export function exportPostmanEnvironment(env: Environment): string {
       })),
     _postman_variable_scope: 'environment',
     _postman_exported_at: new Date().toISOString(),
-    _postman_exported_using: 'AirREST/1.9.0',
+    _postman_exported_using: 'AirREST/1.10.0',
   };
 
   return JSON.stringify(postmanFormat, null, 2);

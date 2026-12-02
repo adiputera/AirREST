@@ -1,3 +1,6 @@
+use crate::aws_sigv4::{
+    self, AwsV4ConfigInput, MultipartItem, build_deterministic_multipart_body,
+};
 use crate::perf_histogram::PerfHistogram;
 use base64::Engine as _;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -75,6 +78,7 @@ pub struct AuthConfigInput {
     pub api_key_key: Option<String>,
     pub api_key_value: Option<String>,
     pub api_key_in: Option<String>,
+    pub awsv4: Option<AwsV4ConfigInput>,
 }
 
 #[allow(dead_code)]
@@ -1198,13 +1202,14 @@ fn prepare_reqwest(
         _ => {}
     }
 
-    let final_url = parsed_url.to_string();
+    let mut final_url = parsed_url.to_string();
     let method = Method::from_bytes(req.method.to_uppercase().as_bytes())
         .map_err(|_| format!("Invalid HTTP method: {}", req.method))?;
 
     let body_managed_ct = req.method.to_uppercase() != "GET"
         && req.method.to_uppercase() != "HEAD"
         && req.body_type != "none";
+    let is_awsv4 = req.auth.auth_type == "awsv4";
     let auth_key_lower = auth_header.as_ref().map(|(k, _)| k.to_ascii_lowercase());
 
     let mut headers = HeaderMap::new();
@@ -1222,6 +1227,13 @@ fn prepare_reqwest(
         }
         let k_lower = k_trim.to_ascii_lowercase();
         if auth_key_lower.as_deref() == Some(k_lower.as_str()) {
+            continue;
+        }
+        if is_awsv4
+            && (k_lower == "authorization"
+                || k_lower == "x-amz-date"
+                || k_lower == "x-amz-security-token")
+        {
             continue;
         }
         if body_managed_ct && k_lower == "content-type" && req.body_type == "form-data" {
@@ -1260,7 +1272,9 @@ fn prepare_reqwest(
         }
     }
 
-    let mut builder = client.request(method.clone(), &final_url);
+    let mut raw_body_bytes: Option<Vec<u8>> = None;
+    let mut deferred_multipart: Option<reqwest::multipart::Form> = None;
+    let mut deferred_form: Option<Vec<(String, String)>> = None;
 
     if method != Method::GET && method != Method::HEAD {
         let body_type = req.body_type.as_str();
@@ -1273,7 +1287,7 @@ fn prepare_reqwest(
                 );
             }
             let payload = strip_json_comments(&interpolate_variables(&req.body_content, vars));
-            builder = builder.body(payload);
+            raw_body_bytes = Some(payload.into_bytes());
         } else if body_type == "graphql" {
             if !has_content_type {
                 headers.insert(
@@ -1294,7 +1308,7 @@ fn prepare_reqwest(
             if let Ok(parsed_v) = serde_json::from_str::<serde_json::Value>(raw_v.trim()) {
                 obj.insert("variables".to_string(), parsed_v);
             }
-            builder = builder.body(serde_json::Value::Object(obj).to_string());
+            raw_body_bytes = Some(serde_json::Value::Object(obj).to_string().into_bytes());
         } else if body_type == "xml" || (body_type == "raw" && raw_type == "xml") {
             if !has_content_type {
                 headers.insert(
@@ -1302,7 +1316,7 @@ fn prepare_reqwest(
                     HeaderValue::from_static("application/xml"),
                 );
             }
-            builder = builder.body(interpolate_variables(&req.body_content, vars));
+            raw_body_bytes = Some(interpolate_variables(&req.body_content, vars).into_bytes());
         } else if body_type == "raw" && raw_type == "html" {
             if !has_content_type {
                 headers.insert(
@@ -1310,7 +1324,7 @@ fn prepare_reqwest(
                     HeaderValue::from_static("text/html"),
                 );
             }
-            builder = builder.body(interpolate_variables(&req.body_content, vars));
+            raw_body_bytes = Some(interpolate_variables(&req.body_content, vars).into_bytes());
         } else if body_type == "raw" {
             if !has_content_type {
                 headers.insert(
@@ -1318,7 +1332,7 @@ fn prepare_reqwest(
                     HeaderValue::from_static("text/plain"),
                 );
             }
-            builder = builder.body(interpolate_variables(&req.body_content, vars));
+            raw_body_bytes = Some(interpolate_variables(&req.body_content, vars).into_bytes());
         } else if body_type == "x-www-form-urlencoded" {
             if !has_content_type {
                 headers.insert(
@@ -1338,30 +1352,73 @@ fn prepare_reqwest(
                 })
                 .collect();
             if !active.is_empty() {
-                builder = builder.form(&active);
+                if is_awsv4 {
+                    let mut ser = url::form_urlencoded::Serializer::new(String::new());
+                    for (k, v) in &active {
+                        ser.append_pair(k, v);
+                    }
+                    raw_body_bytes = Some(ser.finish().into_bytes());
+                } else {
+                    deferred_form = Some(active);
+                }
             } else {
-                builder = builder.body(interpolate_variables(&req.body_content, vars));
+                raw_body_bytes = Some(interpolate_variables(&req.body_content, vars).into_bytes());
             }
         } else if body_type == "form-data" {
-            let mut form = reqwest::multipart::Form::new();
-            for f in &req.body_form_data {
-                if !f.enabled || f.key.trim().is_empty() {
-                    continue;
-                }
-                let k = interpolate_variables(f.key.trim(), vars);
-                if f.item_type == "file" {
-                    if let Some((fname, mime, bytes)) = attachments.form_files.get(&f.id) {
-                        let part = reqwest::multipart::Part::bytes(bytes.clone())
-                            .file_name(fname.clone())
-                            .mime_str(mime)
-                            .unwrap_or_else(|_| reqwest::multipart::Part::bytes(bytes.clone()));
-                        form = form.part(k, part);
+            if is_awsv4 {
+                let mut text_storage: Vec<(String, String)> = Vec::new();
+                let mut file_indices: Vec<(String, String, String, &Vec<u8>)> = Vec::new();
+                for f in &req.body_form_data {
+                    if !f.enabled || f.key.trim().is_empty() {
+                        continue;
                     }
-                } else {
-                    form = form.text(k, interpolate_variables(&f.value, vars));
+                    let k = interpolate_variables(f.key.trim(), vars);
+                    if f.item_type == "file" {
+                        if let Some((fname, mime, bytes)) = attachments.form_files.get(&f.id) {
+                            file_indices.push((k, fname.clone(), mime.clone(), bytes));
+                        }
+                    } else {
+                        text_storage.push((k, interpolate_variables(&f.value, vars)));
+                    }
                 }
+                let mut mp_items: Vec<MultipartItem<'_>> = Vec::new();
+                for (k, v) in &text_storage {
+                    mp_items.push(MultipartItem::Text { key: k, value: v });
+                }
+                for (k, fname, mime, bytes) in &file_indices {
+                    mp_items.push(MultipartItem::File {
+                        key: k,
+                        file_name: fname,
+                        mime_type: mime,
+                        bytes: bytes.as_slice(),
+                    });
+                }
+                let (mp_bytes, mp_ct) = build_deterministic_multipart_body(&mp_items, None);
+                if let Ok(hv) = HeaderValue::from_str(&mp_ct) {
+                    headers.insert(HeaderName::from_static("content-type"), hv);
+                }
+                raw_body_bytes = Some(mp_bytes);
+            } else {
+                let mut form = reqwest::multipart::Form::new();
+                for f in &req.body_form_data {
+                    if !f.enabled || f.key.trim().is_empty() {
+                        continue;
+                    }
+                    let k = interpolate_variables(f.key.trim(), vars);
+                    if f.item_type == "file" {
+                        if let Some((fname, mime, bytes)) = attachments.form_files.get(&f.id) {
+                            let part = reqwest::multipart::Part::bytes(bytes.clone())
+                                .file_name(fname.clone())
+                                .mime_str(mime)
+                                .unwrap_or_else(|_| reqwest::multipart::Part::bytes(bytes.clone()));
+                            form = form.part(k, part);
+                        }
+                    } else {
+                        form = form.text(k, interpolate_variables(&f.value, vars));
+                    }
+                }
+                deferred_multipart = Some(form);
             }
-            builder = builder.multipart(form);
         } else if body_type == "binary" {
             if let Some(bytes) = &attachments.binary {
                 if !has_content_type {
@@ -1370,9 +1427,37 @@ fn prepare_reqwest(
                         HeaderValue::from_static("application/octet-stream"),
                     );
                 }
-                builder = builder.body(bytes.clone());
+                raw_body_bytes = Some(bytes.clone());
             }
         }
+    }
+
+    if is_awsv4 {
+        let settings = aws_sigv4::resolve_settings_with_vars(
+            req.auth.awsv4.as_ref(),
+            &parsed_url,
+            vars,
+            interpolate_variables,
+        );
+        let body_slice = raw_body_bytes.as_deref().unwrap_or(&[]);
+        aws_sigv4::sign_request_in_place(
+            &req.method,
+            &mut parsed_url,
+            &mut headers,
+            body_slice,
+            &settings,
+            None,
+        )?;
+        final_url = parsed_url.to_string();
+    }
+
+    let mut builder = client.request(method, &final_url);
+    if let Some(bytes) = raw_body_bytes {
+        builder = builder.body(bytes);
+    } else if let Some(form) = deferred_multipart {
+        builder = builder.multipart(form);
+    } else if let Some(active) = deferred_form {
+        builder = builder.form(&active);
     }
 
     let auth_header_lower = auth_key_lower.clone();
@@ -1405,6 +1490,9 @@ fn strip_sensitive_headers_for_redirect(
         "x-access-token",
         "x-api-token",
         "api-key",
+        "x-amz-security-token",
+        "x-amz-date",
+        "x-amz-content-sha256",
     ];
     let to_remove: Vec<HeaderName> = headers
         .keys()

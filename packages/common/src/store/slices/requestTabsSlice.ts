@@ -1873,10 +1873,40 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           }
         }
 
-        const effectiveCapturedRequest =
+        let effectiveCapturedRequest =
           effectiveDispatchAuth.type === 'oauth2'
             ? cloneRequestPreservingAttachments(finalDispatchReq)
             : capturedRequest;
+
+        if (effectiveDispatchAuth.type === 'awsv4' && response.signedAuthMeta) {
+          const snapBase = cloneRequestPreservingAttachments(capturedRequest);
+          const meta = response.signedAuthMeta;
+          const nextHeaders = [...(snapBase.headers || [])];
+          const nextParams = [...(snapBase.params || [])];
+          if (meta.mode === 'header' && meta.headers) {
+            for (const [k, v] of Object.entries(meta.headers)) {
+              const lowerK = k.toLowerCase();
+              const existingIdx = nextHeaders.findIndex((h) => String(h.key ?? '').trim().toLowerCase() === lowerK);
+              const row = { id: generateId(), key: k, value: v, enabled: true };
+              if (existingIdx >= 0) nextHeaders[existingIdx] = row;
+              else nextHeaders.push(row);
+            }
+          } else if (meta.mode === 'query' && meta.queryParams) {
+            for (const [k, v] of meta.queryParams) {
+              const lowerK = k.toLowerCase();
+              const existingIdx = nextParams.findIndex((p) => String(p.key ?? '').trim().toLowerCase() === lowerK);
+              const row = { id: generateId(), key: k, value: v, enabled: true };
+              if (existingIdx >= 0) nextParams[existingIdx] = row;
+              else nextParams.push(row);
+            }
+          }
+          effectiveCapturedRequest = {
+            ...snapBase,
+            auth: { type: 'none' },
+            headers: nextHeaders,
+            params: nextParams,
+          };
+        }
 
         // 4. Execute Post-response script (tests, token extraction)
         let scriptError: string | undefined;
@@ -1963,7 +1993,9 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
 
         const historyEntry: HistoryItem = {
           id: generateId(),
-          request: cloneRequestPreservingAttachments(effectiveCapturedRequest),
+          request: cloneRequestPreservingAttachments(
+            effectiveDispatchAuth.type === 'awsv4' ? capturedRequest : effectiveCapturedRequest
+          ),
           response: finalResponse,
           timestamp: Date.now(),
         };

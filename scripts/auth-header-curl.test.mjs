@@ -43,6 +43,7 @@ const urlParams = loadModule('../packages/common/src/lib/urlParams.ts');
 const formatters = loadModule('../packages/common/src/lib/formatters.ts');
 const fetcher = loadModule('../packages/common/src/lib/fetcher.ts', {
   './authHeaders': authHeaders,
+  './awsSigV4': {},
   './urlParams': urlParams,
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '' },

@@ -1,6 +1,7 @@
 import {
   ApiRequest,
   AuthConfig,
+  AwsV4Config,
   Collection,
   CollectionItem,
   KeyValuePair,
@@ -33,12 +34,13 @@ export interface AuthQueryPreview {
   key: string;
   resolvedKey: string;
   value: string;
-  valueType: 'password';
-  authType: 'apikey' | 'oauth2';
+  valueType: 'text' | 'password';
+  authType: 'apikey' | 'oauth2' | 'awsv4';
 }
 
 export interface EditorQueryParamsAnalysis {
   authPreview: AuthQueryPreview | null;
+  authPreviews: AuthQueryPreview[];
   warningsById: Record<string, string>;
   overriddenIds: Set<string>;
   effectiveCount: number;
@@ -48,7 +50,7 @@ export interface EffectiveAuthHeader {
   key: string;
   normalizedKey: string;
   value: string;
-  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2';
+  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4';
   basicCredentials?: {
     username: string;
     password: string;
@@ -58,7 +60,7 @@ export interface EffectiveAuthHeader {
 export interface EffectiveAuthQueryParam {
   key: string;
   value: string;
-  authType: 'apikey' | 'oauth2';
+  authType: 'apikey' | 'oauth2' | 'awsv4';
 }
 
 export interface AuthHeaderPreview {
@@ -68,7 +70,7 @@ export interface AuthHeaderPreview {
   displayKey: string;
   value: string;
   valueType: 'text' | 'password';
-  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2';
+  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4';
 }
 
 export interface BodyContentTypeHeader {
@@ -97,6 +99,7 @@ export interface ResolvedManualHeader {
 
 export interface EditorHeadersAnalysis {
   authPreview: AuthHeaderPreview | null;
+  authPreviews: AuthHeaderPreview[];
   bodyContentTypePreview: BodyContentTypePreview | null;
   warningsById: Record<string, string>;
   overriddenIds: Set<string>;
@@ -391,22 +394,22 @@ export function resolveEffectiveAuthQueryParam(
 }
 
 /**
- * Derives a readonly preview row descriptor for the Headers table from Auth config
+ * Derives all readonly preview row descriptors for the Headers table from Auth config
  * without mutating the request's stored headers or executing dynamic variables.
  */
-export function deriveAuthHeaderPreview(
+export function deriveAuthHeaderPreviews(
   auth?: AuthConfig | null,
   resolveVariable: VariableResolver = (s) => s,
   localTokensById: Record<string, StoredOAuth2Token> = {}
-): AuthHeaderPreview | null {
+): AuthHeaderPreview[] {
   if (!auth || auth.type === 'none' || auth.type === 'inherit') {
-    return null;
+    return [];
   }
 
   if (auth.type === 'bearer') {
     const rawToken = String(auth.bearerToken ?? '').trim();
-    if (!rawToken) return null;
-    return {
+    if (!rawToken) return [];
+    return [{
       id: '__auth_derived_header__',
       key: 'Authorization',
       normalizedKey: 'authorization',
@@ -414,13 +417,13 @@ export function deriveAuthHeaderPreview(
       value: `Bearer ${rawToken}`,
       valueType: 'password',
       authType: 'bearer',
-    };
+    }];
   }
 
   if (auth.type === 'oauth2') {
     const parts = resolveOAuth2Parts(auth.oauth2, localTokensById, resolveVariable);
-    if (!parts || parts.addTo === 'query') return null;
-    return {
+    if (!parts || parts.addTo === 'query') return [];
+    return [{
       id: '__auth_derived_header__',
       key: 'Authorization',
       normalizedKey: 'authorization',
@@ -428,16 +431,16 @@ export function deriveAuthHeaderPreview(
       value: parts.headerPrefix ? `${parts.headerPrefix} ${parts.rawToken}` : parts.rawToken,
       valueType: 'password',
       authType: 'oauth2',
-    };
+    }];
   }
 
   if (auth.type === 'basic') {
     const rawUser = String(auth.basicUsername ?? '');
     const rawPass = String(auth.basicPassword ?? '');
-    if (rawUser === '' && rawPass === '') return null;
+    if (rawUser === '' && rawPass === '') return [];
     const username = resolveVariable(rawUser);
     const password = resolveVariable(rawPass);
-    return {
+    return [{
       id: '__auth_derived_header__',
       key: 'Authorization',
       normalizedKey: 'authorization',
@@ -445,18 +448,18 @@ export function deriveAuthHeaderPreview(
       value: `Basic ${encodeBasicCredentials(username, password)}`,
       valueType: 'password',
       authType: 'basic',
-    };
+    }];
   }
 
   if (auth.type === 'apikey') {
-    if (auth.apiKeyIn === 'query') return null;
+    if (auth.apiKeyIn === 'query') return [];
     const rawKey = String(auth.apiKeyKey ?? '').trim();
     const rawValue = String(auth.apiKeyValue ?? '').trim();
-    if (!rawKey || !rawValue) return null;
+    if (!rawKey || !rawValue) return [];
     const resolvedKey = resolveVariable(rawKey).trim();
-    if (!resolvedKey) return null;
+    if (!resolvedKey) return [];
     const normalizedKey = normalizeHeaderName(resolvedKey);
-    return {
+    return [{
       id: '__auth_derived_header__',
       key: rawKey,
       normalizedKey,
@@ -464,10 +467,73 @@ export function deriveAuthHeaderPreview(
       value: rawValue,
       valueType: 'password',
       authType: 'apikey',
-    };
+    }];
   }
 
-  return null;
+  if (auth.type === 'awsv4') {
+    const cfg = auth.awsv4;
+    if (cfg?.addAuthDataToQuery === true) return [];
+    const accessKey = String(cfg?.accessKey ?? '').trim();
+    const secretKey = String(cfg?.secretKey ?? '').trim();
+    if (!accessKey && !secretKey) return [];
+    const regionLabel = String(cfg?.region ?? '').trim() || 'auto';
+    const serviceLabel = String(cfg?.service ?? '').trim() || 'auto';
+    const rows: AuthHeaderPreview[] = [
+      {
+        id: '__auth_derived_header_awsv4_auth__',
+        key: 'Authorization',
+        normalizedKey: 'authorization',
+        displayKey: 'Authorization',
+        value: `AWS4-HMAC-SHA256 Credential=${accessKey || '<accessKey>'}/<date>/${regionLabel}/${serviceLabel}/aws4_request (computed on send)`,
+        valueType: 'password',
+        authType: 'awsv4',
+      },
+      {
+        id: '__auth_derived_header_awsv4_date__',
+        key: 'X-Amz-Date',
+        normalizedKey: 'x-amz-date',
+        displayKey: 'X-Amz-Date',
+        value: '<computed on send>',
+        valueType: 'text',
+        authType: 'awsv4',
+      },
+      {
+        id: '__auth_derived_header_awsv4_sha__',
+        key: 'X-Amz-Content-Sha256',
+        normalizedKey: 'x-amz-content-sha256',
+        displayKey: 'X-Amz-Content-Sha256',
+        value: '<computed on send>',
+        valueType: 'text',
+        authType: 'awsv4',
+      },
+    ];
+    const sessionTok = String(cfg?.sessionToken ?? '').trim();
+    if (sessionTok) {
+      rows.push({
+        id: '__auth_derived_header_awsv4_token__',
+        key: 'X-Amz-Security-Token',
+        normalizedKey: 'x-amz-security-token',
+        displayKey: 'X-Amz-Security-Token',
+        value: sessionTok,
+        valueType: 'password',
+        authType: 'awsv4',
+      });
+    }
+    return rows;
+  }
+
+  return [];
+}
+
+/**
+ * Derives the primary readonly preview row descriptor for the Headers table from Auth config.
+ */
+export function deriveAuthHeaderPreview(
+  auth?: AuthConfig | null,
+  resolveVariable: VariableResolver = (s) => s,
+  localTokensById: Record<string, StoredOAuth2Token> = {}
+): AuthHeaderPreview | null {
+  return deriveAuthHeaderPreviews(auth, resolveVariable, localTokensById)[0] ?? null;
 }
 
 /**
@@ -528,7 +594,9 @@ export function analyzeHeadersForEditor(
   bodySource?: BodyContentTypeSource | null,
   localTokensById: Record<string, StoredOAuth2Token> = {}
 ): EditorHeadersAnalysis {
-  const authPreview = deriveAuthHeaderPreview(auth, resolveVariable, localTokensById);
+  const authPreviews = deriveAuthHeaderPreviews(auth, resolveVariable, localTokensById);
+  const authPreview = authPreviews[0] ?? null;
+  const authByNormKey = new Map(authPreviews.map((ap) => [ap.normalizedKey, ap]));
   const bodyHeaderSpec = resolveBodyContentTypeHeader(bodySource);
   const warningsById: Record<string, string> = {};
   const overriddenIds = new Set<string>();
@@ -544,9 +612,10 @@ export function analyzeHeadersForEditor(
     if (!resolvedKey) continue;
 
     const normalizedKey = normalizeHeaderName(resolvedKey);
-    if (authPreview && normalizedKey === authPreview.normalizedKey) {
+    const matchedAuth = authByNormKey.get(normalizedKey);
+    if (matchedAuth && !(auth?.type === 'awsv4' && normalizedKey === 'x-amz-content-sha256')) {
       overriddenIds.add(h.id);
-      warningsById[h.id] = formatOverriddenHeaderWarning(authPreview.displayKey);
+      warningsById[h.id] = formatOverriddenHeaderWarning(matchedAuth.displayKey);
     } else if (bodyHeaderSpec?.isManagedByRuntime && normalizedKey === 'content-type') {
       overriddenIds.add(h.id);
       warningsById[h.id] = formatFormDataContentTypeWarning();
@@ -560,7 +629,7 @@ export function analyzeHeadersForEditor(
 
   let bodyContentTypePreview: BodyContentTypePreview | null = null;
   if (bodyHeaderSpec) {
-    const authOwnsContentType = authPreview?.normalizedKey === 'content-type';
+    const authOwnsContentType = authByNormKey.has('content-type');
     const isOverridden = !bodyHeaderSpec.isManagedByRuntime && (authOwnsContentType || hasActiveManualContentType);
     bodyContentTypePreview = {
       id: '__body_content_type_header__',
@@ -575,7 +644,7 @@ export function analyzeHeadersForEditor(
   }
 
   const runtimeOverridesAuthContentType = Boolean(
-    bodyHeaderSpec?.isManagedByRuntime && authPreview?.normalizedKey === 'content-type'
+    bodyHeaderSpec?.isManagedByRuntime && authByNormKey.has('content-type')
   );
   const bodyContributesHeader = Boolean(
     bodyContentTypePreview && !bodyContentTypePreview.isOverridden && !runtimeOverridesAuthContentType
@@ -583,15 +652,16 @@ export function analyzeHeadersForEditor(
 
   return {
     authPreview,
+    authPreviews,
     bodyContentTypePreview,
     warningsById,
     overriddenIds,
-    effectiveCount: nonOverriddenManualCount + (authPreview ? 1 : 0) + (bodyContributesHeader ? 1 : 0),
+    effectiveCount: nonOverriddenManualCount + authPreviews.length + (bodyContributesHeader ? 1 : 0),
   };
 }
 
-const CONCRETE_AUTH_TYPES = new Set(['none', 'bearer', 'basic', 'apikey', 'oauth2']);
-const ITEM_AUTH_TYPES = new Set(['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2']);
+const CONCRETE_AUTH_TYPES = new Set(['none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4']);
+const ITEM_AUTH_TYPES = new Set(['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4']);
 
 /**
  * Formats a human-readable label for an AuthConfig type.
@@ -608,6 +678,8 @@ export function formatAuthTypeLabel(type?: AuthConfig['type']): string {
       return 'API Key';
     case 'oauth2':
       return 'OAuth 2.0';
+    case 'awsv4':
+      return 'AWS Signature';
     case 'none':
     default:
       return 'No Auth';
@@ -621,6 +693,19 @@ function cloneOAuth2Config(oauth2?: OAuth2Config): OAuth2Config | undefined {
     ...(Array.isArray(oauth2.extraParams)
       ? { extraParams: oauth2.extraParams.map((p) => ({ ...p })) }
       : {}),
+  };
+}
+
+function cloneAwsV4Config(awsv4?: AwsV4Config): AwsV4Config | undefined {
+  if (!awsv4 || typeof awsv4 !== 'object') return undefined;
+  return {
+    ...(awsv4.accessKey !== undefined ? { accessKey: String(awsv4.accessKey) } : {}),
+    ...(awsv4.secretKey !== undefined ? { secretKey: String(awsv4.secretKey) } : {}),
+    ...(awsv4.region !== undefined ? { region: String(awsv4.region) } : {}),
+    ...(awsv4.service !== undefined ? { service: String(awsv4.service) } : {}),
+    ...(awsv4.sessionToken !== undefined ? { sessionToken: String(awsv4.sessionToken) } : {}),
+    ...(awsv4.addAuthDataToQuery !== undefined ? { addAuthDataToQuery: Boolean(awsv4.addAuthDataToQuery) } : {}),
+    ...(typeof awsv4.expires === 'number' && Number.isFinite(awsv4.expires) ? { expires: Math.trunc(awsv4.expires) } : {}),
   };
 }
 
@@ -640,6 +725,7 @@ export function normalizeCollectionAuth(auth?: AuthConfig | null): AuthConfig {
     ...(auth.apiKeyValue !== undefined ? { apiKeyValue: String(auth.apiKeyValue) } : {}),
     ...(auth.apiKeyIn === 'query' || auth.apiKeyIn === 'header' ? { apiKeyIn: auth.apiKeyIn } : {}),
     ...(auth.type === 'oauth2' ? { oauth2: cloneOAuth2Config(auth.oauth2) ?? {} } : {}),
+    ...(auth.type === 'awsv4' ? { awsv4: cloneAwsV4Config(auth.awsv4) ?? {} } : {}),
   };
 }
 
@@ -662,6 +748,7 @@ export function normalizeItemAuth(
     ...(auth.apiKeyValue !== undefined ? { apiKeyValue: String(auth.apiKeyValue) } : {}),
     ...(auth.apiKeyIn === 'query' || auth.apiKeyIn === 'header' ? { apiKeyIn: auth.apiKeyIn } : {}),
     ...(auth.type === 'oauth2' ? { oauth2: cloneOAuth2Config(auth.oauth2) ?? {} } : {}),
+    ...(auth.type === 'awsv4' ? { awsv4: cloneAwsV4Config(auth.awsv4) ?? {} } : {}),
   };
 }
 
@@ -690,6 +777,19 @@ export function areAuthConfigsEqual(a?: AuthConfig | null, b?: AuthConfig | null
   }
   if (left.type === 'oauth2') {
     return JSON.stringify(left.oauth2 || {}) === JSON.stringify(right.oauth2 || {});
+  }
+  if (left.type === 'awsv4') {
+    const la = left.awsv4 || {};
+    const ra = right.awsv4 || {};
+    return (
+      (la.accessKey ?? '') === (ra.accessKey ?? '') &&
+      (la.secretKey ?? '') === (ra.secretKey ?? '') &&
+      (la.region ?? '') === (ra.region ?? '') &&
+      (la.service ?? '') === (ra.service ?? '') &&
+      (la.sessionToken ?? '') === (ra.sessionToken ?? '') &&
+      Boolean(la.addAuthDataToQuery) === Boolean(ra.addAuthDataToQuery) &&
+      (la.expires ?? 300) === (ra.expires ?? 300)
+    );
   }
   return true;
 }
@@ -919,62 +1019,153 @@ export function withEffectiveAuth<T extends ApiRequest>(request: T, effectiveAut
  */
 export function formatOverriddenQueryParamWarning(
   paramKey: string,
-  authType: 'apikey' | 'oauth2' = 'apikey'
+  authType: 'apikey' | 'oauth2' | 'awsv4' = 'apikey'
 ): string {
   const displayKey = String(paramKey ?? '').trim();
-  const label = authType === 'oauth2' ? 'OAuth 2.0 parameter' : 'API Key';
+  const label =
+    authType === 'oauth2'
+      ? 'OAuth 2.0 parameter'
+      : authType === 'awsv4'
+        ? 'AWS Signature parameter'
+        : 'API Key';
   return `This is a duplicate query parameter and will be overridden by the ${displayKey} ${label} set in Auth tab`;
 }
 
 /**
- * Derives a readonly preview row descriptor for the Query Params table when API Key or OAuth 2.0
- * auth is configured to be added to Query Params.
+ * Derives all readonly preview row descriptors for the Query Params table when API Key, OAuth 2.0,
+ * or AWS Signature v4 is configured to be added to URL Query Params.
  */
-export function deriveAuthQueryPreview(
+export function deriveAuthQueryPreviews(
   auth?: AuthConfig | null,
   resolveVariable: VariableResolver = (s) => s,
   localTokensById: Record<string, StoredOAuth2Token> = {}
-): AuthQueryPreview | null {
+): AuthQueryPreview[] {
   if (!auth || auth.type === 'none' || auth.type === 'inherit') {
-    return null;
+    return [];
   }
 
   if (auth.type === 'apikey' && auth.apiKeyIn === 'query') {
     const rawKey = String(auth.apiKeyKey ?? '').trim();
     const rawValue = String(auth.apiKeyValue ?? '').trim();
-    if (!rawKey || !rawValue) return null;
+    if (!rawKey || !rawValue) return [];
     const resolvedKey = resolveVariable(rawKey).trim();
-    if (!resolvedKey) return null;
-    return {
+    if (!resolvedKey) return [];
+    return [{
       id: '__auth_derived_query_param__',
       key: rawKey,
       resolvedKey,
       value: rawValue,
       valueType: 'password',
       authType: 'apikey',
-    };
+    }];
   }
 
   if (auth.type === 'oauth2') {
     const parts = resolveOAuth2Parts(auth.oauth2, localTokensById, resolveVariable);
-    if (!parts || parts.addTo !== 'query') return null;
+    if (!parts || parts.addTo !== 'query') return [];
     const rawKey = String(auth.oauth2?.queryParamKey ?? '').trim() || 'access_token';
-    return {
+    return [{
       id: '__auth_derived_query_param__',
       key: rawKey,
       resolvedKey: parts.queryParamKey,
       value: parts.rawToken,
       valueType: 'password',
       authType: 'oauth2',
-    };
+    }];
   }
 
-  return null;
+  if (auth.type === 'awsv4' && auth.awsv4?.addAuthDataToQuery === true) {
+    const cfg = auth.awsv4;
+    const accessKey = String(cfg.accessKey ?? '').trim();
+    const secretKey = String(cfg.secretKey ?? '').trim();
+    if (!accessKey && !secretKey) return [];
+    const regionLabel = String(cfg.region ?? '').trim() || 'auto';
+    const serviceLabel = String(cfg.service ?? '').trim() || 'auto';
+    const expiresVal =
+      typeof cfg.expires === 'number' && Number.isFinite(cfg.expires)
+        ? String(Math.max(1, Math.min(604800, Math.trunc(cfg.expires))))
+        : '300';
+    const rows: AuthQueryPreview[] = [
+      {
+        id: '__auth_derived_query_awsv4_alg__',
+        key: 'X-Amz-Algorithm',
+        resolvedKey: 'X-Amz-Algorithm',
+        value: 'AWS4-HMAC-SHA256',
+        valueType: 'text',
+        authType: 'awsv4',
+      },
+      {
+        id: '__auth_derived_query_awsv4_cred__',
+        key: 'X-Amz-Credential',
+        resolvedKey: 'X-Amz-Credential',
+        value: `${accessKey || '<accessKey>'}/<date>/${regionLabel}/${serviceLabel}/aws4_request`,
+        valueType: 'text',
+        authType: 'awsv4',
+      },
+      {
+        id: '__auth_derived_query_awsv4_date__',
+        key: 'X-Amz-Date',
+        resolvedKey: 'X-Amz-Date',
+        value: '<computed on send>',
+        valueType: 'text',
+        authType: 'awsv4',
+      },
+      {
+        id: '__auth_derived_query_awsv4_exp__',
+        key: 'X-Amz-Expires',
+        resolvedKey: 'X-Amz-Expires',
+        value: expiresVal,
+        valueType: 'text',
+        authType: 'awsv4',
+      },
+      {
+        id: '__auth_derived_query_awsv4_hdr__',
+        key: 'X-Amz-SignedHeaders',
+        resolvedKey: 'X-Amz-SignedHeaders',
+        value: '<computed on send>',
+        valueType: 'text',
+        authType: 'awsv4',
+      },
+      {
+        id: '__auth_derived_query_awsv4_sig__',
+        key: 'X-Amz-Signature',
+        resolvedKey: 'X-Amz-Signature',
+        value: '<computed on send>',
+        valueType: 'password',
+        authType: 'awsv4',
+      },
+    ];
+    const sessionTok = String(cfg.sessionToken ?? '').trim();
+    if (sessionTok) {
+      rows.push({
+        id: '__auth_derived_query_awsv4_tok__',
+        key: 'X-Amz-Security-Token',
+        resolvedKey: 'X-Amz-Security-Token',
+        value: sessionTok,
+        valueType: 'password',
+        authType: 'awsv4',
+      });
+    }
+    return rows;
+  }
+
+  return [];
 }
 
 /**
- * Analyzes Auth query params (API Key or OAuth 2.0 in query) and manual query params for RequestEditor UI presentation:
- * produces optional readonly Auth query row, duplicate override warnings per manual row ID,
+ * Derives the primary readonly preview row descriptor for the Query Params table.
+ */
+export function deriveAuthQueryPreview(
+  auth?: AuthConfig | null,
+  resolveVariable: VariableResolver = (s) => s,
+  localTokensById: Record<string, StoredOAuth2Token> = {}
+): AuthQueryPreview | null {
+  return deriveAuthQueryPreviews(auth, resolveVariable, localTokensById)[0] ?? null;
+}
+
+/**
+ * Analyzes Auth query params (API Key, OAuth 2.0, or AWS SigV4 in query) and manual query params for RequestEditor UI presentation:
+ * produces readonly Auth query rows, duplicate override warnings per manual row ID,
  * and the effective configured query param count.
  */
 export function analyzeQueryParamsForEditor(
@@ -983,7 +1174,9 @@ export function analyzeQueryParamsForEditor(
   resolveVariable: VariableResolver = (s) => s,
   localTokensById: Record<string, StoredOAuth2Token> = {}
 ): EditorQueryParamsAnalysis {
-  const authPreview = deriveAuthQueryPreview(auth, resolveVariable, localTokensById);
+  const authPreviews = deriveAuthQueryPreviews(auth, resolveVariable, localTokensById);
+  const authPreview = authPreviews[0] ?? null;
+  const authByLowerKey = new Map(authPreviews.map((ap) => [ap.resolvedKey.toLowerCase(), ap]));
   const warningsById: Record<string, string> = {};
   const overriddenIds = new Set<string>();
   let nonOverriddenManualCount = 0;
@@ -995,9 +1188,10 @@ export function analyzeQueryParamsForEditor(
     const resolvedKey = resolveVariable(rawKey).trim();
     if (!resolvedKey) continue;
 
-    if (authPreview && resolvedKey === authPreview.resolvedKey) {
+    const matchedAuth = authByLowerKey.get(resolvedKey.toLowerCase());
+    if (matchedAuth && !(auth?.type === 'awsv4' && resolvedKey.toLowerCase() === 'x-amz-expires')) {
       overriddenIds.add(p.id);
-      warningsById[p.id] = formatOverriddenQueryParamWarning(authPreview.resolvedKey, authPreview.authType);
+      warningsById[p.id] = formatOverriddenQueryParamWarning(matchedAuth.resolvedKey, matchedAuth.authType);
     } else {
       nonOverriddenManualCount += 1;
     }
@@ -1005,8 +1199,9 @@ export function analyzeQueryParamsForEditor(
 
   return {
     authPreview,
+    authPreviews,
     warningsById,
     overriddenIds,
-    effectiveCount: nonOverriddenManualCount + (authPreview ? 1 : 0),
+    effectiveCount: nonOverriddenManualCount + authPreviews.length,
   };
 }

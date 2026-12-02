@@ -107,6 +107,7 @@ test('fetcher & curl: prepareRequest and generateCurlCommand with path variables
   const fetcher = loadModule('../packages/common/src/lib/fetcher.ts', {
     './urlParams': urlParams,
     './authHeaders': authHeaders,
+    './awsSigV4': {},
     './formatters': formatters,
     '../types/api': {},
     '../types/platform': {},

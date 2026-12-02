@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.10.0] - 2026-12-02
+
+### Added
+- **End-to-End AWS Signature v4 (`awsv4`) Authorization *(Beta)* (`awsSigV4.ts`, `AwsV4ConfigPanel.tsx`, `aws_sigv4.rs`)**:
+  - Extended `AuthConfig` & `CollectionAuthConfig` (`packages/common/src/types/api.ts`) with `'awsv4'` (`accessKey`, `secretKey`, `region`, `service`, `sessionToken`, `addAuthDataToQuery`, `expires`), integrated seamlessly with Collection/Folder/Request Auth Inheritance and Postman v2.1 `type: "awsv4"` import/export round-trip (`postman.ts`).
+  - Implemented pure TypeScript SigV4 signing engine (`packages/common/src/lib/awsSigV4.ts` via Web Crypto HMAC-SHA256 / SHA-256) supporting both **Header mode** (`Authorization: AWS4-HMAC-SHA256 ...`, `X-Amz-Date`, `X-Amz-Content-Sha256`, optional `X-Amz-Security-Token`) and **URL Query mode** (`addAuthDataToQuery`, generating presigned `X-Amz-Algorithm`, `X-Amz-Credential`, `X-Amz-Date`, `X-Amz-Expires`, `X-Amz-SignedHeaders`, optional `X-Amz-Security-Token`, and `X-Amz-Signature`).
+  - Added smart AWS hostname auto-inference (`inferAwsRegionAndService` for `*.amazonaws.com` hosts with `us-east-1` / `execute-api` fallbacks), S3-specific handling (`service === 's3'`: single-encoded canonical URI paths, required `x-amz-content-sha256` in Header mode, and `UNSIGNED-PAYLOAD` in Query presign mode vs. double-encoded URIs for other AWS services), a safe minimal `SignedHeaders` set (`host`, `x-amz-*`, `content-type`) avoiding volatile browser-mutated headers, and deterministic `multipart/form-data` byte serialization (`buildDeterministicMultipartBody`) & `binary` attachment payload hashing across `fetcher.ts` (`prepareRequestAsync`).
+  - Implemented native Rust SigV4 signing (`apps/native/src-tauri/src/aws_sigv4.rs`, `perf_runner.rs`) with `sha2`, `hmac`, `hex`, and zero-dependency UTC date formatting so every request in the Native Desktop Performance Runner receives fresh per-iteration `X-Amz-Date` and deterministic payload hashes (plus cross-origin redirect stripping for `x-amz-*` headers).
+  - Built `<AwsV4ConfigPanel />` with masked `SecretKey` & `Session Token` inputs (`VariableInput`) and collapsible Advanced Configuration, added multi-row read-only `From Auth` / `Auth · Inherited` header & query parameter previews in `RequestEditor.tsx` (`authPreviews`), added live-signed **Copy as cURL** (`generateCurlCommandAsync`) and safe `.http` export annotations & materialized Saved Examples snapshots without leaking `secretKey`, and added a subtle **Beta** notice badge below the `Type:` selector in `AuthConfigFields.tsx` for both `OAuth 2.0` and `AWS Signature`.
+  - Added Go backend `ValidateAwsV4Config` validation (`item_validation.go`), synchronized OpenAPI/API contract specs (`openapi.yaml`, `openapi.json`, `API_CONTRACT.md`), and added comprehensive unit tests in `scripts/awsv4-auth.test.mjs` (`npm run test:awsv4`).
+  - Added a zero-dependency in-memory mock OAuth 2.0 + AWS Signature v4 verification server in `scripts/mock-auth-server.mjs` (`npm run mock:auth`, listening on `http://127.0.0.1:8787` with `/oauth/authorize`, `/oauth/callback`, `/oauth/token`, `/api/oauth/*`, and `/aws/*` routes) for manual end-to-end flow testing.
+- **Unified Version (`1.10.0`)**: Bumped unified version manifests (`package.json`, `package-lock.json`, `apps/extension`, `apps/hub`, `apps/native`, `@airrest/common`, `Cargo.toml`, `README.md`, and `packages/common/src/lib/postman.ts`) to `1.10.0`.
+
 ## [1.9.0] - 2026-12-02
 
 ### Added

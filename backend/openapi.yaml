@@ -4398,6 +4398,30 @@ components:
           items:
             $ref: '#/components/schemas/OAuth2ExtraParam'
 
+    AwsV4Config:
+      type: object
+      description: AWS Signature v4 authorization configuration.
+      properties:
+        accessKey:
+          type: string
+        secretKey:
+          type: string
+        region:
+          type: string
+          example: us-east-1
+        service:
+          type: string
+          example: execute-api
+        sessionToken:
+          type: string
+        addAuthDataToQuery:
+          type: boolean
+        expires:
+          type: integer
+          minimum: 1
+          maximum: 604800
+          example: 300
+
     CollectionAuthConfig:
       type: object
       description: Collection-level authorization configuration (root container; cannot use 'inherit').
@@ -4406,7 +4430,7 @@ components:
       properties:
         type:
           type: string
-          enum: [none, bearer, basic, apikey, oauth2]
+          enum: [none, bearer, basic, apikey, oauth2, awsv4]
           example: bearer
         bearerToken:
           type: string
@@ -4424,6 +4448,8 @@ components:
           enum: [header, query]
         oauth2:
           $ref: '#/components/schemas/OAuth2Config'
+        awsv4:
+          $ref: '#/components/schemas/AwsV4Config'
 
     AuthConfig:
       type: object
@@ -4433,7 +4459,7 @@ components:
       properties:
         type:
           type: string
-          enum: [inherit, none, bearer, basic, apikey, oauth2]
+          enum: [inherit, none, bearer, basic, apikey, oauth2, awsv4]
           example: bearer
         bearerToken:
           type: string
@@ -4451,6 +4477,8 @@ components:
           enum: [header, query]
         oauth2:
           $ref: '#/components/schemas/OAuth2Config'
+        awsv4:
+          $ref: '#/components/schemas/AwsV4Config'
 
     CollectionItem:
       type: object

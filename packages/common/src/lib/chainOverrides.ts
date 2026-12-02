@@ -247,6 +247,12 @@ export function collectStepReferencedVariables(request: ApiRequest): string[] {
         }
       }
     }
+    if (request.auth.awsv4) {
+      const a = request.auth.awsv4;
+      for (const field of [a.accessKey, a.secretKey, a.region, a.service, a.sessionToken]) {
+        scanTemplatePlaceholders(field, vars);
+      }
+    }
   }
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {

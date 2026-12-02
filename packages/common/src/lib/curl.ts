@@ -15,7 +15,7 @@ import {
   resolveEffectiveAuthQueryParam,
   resolveManualHeaders,
 } from './authHeaders';
-import { interpolateVariables } from './fetcher';
+import { interpolateVariables, prepareRequestAsync } from './fetcher';
 import { compileEffectiveJsonPayload } from './formatters';
 import {
   decodeQueryComponentPreservingTemplates,
@@ -987,12 +987,6 @@ export function generateCurlCommand(
     );
   }
 
-  const safeMethod = /^[A-Z]+$/i.test(String(request.method || '').trim())
-    ? String(request.method).trim().toUpperCase()
-    : quoteCurlShellArg(String(request.method || 'GET'));
-  const parts: string[] = [`curl -X ${safeMethod} ${quoteCurlShellArg(url)}`];
-
-  // Headers (excluding manual headers overridden by active Auth or runtime-managed form-data Content-Type)
   const effectiveAuth = resolveEffectiveAuthHeader(effectiveRequestAuth, resolveVar, localTokensById);
   const bodyContentType = resolveBodyContentTypeHeader(request);
   const resolvedManualHeaders = resolveManualHeaders(
@@ -1007,14 +1001,42 @@ export function generateCurlCommand(
   let hasContentType = effectiveAuth?.normalizedKey === 'content-type';
   for (const h of resolvedManualHeaders) {
     if (h.key.toLowerCase() === 'content-type') hasContentType = true;
+  }
+
+  return serializeCurlCommandParts({
+    method: request.method,
+    url,
+    manualHeaders: resolvedManualHeaders,
+    bodyContentType: bodyContentType && !bodyContentType.isManagedByRuntime && !hasContentType ? bodyContentType.value : undefined,
+    effectiveAuth,
+    request,
+    variables,
+  });
+}
+
+function serializeCurlCommandParts(input: {
+  method: string;
+  url: string;
+  manualHeaders: Array<{ key: string; value: string }>;
+  bodyContentType?: string;
+  effectiveAuth?: ReturnType<typeof resolveEffectiveAuthHeader>;
+  request: ApiRequest;
+  variables: Record<string, string>;
+}): string {
+  const { method, url, manualHeaders, bodyContentType, effectiveAuth, request, variables } = input;
+  const safeMethod = /^[A-Z]+$/i.test(String(method || '').trim())
+    ? String(method).trim().toUpperCase()
+    : quoteCurlShellArg(String(method || 'GET'));
+  const parts: string[] = [`curl -X ${safeMethod} ${quoteCurlShellArg(url)}`];
+
+  for (const h of manualHeaders) {
     parts.push(`-H ${quoteCurlShellArg(`${h.key}: ${h.value}`)}`);
   }
 
-  if (bodyContentType && !bodyContentType.isManagedByRuntime && !hasContentType) {
-    parts.push(`-H ${quoteCurlShellArg(`Content-Type: ${bodyContentType.value}`)}`);
+  if (bodyContentType) {
+    parts.push(`-H ${quoteCurlShellArg(`Content-Type: ${bodyContentType}`)}`);
   }
 
-  // Auth
   if (effectiveAuth) {
     if (effectiveAuth.authType === 'basic' && effectiveAuth.basicCredentials) {
       parts.push(
@@ -1025,7 +1047,6 @@ export function generateCurlCommand(
     }
   }
 
-  // Body
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     if (request.bodyType === 'graphql') {
       const q = interpolateVariables(request.graphqlQuery || request.bodyContent || '', variables);
@@ -1095,4 +1116,42 @@ export function generateCurlCommand(
   }
 
   return parts.join(' \\\n  ');
+}
+
+/**
+ * Asynchronously converts an ApiRequest into a shell-ready cURL command string,
+ * live-signing AWS Signature v4 requests without exposing the Secret Key.
+ */
+export async function generateCurlCommandAsync(
+  request: ApiRequest,
+  variables: Record<string, string> = {},
+  inheritedAuth?: AuthConfig,
+  localTokensById: Record<string, StoredOAuth2Token> = {},
+  options?: { now?: Date }
+): Promise<string> {
+  const effectiveRequestAuth: AuthConfig | undefined =
+    request.auth?.type === 'inherit' && inheritedAuth
+      ? inheritedAuth
+      : request.auth;
+
+  if (effectiveRequestAuth?.type !== 'awsv4') {
+    return generateCurlCommand(request, variables, inheritedAuth, localTokensById);
+  }
+
+  try {
+    const effectiveReq: ApiRequest = { ...request, auth: effectiveRequestAuth };
+    const { finalUrl, finalHeaders } = await prepareRequestAsync(effectiveReq, variables, localTokensById, options);
+    const headerEntries = Object.entries(finalHeaders)
+      .filter(([k]) => !(request.bodyType === 'form-data' && k.toLowerCase() === 'content-type'))
+      .map(([key, value]) => ({ key, value }));
+    return serializeCurlCommandParts({
+      method: request.method,
+      url: finalUrl,
+      manualHeaders: headerEntries,
+      request,
+      variables,
+    });
+  } catch {
+    return `# Note: AWS Signature v4 credentials are incomplete; generated cURL is unsigned.\n${generateCurlCommand(request, variables, inheritedAuth, localTokensById)}`;
+  }
 }

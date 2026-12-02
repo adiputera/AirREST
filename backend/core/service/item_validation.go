@@ -267,7 +267,7 @@ func validateAuthConfigWithMode(raw *json.RawMessage, allowInherit bool) error {
 	}
 
 	switch typeStr {
-	case "none", "bearer", "basic", "apikey", "oauth2":
+	case "none", "bearer", "basic", "apikey", "oauth2", "awsv4":
 		// valid
 	case "inherit":
 		if !allowInherit {
@@ -295,6 +295,48 @@ func validateAuthConfigWithMode(raw *json.RawMessage, allowInherit bool) error {
 	if oauth2Val, exists := authMap["oauth2"]; exists && oauth2Val != nil {
 		if err := validateOAuth2Config(oauth2Val); err != nil {
 			return err
+		}
+	}
+
+	if awsv4Val, exists := authMap["awsv4"]; exists && awsv4Val != nil {
+		if err := validateAwsV4Config(awsv4Val); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func validateAwsV4Config(raw any) error {
+	awsMap, ok := raw.(map[string]any)
+	if !ok {
+		return newValidationError("auth.awsv4", "must be a JSON object")
+	}
+
+	for _, strField := range []string{
+		"accessKey",
+		"secretKey",
+		"region",
+		"service",
+		"sessionToken",
+	} {
+		if val, exists := awsMap[strField]; exists && val != nil {
+			if _, ok := val.(string); !ok {
+				return newValidationError("auth.awsv4."+strField, "must be a string")
+			}
+		}
+	}
+
+	if queryVal, exists := awsMap["addAuthDataToQuery"]; exists && queryVal != nil {
+		if _, ok := queryVal.(bool); !ok {
+			return newValidationError("auth.awsv4.addAuthDataToQuery", "must be a boolean")
+		}
+	}
+
+	if expiresVal, exists := awsMap["expires"]; exists && expiresVal != nil {
+		expiresNum, ok := expiresVal.(float64)
+		if !ok || math.IsNaN(expiresNum) || math.IsInf(expiresNum, 0) || expiresNum < 1 || expiresNum > 604800 || math.Trunc(expiresNum) != expiresNum {
+			return newValidationError("auth.awsv4.expires", "must be an integer between 1 and 604800")
 		}
 	}
 

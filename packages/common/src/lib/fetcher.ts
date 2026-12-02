@@ -6,6 +6,11 @@ import {
   resolveEffectiveAuthQueryParam,
   resolveManualHeaders,
 } from './authHeaders';
+import {
+  bodyPayloadToUint8Array,
+  buildDeterministicMultipartBody,
+  signAwsV4Request,
+} from './awsSigV4';
 import { createTrackedBlobUrl, createTrackedRawBody, getTrackedRawBody } from './blobManager';
 import { compileEffectiveJsonPayload } from './formatters';
 import { substitutePathVariables } from './urlParams';
@@ -393,6 +398,61 @@ export function prepareRequest(
   };
 }
 
+/**
+ * Asynchronous counterpart to `prepareRequest` that computes deterministic multipart/form-data
+ * wire bytes and applies dynamic AWS Signature v4 signing when `request.auth.type === 'awsv4'`.
+ */
+export async function prepareRequestAsync(
+  request: ApiRequest,
+  variables: Record<string, string> = {},
+  localTokensById: Record<string, StoredOAuth2Token> = {},
+  options?: { now?: Date }
+): Promise<{
+  finalUrl: string;
+  finalHeaders: Record<string, string>;
+  finalBody?: BodyInit;
+  signedAuthMeta?: ApiResponse['signedAuthMeta'];
+}> {
+  const base = prepareRequest(request, variables, localTokensById);
+  if (request.auth?.type !== 'awsv4') {
+    return base;
+  }
+
+  const resolveVar = (input: string) => interpolateVariables(input, variables);
+  const method = String(request.method || 'GET').toUpperCase();
+  const nextHeaders: Record<string, string> = { ...base.finalHeaders };
+  let finalBody: BodyInit | undefined = base.finalBody;
+  let bodyBytes: Uint8Array | undefined;
+
+  if (method !== 'GET' && method !== 'HEAD') {
+    if (request.bodyType === 'form-data') {
+      const mp = await buildDeterministicMultipartBody(request.bodyFormData || [], resolveVar);
+      bodyBytes = mp.bytes;
+      finalBody = mp.bytes as unknown as BodyInit;
+      nextHeaders['Content-Type'] = mp.contentType;
+    } else {
+      bodyBytes = await bodyPayloadToUint8Array(base.finalBody);
+    }
+  }
+
+  const signed = await signAwsV4Request({
+    method,
+    url: base.finalUrl,
+    headers: nextHeaders,
+    bodyBytes,
+    config: request.auth.awsv4,
+    resolveVariable: resolveVar,
+    now: options?.now,
+  });
+
+  return {
+    finalUrl: signed.finalUrl,
+    finalHeaders: signed.finalHeaders,
+    finalBody,
+    signedAuthMeta: signed.signedAuthMeta,
+  };
+}
+
 export const SAFE_IMAGE_BLOB_MIME_TYPES = new Set([
   'image/png',
   'image/jpeg',
@@ -636,7 +696,7 @@ export async function executeApiRequest(
   }, REQUEST_TIMEOUT_MS);
 
   try {
-    const { finalUrl: preparedUrl, finalHeaders, finalBody } = prepareRequest(
+    const { finalUrl: preparedUrl, finalHeaders, finalBody, signedAuthMeta } = await prepareRequestAsync(
       request,
       variables,
       options?.localTokensById
@@ -777,6 +837,7 @@ export async function executeApiRequest(
       blobUrl,
       rawBodyId,
       requestUrl: finalUrl,
+      ...(signedAuthMeta ? { signedAuthMeta } : {}),
     };
   } catch (err: unknown) {
     const timeMs = Math.round(performance.now() - startTime);

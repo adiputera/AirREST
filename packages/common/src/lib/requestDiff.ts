@@ -116,6 +116,21 @@ function normalizeAuth(auth?: AuthConfig) {
       },
     };
   }
+  if (auth.type === 'awsv4') {
+    const a = auth.awsv4 || {};
+    return {
+      type: 'awsv4',
+      awsv4: {
+        accessKey: String(a.accessKey ?? '').trim(),
+        secretKey: String(a.secretKey ?? '').trim(),
+        region: String(a.region ?? '').trim(),
+        service: String(a.service ?? '').trim(),
+        sessionToken: String(a.sessionToken ?? '').trim(),
+        addAuthDataToQuery: a.addAuthDataToQuery === true,
+        expires: typeof a.expires === 'number' && Number.isFinite(a.expires) ? Math.trunc(a.expires) : 300,
+      },
+    };
+  }
   return { type: 'none' };
 }
 
@@ -540,6 +555,12 @@ export function generateCopyRequestName(baseName: string, existingNames: string[
 
 function cloneAuthShallowOrDeep(auth?: AuthConfig): AuthConfig | undefined {
   if (!auth) return undefined;
+  if (auth.type === 'awsv4' && auth.awsv4) {
+    return {
+      ...auth,
+      awsv4: { ...auth.awsv4 },
+    };
+  }
   if (auth.type !== 'oauth2' || !auth.oauth2) {
     return { ...auth };
   }

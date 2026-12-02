@@ -991,6 +991,13 @@ function serializeRequestBlock(
   if (options.includeDescriptions && request.description?.trim()) {
     appendCommentLines(lines, request.description);
   }
+  if (request.auth?.type === 'awsv4') {
+    const cfg = request.auth.awsv4 || {};
+    const region = String(cfg.region ?? '').trim() || 'auto';
+    const service = String(cfg.service ?? '').trim() || 'auto';
+    const loc = cfg.addAuthDataToQuery ? 'query' : 'header';
+    lines.push(`# @auth awsv4 (region=${region}, service=${service}, in=${loc}) - signature computed at runtime`);
+  }
 
   let effectiveUrl = String(request.url || '').trim() || 'https://example.com';
   // Inject API key or manual/variable OAuth 2.0 query auth if present and not already appended

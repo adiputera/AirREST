@@ -676,8 +676,8 @@ export const ContainerTabView: React.FC = () => {
               auth={currentAuth}
               allowedTypes={
                 isFolder
-                  ? ['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2']
-                  : ['none', 'bearer', 'basic', 'apikey', 'oauth2']
+                  ? ['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4']
+                  : ['none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4']
               }
               onChange={handleAuthDraftChange}
               maskResetKey={containerTab.id}

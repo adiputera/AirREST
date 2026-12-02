@@ -528,6 +528,16 @@ interface OAuth2Config {
   }>;
 }
 
+interface AwsV4Config {
+  accessKey?: string;
+  secretKey?: string;
+  region?: string;
+  service?: string;
+  sessionToken?: string;
+  addAuthDataToQuery?: boolean;
+  expires?: number; // integer 1..604800
+}
+
 interface Collection {
   id: string; // UUID
   workspace_id?: string | null;
@@ -536,7 +546,7 @@ interface Collection {
   description?: string | null;
   variables?: EnvironmentVariable[];
   auth?: {
-    type: 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2'; // Root collection auth (cannot use 'inherit'); omitting auth on update preserves existing server auth
+    type: 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4'; // Root collection auth (cannot use 'inherit'); omitting auth on update preserves existing server auth
     bearerToken?: string;
     basicUsername?: string;
     basicPassword?: string;
@@ -544,6 +554,7 @@ interface Collection {
     apiKeyValue?: string;
     apiKeyIn?: 'header' | 'query';
     oauth2?: OAuth2Config;
+    awsv4?: AwsV4Config;
   };
   min_role: 'admin' | 'maintainer' | 'contributor' | 'reader';
   version: number; // int64 OCC counter
@@ -582,7 +593,7 @@ interface CollectionItem {
   path_variables?: Array<{ id: string; key: string; value: string; enabled: boolean; description?: string }>;
   headers?: Array<{ id: string; key: string; value: string; enabled: boolean; description?: string }>;
   auth?: {
-    type: 'inherit' | 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2'; // Supported on both 'folder' and 'request' items; omitting auth on update preserves existing server auth
+    type: 'inherit' | 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4'; // Supported on both 'folder' and 'request' items; omitting auth on update preserves existing server auth
     bearerToken?: string;
     basicUsername?: string;
     basicPassword?: string;
@@ -590,6 +601,7 @@ interface CollectionItem {
     apiKeyValue?: string;
     apiKeyIn?: 'header' | 'query';
     oauth2?: OAuth2Config;
+    awsv4?: AwsV4Config;
   };
   body_type?: 'none' | 'json' | 'xml' | 'raw' | 'x-www-form-urlencoded' | 'form-data' | 'binary' | 'graphql';
   raw_type?: 'text' | 'json' | 'xml' | 'html';

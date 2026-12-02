@@ -107,7 +107,19 @@ export interface StoredOAuth2Token {
   updatedAt: number;
 }
 
-export type CollectionAuthType = 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2';
+export interface AwsV4Config {
+  accessKey?: string;
+  secretKey?: string;
+  region?: string;
+  service?: string;
+  sessionToken?: string;
+  /** When true, appends SigV4 parameters to URL query string instead of HTTP headers. */
+  addAuthDataToQuery?: boolean;
+  /** Optional X-Amz-Expires duration in seconds for Query mode (1..604800, defaults to 300). */
+  expires?: number;
+}
+
+export type CollectionAuthType = 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4';
 export type ItemAuthType = 'inherit' | CollectionAuthType;
 
 export interface AuthConfig {
@@ -119,6 +131,7 @@ export interface AuthConfig {
   apiKeyValue?: string;
   apiKeyIn?: 'header' | 'query';
   oauth2?: OAuth2Config;
+  awsv4?: AwsV4Config;
 }
 
 export interface AuditActorMetadata {
@@ -186,6 +199,13 @@ export interface ApiResponse {
   hasDecodingError?: boolean;
   /** Snapshot of the request definition captured when this response was executed (pre-script). */
   capturedRequest?: ApiRequest;
+  /** Transient runtime metadata captured when dynamic request signing (e.g., AWS SigV4) ran. */
+  signedAuthMeta?: {
+    mode: 'header' | 'query';
+    headers?: Record<string, string>;
+    queryParams?: Array<[string, string]>;
+    signedUrl?: string;
+  };
   isBinary?: boolean;
   isImage?: boolean;
   blobUrl?: string;

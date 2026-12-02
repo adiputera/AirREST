@@ -67,6 +67,7 @@ const duplicate = compileTsModule('../packages/common/src/lib/duplicate.ts', {
 });
 const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './authHeaders': authHeaders,
+  './awsSigV4': {},
   './urlParams': urlParams,
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '' },
@@ -304,11 +305,11 @@ test('Postman v2.1 import/export preserves auth inheritance and reports unsuppor
         },
       },
       {
-        name: 'Unsupported AWS Req',
+        name: 'Unsupported NTLM Req',
         request: {
           method: 'GET',
           url: 'https://httpbin.org/get',
-          auth: { type: 'awsv4', awsv4: [{ key: 'accessKey', value: 'AKIA...' }] },
+          auth: { type: 'ntlm', ntlm: [{ key: 'username', value: 'u1' }] },
         },
       },
       {
@@ -352,7 +353,7 @@ test('Postman v2.1 import/export preserves auth inheritance and reports unsuppor
   assert.deepEqual(plain(collection.items[0].request.auth), { type: 'inherit' });
   // Explicit noauth -> none
   assert.deepEqual(plain(collection.items[1].request.auth), { type: 'none' });
-  // Unsupported awsv4 -> safe none (does NOT inherit parent bearer)
+  // Unsupported ntlm -> safe none (does NOT inherit parent bearer)
   assert.deepEqual(plain(collection.items[2].request.auth), { type: 'none' });
   // Folder with explicit apikey preserves auth; child inherits
   assert.deepEqual(plain(collection.items[3].auth), {
@@ -368,7 +369,7 @@ test('Postman v2.1 import/export preserves auth inheritance and reports unsuppor
 
   // Unsupported auth summary populated
   assert.equal(authImportSummary.unsupportedCount, 2);
-  assert.deepEqual(plain(authImportSummary.unsupportedTypes), ['awsv4', 'digest']);
+  assert.deepEqual(plain(authImportSummary.unsupportedTypes), ['ntlm', 'digest']);
 
   // Export back to Postman v2.1: preserve root auth, folder auth, omit inherit, emit noauth for none
   const exported = JSON.parse(postman.exportPostmanCollection(collection));

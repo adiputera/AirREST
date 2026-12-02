@@ -6854,6 +6854,38 @@
           }
         }
       },
+      "AwsV4Config": {
+        "type": "object",
+        "description": "AWS Signature v4 authorization configuration.",
+        "properties": {
+          "accessKey": {
+            "type": "string"
+          },
+          "secretKey": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string",
+            "example": "us-east-1"
+          },
+          "service": {
+            "type": "string",
+            "example": "execute-api"
+          },
+          "sessionToken": {
+            "type": "string"
+          },
+          "addAuthDataToQuery": {
+            "type": "boolean"
+          },
+          "expires": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 604800,
+            "example": 300
+          }
+        }
+      },
       "CollectionAuthConfig": {
         "type": "object",
         "description": "Collection-level authorization configuration (root container; cannot use 'inherit').",
@@ -6868,7 +6900,8 @@
               "bearer",
               "basic",
               "apikey",
-              "oauth2"
+              "oauth2",
+              "awsv4"
             ],
             "example": "bearer"
           },
@@ -6897,6 +6930,9 @@
           },
           "oauth2": {
             "$ref": "#/components/schemas/OAuth2Config"
+          },
+          "awsv4": {
+            "$ref": "#/components/schemas/AwsV4Config"
           }
         }
       },
@@ -6915,7 +6951,8 @@
               "bearer",
               "basic",
               "apikey",
-              "oauth2"
+              "oauth2",
+              "awsv4"
             ],
             "example": "bearer"
           },
@@ -6944,6 +6981,9 @@
           },
           "oauth2": {
             "$ref": "#/components/schemas/OAuth2Config"
+          },
+          "awsv4": {
+            "$ref": "#/components/schemas/AwsV4Config"
           }
         }
       },

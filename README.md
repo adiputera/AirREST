@@ -8,7 +8,7 @@
 
 [![GitHub Repository](https://img.shields.io/badge/GitHub-adiputera%2FAirREST-181717?logo=github)](https://github.com/adiputera/AirREST)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld)
-[![Version](https://img.shields.io/badge/Version-1.9.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.10.0-blue.svg)](CHANGELOG.md)
 [![Manifest V3](https://img.shields.io/badge/Chrome%20Extension-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -145,7 +145,8 @@ AirREST is a complete API testing studio that runs directly inside Google Chrome
   - **Bearer Token**: Token field with dynamic variable support (e.g. `{{token}}`).
   - **Basic Auth**: Auto-encoded Base64 username and password.
   - **API Key**: Configurable key/value pairs passed via Headers or Query Parameters.
-  - **OAuth 2.0**: Full Postman-compatible OAuth 2.0 client supporting `Authorization Code (with PKCE)` (`S256`/`plain`), `Authorization Code`, `Implicit`, `Client Credentials`, `Password Credentials`, and `Refresh Token`, popup/loopback browser callback & `#fragment` capture (plus Manual Callback Paste fallback), custom Header Prefix / Query Param attachment, `Access Token` vs `ID Token` selection, Basic vs Body client authentication, collapsible extra `Auth`/`Token`/`Refresh` parameters, per-workspace local token storage (`Manage Tokens`, never uploaded to Cloud or exported raw), and automatic 30s pre-flight refresh with single HTTP `401` retry. Safely defaults unsupported Postman auth types (e.g. `awsv4`, `digest`, `ntlm`) to **No Auth** with import warnings.
+  - **OAuth 2.0 *(Beta)***: Full Postman-compatible OAuth 2.0 client supporting `Authorization Code (with PKCE)` (`S256`/`plain`), `Authorization Code`, `Implicit`, `Client Credentials`, `Password Credentials`, and `Refresh Token`, popup/loopback browser callback & `#fragment` capture (plus Manual Callback Paste fallback), custom Header Prefix / Query Param attachment, `Access Token` vs `ID Token` selection, Basic vs Body client authentication, collapsible extra `Auth`/`Token`/`Refresh` parameters, per-workspace local token storage (`Manage Tokens`, never uploaded to Cloud or exported raw), and automatic 30s pre-flight refresh with single HTTP `401` retry. Safely defaults unsupported Postman auth types (e.g. `digest`, `ntlm`) to **No Auth** with import warnings.
+  - **AWS Signature v4 *(Beta)***: Full Postman-compatible `awsv4` signing (`AccessKey`, masked `SecretKey` & optional `Session Token`, collapsible `Region`/`Service Name`, and **Header** vs **URL Query** presigned modes with `X-Amz-Expires`), automatic `*.amazonaws.com` region/service inference, S3 single-encoded URI & Query `UNSIGNED-PAYLOAD` handling, deterministic `form-data`/`binary` SHA-256 hashing, multi-row Header & Params previews, live-signed `Copy as cURL` without exposing `SecretKey`, native Rust Performance Runner live signing, and Cloud Sync support.
 - **Collection & Folder Authorization Tabs**: Dedicated **Authorization** tab inside Collection and Folder views with explicit **Save** / **Discard** drafts, folder-level overrides or explicit `No Auth` inheritance blocking, full Postman v2.1 import/export parity (without flattening), and Cloud synchronization.
 - **Auth Variable Privacy**: Variable names and resolved values displayed beneath Bearer Token, Basic Auth password, and API Key value fields remain hidden until **Show** is clicked (and clicking **Hide** dismisses active variable tooltips).
 - **Read-Only Headers & Query Params Previews & Override Warnings**: Active Auth-generated headers (direct or inherited) appear in the **Headers** tab as read-only `From Auth` / `Auth · Inherited` rows, and API Key Query Parameters appear in the **Params** tab as read-only `From Auth` / `Auth · Inherited` rows (with quick-navigation shortcuts and revealable masking), while Body-derived `Content-Type` headers appear as unmasked read-only `From Body` rows. Manual headers or query parameters matching active Auth keys (or manual `Content-Type` headers paired with `form-data` payloads) trigger an amber warning tooltip indicating precedence across Send, runners, `.http`, and cURL export.
@@ -522,6 +523,7 @@ AirREST is completely backend-agnostic! If you prefer implementing the backend i
 | `npm run test:desktop` | Runs native desktop & Android test suites |
 | `npm run test:hub` | Runs frontend Hub regression test suite |
 | `npm run test:security-clients` | Runs security client regression tests for extension & hub |
+| `npm run mock:auth` | Starts local in-memory mock OAuth 2.0 + AWS SigV4 verification server (`http://127.0.0.1:8787`) |
 
 *For backend tests and individual test suites, see [BUILD.md](BUILD.md#7-complete-scripts--testing-reference).*
 

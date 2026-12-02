@@ -4,6 +4,7 @@ import React from 'react';
 import { ArrowUpRight, Folder, KeyRound, Layers, ShieldOff } from 'lucide-react';
 import type { AuthConfig, ItemAuthType } from '../types/api';
 import { formatAuthTypeLabel, type ResolvedInheritedAuth } from '../lib/authHeaders';
+import { AwsV4ConfigPanel } from './AwsV4ConfigPanel';
 import { OAuth2ConfigPanel } from './OAuth2ConfigPanel';
 import { VariableInput } from './VariableInput';
 
@@ -35,6 +36,8 @@ function authButtonLabel(type: ItemAuthType): string {
       return 'API Key';
     case 'oauth2':
       return 'OAuth 2.0';
+    case 'awsv4':
+      return 'AWS Signature';
   }
 }
 
@@ -157,6 +160,19 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
         </div>
       </div>
 
+      {(activeType === 'oauth2' || activeType === 'awsv4') && (
+        <div className="flex items-center gap-1.5 text-[11px] text-amber-600/90 dark:text-amber-400/90">
+          <span className="inline-flex items-center rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.2 text-[10px] font-semibold uppercase tracking-wide shrink-0">
+            Beta
+          </span>
+          <span>
+            {activeType === 'oauth2'
+              ? 'OAuth 2.0 support is currently in beta — verify token exchange, callbacks, and auto-refresh against your provider.'
+              : 'AWS Signature v4 support is currently in beta — verify signed headers or query parameters against your AWS endpoint.'}
+          </span>
+        </div>
+      )}
+
       {activeType === 'inherit' && (
         <div className="pt-2 border-t border-line">{renderInheritPanel()}</div>
       )}
@@ -164,10 +180,10 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
       {activeType === 'none' && (
         <div className="pt-2 text-xs text-tx-muted">
           {entityKind === 'collection'
-            ? 'This collection does not set default authorization. Select Bearer, Basic, API Key, or OAuth 2.0 above to share auth credentials with inheriting folders and requests.'
+            ? 'This collection does not set default authorization. Select Bearer, Basic, API Key, OAuth 2.0, or AWS Signature above to share auth credentials with inheriting folders and requests.'
             : entityKind === 'folder'
               ? 'This folder explicitly disables authorization (blocking parent inheritance for child items set to Inherit).'
-              : 'This request does not use authorization. Select Inherit from parent, Bearer, Basic, API Key, or OAuth 2.0 above to configure auth credentials.'}
+              : 'This request does not use authorization. Select Inherit from parent, Bearer, Basic, API Key, OAuth 2.0, or AWS Signature above to configure auth credentials.'}
         </div>
       )}
 
@@ -289,6 +305,15 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
 
       {activeType === 'oauth2' && (
         <OAuth2ConfigPanel
+          auth={auth}
+          onChange={onChange}
+          maskResetKey={maskResetKey}
+          readOnly={readOnly}
+        />
+      )}
+
+      {activeType === 'awsv4' && (
+        <AwsV4ConfigPanel
           auth={auth}
           onChange={onChange}
           maskResetKey={maskResetKey}

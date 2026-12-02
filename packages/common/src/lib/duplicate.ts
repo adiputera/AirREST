@@ -330,6 +330,7 @@ function cloneAuthConfig(auth?: AuthConfig, sanitizeForCloud = false): AuthConfi
     ...(auth.apiKeyValue !== undefined ? { apiKeyValue: auth.apiKeyValue } : {}),
     ...(auth.apiKeyIn !== undefined ? { apiKeyIn: auth.apiKeyIn } : {}),
     ...(auth.type === 'oauth2' && clonedOAuth2 ? { oauth2: clonedOAuth2 } : {}),
+    ...(auth.type === 'awsv4' && auth.awsv4 ? { awsv4: { ...auth.awsv4 } } : {}),
   };
 }
 

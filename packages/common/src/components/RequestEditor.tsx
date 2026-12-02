@@ -39,7 +39,7 @@ import { KeyValueEditor, ReadonlyKeyValueRow } from './KeyValueEditor';
 import { METHOD_COLORS } from './MethodBadge';
 import { SaveToCollectionModal } from './SaveToCollectionModal';
 import { useBackHandler } from '../lib/backNavigation';
-import { generateCurlCommand, tryParseCurlCommand } from '../lib/curl';
+import { generateCurlCommandAsync, tryParseCurlCommand } from '../lib/curl';
 import { exportRequestAsHttp } from '../lib/httpFile';
 import { VariableInput } from './VariableInput';
 import { VariableTextarea } from './VariableTextarea';
@@ -496,12 +496,12 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   };
 
   const derivedReadonlyRows: ReadonlyKeyValueRow[] = [];
-  if (headersAnalysis.authPreview) {
+  for (const authPrev of headersAnalysis.authPreviews) {
     derivedReadonlyRows.push({
-      id: `${headersAnalysis.authPreview.id}:${currentTab?.id || 'no-tab'}:${headersAnalysis.authPreview.authType}`,
-      key: headersAnalysis.authPreview.key,
-      value: headersAnalysis.authPreview.value,
-      valueType: headersAnalysis.authPreview.valueType,
+      id: `${authPrev.id}:${currentTab?.id || 'no-tab'}:${authPrev.authType}`,
+      key: authPrev.key,
+      value: authPrev.value,
+      valueType: authPrev.valueType,
       badgeText: resolvedRequestAuth.isInherited ? 'Auth · Inherited' : 'From Auth',
       actionLabel: resolvedRequestAuth.isInherited
         ? `Open ${resolvedRequestAuth.source.kind === 'folder' ? 'Folder' : 'Collection'} Auth`
@@ -520,19 +520,19 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
     oauth2Tokens
   );
   const derivedQueryReadonlyRows: ReadonlyKeyValueRow[] = [];
-  if (queryParamsAnalysis.authPreview) {
+  for (const queryPrev of queryParamsAnalysis.authPreviews) {
     derivedQueryReadonlyRows.push({
-      id: `${queryParamsAnalysis.authPreview.id}:${currentTab?.id || 'no-tab'}:${queryParamsAnalysis.authPreview.key}`,
-      key: queryParamsAnalysis.authPreview.key,
-      value: queryParamsAnalysis.authPreview.value,
-      valueType: queryParamsAnalysis.authPreview.valueType,
+      id: `${queryPrev.id}:${currentTab?.id || 'no-tab'}:${queryPrev.key}`,
+      key: queryPrev.key,
+      value: queryPrev.value,
+      valueType: queryPrev.valueType,
       badgeText: resolvedRequestAuth.isInherited ? 'Auth · Inherited' : 'From Auth',
       actionLabel: resolvedRequestAuth.isInherited
         ? `Open ${resolvedRequestAuth.source.kind === 'folder' ? 'Folder' : 'Collection'} Auth`
         : 'Edit in Auth',
       actionTitle: resolvedRequestAuth.isInherited
-        ? 'Open parent Authorization tab to modify this inherited API Key query parameter'
-        : 'Open Auth tab to modify this API Key query parameter',
+        ? 'Open parent Authorization tab to modify this inherited Auth query parameter'
+        : 'Open Auth tab to modify this Auth query parameter',
       onActionClick: openAuthOrParentSource,
     });
   }
@@ -593,7 +593,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
     setCopyCurlError(null);
     setCopiedCurl(false);
     try {
-      const curlCmd = generateCurlCommand(currentTab, envVarsMap, effectiveRequestAuth, oauth2Tokens);
+      const curlCmd = await generateCurlCommandAsync(currentTab, envVarsMap, effectiveRequestAuth, oauth2Tokens);
       const copied = await copyTextWithFallback(curlCmd);
 
       if (copied) {
@@ -1500,7 +1500,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             {activeTab === 'auth' && (
               <AuthConfigFields
                 auth={currentTab?.auth || { type: 'none' }}
-                allowedTypes={['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2']}
+                allowedTypes={['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4']}
                 disabledTypes={!savedRequestInfo ? ['inherit'] : []}
                 disabledTypeReason="Save this request to a collection first to inherit authorization from its parent folder or collection."
                 onChange={(updates) => updateAuth(updates)}
@@ -1509,7 +1509,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 resolvedInherit={resolvedRequestAuth}
                 detachedNotice={
                   !savedRequestInfo && currentTab?.auth?.type === 'inherit'
-                    ? 'This request is not saved in a collection. Save it to a collection to inherit parent authorization, or choose Bearer, Basic, API Key, OAuth 2.0, or No Auth above.'
+                    ? 'This request is not saved in a collection. Save it to a collection to inherit parent authorization, or choose Bearer, Basic, API Key, OAuth 2.0, AWS Signature, or No Auth above.'
                     : undefined
                 }
                 onOpenInheritSource={
