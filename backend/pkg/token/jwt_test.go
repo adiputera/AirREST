@@ -67,15 +67,18 @@ func TestTokenManagerInvalidToken(t *testing.T) {
 
 func TestTokenManagerRefreshTokenLifecycle(t *testing.T) {
 	secret := "test-secret-key-that-is-at-least-32-bytes-long"
-	tm := NewTokenManager(secret, 24, 30)
+	tm := NewTokenManager(secret, 1)
 
 	userID := uuid.New()
 	email := "refresh-user@example.com"
 	role := "admin"
 
-	accessToken, _, err := tm.GenerateToken(userID, email, role, 0)
+	accessToken, accessExpiresAt, err := tm.GenerateToken(userID, email, role, 0)
 	if err != nil {
 		t.Fatalf("failed to generate access token: %v", err)
+	}
+	if accessExpiresAt.After(time.Now().Add(65 * time.Minute)) {
+		t.Fatal("expected access token to expire around 1 hour in future")
 	}
 
 	refreshToken, refreshExpiresAt, err := tm.GenerateRefreshToken(userID, email, role, 0)
@@ -83,8 +86,8 @@ func TestTokenManagerRefreshTokenLifecycle(t *testing.T) {
 		t.Fatalf("failed to generate refresh token: %v", err)
 	}
 
-	if refreshExpiresAt.Before(time.Now().Add(29 * 24 * time.Hour)) {
-		t.Fatal("expected refresh token to expire around 30 days in future")
+	if refreshExpiresAt.Before(time.Now().Add(6*24*time.Hour)) || refreshExpiresAt.After(time.Now().Add(8*24*time.Hour)) {
+		t.Fatal("expected refresh token to expire around 7 days in future")
 	}
 
 	// 1. Validate refresh token succeeds

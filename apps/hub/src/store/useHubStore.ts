@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { isJwtExpired, SESSION_EXPIRED_MESSAGE } from '@airrest/common/cloud';
 import { User, FeaturePolicy } from '../types';
 import { hasSystemCapability } from '../lib/permissions';
 import {
@@ -44,13 +45,15 @@ interface HubStoreState {
 
   featurePolicy: FeaturePolicy | null;
   featurePolicyFetchedAt: number | null;
+  authNotice: string | null;
 
   setApiUrl: (url: string) => void;
   setAuth: (user: User, token: string, refreshToken: string, expiresAt: string) => void;
   applyAuthSession: (user: User, token: string, refreshToken: string, expiresAt: string) => void;
   updateUser: (user: User) => void;
   updateTokens: (token: string, refreshToken: string, expiresAt: string) => void;
-  logout: () => void;
+  logout: (notice?: string | null) => void;
+  setAuthNotice: (notice: string | null) => void;
   setActiveTab: (tab: HubTab) => void;
   setSelectedTeamId: (teamId: string | null) => void;
   setSelectedProjectId: (projectId: string | null) => void;
@@ -72,20 +75,22 @@ export const useHubStore = create<HubStoreState>()(
 
       featurePolicy: null,
       featurePolicyFetchedAt: null,
+      authNotice: null,
 
       setApiUrl: (url) => set((state) => {
         const apiUrl = validateHubApiUrl(url);
         if (apiUrl === state.apiUrl) return state;
         invalidateHubSession();
-        return { ...signedOutState, apiUrl };
+        return { ...signedOutState, authNotice: null, apiUrl };
       }),
       setAuth: (user, token, refreshToken, tokenExpiresAt) => {
         invalidateHubSession();
-        set({ ...signedOutState, user, token, refreshToken, tokenExpiresAt });
+        set({ ...signedOutState, authNotice: null, user, token, refreshToken, tokenExpiresAt });
       },
       applyAuthSession: (user, token, refreshToken, tokenExpiresAt) => {
         invalidateHubSession();
         set((state) => ({
+          authNotice: null,
           user,
           token,
           refreshToken,
@@ -99,10 +104,11 @@ export const useHubStore = create<HubStoreState>()(
       })),
       updateTokens: (token, refreshToken, tokenExpiresAt) =>
         set({ token, refreshToken, tokenExpiresAt }),
-      logout: () => {
+      logout: (notice = null) => {
         invalidateHubSession();
-        set(signedOutState);
+        set({ ...signedOutState, authNotice: typeof notice === 'string' ? notice : null });
       },
+      setAuthNotice: (authNotice) => set({ authNotice }),
       setActiveTab: (activeTab) => set((state) => ({
         activeTab: normalizeTabForUser(activeTab, state.user),
       })),
@@ -140,7 +146,11 @@ export const useHubStore = create<HubStoreState>()(
           merged.apiUrl = validateHubApiUrl(merged.apiUrl);
         } catch {
           invalidateHubSession();
-          return { ...merged, ...signedOutState, apiUrl: DEFAULT_API_URL };
+          return { ...merged, ...signedOutState, authNotice: null, apiUrl: DEFAULT_API_URL };
+        }
+        if (merged.token && merged.refreshToken && isJwtExpired(merged.refreshToken)) {
+          invalidateHubSession();
+          return { ...merged, ...signedOutState, authNotice: SESSION_EXPIRED_MESSAGE };
         }
         return merged;
       },
@@ -170,5 +180,5 @@ registerHubAuthEvicted((evictedSession) => {
       return;
     }
   }
-  useHubStore.getState().logout();
+  useHubStore.getState().logout(evictedSession?.reason || null);
 });

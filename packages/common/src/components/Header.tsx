@@ -15,10 +15,13 @@ import { DesktopThemeToggle } from './ThemeToggle';
 import { hasScopePermission } from '../lib/jwt';
 import { formatAppVersionBadge, getAppVersion } from '../lib/appVersion';
 import { usePlatformAdapter, useProductPolicy } from '../context';
+import { useStoreContext } from '../store/storeContext';
 import { useBackHandler } from '../lib/backNavigation';
 
 export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar }) => {
   const productPolicy = useProductPolicy();
+  const contextStore = useStoreContext();
+  const activeStore = contextStore || useApiStore;
   const isOfflineOnly = !productPolicy.workspace.cloud;
   const runtimeAdapter = usePlatformAdapter();
   const isDesktop = runtimeAdapter?.platformId === 'desktop';
@@ -49,6 +52,8 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
   const hasConfiguredMode = useApiStore((state) => state.hasConfiguredMode);
   const workspaceMode = useApiStore((state) => state.workspaceMode);
   const cloudConfig = useApiStore((state) => state.cloudConfig);
+  const authRequiredNotice = useApiStore((state) => state.authRequiredNotice);
+  const setAuthRequiredNotice = useApiStore((state) => state.setAuthRequiredNotice);
   const activeEnv = (environments || []).find((e) => e.id === activeEnvironmentId);
   const activeEnvName = activeEnv ? activeEnv.name : 'No Environment';
 
@@ -100,6 +105,27 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
       setIsCloudAuthOpen(true);
     }
   }, [productPolicy, cloudConfig.token, cloudConfig.sessionKind, cloudConfig.user?.id]);
+
+  useEffect(() => {
+    if (isOfflineOnly) return;
+    if (authRequiredNotice && !isCloudSessionActive(cloudConfig)) {
+      setIsCloudAuthOpen(true);
+    }
+  }, [isOfflineOnly, authRequiredNotice, cloudConfig.token, cloudConfig.sessionKind, cloudConfig.user?.id]);
+
+  useEffect(() => {
+    if (isOfflineOnly) return;
+    const handleAuthRequired = (event: Event) => {
+      const detail = (event as CustomEvent<{ store?: typeof activeStore; reason?: string }>).detail;
+      if (detail?.store && detail.store !== activeStore) return;
+      if (detail?.reason && !activeStore.getState().authRequiredNotice) {
+        setAuthRequiredNotice?.(detail.reason);
+      }
+      setIsCloudAuthOpen(true);
+    };
+    window.addEventListener('airrest:auth-required', handleAuthRequired);
+    return () => window.removeEventListener('airrest:auth-required', handleAuthRequired);
+  }, [isOfflineOnly, activeStore, setAuthRequiredNotice]);
 
   return (
     <>
@@ -408,7 +434,11 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
           )}
           <CloudAuthModal
             isOpen={isCloudAuthOpen}
-            onClose={() => setIsCloudAuthOpen(false)}
+            notice={authRequiredNotice}
+            onClose={() => {
+              setIsCloudAuthOpen(false);
+              setAuthRequiredNotice?.(null);
+            }}
           />
         </>
       )}

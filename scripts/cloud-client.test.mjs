@@ -916,3 +916,141 @@ test('STU-02: fetchWithAuth maps superseded access/refresh tokens to the rotated
   assert.deepEqual(seenAuths, ['Bearer stale-access', 'Bearer rotated-access', 'Bearer rotated-access']);
   client.dispose();
 });
+
+function makeCloudTestJwt(expSeconds) {
+  const b64u = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  return `${b64u({ alg: 'HS256', typ: 'JWT' })}.${b64u({ user_id: 'u1', exp: expSeconds })}.sig`;
+}
+
+test('runtime startup and focus guard evicts expired refresh JWTs, keeps valid refresh JWTs offline, and preserves provider sessions', async () => {
+  const realCloudApi = loadCloudApi();
+  const source = fs.readFileSync(new URL('../packages/common/src/runtime.ts', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+
+  const setupRuntime = (initialConfig) => {
+    const events = [];
+    const focusListeners = new Set();
+    let defaultAdapter = null;
+    let defaultTransport = null;
+    let executor = null;
+    let activeStore = null;
+    const noop = () => {};
+    const unregister = () => noop;
+    const cloudClient = {
+      loginUser: noop,
+      registerTokenRefreshCallback: unregister,
+      registerAuthEvictedCallback: unregister,
+      setProviderSessionActive: noop,
+      invalidateSession: noop,
+      dispose: noop,
+    };
+    const modules = {
+      './store/useApiStore': { setActiveRuntimeStore: (v) => { activeStore = v; }, getActiveRuntimeStore: () => activeStore },
+      './lib/cloudApi': {
+        setCloudTransport: (v) => { defaultTransport = v; },
+        getCloudTransport: () => defaultTransport,
+        registerTokenRefreshCallback: unregister,
+        registerAuthEvictedCallback: unregister,
+        isJwtExpired: realCloudApi.isJwtExpired,
+        SESSION_EXPIRED_MESSAGE: realCloudApi.SESSION_EXPIRED_MESSAGE,
+      },
+      './lib/fetcher': { setDefaultPlatformAdapter: (v) => { defaultAdapter = v; }, getDefaultPlatformAdapter: () => defaultAdapter },
+      './lib/scriptRunner': { setScriptExecutor: (v) => { executor = v; }, getScriptExecutor: () => executor },
+      './productPolicy': { createProductPolicy: () => ({ edition: 'full', workspace: { offline: true, cloud: true } }), validateProductPolicy: (p) => p },
+      './distributionConfig': { validateApplicationDistributionConfig: (c) => c },
+      './auth/passwordAuthProvider': { createPasswordAuthProvider: () => ({ id: 'password' }) },
+      './workspace/cloudSession': { isCloudSessionActive: (cfg) => Boolean(cfg?.token || (cfg?.sessionKind === 'provider' && cfg?.user?.id)) },
+    };
+    const exports = {};
+    vm.runInNewContext(compiled, {
+      exports,
+      require: (id) => modules[id],
+      window: {
+        dispatchEvent: (event) => events.push(event),
+        addEventListener: (type, cb) => { if (type === 'focus') focusListeners.add(cb); },
+        removeEventListener: (type, cb) => { if (type === 'focus') focusListeners.delete(cb); },
+      },
+      CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
+      setTimeout,
+      clearTimeout,
+    });
+    let evictCount = 0;
+    const state = {
+      cloudConfig: { ...initialConfig },
+      syncError: null,
+      authRequiredNotice: null,
+      getCloudSessionGeneration: () => 1,
+      evictCloudSession: () => { evictCount++; state.cloudConfig = { apiUrl: state.cloudConfig.apiUrl }; },
+      logoutCloud: () => { evictCount++; state.cloudConfig = { apiUrl: state.cloudConfig.apiUrl }; },
+    };
+    const store = {
+      getState: () => state,
+      setState: (updates) => Object.assign(state, updates),
+      subscribe: () => noop,
+      persist: { hasHydrated: () => true, onFinishHydration: () => noop },
+      dispose: noop,
+    };
+    const runtime = exports.createAirrestRuntime({ adapter: { dispose: noop }, store, cloudClient });
+    return { runtime, state, events, focusListeners, getEvictCount: () => evictCount };
+  };
+
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  // 1. Expired access + valid refresh -> kept signed in at startup
+  const validCase = setupRuntime({
+    apiUrl: 'https://api.example.com',
+    user: { id: 'u1' },
+    token: makeCloudTestJwt(nowSec - 60),
+    refreshToken: makeCloudTestJwt(nowSec + 7 * 86400),
+  });
+  await validCase.runtime.credentialReady;
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(validCase.getEvictCount(), 0);
+  assert.ok(validCase.state.cloudConfig.token);
+  validCase.runtime.dispose();
+
+  // 2. Expired refresh JWT -> evicted immediately at startup with reason + notice
+  const expiredCase = setupRuntime({
+    apiUrl: 'https://api.example.com',
+    user: { id: 'u1' },
+    token: makeCloudTestJwt(nowSec - 3600),
+    refreshToken: makeCloudTestJwt(nowSec - 10),
+  });
+  await expiredCase.runtime.credentialReady;
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(expiredCase.getEvictCount(), 1);
+  assert.equal(expiredCase.state.cloudConfig.token, undefined);
+  assert.equal(expiredCase.state.authRequiredNotice, realCloudApi.SESSION_EXPIRED_MESSAGE);
+  assert.equal(expiredCase.events[0]?.detail?.reason, realCloudApi.SESSION_EXPIRED_MESSAGE);
+  expiredCase.runtime.dispose();
+
+  // 3. Focus check triggers eviction if refresh expires while app stays open
+  let dynamicExp = nowSec + 300;
+  const focusCase = setupRuntime({
+    apiUrl: 'https://api.example.com',
+    user: { id: 'u1' },
+    token: makeCloudTestJwt(nowSec - 60),
+    refreshToken: makeCloudTestJwt(dynamicExp),
+  });
+  await focusCase.runtime.credentialReady;
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(focusCase.getEvictCount(), 0);
+  focusCase.state.cloudConfig.refreshToken = makeCloudTestJwt(nowSec - 5);
+  for (const cb of focusCase.focusListeners) cb();
+  assert.equal(focusCase.getEvictCount(), 1);
+  focusCase.runtime.dispose();
+
+  // 4. Provider session -> never evicted by local JWT check
+  const providerCase = setupRuntime({
+    apiUrl: 'https://api.example.com',
+    sessionKind: 'provider',
+    user: { id: 'u1' },
+    refreshToken: makeCloudTestJwt(nowSec - 10),
+  });
+  await providerCase.runtime.credentialReady;
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(providerCase.getEvictCount(), 0);
+  providerCase.runtime.dispose();
+});

@@ -211,6 +211,7 @@ interface FolderItemProps {
   ) => void;
   canEdit?: boolean;
   canExport?: boolean;
+  exportDisabledReason?: string;
 }
 
 const FolderItem: React.FC<FolderItemProps> = ({
@@ -244,6 +245,7 @@ const FolderItem: React.FC<FolderItemProps> = ({
   onReorderItem,
   canEdit = true,
   canExport = true,
+  exportDisabledReason = 'Export is disabled by Hub policy',
 }) => {
   const isOpen = isSearching ? true : !!openFolders[item.id];
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -711,7 +713,7 @@ const FolderItem: React.FC<FolderItemProps> = ({
                           setIsMenuOpen(false);
                           onRequestExportItem?.(item, collectionId);
                         }}
-                        title={!canExport ? 'Export is disabled by Hub policy' : undefined}
+                        title={!canExport ? exportDisabledReason : undefined}
                         className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         <Download className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
@@ -873,6 +875,7 @@ const FolderItem: React.FC<FolderItemProps> = ({
                 onReorderItem={onReorderItem}
                 canEdit={canEdit}
                 canExport={canExport}
+                exportDisabledReason={exportDisabledReason}
               />
             ))}
           </div>
@@ -1097,7 +1100,7 @@ const FolderItem: React.FC<FolderItemProps> = ({
                     setIsMenuOpen(false);
                     onRequestExportItem?.(item, collectionId);
                   }}
-                  title={!canExport ? 'Export is disabled by Hub policy' : undefined}
+                  title={!canExport ? exportDisabledReason : undefined}
                   className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Download className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
@@ -1318,9 +1321,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
   const canMoveScope = hasScopePermission(cloudConfig.activeScope, 'collection:move', workspaceMode, cloudConfig.user?.role);
   const canDeleteScope = hasScopePermission(cloudConfig.activeScope, 'collection:delete', workspaceMode, cloudConfig.user?.role);
   const isCloudPolicyReady = workspaceMode !== 'cloud' || featurePolicyStatus === 'ready';
+  const policyUnavailableReason =
+    featurePolicyStatus === 'loading'
+      ? 'Checking feature policy with server...'
+      : 'Locked: unable to verify feature policy with server';
   const isMoveEnabled = workspaceMode !== 'cloud' || (isCloudPolicyReady && featurePolicy?.flags['collection.move'] === true);
   const isDeleteEnabled = workspaceMode !== 'cloud' || (isCloudPolicyReady && featurePolicy?.flags['collection.delete'] === true);
   const isExportEnabled = workspaceMode !== 'cloud' || (isCloudPolicyReady && featurePolicy?.flags['collection.export'] === true);
+  const moveDisabledReason = isCloudPolicyReady ? 'Move Collection is disabled by Hub policy' : policyUnavailableReason;
+  const deleteDisabledReason = isCloudPolicyReady ? 'Delete Collection is disabled by Hub policy' : policyUnavailableReason;
+  const exportDisabledReason = isCloudPolicyReady ? 'Export Collection is disabled by Hub policy' : policyUnavailableReason;
   const isProjectReadOnly = workspaceMode === 'cloud' && cloudConfig.activeScope?.type === 'project' && !canWriteScope;
   const isProjectScope = workspaceMode === 'cloud' && cloudConfig.activeScope?.type === 'project';
   const isProjectAdmin = hasScopePermission(cloudConfig.activeScope, '*', workspaceMode, cloudConfig.user?.role);
@@ -1852,7 +1862,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
       if (workspaceMode === 'cloud') {
         const policy = await refreshFeaturePolicy(true);
         if (!policy?.flags['collection.export']) {
-          setCollectionActionError('Collection export is disabled or feature policy is unavailable.');
+          setCollectionActionError(
+            policy
+              ? 'Collection export is disabled by Hub policy.'
+              : 'Collection export is locked because feature policy could not be verified with the server.'
+          );
           return;
         }
       }
@@ -1896,7 +1910,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
       if (workspaceMode === 'cloud') {
         const policy = await refreshFeaturePolicy(true);
         if (!policy?.flags['collection.export']) {
-          setCollectionActionError('Collection export is disabled or feature policy is unavailable.');
+          setCollectionActionError(
+            policy
+              ? 'Collection export is disabled by Hub policy.'
+              : 'Collection export is locked because feature policy could not be verified with the server.'
+          );
           return;
         }
       }
@@ -2586,7 +2604,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
                                               setActiveAddMenuColId(null);
                                               setCollectionToMove(col);
                                             }}
-                                            title={!isMoveEnabled ? 'Move Collection is disabled by Hub policy' : undefined}
+                                            title={!isMoveEnabled ? moveDisabledReason : undefined}
                                             className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-amber-500 dark:hover:text-amber-400 transition disabled:cursor-not-allowed disabled:opacity-45"
                                           >
                                             <FolderInput className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
@@ -2649,7 +2667,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
                                         setActiveAddMenuColId(null);
                                         handleExportCollection(e, col);
                                       }}
-                                      title={!isExportEnabled ? 'Export Collection is disabled by Hub policy' : undefined}
+                                      title={!isExportEnabled ? exportDisabledReason : undefined}
                                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 dark:hover:text-sky-400 transition disabled:cursor-not-allowed disabled:opacity-45"
                                     >
                                       <Download className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
@@ -2690,7 +2708,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
                                             setCollectionActionError(null);
                                             setCollectionToDelete(col);
                                           }}
-                                          title={!isDeleteEnabled ? 'Delete Collection is disabled by Hub policy' : undefined}
+                                          title={!isDeleteEnabled ? deleteDisabledReason : undefined}
                                           className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-rose-500 dark:text-rose-400 hover:bg-rose-500/10 transition disabled:cursor-not-allowed disabled:opacity-45"
                                         >
                                           <Trash2 className="h-3.5 w-3.5 text-rose-400" />
@@ -2830,6 +2848,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
                                 onReorderItem={reorderItem}
                                 canEdit={canEditCol}
                                 canExport={isExportEnabled}
+                                exportDisabledReason={exportDisabledReason}
                               />
                             ))
                           )}

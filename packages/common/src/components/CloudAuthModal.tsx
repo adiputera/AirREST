@@ -19,9 +19,10 @@ import { isCloudSessionActive } from '../workspace/cloudSession';
 interface CloudAuthModalProps {
   isOpen: boolean;
   onClose: () => void;
+  notice?: string | null;
 }
 
-export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({ isOpen, onClose }) => {
+export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({ isOpen, onClose, notice }) => {
   const authProvider = useAuthProvider();
   const productPolicy = useProductPolicy();
   const platformAdapter = usePlatformAdapter();
@@ -374,11 +375,11 @@ export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({ isOpen, onClose 
               </div>
             </div>
 
-            {/* Error Banner */}
-            {errorMsg && (
+            {/* Error / Session Expiry Banner */}
+            {(errorMsg || notice) && (
               <div className="mb-4 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300 animate-in fade-in duration-150">
                 <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
-                <span>{errorMsg}</span>
+                <span>{errorMsg || notice}</span>
               </div>
             )}
 

@@ -89,14 +89,14 @@ Backend hosts can select a request authenticator with `app.NewWithOptions` and `
      - `token_version`: Nonnegative int64 matching the user database record; missing claims are invalid
      - `iss`: `airrest-api`
      - `iat`: Issued-at timestamp (included in issued tokens)
-     - `exp`: Required Unix expiration timestamp (access default: 72 hours)
+     - `exp`: Required Unix expiration timestamp (access default: 1 hour)
 
 2. **Rolling Refresh Token**:
-   - Returned upon login / refresh as `refresh_token`: an HS256 JWT with `token_type: refresh`, issuer `airrest-api`, user identity, session version, and a 30-day expiration.
+   - Returned upon login / refresh as `refresh_token`: an HS256 JWT with `token_type: refresh`, issuer `airrest-api`, user identity, session version, and a 7-day expiration.
    - Refresh tokens are not stored in the database and are not single-use. Renewal issues a new token pair without invalidating the previous refresh JWT.
 
 3. **Silent Refresh Protocol**:
-   - When the client encounters an HTTP `401 Unauthorized` response on any authenticated call, it immediately invokes:
+   - Clients proactively refresh expired or near-expiry (`< 2 minutes` remaining) access tokens when a refresh token is present, and fall back to calling refresh immediately when encountering an HTTP `401 Unauthorized` response on any authenticated call:
      ```http
      POST /api/v1/auth/refresh
      Content-Type: application/json
@@ -117,7 +117,7 @@ Backend hosts can select a request authenticator with `app.NewWithOptions` and `
        }
      }
      ```
-   - The client then automatically retries the initial failed request with the new token. Rejected refresh (401/403) or a rejected retry clears tokens and returns to sign-in. Temporary network/5xx failures do not sign users out.
+   - The client then automatically retries the initial failed request with the new token. Rejected refresh (401/403) or a rejected retry clears tokens and returns to sign-in. Temporary network/5xx failures do not sign users out while the refresh token remains valid; if a JWT refresh token is locally expired (`exp <= now`), clients evict immediately without waiting for network recovery.
 
 4. **Account-wide session revocation**:
    - Add `users.token_version BIGINT NOT NULL DEFAULT 0`; keep this internal field out of user response JSON.

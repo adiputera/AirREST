@@ -14,6 +14,8 @@ export const LoginView: React.FC = () => {
   const apiUrl = useHubStore((state) => state.apiUrl);
   const setApiUrl = useHubStore((state) => state.setApiUrl);
   const setAuth = useHubStore((state) => state.setAuth);
+  const authNotice = useHubStore((state) => state.authNotice);
+  const setAuthNotice = useHubStore((state) => state.setAuthNotice);
 
   const [inputUrl, setInputUrl] = useState(apiUrl);
 
@@ -26,6 +28,7 @@ export const LoginView: React.FC = () => {
     e.preventDefault();
     setIsLoading(true);
     setErrorMsg(null);
+    setAuthNotice?.(null);
 
     try {
       const cleanUrl = validateHubApiUrl(inputUrl);
@@ -63,11 +66,11 @@ export const LoginView: React.FC = () => {
           <p className="text-xs text-zinc-400 mt-1">Management Portal for Teams, Projects &amp; RBAC</p>
         </div>
 
-        {/* Error Alert */}
-        {errorMsg && (
+        {/* Error / Session Notice Alert */}
+        {(errorMsg || authNotice) && (
           <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
             <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
-            <span>{errorMsg}</span>
+            <span>{errorMsg || authNotice}</span>
           </div>
         )}
 

@@ -36,10 +36,10 @@ info:
 
     ### 2. Authentication & Silent Rolling Refresh
     - Authenticated endpoints require `Authorization: Bearer <access_token>`.
-    - Access tokens are JWTs (HS256) valid for 72 hours.
-    - Refresh tokens are rolling 30-day tokens.
-    - When the client receives HTTP `401 Unauthorized`, it transparently calls `POST /api/v1/auth/refresh`
-      with `{ "refresh_token": "..." }` and retries the original request upon renewal.
+    - Access tokens are JWTs (HS256) valid for 1 hour.
+    - Refresh tokens are rolling 7-day tokens.
+    - Clients proactively refresh expired/near-expiry access tokens and transparently call `POST /api/v1/auth/refresh`
+      with `{ "refresh_token": "..." }` upon `401 Unauthorized`, retrying the original request upon renewal.
 
     ### 3. Optimistic Concurrency Control (OCC)
     - Mutable entities (`collections`, `collection_items`, `environments`) include a numeric `version` (int64).
@@ -214,7 +214,7 @@ paths:
       tags:
         - Authentication & Profile
       summary: Authenticate user
-      description: Authenticates user credentials and returns signed access token and 30-day rolling refresh token.
+      description: Authenticates user credentials and returns signed access token and 7-day rolling refresh token.
       requestBody:
         required: true
         content:

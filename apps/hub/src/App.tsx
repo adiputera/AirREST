@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { isJwtExpired, SESSION_EXPIRED_MESSAGE } from '@airrest/common/cloud';
 import { useHubStore } from './store/useHubStore';
 import { hasSystemCapability } from './lib/permissions';
 import { apiGetMe } from './lib/api';
@@ -45,6 +46,16 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!isAuthenticated) return;
+    const checkExpiredRefresh = () => {
+      const live = useHubStore.getState();
+      if (live.token && live.refreshToken && isJwtExpired(live.refreshToken)) {
+        live.logout(SESSION_EXPIRED_MESSAGE);
+        return true;
+      }
+      return false;
+    };
+    if (checkExpiredRefresh()) return;
+
     let cancelled = false;
     const live = useHubStore.getState();
     apiGetMe(apiUrl, live.token || token || '', live.refreshToken || refreshToken || undefined)
@@ -54,10 +65,16 @@ export const App: React.FC = () => {
         }
       })
       .catch(() => {
-        // Handled silently or evicted by fetchWithAuth if 401
+        // Handled silently or evicted by fetchWithAuth if 401/expired refresh
       });
+
+    const handleFocus = () => {
+      checkExpiredRefresh();
+    };
+    window.addEventListener('focus', handleFocus);
     return () => {
       cancelled = true;
+      window.removeEventListener('focus', handleFocus);
     };
   }, [isAuthenticated, apiUrl]);
 

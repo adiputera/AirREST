@@ -85,6 +85,7 @@ export type CloudAuthWorkspaceSlice = Pick<
   | 'isFeatureEnabled'
   | 'setActiveScope'
   | 'logoutCloud'
+  | 'setAuthRequiredNotice'
   | 'setSyncStatus'
   | 'pullCloudDelta'
   | 'importLocalToCloud'
@@ -443,7 +444,12 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         cloudConfig: { ...state.cloudConfig, ...normalizedUpdates },
         ...(sessionChanged && !retainsNativeCredentialState ? { nativeCredentialState: undefined } : {}),
         ...(sessionChanged
-          ? { featurePolicy: null, featurePolicyStatus: 'idle' as FeaturePolicyStatus, featurePolicyFetchedAt: null }
+          ? {
+              featurePolicy: null,
+              featurePolicyStatus: 'idle' as FeaturePolicyStatus,
+              featurePolicyFetchedAt: null,
+              authRequiredNotice: null,
+            }
           : {}),
       }));
       if (!isOfflineOnly && isCloudSessionActive(get().cloudConfig)) {
@@ -871,7 +877,7 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         } catch (err) {
           if (!sessionOperations.isCurrent(operation)) return null;
           console.error('Failed to refresh feature policy:', err);
-          set({ featurePolicyStatus: 'error' });
+          set({ featurePolicy: null, featurePolicyStatus: 'error', featurePolicyFetchedAt: null });
           return null;
         } finally {
           if (activeFeaturePolicyPromise === policyRef.current) {
@@ -1122,6 +1128,7 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         featurePolicyFetchedAt: null,
         syncStatus: 'idle',
         syncError: null,
+        authRequiredNotice: null,
         lastSyncedAt: null,
       }));
 
@@ -1136,6 +1143,8 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         void get().refreshOAuth2Tokens().catch(() => {});
       }, 0);
     },
+
+    setAuthRequiredNotice: (authRequiredNotice) => set({ authRequiredNotice }),
 
     setSyncStatus: (syncStatus, syncError = null) => set({ syncStatus, syncError }),
 

@@ -413,6 +413,7 @@ export interface ApiStoreState {
   syncStatus: SyncStatus;
   lastSyncedAt: number | null;
   syncError: string | null;
+  authRequiredNotice: string | null;
   scopeCache?: Record<string, ScopeCacheEntry>;
   /** Owner of the active cache; missing for legacy data with uncertain provenance. */
   cloudCacheOwner: string | null;
@@ -459,6 +460,7 @@ export interface ApiStoreState {
   fetchScopes: (force?: boolean) => Promise<void>;
   fetchProjectsForTeam: (teamId: string, force?: boolean) => Promise<CloudProject[]>;
   logoutCloud: () => void;
+  setAuthRequiredNotice: (notice: string | null) => void;
   setSyncStatus: (status: SyncStatus, error?: string | null) => void;
   pullCloudDelta: () => Promise<void>;
   importLocalToCloud: () => Promise<{ success: boolean; message: string }>;

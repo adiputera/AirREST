@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.12.1] - 2026-12-03
+
+### Changed
+- **Shortened Default Cloud Session Token Lifetimes (Backend & Contracts)**: Reduced default access token lifetime from `72` hours to `1` hour and rolling refresh token lifetime from `30` days to `7` days (while remaining configurable via environment variables).
+- **Proactive Cloud Token Refresh (Extension, Desktop & Hub)**: Cloud clients now proactively refresh expired or near-expiry (`< 2 minutes`) access tokens before issuing authenticated requests while preserving reactive `401` retry fallback and keeping sessions active across temporary network or server errors as long as the refresh token remains valid.
+- **Uniform Fail-Closed Feature Policy & Clear Lock Messaging (Extension, Desktop & Hub)**: Cleared stale cached feature policies whenever policy verification fails across both AirREST Hub and Cloud workspaces (locking Move, Delete, and Export actions immediately) and updated UI messages to distinguish server-verification failures from administrator-disabled policies.
+
+### Security
+- **Offline & Startup Refresh Token Expiry Guard (Extension, Desktop & Hub)**: Automatically evicts expired 7-day sessions at startup, on window focus, and upon network failures without waiting for request timeouts—preserving offline work and archiving pending cloud workspace data while opening the sign-in screen with an explicit session-expired notice.
+
 ## [1.12.0] - 2026-12-03
 
 ### Added

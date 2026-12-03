@@ -37,21 +37,28 @@ func TestLoadRequiresExplicitKeyAndHasNoBootstrapDefaults(t *testing.T) {
 	if cfg.DBMinConns > cfg.DBMaxConns {
 		t.Fatal("invalid pool bounds")
 	}
-	if cfg.JWTExpirationHours != 72 {
-		t.Fatalf("expected default JWTExpirationHours 72, got %d", cfg.JWTExpirationHours)
+	if cfg.JWTExpirationHours != 1 {
+		t.Fatalf("expected default JWTExpirationHours 1, got %d", cfg.JWTExpirationHours)
+	}
+	if cfg.JWTRefreshExpirationDays != 7 {
+		t.Fatalf("expected default JWTRefreshExpirationDays 7, got %d", cfg.JWTRefreshExpirationDays)
 	}
 	if cfg.CORSAllowCredentials {
 		t.Fatal("expected CORSAllowCredentials false by default without ALLOWED_ORIGINS")
 	}
 
 	t.Setenv("JWT_EXPIRATION_HOURS", "-5")
+	t.Setenv("JWT_REFRESH_EXPIRATION_DAYS", "0")
 	t.Setenv("ALLOWED_ORIGINS", "https://hub.example.com, https://app.example.com")
 	cfgCustom, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfgCustom.JWTExpirationHours != 72 {
-		t.Fatalf("expected non-positive JWTExpirationHours to fallback to 72, got %d", cfgCustom.JWTExpirationHours)
+	if cfgCustom.JWTExpirationHours != 1 {
+		t.Fatalf("expected non-positive JWTExpirationHours to fallback to 1, got %d", cfgCustom.JWTExpirationHours)
+	}
+	if cfgCustom.JWTRefreshExpirationDays != 7 {
+		t.Fatalf("expected non-positive JWTRefreshExpirationDays to fallback to 7, got %d", cfgCustom.JWTRefreshExpirationDays)
 	}
 	if !cfgCustom.CORSAllowCredentials {
 		t.Fatal("expected CORSAllowCredentials true when ALLOWED_ORIGINS is configured")

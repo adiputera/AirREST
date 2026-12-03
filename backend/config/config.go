@@ -48,16 +48,16 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
-	expHoursStr := getEnv("JWT_EXPIRATION_HOURS", "72")
+	expHoursStr := getEnv("JWT_EXPIRATION_HOURS", "1")
 	expHours, err := strconv.Atoi(expHoursStr)
 	if err != nil || expHours <= 0 {
-		expHours = 72
+		expHours = 1
 	}
 
-	expRefreshDaysStr := getEnv("JWT_REFRESH_EXPIRATION_DAYS", "30")
+	expRefreshDaysStr := getEnv("JWT_REFRESH_EXPIRATION_DAYS", "7")
 	expRefreshDays, err := strconv.Atoi(expRefreshDaysStr)
 	if err != nil || expRefreshDays <= 0 {
-		expRefreshDays = 30
+		expRefreshDays = 7
 	}
 
 	superEmail := os.Getenv("SUPERADMIN_EMAIL")

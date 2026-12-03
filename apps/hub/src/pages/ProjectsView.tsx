@@ -96,6 +96,7 @@ export const ProjectsView: React.FC = () => {
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
 
   const [isLoadingProjects, setIsLoadingProjects] = useState(false);
+  const [isPolicyFetchError, setIsPolicyFetchError] = useState(false);
   const [isLoadingMembers, setIsLoadingMembers] = useState(false);
   const [searchProject, setSearchProject] = useState('');
   const [mobileView, setMobileView] = useState<'list' | 'detail'>('list');
@@ -351,23 +352,26 @@ export const ProjectsView: React.FC = () => {
     if (!live.token) return;
     try {
       const policy = await apiGetClientFeaturePolicy(apiUrl, live.token, live.refreshToken || undefined);
+      setIsPolicyFetchError(false);
       setFeaturePolicy(policy, Date.now());
     } catch {
-      // keep existing policy or fail closed
+      setIsPolicyFetchError(true);
+      setFeaturePolicy(null);
     }
   };
 
   useEffect(() => {
     if (!token) return;
+    const live = useHubStore.getState();
     const isFresh = Boolean(
-      featurePolicy &&
-      featurePolicyFetchedAt &&
-      Date.now() - featurePolicyFetchedAt < 30 * 60 * 1000
+      live.featurePolicy &&
+      live.featurePolicyFetchedAt &&
+      Date.now() - live.featurePolicyFetchedAt < 30 * 60 * 1000
     );
     if (!isFresh) {
-      refreshFeaturePolicy();
+      void refreshFeaturePolicy();
     }
-  }, [apiUrl, token, featurePolicy, featurePolicyFetchedAt]);
+  }, [apiUrl, token]);
 
   const activeProject = projects.find((p) => p.id === selectedProjectId);
   const activeTeam = teams.find((t) => t.id === selectedTeamId);
@@ -393,8 +397,8 @@ export const ProjectsView: React.FC = () => {
     featurePolicyFetchedAt &&
     Date.now() - featurePolicyFetchedAt < 30 * 60 * 1000
   );
-  const isMoveAllowed = isPolicyFresh && featurePolicy?.flags?.['collection.move'] !== false;
-  const isDeleteAllowed = isPolicyFresh && featurePolicy?.flags?.['collection.delete'] !== false;
+  const isMoveAllowed = isPolicyFresh && featurePolicy?.flags?.['collection.move'] === true;
+  const isDeleteAllowed = isPolicyFresh && featurePolicy?.flags?.['collection.delete'] === true;
 
   const canMoveCollection = canModifyProjectData && isMoveAllowed;
   const canDeleteCollection = canModifyProjectData && isDeleteAllowed;
@@ -1500,6 +1504,13 @@ export const ProjectsView: React.FC = () => {
                     />
                   </div>
                 </div>
+
+                {isPolicyFetchError && canModifyProjectData && !workspaceAccessRestricted && (
+                  <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                    <AlertCircle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                    <span>Unable to verify feature policy with the server. Collection Move and Delete actions are temporarily locked.</span>
+                  </div>
+                )}
 
                 {isLoadingCollections ? (
                   <div className="py-12 text-center text-xs text-zinc-500">

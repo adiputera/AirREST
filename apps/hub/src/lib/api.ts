@@ -1,5 +1,10 @@
 import { User, Team, TeamMember, Project, ProjectMember, Collection, Environment, ProjectRole, FeaturePolicy, FeatureFlags, SecurityAuditLog } from '../types';
-import { requestPasswordRefresh } from '@airrest/common/cloud';
+import {
+  ACCESS_TOKEN_REFRESH_BUFFER_MS,
+  isJwtExpired,
+  requestPasswordRefresh,
+  SESSION_EXPIRED_MESSAGE,
+} from '@airrest/common/cloud';
 import { createApplicationDistributionConfig, normalizeDistributionApiUrl } from '@airrest/common/configuration';
 
 export interface TokenRefreshCallback {
@@ -7,7 +12,7 @@ export interface TokenRefreshCallback {
 }
 
 export interface AuthEvictedCallback {
-  (evictedSession?: { token?: string | null; refreshToken?: string | null }): void;
+  (evictedSession?: { token?: string | null; refreshToken?: string | null; reason?: string }): void;
 }
 
 export interface TokenProviderCallback {
@@ -125,13 +130,57 @@ export async function fetchWithAuth(endpoint: string, options: ApiFetchOptions):
 
   let { activeToken, activeRefreshToken } = resolveLatestAuth();
 
+  if (activeRefreshToken && isJwtExpired(activeToken, ACCESS_TOKEN_REFRESH_BUFFER_MS)) {
+    const proactiveResult = await handleSilentRefresh(baseUrl, activeRefreshToken);
+    if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
+    if (proactiveResult.token) {
+      activeToken = proactiveResult.token;
+      activeRefreshToken = proactiveResult.refreshToken || activeRefreshToken;
+    } else if (proactiveResult.evicted) {
+      if (generation === sessionGeneration && onAuthEvicted) {
+        onAuthEvicted({
+          token: activeToken,
+          refreshToken: activeRefreshToken,
+          reason: 'Your session has expired or been revoked. Please sign in again.',
+        });
+      }
+      return new Response(JSON.stringify({ success: false, error: 'Your session has expired or been revoked. Please sign in again.' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    } else if (isJwtExpired(activeRefreshToken)) {
+      if (generation === sessionGeneration && onAuthEvicted) {
+        onAuthEvicted({
+          token: activeToken,
+          refreshToken: activeRefreshToken,
+          reason: SESSION_EXPIRED_MESSAGE,
+        });
+      }
+      return new Response(JSON.stringify({ success: false, error: SESSION_EXPIRED_MESSAGE }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    } else if (proactiveResult.networkError && isJwtExpired(activeToken, 0)) {
+      throw proactiveResult.networkError;
+    }
+  }
+
   const headers = new Headers(fetchInit.headers || {});
   headers.set('Content-Type', 'application/json');
   if (activeToken) {
     headers.set('Authorization', `Bearer ${activeToken}`);
   }
 
-  let response = await hubFetch(url, { ...fetchInit, headers });
+  let response: Response;
+  try {
+    response = await hubFetch(url, { ...fetchInit, headers });
+  } catch (error) {
+    if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
+    if (activeRefreshToken && isJwtExpired(activeRefreshToken) && onAuthEvicted) {
+      onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken, reason: SESSION_EXPIRED_MESSAGE });
+    }
+    throw error;
+  }
   if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
 
   if (response.status === 401) {
@@ -141,7 +190,15 @@ export async function fetchWithAuth(endpoint: string, options: ApiFetchOptions):
       activeToken = afterAttemptAuth.activeToken;
       activeRefreshToken = afterAttemptAuth.activeRefreshToken;
       headers.set('Authorization', `Bearer ${activeToken}`);
-      response = await hubFetch(url, { ...fetchInit, headers });
+      try {
+        response = await hubFetch(url, { ...fetchInit, headers });
+      } catch (error) {
+        if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
+        if (activeRefreshToken && isJwtExpired(activeRefreshToken) && onAuthEvicted) {
+          onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken, reason: SESSION_EXPIRED_MESSAGE });
+        }
+        throw error;
+      }
       if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
     }
   }
@@ -152,7 +209,19 @@ export async function fetchWithAuth(endpoint: string, options: ApiFetchOptions):
       if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
       if (result.token) {
         headers.set('Authorization', `Bearer ${result.token}`);
-        response = await hubFetch(url, { ...fetchInit, headers });
+        try {
+          response = await hubFetch(url, { ...fetchInit, headers });
+        } catch (error) {
+          if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
+          if (isJwtExpired(result.refreshToken || activeRefreshToken) && onAuthEvicted) {
+            onAuthEvicted({
+              token: result.token,
+              refreshToken: result.refreshToken || activeRefreshToken,
+              reason: SESSION_EXPIRED_MESSAGE,
+            });
+          }
+          throw error;
+        }
         if (response.status === 401 && generation === sessionGeneration) {
           onAuthEvicted?.({ token: result.token, refreshToken: result.refreshToken || activeRefreshToken });
         }
@@ -160,9 +229,16 @@ export async function fetchWithAuth(endpoint: string, options: ApiFetchOptions):
         if (generation === sessionGeneration && onAuthEvicted) {
           onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken });
         }
+      } else if (isJwtExpired(activeRefreshToken)) {
+        if (generation === sessionGeneration && onAuthEvicted) {
+          onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken, reason: SESSION_EXPIRED_MESSAGE });
+        }
       }
     } catch {
-      // Network or transient error during refresh attempt - do not evict session
+      if (generation === sessionGeneration && isJwtExpired(activeRefreshToken) && onAuthEvicted) {
+        onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken, reason: SESSION_EXPIRED_MESSAGE });
+      }
+      // Network or transient error during refresh attempt - do not evict session while refresh token is valid
     }
   } else if (response.status === 401 && !activeRefreshToken) {
     if (generation === sessionGeneration && onAuthEvicted) {
@@ -178,6 +254,7 @@ interface SilentRefreshResult {
   token: string | null;
   refreshToken: string | null;
   evicted: boolean;
+  networkError?: unknown;
 }
 
 const refreshRequests = new Map<string, Promise<SilentRefreshResult>>();
@@ -205,8 +282,8 @@ async function handleSilentRefresh(apiUrl: string, refreshTokenStr: string): Pro
         return { token: result.token, refreshToken: result.refreshToken, evicted: false };
       }
       return { token: null, refreshToken: null, evicted: result.evicted };
-    } catch {
-      return { token: null, refreshToken: null, evicted: false };
+    } catch (error) {
+      return { token: null, refreshToken: null, evicted: false, networkError: error };
     } finally {
       refreshRequests.delete(key);
     }

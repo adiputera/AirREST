@@ -333,3 +333,104 @@ test('T-READER-PERMS: reader level has read-only capability and cannot write col
     );
   }
 });
+
+function makeTestJwt(expSeconds) {
+  const b64u = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  return `${b64u({ alg: 'HS256', typ: 'JWT' })}.${b64u({ user_id: 'u1', exp: expSeconds })}.sig`;
+}
+
+test('getJwtExpirationMs and isJwtExpired handle valid, near-expiry, expired, and opaque tokens safely', () => {
+  const api = loadClient('packages/common/src/lib/cloudApi.ts', async () => new Response('{}'));
+  const nowSec = Math.floor(Date.now() / 1000);
+  const validJwt = makeTestJwt(nowSec + 3600);
+  const nearExpiryJwt = makeTestJwt(nowSec + 60);
+  const expiredJwt = makeTestJwt(nowSec - 10);
+
+  assert.equal(api.getJwtExpirationMs('opaque-token'), null);
+  assert.equal(api.getJwtExpirationMs('two.parts'), null);
+  assert.equal(api.isJwtExpired('opaque-token'), false);
+  assert.equal(api.isJwtExpired(validJwt, api.ACCESS_TOKEN_REFRESH_BUFFER_MS), false);
+  assert.equal(api.isJwtExpired(nearExpiryJwt, 0), false);
+  assert.equal(api.isJwtExpired(nearExpiryJwt, api.ACCESS_TOKEN_REFRESH_BUFFER_MS), true);
+  assert.equal(api.isJwtExpired(expiredJwt), true);
+});
+
+for (const file of ['packages/common/src/lib/cloudApi.ts', 'apps/hub/src/lib/api.ts']) {
+  const registerEviction = file.includes('hub') ? 'registerHubAuthEvicted' : 'registerAuthEvictedCallback';
+
+  test(`${file}: proactively refreshes near-expiry access token without sending a 401 request first`, async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const nearExpiryAccess = makeTestJwt(nowSec + 45);
+    const freshAccess = makeTestJwt(nowSec + 3600);
+    const validRefresh = makeTestJwt(nowSec + 7 * 86400);
+    const calls = [];
+    let evictions = 0;
+
+    const api = loadClient(file, async (url, init) => {
+      const auth = init?.headers?.get ? init.headers.get('Authorization') : init?.headers?.Authorization;
+      calls.push({ url, auth });
+      if (url.endsWith('/api/v1/auth/refresh')) {
+        return new Response(
+          JSON.stringify({ data: { token: freshAccess, refresh_token: validRefresh, expires_at: '2030-01-01T00:00:00Z' } }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ data: { ok: true } }), { status: 200 });
+    });
+    api[registerEviction](() => evictions++);
+
+    const res = await api.fetchWithAuth('/api/v1/workspaces', {
+      apiUrl: 'https://example.com',
+      token: nearExpiryAccess,
+      refreshToken: validRefresh,
+    });
+    assert.equal(res.status, 200);
+    assert.equal(evictions, 0);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].url, 'https://example.com/api/v1/auth/refresh');
+    assert.equal(calls[1].url, 'https://example.com/api/v1/workspaces');
+    assert.equal(calls[1].auth, `Bearer ${freshAccess}`);
+  });
+
+  test(`${file}: preserves session on network failure when access token is expired but refresh token is valid`, async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const expiredAccess = makeTestJwt(nowSec - 60);
+    const validRefresh = makeTestJwt(nowSec + 7 * 86400);
+    let evictions = 0;
+
+    const api = loadClient(file, async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    api[registerEviction](() => evictions++);
+
+    await assert.rejects(
+      api.fetchWithAuth('/api/v1/workspaces', {
+        apiUrl: 'https://example.com',
+        token: expiredAccess,
+        refreshToken: validRefresh,
+      }),
+      /Failed to fetch/,
+    );
+    assert.equal(evictions, 0);
+  });
+
+  test(`${file}: evicts immediately on network failure when refresh token is also expired`, async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const expiredAccess = makeTestJwt(nowSec - 3600);
+    const expiredRefresh = makeTestJwt(nowSec - 60);
+    let evictions = 0;
+
+    const api = loadClient(file, async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    api[registerEviction](() => evictions++);
+
+    const res = await api.fetchWithAuth('/api/v1/workspaces', {
+      apiUrl: 'https://example.com',
+      token: expiredAccess,
+      refreshToken: expiredRefresh,
+    });
+    assert.equal(res.status, 401);
+    assert.equal(evictions, 1);
+  });
+}

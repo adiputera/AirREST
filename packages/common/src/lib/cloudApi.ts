@@ -243,6 +243,102 @@ export interface ApiFetchOptions extends RequestInit {
   apiUrl: string;
   token?: string;
   refreshToken?: string;
+  tokenExpiresAt?: string;
+}
+
+export const ACCESS_TOKEN_REFRESH_BUFFER_MS = 2 * 60 * 1000;
+export const SESSION_EXPIRED_MESSAGE =
+  'Your cloud session expired after 7 days without renewal. Please sign in again.';
+const AUTH_EVICTED_MESSAGE = 'Your session has expired or been revoked. Please sign in again.';
+
+function decodeBase64Url(segment: string): string | null {
+  if (!segment) return null;
+  const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(normalized)) return null;
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let buffer = 0;
+  let bits = 0;
+  const bytes: number[] = [];
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized[i];
+    if (ch === '=') break;
+    const value = alphabet.indexOf(ch);
+    if (value === -1) return null;
+    buffer = (buffer << 6) | value;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >> bits) & 0xff);
+    }
+  }
+  let percentEncoded = '';
+  for (let i = 0; i < bytes.length; i++) {
+    percentEncoded += '%' + bytes[i].toString(16).padStart(2, '0');
+  }
+  try {
+    return decodeURIComponent(percentEncoded);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Extracts the Unix expiration timestamp in milliseconds from a compact JWT.
+ * Returns null for missing, malformed, or non-JWT opaque tokens.
+ */
+export function getJwtExpirationMs(token?: string | null): number | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const payloadText = decodeBase64Url(parts[1]);
+  if (!payloadText) return null;
+  try {
+    const payload = JSON.parse(payloadText) as { exp?: unknown };
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) return null;
+    return payload.exp * 1000;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Checks whether a JWT is expired (or within bufferMs of expiring).
+ * Non-JWT/opaque tokens return false so local checks never falsely evict them.
+ */
+export function isJwtExpired(
+  token?: string | null,
+  bufferMs = 0,
+  nowMs = Date.now(),
+): boolean {
+  const expiresAtMs = getJwtExpirationMs(token);
+  if (expiresAtMs === null) return false;
+  return nowMs + Math.max(0, bufferMs) >= expiresAtMs;
+}
+
+function shouldProactivelyRefreshAccessToken(
+  token: string | undefined,
+  rawToken: string | undefined,
+  tokenExpiresAt?: string,
+  nowMs = Date.now(),
+): boolean {
+  const jwtExpMs = getJwtExpirationMs(token);
+  if (jwtExpMs !== null) {
+    return nowMs + ACCESS_TOKEN_REFRESH_BUFFER_MS >= jwtExpMs;
+  }
+  if (token && token === rawToken && tokenExpiresAt) {
+    const parsed = Date.parse(tokenExpiresAt);
+    if (Number.isFinite(parsed)) {
+      return nowMs + ACCESS_TOKEN_REFRESH_BUFFER_MS >= parsed;
+    }
+  }
+  return false;
+}
+
+function createSyntheticUnauthorizedResponse(message: string): Response {
+  return new Response(JSON.stringify({ success: false, error: message }), {
+    status: 401,
+    headers: { 'Content-Type': 'application/json' },
+  });
 }
 
 /** Provider-controlled authorization; send retains the runtime transport and redirect policy. */
@@ -500,11 +596,11 @@ export async function fetchWithAuth(
   const ensureCurrentSession = () => {
     if (generation !== client.sessionGeneration) throw new Error('Session changed. Please try again.');
   };
-  const { apiUrl, token: rawToken, refreshToken: rawRefreshToken, ...fetchInit } = options;
+  const { apiUrl, token: rawToken, refreshToken: rawRefreshToken, tokenExpiresAt, ...fetchInit } = options;
   const requestBody = await prepareRequestBody(endpoint, fetchInit.body, fetchInit.signal as AbortSignal | undefined);
   ensureCurrentSession();
   const base = normalizeCloudApiUrl(apiUrl);
-  const { token, refreshToken } = resolveActiveSessionTokens(base, rawToken, rawRefreshToken, client);
+  let { token, refreshToken } = resolveActiveSessionTokens(base, rawToken, rawRefreshToken, client);
   const url = `${base}${endpoint.startsWith('/') ? endpoint : '/' + endpoint}`;
 
   const headers = new Headers(fetchInit.headers || {});
@@ -524,17 +620,48 @@ export async function fetchWithAuth(
     // The provider has already had the opportunity to retry or refresh. A
     // final 401 invalidates only the bearer session associated with this call.
     if (response.status === 401 && (token || client.providerSessionActive)) {
-      notifyAuthEvicted('Your session has expired or been revoked. Please sign in again.', token, client);
+      notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
       ensureCurrentSession();
     }
     return response;
   }
+
+  if (refreshToken && client.passwordRefresh && shouldProactivelyRefreshAccessToken(token, rawToken, tokenExpiresAt)) {
+    const refreshResult = await handleSilentRefresh(base, refreshToken, client, token);
+    ensureCurrentSession();
+    if (refreshResult.token) {
+      const resolved = resolveActiveSessionTokens(base, refreshResult.token, refreshToken, client);
+      token = resolved.token || refreshResult.token;
+      refreshToken = resolved.refreshToken || refreshToken;
+    } else if (refreshResult.evicted) {
+      notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
+      ensureCurrentSession();
+      return createSyntheticUnauthorizedResponse(AUTH_EVICTED_MESSAGE);
+    } else if (isJwtExpired(refreshToken)) {
+      notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
+      ensureCurrentSession();
+      return createSyntheticUnauthorizedResponse(SESSION_EXPIRED_MESSAGE);
+    } else if (refreshResult.networkError && isJwtExpired(token, 0)) {
+      throw refreshResult.networkError;
+    }
+  }
+
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
   const requestInit = { ...fetchInit, body: requestBody.body, headers };
-  let response = await cloudFetch(url, requestInit, client);
+  let response: Response;
+  try {
+    response = await cloudFetch(url, requestInit, client);
+  } catch (error) {
+    ensureCurrentSession();
+    if (refreshToken && client.passwordRefresh && isJwtExpired(refreshToken)) {
+      notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
+      ensureCurrentSession();
+    }
+    throw error;
+  }
   ensureCurrentSession();
 
   // If 401 Unauthorized, attempt background refresh if refreshToken is available
@@ -552,17 +679,31 @@ export async function fetchWithAuth(
         }
         headers.set('Authorization', `Bearer ${result.token}`);
         // Retry the original request
-        response = await cloudFetch(url, requestInit, client);
+        try {
+          response = await cloudFetch(url, requestInit, client);
+        } catch (error) {
+          ensureCurrentSession();
+          if (isJwtExpired(refreshToken)) {
+            notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, result.token, client);
+            ensureCurrentSession();
+          }
+          throw error;
+        }
         ensureCurrentSession();
-        if (response.status === 401) notifyAuthEvicted('Your session has expired or been revoked. Please sign in again.', result.token, client);
+        if (response.status === 401) notifyAuthEvicted(AUTH_EVICTED_MESSAGE, result.token, client);
       } else if (result.evicted) {
-        notifyAuthEvicted('Your session has expired or been revoked. Please sign in again.', token, client);
+        notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
+      } else if (isJwtExpired(refreshToken)) {
+        notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
       }
     } catch {
-      // Network or transient error during refresh attempt - do not evict session
+      if (isJwtExpired(refreshToken)) {
+        notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
+      }
+      // Network or transient error during refresh attempt while refresh token is still valid - do not evict session
     }
   } else if (response.status === 401) {
-    notifyAuthEvicted('Your session has expired or been revoked. Please sign in again.', token, client);
+    notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
   }
 
   ensureCurrentSession();
@@ -572,6 +713,7 @@ export async function fetchWithAuth(
 interface SilentRefreshResult {
   token: string | null;
   evicted: boolean;
+  networkError?: unknown;
 }
 
 export interface PasswordRefreshResult {
@@ -640,8 +782,8 @@ async function handleSilentRefresh(
         return { token: result.token, evicted: false };
       }
       return { token: null, evicted: result.evicted };
-    } catch {
-      return { token: null, evicted: false };
+    } catch (error) {
+      return { token: null, evicted: false, networkError: error };
     } finally {
       if (generation === client.sessionGeneration) client.refreshRequests.delete(key);
     }

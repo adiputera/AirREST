@@ -586,3 +586,91 @@ test('startup migration shares vault mutation ordering with logout, account swit
   await next3.credentialReady;
   assert.equal(readAfterWrite, 0);
 });
+
+test('refreshFeaturePolicy clears stale policy on error and startup expired refresh JWT evicts while archiving pending cloud data', async (t) => {
+  const { load } = loadProductionModules();
+  const { createAirrestRuntime } = load(path.join(root, 'runtime.ts'));
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const makeJwt = (expSeconds) => {
+    const b64u = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+    return `${b64u({ alg: 'HS256', typ: 'JWT' })}.${b64u({ user_id: 'u1', exp: expSeconds })}.sig`;
+  };
+
+  let failPolicy = false;
+  const fetchPolicyOrFail = async () => {
+    if (failPolicy) throw new TypeError('Failed to fetch');
+    return new Response(JSON.stringify({
+      data: { revision: 2, flags: { 'collection.move': true, 'collection.delete': true, 'collection.export': true } },
+    }));
+  };
+
+  const records = new Map();
+  const vault = {
+    read: async (scope) => records.get(JSON.stringify(scope)) || null,
+    write: async (scope, record) => { records.set(JSON.stringify(scope), record); },
+    remove: async (scope) => { records.delete(JSON.stringify(scope)); },
+  };
+  let savedStorage = null;
+  const storage = {
+    getItem: async () => savedStorage,
+    setItem: async (_k, v) => { savedStorage = v; },
+    removeItem: async () => { savedStorage = null; },
+  };
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const first = createAirrestRuntime({
+    adapter: { credentialStorage: vault, dispose() {}, cloudTransport: { fetch: fetchPolicyOrFail } },
+    storage,
+  });
+  await first.credentialReady;
+  await first.store.getState().setCloudSession({
+    apiUrl: 'https://api.example.com',
+    user: { id: 'u1', email: 'u1@example.com' },
+    token: makeJwt(nowSec + 3600),
+    refreshToken: makeJwt(nowSec + 7 * 86400),
+    activeScope: { type: 'workspace', id: 'ws-1', name: 'Default Workspace', role: 'owner' },
+  });
+  first.store.getState().setWorkspaceMode('cloud');
+  first.store.setState({
+    collections: [{ id: 'col-pending', name: 'Pending Cloud Col', items: [], _syncStatus: 'pending', _origin: 'cloud' }],
+  });
+  await first.store.getState().refreshFeaturePolicy(true);
+  assert.equal(first.store.getState().featurePolicyStatus, 'ready');
+  assert.equal(first.store.getState().isFeatureEnabled('collection.move'), true);
+
+  // When policy fetch fails later, stale policy is cleared immediately (fail-closed)
+  failPolicy = true;
+  await first.store.getState().refreshFeaturePolicy(true);
+  assert.equal(first.store.getState().featurePolicyStatus, 'error');
+  assert.equal(first.store.getState().featurePolicy, null);
+  assert.equal(first.store.getState().featurePolicyFetchedAt, null);
+  assert.equal(first.store.getState().isFeatureEnabled('collection.move'), false);
+
+  await first.store.getState().persistStoreState();
+  first.dispose();
+
+  // Simulate refresh JWT having expired while offline before next startup
+  const scopeKey = JSON.stringify({ apiUrl: 'https://api.example.com', userId: 'u1' });
+  records.set(scopeKey, {
+    accessToken: makeJwt(nowSec - 3600),
+    refreshToken: makeJwt(nowSec - 10),
+  });
+
+  const restarted = createAirrestRuntime({
+    adapter: { credentialStorage: vault, dispose() {}, cloudTransport: { fetch: fetchPolicyOrFail } },
+    storage,
+  });
+  t.after(() => restarted.dispose());
+  await restarted.credentialReady;
+  await settle();
+
+  assert.equal(restarted.store.getState().cloudConfig.token, undefined);
+  assert.equal(restarted.store.getState().workspaceMode, 'offline');
+  assert.match(restarted.store.getState().authRequiredNotice || '', /expired after 7 days/i);
+  assert.equal(records.size, 0);
+
+  const ownerKey = JSON.stringify(['https://api.example.com', 'u1']);
+  const archivedCols = restarted.store.getState().cloudCacheArchives.owners[ownerKey]?.scopeCache?.['workspace:ws-1']?.collections || [];
+  assert.equal(archivedCols.length, 1);
+  assert.equal(archivedCols[0].id, 'col-pending');
+});

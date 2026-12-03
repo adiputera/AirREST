@@ -35,6 +35,8 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin }) => {
   const cloudConfig = useApiStore((state) => state.cloudConfig);
   const syncStatus = useApiStore((state) => state.syncStatus);
   const syncError = useApiStore((state) => state.syncError);
+  const authRequiredNotice = useApiStore((state) => state.authRequiredNotice);
+  const setAuthRequiredNotice = useApiStore((state) => state.setAuthRequiredNotice);
 
   const user = cloudConfig.user;
   useEffect(() => {
@@ -43,11 +45,13 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin }) => {
       if (targetStore && targetStore !== store) return;
       setIsEditProfileOpen(false);
       setIsChangePasswordOpen(false);
-      setIsInternalLoginOpen(true);
+      if (!onOpenLogin) {
+        setIsInternalLoginOpen(true);
+      }
     };
     window.addEventListener('airrest:auth-required', requireSignIn);
     return () => window.removeEventListener('airrest:auth-required', requireSignIn);
-  }, [store]);
+  }, [store, onOpenLogin]);
 
   // Close dropdown on outside click or escape
   useEffect(() => {
@@ -109,7 +113,11 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin }) => {
         {!onOpenLogin && (
           <CloudAuthModal
             isOpen={isInternalLoginOpen}
-            onClose={() => setIsInternalLoginOpen(false)}
+            notice={authRequiredNotice}
+            onClose={() => {
+              setIsInternalLoginOpen(false);
+              setAuthRequiredNotice?.(null);
+            }}
           />
         )}
       </>

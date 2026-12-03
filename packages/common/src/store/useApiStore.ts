@@ -685,6 +685,7 @@ export function createApiStore(
           syncStatus: 'idle',
           lastSyncedAt: null,
           syncError: null,
+          authRequiredNotice: null,
           environmentOccConflict: null,
           scopeCache: {},
           cloudCacheOwner: null,

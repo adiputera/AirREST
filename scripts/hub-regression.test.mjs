@@ -1553,3 +1553,97 @@ test('applyAuthSession replaces tokens and invalidates in-flight session without
   assert.equal(store.getState().selectedProjectId, 'proj-1');
   assert.equal(store.getState().activeTab, 'superadmin');
 });
+
+function makeHubJwt(expSeconds) {
+  const b64u = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  return `${b64u({ alg: 'HS256', typ: 'JWT' })}.${b64u({ user_id: 'u1', exp: expSeconds })}.sig`;
+}
+
+test('persisted Hub session with expired refresh JWT logs out on hydration with authNotice, while valid refresh JWT stays signed in', () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expiredPersisted = JSON.stringify({
+    state: {
+      apiUrl: 'http://localhost:8080',
+      token: makeHubJwt(nowSec - 3600),
+      refreshToken: makeHubJwt(nowSec - 30),
+      user,
+    },
+    version: 0,
+  });
+  const expiredSession = session(() => assert.fail('unexpected fetch'), {}, expiredPersisted);
+  assert.equal(expiredSession.store.getState().token, null);
+  assert.equal(expiredSession.store.getState().refreshToken, null);
+  assert.match(expiredSession.store.getState().authNotice || '', /expired/i);
+
+  const validPersisted = JSON.stringify({
+    state: {
+      apiUrl: 'http://localhost:8080',
+      token: makeHubJwt(nowSec - 30),
+      refreshToken: makeHubJwt(nowSec + 7 * 86400),
+      user,
+    },
+    version: 0,
+  });
+  const validSession = session(() => assert.fail('unexpected fetch'), {}, validPersisted);
+  assert.ok(validSession.store.getState().token);
+  assert.equal(validSession.store.getState().authNotice, null);
+});
+
+test('LoginView displays authNotice session expiry banner and clears it on submit', async () => {
+  const h = component(
+    'apps/hub/src/pages/LoginView.tsx',
+    'LoginView',
+    {},
+    {
+      apiLogin: async () => ({ user, token: 't', refresh_token: 'r', expires_at: '2030-01-01T00:00:00Z' }),
+      DEFAULT_API_URL: 'http://localhost:8080',
+      validateHubApiUrl: (u) => u,
+    },
+  );
+  h.store.authNotice = 'Your cloud session expired after 7 days without renewal. Please sign in again.';
+  let cleared = false;
+  h.store.setAuthNotice = (val) => { h.store.authNotice = val; if (val === null) cleared = true; };
+
+  const html = renderToStaticMarkup(h.render());
+  assert.match(html, /expired after 7 days/i);
+
+  const form = findElements(h.render(), (n) => n.type === 'form')[0];
+  await form.props.onSubmit({ preventDefault() {} });
+  assert.equal(cleared, true);
+});
+
+test('ProjectsView clears stale featurePolicy and locks Move/Delete on policy fetch failure', async () => {
+  const col = { id: 'col-1', name: 'Alpha Collection', min_role: 'reader', version: 1, items: [] };
+  const h = projects(
+    {
+      projectSubTab: 'collections',
+      collections: [col],
+      projects: [{ id: 'p', name: 'Project', user_role: 'admin' }],
+    },
+    {
+      apiListTeams: async () => [{ id: 't', name: 'Team', user_role: 'admin' }],
+      apiListTeamProjects: async () => [{ id: 'p', name: 'Project', user_role: 'admin' }],
+      apiListProjectCollections: async () => [col],
+      apiGetClientFeaturePolicy: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    },
+  );
+  h.store.selectedProjectId = 'p';
+  h.store.featurePolicy = { flags: { 'collection.move': true, 'collection.delete': true, 'collection.export': true }, revision: 1, updated_at: 'now' };
+  h.store.featurePolicyFetchedAt = Date.now() - 31 * 60 * 1000;
+
+  // Trigger mount effect that refreshes stale feature policy
+  h.render();
+  await h.effects.at(-1)();
+  await tick();
+
+  assert.equal(h.store.featurePolicy, null);
+  assert.equal(h.store.featurePolicyFetchedAt, null);
+  assert.equal(h.state.isPolicyFetchError, true);
+
+  const html = renderToStaticMarkup(h.render());
+  assert.doesNotMatch(html, />Move</);
+  assert.doesNotMatch(html, />Delete</);
+  assert.match(html, /Unable to verify feature policy with the server/i);
+});

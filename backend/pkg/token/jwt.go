@@ -36,7 +36,7 @@ type TokenManager struct {
 }
 
 func NewTokenManager(secret string, accessExpirationHours int, refreshExpirationDays ...int) *TokenManager {
-	refDays := 30
+	refDays := 7
 	if len(refreshExpirationDays) > 0 && refreshExpirationDays[0] > 0 {
 		refDays = refreshExpirationDays[0]
 	}

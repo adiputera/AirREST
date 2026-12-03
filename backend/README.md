@@ -58,8 +58,8 @@ Set `JWT_SECRET` to the generated value and supply your own bootstrap email/pass
 | `PORT` | Optional | `8080` | Port for the HTTP server to listen on. |
 | `DATABASE_URL` | **Yes** | `postgres://airrest:airrest_secret_password@localhost:5432/airrest_db?sslmode=disable` | PostgreSQL connection string. For Vercel Serverless, use a pooled connection string with `?sslmode=require`. |
 | `JWT_SECRET` | **Yes** | No default; generate with `openssl rand -hex 32` | High-entropy signing key (minimum 32 characters) for HS256 JWT tokens. |
-| `JWT_EXPIRATION_HOURS` | Optional | `72` | Access token lifespan in hours. |
-| `JWT_REFRESH_EXPIRATION_DAYS` | Optional | `30` | Rolling refresh token lifespan in days. |
+| `JWT_EXPIRATION_HOURS` | Optional | `1` | Access token lifespan in hours. |
+| `JWT_REFRESH_EXPIRATION_DAYS` | Optional | `7` | Rolling refresh token lifespan in days. |
 | `SUPERADMIN_EMAIL` | First startup | User-supplied email | Email for bootstrap Superadmin account created on first launch. |
 | `SUPERADMIN_PASSWORD` | First startup | User-supplied unique password (12–72 bytes) | Password for bootstrap Superadmin account. |
 | `SUPERADMIN_NAME` | Optional | `Super Administrator` | Display name for bootstrap Superadmin account. |
@@ -153,8 +153,8 @@ Database integration suites (security, concurrent migrations, concurrent superad
 
 ### Health & Auth
 - `GET /api/v1/health` — Service healthcheck
-- `POST /api/v1/auth/register` — Register a new user account (returns access token & 30-day rolling refresh token)
-- `POST /api/v1/auth/login` — Authenticate and receive signed access token & 30-day rolling refresh token
+- `POST /api/v1/auth/register` — Register a new user account (returns 1-hour access token & 7-day rolling refresh token)
+- `POST /api/v1/auth/login` — Authenticate and receive signed 1-hour access token & 7-day rolling refresh token
 - `POST /api/v1/auth/refresh` — Exchange valid refresh token for a fresh access token and renewed rolling refresh token
 - `GET /api/v1/auth/me` — Get authenticated user profile (`Bearer <token>`)
 - `PUT /api/v1/auth/profile` — Update user display name and avatar URL

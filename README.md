@@ -8,7 +8,7 @@
 
 [![GitHub Repository](https://img.shields.io/badge/GitHub-adiputera%2FAirREST-181717?logo=github)](https://github.com/adiputera/AirREST)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld)
-[![Version](https://img.shields.io/badge/Version-1.12.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.12.1-blue.svg)](CHANGELOG.md)
 [![Manifest V3](https://img.shields.io/badge/Chrome%20Extension-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -349,7 +349,7 @@ pm.request.url.query.upsert({
 - **Scoped Data Isolation**: Separate tabs, history, and active environments per workspace scope.
 - **Smart Client Caching & Auto-Sync**: 12-hour cache enables instant project switching without redundant network fetches. Automatic background delta synchronization (`pullCloudDelta`) runs on app launch and rehydration so team collections stay up to date seamlessly.
 - **Manual Sync**: Dedicated sync button to trigger immediate synchronization with the cloud backend.
-- **Rolling Refresh Tokens**: 30-day JWT renewal with background refresh keeps active sessions connected. Password changes revoke existing sessions and return replacement tokens to the device making the change; administrator resets revoke all target-user sessions. Refresh tokens are not single-use.
+- **Rolling Refresh Tokens & Session Guard**: 1-hour access JWTs with proactive background renewal and 7-day rolling refresh tokens keep active sessions connected across temporary network outages while automatically signing out expired 7-day sessions at startup, focus, or network failure. Password changes revoke existing sessions and return replacement tokens to the device making the change; administrator resets revoke all target-user sessions. Refresh tokens are not single-use.
 - **Native Credential Vaults**: Native Desktop clients persist cloud credentials in the OS credential vault (Windows Credential Manager, macOS Keychain, or Linux Secret Service), while Android encrypts credential records with an AES-GCM key backed by Android Keystore.
 - **In-App Native Updates**: Desktop clients check signed GitHub releases via Tauri's updater with a `View changelog` link and post-install confirmation toast, while Android displays release update notifications.
 - **Optimistic Concurrency Control (OCC)**: Version-checked updates handle concurrent modifications cleanly.
