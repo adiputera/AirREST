@@ -283,7 +283,7 @@ function component(file, exportName, initialState = {}, api = {}) {
     './AccountModal': stub('AccountModal'),
   };
   for (const name of ['Navbar', 'Sidebar']) overrides[`./components/${name}`] = stub(name);
-  for (const name of ['LoginView', 'TeamsView', 'ProjectsView', 'SuperadminView']) overrides[`./pages/${name}`] = stub(name);
+  for (const name of ['LoginView', 'TeamsView', 'ProjectsView', 'SuperadminView', 'AuditLogsView']) overrides[`./pages/${name}`] = stub(name);
   const exports = load(file, overrides);
   return { state, store, effects, render(props) { index = 0; effects.length = 0; return exports[exportName](props); } };
 }
@@ -830,6 +830,56 @@ test('SuperadminView renders Access Denied for user, gates Feature Policy/Role t
   assert.match(superHtml, /Global Feature Controls/);
   assert.match(superHtml, />Role</);
   assert.match(superHtml, /<option value="superadmin"/);
+});
+
+test('Sidebar and AuditLogsView expose Security Audit Logs navigation strictly for superadmin (system:settings)', () => {
+  const sidebar = component('apps/hub/src/components/Sidebar.tsx', 'Sidebar', {});
+  sidebar.store.user = { id: 'adm-1', name: 'Admin', email: 'admin@example.com', role: 'admin' };
+  assert.doesNotMatch(renderToStaticMarkup(sidebar.render({})), />Audit Logs</);
+
+  sidebar.store.user = { id: 'uam-1', name: 'UAM', email: 'uam@example.com', role: 'access_manager' };
+  assert.doesNotMatch(renderToStaticMarkup(sidebar.render({})), />Audit Logs</);
+
+  sidebar.store.user = { id: 'sa-1', name: 'Root', email: 'root@example.com', role: 'superadmin' };
+  assert.match(renderToStaticMarkup(sidebar.render({})), />Audit Logs</);
+
+  // App refuses stale audit tab for non-superadmin (e.g. access_manager)
+  const app = component('apps/hub/src/App.tsx', 'App');
+  app.store.activeTab = 'audit';
+  app.store.user = { id: 'uam-1', name: 'UAM', email: 'uam@example.com', role: 'access_manager' };
+  const appHtml = renderToStaticMarkup(app.render());
+  assert.match(appHtml, /TeamsView/);
+  assert.doesNotMatch(appHtml, /AuditLogsView/);
+
+  // Store blocks non-superadmin navigation to audit tab
+  const { store } = session(() => assert.fail('unexpected fetch'));
+  store.getState().setAuth({ id: 'uam-1', name: 'UAM', email: 'uam@example.com', role: 'access_manager' }, 'tok', 'ref', '2030-01-01T00:00:00Z');
+  store.getState().setActiveTab('audit');
+  assert.equal(store.getState().activeTab, 'teams');
+
+  // AuditLogsView denies access_manager and renders table/filters for superadmin
+  const auditView = component('apps/hub/src/pages/AuditLogsView.tsx', 'AuditLogsView', {
+    auditLogs: [
+      {
+        id: 'audit-1',
+        occurred_at: '2026-12-03T09:00:00Z',
+        actor_email: 'root@example.com',
+        actor_role: 'superadmin',
+        action: 'system.feature_policy_update',
+        target_type: 'feature_policy',
+        metadata: { revision: 2 },
+      },
+    ],
+  });
+  auditView.store.user = { id: 'uam-1', name: 'UAM', email: 'uam@example.com', role: 'access_manager' };
+  assert.match(renderToStaticMarkup(auditView.render()), /Access Denied: Superadmin privileges required/);
+
+  auditView.store.user = { id: 'sa-1', name: 'Root', email: 'root@example.com', role: 'superadmin' };
+  const auditHtml = renderToStaticMarkup(auditView.render());
+  assert.match(auditHtml, /Security Audit Logs/);
+  assert.match(auditHtml, /Filter by target type/);
+  assert.match(auditHtml, /system\.feature_policy_update/);
+  assert.match(auditHtml, /feature_policy/);
 });
 
 test('ProjectsView renders clean Access Management Only notice for restricted access_manager workspace sub-tabs', () => {

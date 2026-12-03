@@ -60,7 +60,9 @@ func (s *TeamService) CreateTeam(ctx context.Context, user *domain.User, name, d
 	setTeamCreatedActor(team, user)
 	setTeamModifiedActor(team, user)
 
+	autoJoined := true
 	if user.HasCapability(domain.CapTeamsManageAll) && !user.HasCapability(domain.CapWorkspaceBypass) {
+		autoJoined = false
 		if err := s.teamRepo.Create(ctx, team); err != nil {
 			return nil, err
 		}
@@ -72,6 +74,10 @@ func (s *TeamService) CreateTeam(ctx context.Context, user *domain.User, name, d
 		team.UserRole = &role
 	}
 
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionTeamCreate, "team", &team.ID, &team.ID, nil, map[string]any{
+		"name":        team.Name,
+		"auto_joined": autoJoined,
+	})
 	return team, nil
 }
 
@@ -94,6 +100,7 @@ func (s *TeamService) UpdateTeam(ctx context.Context, user *domain.User, id uuid
 	if err != nil {
 		return nil, err
 	}
+	previousName := team.Name
 
 	name = strings.TrimSpace(name)
 	if err := ValidateName(name); err != nil {
@@ -112,6 +119,10 @@ func (s *TeamService) UpdateTeam(ctx context.Context, user *domain.User, id uuid
 	if err := s.teamRepo.Update(ctx, team); err != nil {
 		return nil, err
 	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionTeamUpdate, "team", &team.ID, &team.ID, nil, map[string]any{
+		"previous_name": previousName,
+		"name":          team.Name,
+	})
 	return team, nil
 }
 
@@ -129,7 +140,17 @@ func (s *TeamService) DeleteTeam(ctx context.Context, user *domain.User, id uuid
 			return ErrTeamAdminRequired
 		}
 	}
-	return s.teamRepo.Delete(ctx, id, user.ID)
+	team, err := s.teamRepo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.teamRepo.Delete(ctx, id, user.ID); err != nil {
+		return err
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionTeamDelete, "team", &id, &id, nil, map[string]any{
+		"name": team.Name,
+	})
+	return nil
 }
 
 // ListTeams returns teams accessible to user in management scope.

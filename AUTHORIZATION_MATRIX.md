@@ -49,7 +49,7 @@ Every authenticated user receives a deterministic `permissions` array derived fr
 | Deactivate / Reactivate (`superadmin` target) | ✅ | ❌ | ❌ | ❌ | Self-deactivation, deleting the last active `superadmin`, and touching `superadmin` without root privileges are blocked |
 | Change System Role (to/from non-`superadmin`) | ✅ | ✅ | ❌ | ❌ | `PUT /api/v1/admin/users/{userId}/role` (anti-self-change, revokes target sessions, audit-logged) |
 | Promote to / Demote `superadmin` | ✅ | ❌ | ❌ | ❌ | `PUT /api/v1/admin/users/{userId}/role` (last-`superadmin` guard, strictly `superadmin` only) |
-| View Security Audit Logs | ✅ | ❌ | ❌ | ❌ | `GET /api/v1/admin/audit-logs` (append-only RBAC/account audit trail; requires `system:settings`) |
+| View Security Audit Logs | ✅ | ❌ | ❌ | ❌ | `GET /api/v1/admin/audit-logs` (supports `action`, `target_type`, `actor_id`, `target_id`, `team_id`, `project_id`, `before`, `limit`; requires `system:settings`) |
 | View & Update Global Feature Controls | ✅ | ❌ | ❌ | ❌ | `GET/PUT /api/v1/admin/feature-policy` (requires `system:settings`) |
 | Trigger Retention Cleanup | ✅ (or Cron) | ❌ | ❌ | ❌ | `POST /api/v1/admin/retention/cleanup` (`superadmin` JWT or `X-Cron-Secret`) |
 

@@ -24,10 +24,11 @@ func NewRetentionHandler(retentionService *service.RetentionService) *RetentionH
 
 // RetentionCleanupRequest represents optional tuning parameters for retention cleanup.
 type RetentionCleanupRequest struct {
-	RetentionDays        *int `json:"retention_days,omitempty"`
-	ReceiptRetentionDays *int `json:"receipt_retention_days,omitempty"`
-	BatchSize            *int `json:"batch_size,omitempty"`
-	DryRun               bool `json:"dry_run,omitempty"`
+	RetentionDays         *int `json:"retention_days,omitempty"`
+	ReceiptRetentionDays  *int `json:"receipt_retention_days,omitempty"`
+	AuditLogRetentionDays *int `json:"audit_log_retention_days,omitempty"`
+	BatchSize             *int `json:"batch_size,omitempty"`
+	DryRun                bool `json:"dry_run,omitempty"`
 }
 
 // Cleanup purges expired soft-deleted entities (excluding users) and expired idempotency receipts.
@@ -55,10 +56,11 @@ func (h *RetentionHandler) Cleanup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	res, err := h.retentionService.RunCleanup(r.Context(), service.RetentionCleanupInput{
-		RetentionDays:        req.RetentionDays,
-		ReceiptRetentionDays: req.ReceiptRetentionDays,
-		BatchSize:            req.BatchSize,
-		DryRun:               req.DryRun,
+		RetentionDays:         req.RetentionDays,
+		ReceiptRetentionDays:  req.ReceiptRetentionDays,
+		AuditLogRetentionDays: req.AuditLogRetentionDays,
+		BatchSize:             req.BatchSize,
+		DryRun:                req.DryRun,
 	})
 	if err != nil {
 		writeMappedError(w, "retention cleanup", err, nil)
@@ -67,9 +69,13 @@ func (h *RetentionHandler) Cleanup(w http.ResponseWriter, r *http.Request) {
 
 	authMode := "cron_secret"
 	var actorID string
-	if user := middleware.GetUserFromContext(r.Context()); user != nil {
+	actor := middleware.GetUserFromContext(r.Context())
+	if actor != nil {
 		authMode = "superadmin_jwt"
-		actorID = user.ID.String()
+		actorID = actor.ID.String()
+	}
+	if !res.DryRun {
+		h.retentionService.RecordCleanupAudit(r.Context(), actor, authMode, res)
 	}
 
 	slog.Info("retention cleanup completed",
@@ -79,6 +85,7 @@ func (h *RetentionHandler) Cleanup(w http.ResponseWriter, r *http.Request) {
 		"dry_run", res.DryRun,
 		"retention_days", res.RetentionDays,
 		"receipt_retention_days", res.ReceiptRetentionDays,
+		"audit_log_retention_days", res.AuditLogRetentionDays,
 		"batch_size", res.BatchSize,
 		"batches_executed", res.BatchesExecuted,
 		"has_more", res.HasMore,
@@ -92,6 +99,7 @@ func (h *RetentionHandler) Cleanup(w http.ResponseWriter, r *http.Request) {
 		"duplicate_operations", res.Counts.DuplicateOperations,
 		"item_example_operations", res.Counts.ItemExampleOperations,
 		"collection_replace_operations", res.Counts.CollectionReplaceOperations,
+		"security_audit_logs", res.Counts.SecurityAuditLogs,
 		"duration_ms", res.DurationMs,
 	)
 

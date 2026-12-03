@@ -4841,7 +4841,7 @@
           "Admin Management"
         ],
         "summary": "List security audit logs (`system:settings`)",
-        "description": "Returns append-only administrative account and team/project membership security audit events ordered newest-first. Strictly requires `system:settings` (`superadmin` only).",
+        "description": "Returns append-only administrative, membership, feature-policy, retention-cleanup, and resource security-boundary audit events ordered newest-first. Strictly requires `system:settings` (`superadmin` only).",
         "security": [
           {
             "BearerAuth": []
@@ -4855,7 +4855,16 @@
             "schema": {
               "type": "string"
             },
-            "description": "Filter by audit action identifier (e.g. `user.role_change`, `team.member_add`)."
+            "description": "Filter by audit action identifier (e.g. `user.role_change`, `team.create`, `system.feature_policy_update`)."
+          },
+          {
+            "in": "query",
+            "name": "target_type",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by target resource type (e.g. `user`, `team`, `team_member`, `project`, `project_member`, `collection`, `environment`, `feature_policy`, `retention`)."
           },
           {
             "in": "query",
@@ -4876,6 +4885,26 @@
               "format": "uuid"
             },
             "description": "Filter by target entity UUID."
+          },
+          {
+            "in": "query",
+            "name": "team_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Filter by scope team UUID."
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Filter by scope project UUID."
           },
           {
             "in": "query",
@@ -5528,8 +5557,8 @@
         "tags": [
           "Admin Management"
         ],
-        "summary": "Purge expired soft-deleted resources and idempotency receipts",
-        "description": "Permanently purges soft-deleted teams, projects, non-default workspaces, collections, collection items, and environments older than retention_days (default 90), plus expired idempotency receipts older than receipt_retention_days (default 30). Never deletes users. Protected by Superadmin Bearer JWT or optional X-Cron-Secret header, serialized with a transaction-scoped PostgreSQL advisory lock.",
+        "summary": "Purge expired soft-deleted resources, idempotency receipts, and aged audit logs",
+        "description": "Permanently purges soft-deleted teams, projects, non-default workspaces, collections, collection items, and environments older than retention_days (default 90), expired idempotency receipts older than receipt_retention_days (default 30), and security audit logs older than audit_log_retention_days (default 365). Never deletes users. Protected by Superadmin Bearer JWT or optional X-Cron-Secret header, serialized with a transaction-scoped PostgreSQL advisory lock, and records a `system.retention_cleanup` audit event on non-dry-run execution.",
         "security": [
           {
             "BearerAuth": []
@@ -10014,6 +10043,12 @@
             "maximum": 3650,
             "example": 30
           },
+          "audit_log_retention_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650,
+            "example": 365
+          },
           "batch_size": {
             "type": "integer",
             "minimum": 1,
@@ -10037,7 +10072,8 @@
           "environments",
           "duplicate_operations",
           "item_example_operations",
-          "collection_replace_operations"
+          "collection_replace_operations",
+          "security_audit_logs"
         ],
         "properties": {
           "teams": {
@@ -10075,6 +10111,10 @@
           "collection_replace_operations": {
             "type": "integer",
             "format": "int64"
+          },
+          "security_audit_logs": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -10084,9 +10124,11 @@
           "dry_run",
           "retention_days",
           "receipt_retention_days",
+          "audit_log_retention_days",
           "batch_size",
           "cutoff_at",
           "receipt_cutoff_at",
+          "audit_log_cutoff_at",
           "batches_executed",
           "has_more",
           "duration_ms",
@@ -10102,6 +10144,9 @@
           "receipt_retention_days": {
             "type": "integer"
           },
+          "audit_log_retention_days": {
+            "type": "integer"
+          },
           "batch_size": {
             "type": "integer"
           },
@@ -10110,6 +10155,10 @@
             "format": "date-time"
           },
           "receipt_cutoff_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "audit_log_cutoff_at": {
             "type": "string",
             "format": "date-time"
           },

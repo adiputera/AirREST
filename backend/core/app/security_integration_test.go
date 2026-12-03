@@ -1382,14 +1382,183 @@ func TestSecurityIntegration(t *testing.T) {
 		assertStatus(wsProjAfter, 200)
 		assertStatus(request("GET", "/api/v1/collections?project_id="+uamProjOut.Data.ID.String(), uamTokens.AccessToken, nil), 200)
 
-		// 5. Superadmin can inspect immutable security audit logs
-		auditLogsResp := request("GET", "/api/v1/admin/audit-logs?limit=20", superAccess, nil)
+		// 5. Expanded audit logs capture Team/Project CRUD, Feature Policy, MinRole/Move boundaries, Retention cleanup & support filters/purge
+		// Update/delete a disposable team & project
+		tmpTeamResp := request("POST", "/api/v1/teams", superAccess, map[string]any{"name": "Audit Temp Team"})
+		assertStatus(tmpTeamResp, 201)
+		var tmpTeamOut struct {
+			Data domain.Team `json:"data"`
+		}
+		if err := json.NewDecoder(tmpTeamResp.Body).Decode(&tmpTeamOut); err != nil {
+			t.Fatal(err)
+		}
+		assertStatus(request("PUT", "/api/v1/teams/"+tmpTeamOut.Data.ID.String(), superAccess, map[string]any{"name": "Audit Temp Team Renamed"}), 200)
+		tmpProj1Resp := request("POST", "/api/v1/teams/"+tmpTeamOut.Data.ID.String()+"/projects", superAccess, map[string]any{"name": "Audit Proj 1"})
+		assertStatus(tmpProj1Resp, 201)
+		var tmpProj1Out struct {
+			Data domain.Project `json:"data"`
+		}
+		if err := json.NewDecoder(tmpProj1Resp.Body).Decode(&tmpProj1Out); err != nil {
+			t.Fatal(err)
+		}
+		assertStatus(request("PUT", "/api/v1/projects/"+tmpProj1Out.Data.ID.String(), superAccess, map[string]any{"name": "Audit Proj 1 Renamed"}), 200)
+		tmpProj2Resp := request("POST", "/api/v1/teams/"+tmpTeamOut.Data.ID.String()+"/projects", superAccess, map[string]any{"name": "Audit Proj 2"})
+		assertStatus(tmpProj2Resp, 201)
+		var tmpProj2Out struct {
+			Data domain.Project `json:"data"`
+		}
+		if err := json.NewDecoder(tmpProj2Resp.Body).Decode(&tmpProj2Out); err != nil {
+			t.Fatal(err)
+		}
+
+		// Collection create + min_role_change + move + regular item create (must NOT audit item)
+		auditColResp := request("POST", "/api/v1/collections", superAccess, map[string]any{
+			"project_id": tmpProj1Out.Data.ID.String(),
+			"name":       "Audit Boundary Col",
+			"min_role":   "reader",
+		})
+		assertStatus(auditColResp, 201)
+		var auditColOut struct {
+			Data domain.Collection `json:"data"`
+		}
+		if err := json.NewDecoder(auditColResp.Body).Decode(&auditColOut); err != nil {
+			t.Fatal(err)
+		}
+		assertStatus(request("PUT", "/api/v1/collections/"+auditColOut.Data.ID.String(), superAccess, map[string]any{
+			"name":         "Audit Boundary Col",
+			"min_role":     "maintainer",
+			"base_version": auditColOut.Data.Version,
+		}), 200)
+		assertStatus(request("POST", "/api/v1/collections/"+auditColOut.Data.ID.String()+"/move", superAccess, map[string]any{
+			"target_project_id": tmpProj2Out.Data.ID.String(),
+		}), 200)
+		assertStatus(request("POST", "/api/v1/items", superAccess, map[string]any{
+			"collection_id": auditColOut.Data.ID.String(),
+			"type":          "request",
+			"name":          "Noisy Item",
+			"method":        "GET",
+			"url":           "https://example.com/health",
+		}), 201)
+
+		// Environment min_role_change
+		auditEnvResp := request("POST", "/api/v1/environments", superAccess, map[string]any{
+			"project_id": tmpProj1Out.Data.ID.String(),
+			"name":       "Audit Env",
+			"min_role":   "reader",
+			"variables":  []any{},
+		})
+		assertStatus(auditEnvResp, 201)
+		var auditEnvOut struct {
+			Data domain.Environment `json:"data"`
+		}
+		if err := json.NewDecoder(auditEnvResp.Body).Decode(&auditEnvOut); err != nil {
+			t.Fatal(err)
+		}
+		assertStatus(request("PUT", "/api/v1/environments/"+auditEnvOut.Data.ID.String(), superAccess, map[string]any{
+			"name":         "Audit Env",
+			"min_role":     "admin",
+			"base_version": auditEnvOut.Data.Version,
+			"variables":    []any{},
+		}), 200)
+
+		// Feature policy update -> system.feature_policy_update
+		fpGetResp := request("GET", "/api/v1/admin/feature-policy", superAccess, nil)
+		assertStatus(fpGetResp, 200)
+		var fpGetOut struct {
+			Data domain.FeaturePolicy `json:"data"`
+		}
+		if err := json.NewDecoder(fpGetResp.Body).Decode(&fpGetOut); err != nil {
+			t.Fatal(err)
+		}
+		assertStatus(request("PUT", "/api/v1/admin/feature-policy", superAccess, map[string]any{
+			"base_revision": fpGetOut.Data.Revision,
+			"flags": map[string]bool{
+				"collection.move":   true,
+				"collection.delete": true,
+				"collection.export": true,
+			},
+		}), 200)
+
+		assertStatus(request("DELETE", "/api/v1/projects/"+tmpProj1Out.Data.ID.String(), superAccess, nil), 200)
+		assertStatus(request("DELETE", "/api/v1/teams/"+tmpTeamOut.Data.ID.String(), superAccess, nil), 200)
+
+		// Verify aged audit log cleanup + system.retention_cleanup event
+		agedAuditID := uuid.New()
+		if _, err := a.Pool.Exec(ctx, `
+			INSERT INTO security_audit_logs (id, occurred_at, actor_email, actor_role, action, target_type, metadata)
+			VALUES ($1, NOW() - INTERVAL '400 days', 'old@example.com', 'superadmin', 'team.create', 'team', '{}'::jsonb)
+		`, agedAuditID); err != nil {
+			t.Fatalf("failed to seed aged audit log: %v", err)
+		}
+		cleanupResp := request("POST", "/api/v1/admin/retention/cleanup", superAccess, map[string]any{
+			"audit_log_retention_days": 365,
+			"dry_run":                  false,
+		})
+		assertStatus(cleanupResp, 200)
+		var cleanupOut struct {
+			Data service.RetentionCleanupResult `json:"data"`
+		}
+		if err := json.NewDecoder(cleanupResp.Body).Decode(&cleanupOut); err != nil {
+			t.Fatal(err)
+		}
+		if cleanupOut.Data.AuditLogRetentionDays != 365 || cleanupOut.Data.Counts.SecurityAuditLogs < 1 {
+			t.Fatalf("expected aged security_audit_logs purge count >= 1, got %+v", cleanupOut.Data)
+		}
+
+		// Filter assertions
+		auditLogsResp := request("GET", "/api/v1/admin/audit-logs?limit=100", superAccess, nil)
 		assertStatus(auditLogsResp, 200)
 		var auditLogsOut struct {
 			Data []domain.SecurityAuditLog `json:"data"`
 		}
 		if err := json.NewDecoder(auditLogsResp.Body).Decode(&auditLogsOut); err != nil || len(auditLogsOut.Data) == 0 {
 			t.Fatalf("expected recorded security audit logs, got len=%d err=%v", len(auditLogsOut.Data), err)
+		}
+		seenActions := map[string]bool{}
+		for _, entry := range auditLogsOut.Data {
+			seenActions[entry.Action] = true
+			if entry.ID == agedAuditID {
+				t.Fatalf("expected aged audit log %s to be purged", agedAuditID)
+			}
+			if entry.TargetType == "item" {
+				t.Fatalf("collection item updates must not be recorded in security_audit_logs, got %+v", entry)
+			}
+		}
+		for _, expectedAction := range []string{
+			domain.AuditActionTeamCreate,
+			domain.AuditActionTeamUpdate,
+			domain.AuditActionTeamDelete,
+			domain.AuditActionProjectCreate,
+			domain.AuditActionProjectUpdate,
+			domain.AuditActionProjectDelete,
+			domain.AuditActionCollectionMinRole,
+			domain.AuditActionCollectionMove,
+			domain.AuditActionEnvironmentMinRole,
+			domain.AuditActionFeaturePolicyUpdate,
+			domain.AuditActionRetentionCleanup,
+		} {
+			if !seenActions[expectedAction] {
+				t.Fatalf("expected audit action %q in logs, got %v", expectedAction, seenActions)
+			}
+		}
+
+		fpAuditResp := request("GET", "/api/v1/admin/audit-logs?target_type=feature_policy&team_id="+tmpTeamOut.Data.ID.String(), superAccess, nil)
+		assertStatus(fpAuditResp, 200) // empty because feature_policy has no team scope
+		teamAuditResp := request("GET", "/api/v1/admin/audit-logs?team_id="+tmpTeamOut.Data.ID.String()+"&target_type=project", superAccess, nil)
+		assertStatus(teamAuditResp, 200)
+		var teamAuditOut struct {
+			Data []domain.SecurityAuditLog `json:"data"`
+		}
+		if err := json.NewDecoder(teamAuditResp.Body).Decode(&teamAuditOut); err != nil || len(teamAuditOut.Data) == 0 {
+			t.Fatalf("expected scoped project audit logs for team %s, got len=%d err=%v", tmpTeamOut.Data.ID, len(teamAuditOut.Data), err)
+		}
+		projAuditResp := request("GET", "/api/v1/admin/audit-logs?project_id="+tmpProj1Out.Data.ID.String()+"&action=environment.min_role_change", superAccess, nil)
+		assertStatus(projAuditResp, 200)
+		var projAuditOut struct {
+			Data []domain.SecurityAuditLog `json:"data"`
+		}
+		if err := json.NewDecoder(projAuditResp.Body).Decode(&projAuditOut); err != nil || len(projAuditOut.Data) != 1 {
+			t.Fatalf("expected 1 environment.min_role_change log for project %s, got len=%d err=%v", tmpProj1Out.Data.ID, len(projAuditOut.Data), err)
 		}
 	})
 	fmt.Fprintln(os.Stdout, "security integration suite verified with isolated schema and single-connection pool")

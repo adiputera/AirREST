@@ -21,6 +21,7 @@ type EnvironmentService struct {
 	envRepo           *postgres.EnvironmentRepository
 	collectionService *CollectionService
 	projectService    *ProjectService
+	auditRepo         *postgres.AuditLogRepository
 }
 
 func NewEnvironmentService(
@@ -32,6 +33,13 @@ func NewEnvironmentService(
 		envRepo:           envRepo,
 		collectionService: collectionService,
 		projectService:    projectService,
+	}
+}
+
+// SetAuditLogRepository configures optional append-only security audit logging.
+func (s *EnvironmentService) SetAuditLogRepository(auditRepo *postgres.AuditLogRepository) {
+	if s != nil {
+		s.auditRepo = auditRepo
 	}
 }
 
@@ -241,6 +249,9 @@ func (s *EnvironmentService) Update(ctx context.Context, user *domain.User, env 
 	if env.MinRole == "" {
 		env.MinRole = existing.MinRole
 	}
+	if env.MinRole == "" {
+		env.MinRole = domain.ProjectRoleReader
+	}
 	if err := validateEnvironmentMinRole(env.MinRole); err != nil {
 		return nil, err
 	}
@@ -260,6 +271,24 @@ func (s *EnvironmentService) Update(ctx context.Context, user *domain.User, env 
 			return latest, err
 		}
 		return nil, err
+	}
+
+	prevMinRole := existing.MinRole
+	if prevMinRole == "" {
+		prevMinRole = domain.ProjectRoleReader
+	}
+	if env.MinRole != prevMinRole {
+		var scopeTeamID *uuid.UUID
+		if existing.ProjectID != nil && s.collectionService != nil && s.collectionService.projectRepo != nil {
+			if proj, projErr := s.collectionService.projectRepo.GetByID(ctx, *existing.ProjectID); projErr == nil {
+				scopeTeamID = &proj.TeamID
+			}
+		}
+		recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionEnvironmentMinRole, "environment", &env.ID, scopeTeamID, existing.ProjectID, map[string]any{
+			"name":              env.Name,
+			"previous_min_role": prevMinRole,
+			"new_min_role":      env.MinRole,
+		})
 	}
 
 	return env, nil

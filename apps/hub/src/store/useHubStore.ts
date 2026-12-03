@@ -11,7 +11,13 @@ import {
   invalidateHubSession,
 } from '../lib/api';
 
-export type HubTab = 'teams' | 'projects' | 'superadmin';
+export type HubTab = 'teams' | 'projects' | 'superadmin' | 'audit';
+
+function normalizeTabForUser(tab: HubTab, user: User | null): HubTab {
+  if (tab === 'superadmin' && !hasSystemCapability(user, 'users:read')) return 'teams';
+  if (tab === 'audit' && !hasSystemCapability(user, 'system:settings')) return 'teams';
+  return tab;
+}
 
 const signedOutState = {
   user: null,
@@ -84,12 +90,12 @@ export const useHubStore = create<HubStoreState>()(
           token,
           refreshToken,
           tokenExpiresAt,
-          activeTab: state.activeTab === 'superadmin' && !hasSystemCapability(user, 'users:read') ? 'teams' : state.activeTab,
+          activeTab: normalizeTabForUser(state.activeTab, user),
         }));
       },
       updateUser: (user) => set((state) => ({
         user,
-        activeTab: state.activeTab === 'superadmin' && !hasSystemCapability(user, 'users:read') ? 'teams' : state.activeTab,
+        activeTab: normalizeTabForUser(state.activeTab, user),
       })),
       updateTokens: (token, refreshToken, tokenExpiresAt) =>
         set({ token, refreshToken, tokenExpiresAt }),
@@ -98,7 +104,7 @@ export const useHubStore = create<HubStoreState>()(
         set(signedOutState);
       },
       setActiveTab: (activeTab) => set((state) => ({
-        activeTab: activeTab === 'superadmin' && !hasSystemCapability(state.user, 'users:read') ? 'teams' : activeTab,
+        activeTab: normalizeTabForUser(activeTab, state.user),
       })),
       setSelectedTeamId: (selectedTeamId) => set({ selectedTeamId, selectedProjectId: null }),
       setSelectedProjectId: (selectedProjectId) => set({ selectedProjectId }),

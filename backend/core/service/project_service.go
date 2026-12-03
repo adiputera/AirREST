@@ -68,7 +68,9 @@ func (s *ProjectService) CreateProject(ctx context.Context, user *domain.User, t
 	setProjectCreatedActor(project, user)
 	setProjectModifiedActor(project, user)
 
+	autoJoined := true
 	if user.HasCapability(domain.CapProjectsManageAll) && !user.HasCapability(domain.CapWorkspaceBypass) {
+		autoJoined = false
 		if err := s.projectRepo.Create(ctx, project); err != nil {
 			return nil, err
 		}
@@ -81,6 +83,10 @@ func (s *ProjectService) CreateProject(ctx context.Context, user *domain.User, t
 		project.Permissions = domain.GetPermissionsForRole(role)
 	}
 
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectCreate, "project", &project.ID, &project.TeamID, &project.ID, map[string]any{
+		"name":        project.Name,
+		"auto_joined": autoJoined,
+	})
 	return project, nil
 }
 
@@ -159,6 +165,7 @@ func (s *ProjectService) UpdateProject(ctx context.Context, user *domain.User, p
 		return nil, fmt.Errorf("%w: admin access required to update project", ErrForbidden)
 	}
 
+	previousName := project.Name
 	name = strings.TrimSpace(name)
 	if err := ValidateName(name); err != nil {
 		return nil, err
@@ -178,12 +185,16 @@ func (s *ProjectService) UpdateProject(ctx context.Context, user *domain.User, p
 	}
 	project.UserRole = &role
 	project.Permissions = domain.GetPermissionsForRole(role)
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectUpdate, "project", &project.ID, &project.TeamID, &project.ID, map[string]any{
+		"previous_name": previousName,
+		"name":          project.Name,
+	})
 	return project, nil
 }
 
 // DeleteProject deletes project (allowed by projects:manage_all, Team Admin, or Project Admin)
 func (s *ProjectService) DeleteProject(ctx context.Context, user *domain.User, projectID uuid.UUID) error {
-	_, role, err := s.getProjectForManagement(ctx, user, projectID)
+	project, role, err := s.getProjectForManagement(ctx, user, projectID)
 	if err != nil {
 		return err
 	}
@@ -192,7 +203,13 @@ func (s *ProjectService) DeleteProject(ctx context.Context, user *domain.User, p
 		return fmt.Errorf("%w: admin access required to delete project", ErrForbidden)
 	}
 
-	return s.projectRepo.Delete(ctx, projectID, user.ID)
+	if err := s.projectRepo.Delete(ctx, projectID, user.ID); err != nil {
+		return err
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectDelete, "project", &project.ID, &project.TeamID, &project.ID, map[string]any{
+		"name": project.Name,
+	})
+	return nil
 }
 
 // AddProjectMember assigns a user to a project with a role (executed by projects:manage_all, Team Admin, or Project Admin)

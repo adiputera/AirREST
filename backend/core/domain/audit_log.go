@@ -14,10 +14,21 @@ const (
 	AuditActionUserRoleChange      = "user.role_change"
 	AuditActionUserDeactivate      = "user.deactivate"
 	AuditActionUserReactivate      = "user.reactivate"
+	AuditActionTeamCreate          = "team.create"
+	AuditActionTeamUpdate          = "team.update"
+	AuditActionTeamDelete          = "team.delete"
 	AuditActionTeamMemberAdd       = "team.member_add"
 	AuditActionTeamMemberRemove    = "team.member_remove"
+	AuditActionProjectCreate       = "project.create"
+	AuditActionProjectUpdate       = "project.update"
+	AuditActionProjectDelete       = "project.delete"
 	AuditActionProjectMemberAdd    = "project.member_add"
 	AuditActionProjectMemberRemove = "project.member_remove"
+	AuditActionFeaturePolicyUpdate = "system.feature_policy_update"
+	AuditActionRetentionCleanup    = "system.retention_cleanup"
+	AuditActionCollectionMinRole   = "collection.min_role_change"
+	AuditActionCollectionMove      = "collection.move"
+	AuditActionEnvironmentMinRole  = "environment.min_role_change"
 )
 
 // SecurityAuditLog represents an immutable administrative or membership security event.

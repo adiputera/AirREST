@@ -87,6 +87,7 @@ func (h *AdminHandler) ListAuditLogs(w http.ResponseWriter, r *http.Request) {
 
 	var filter postgres.AuditLogFilter
 	filter.Action = strings.TrimSpace(r.URL.Query().Get("action"))
+	filter.TargetType = strings.TrimSpace(r.URL.Query().Get("target_type"))
 
 	if rawActorID := strings.TrimSpace(r.URL.Query().Get("actor_id")); rawActorID != "" {
 		parsed, err := uuid.Parse(rawActorID)
@@ -103,6 +104,22 @@ func (h *AdminHandler) ListAuditLogs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		filter.TargetID = &parsed
+	}
+	if rawTeamID := strings.TrimSpace(r.URL.Query().Get("team_id")); rawTeamID != "" {
+		parsed, err := uuid.Parse(rawTeamID)
+		if err != nil {
+			response.Error(w, http.StatusBadRequest, "invalid team_id", "VALIDATION_ERROR")
+			return
+		}
+		filter.TeamID = &parsed
+	}
+	if rawProjectID := strings.TrimSpace(r.URL.Query().Get("project_id")); rawProjectID != "" {
+		parsed, err := uuid.Parse(rawProjectID)
+		if err != nil {
+			response.Error(w, http.StatusBadRequest, "invalid project_id", "VALIDATION_ERROR")
+			return
+		}
+		filter.ProjectID = &parsed
 	}
 	if rawBefore := strings.TrimSpace(r.URL.Query().Get("before")); rawBefore != "" {
 		if parsed, err := time.Parse(time.RFC3339Nano, rawBefore); err == nil {

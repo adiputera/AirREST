@@ -31,6 +31,7 @@ type Config struct {
 	MaxCloudReportGzipBytes  int64
 	RetentionDays            int
 	ReceiptRetentionDays     int
+	AuditLogRetentionDays    int
 	CronSecret               string
 }
 
@@ -114,6 +115,7 @@ func Load() (*Config, error) {
 	maxCloudReportGzipBytes := parseBoundedInt64Env("MAX_CLOUD_REPORT_GZIP_BYTES", 2<<20, 32<<10, 4<<20)
 	retentionDays := parseBoundedIntEnv("RETENTION_DAYS", 90, 1, 3650)
 	receiptRetentionDays := parseBoundedIntEnv("RECEIPT_RETENTION_DAYS", 30, 1, 3650)
+	auditLogRetentionDays := parseBoundedIntEnv("AUDIT_LOG_RETENTION_DAYS", 365, 1, 3650)
 	cronSecret := os.Getenv("CRON_SECRET")
 	if cronSecret != "" {
 		if err := ValidateCronSecret(cronSecret); err != nil {
@@ -141,6 +143,7 @@ func Load() (*Config, error) {
 		MaxCloudReportGzipBytes:  maxCloudReportGzipBytes,
 		RetentionDays:            retentionDays,
 		ReceiptRetentionDays:     receiptRetentionDays,
+		AuditLogRetentionDays:    auditLogRetentionDays,
 		CronSecret:               cronSecret,
 	}, nil
 }

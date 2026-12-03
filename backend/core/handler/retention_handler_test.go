@@ -26,25 +26,28 @@ type mockRetentionStore struct {
 		hitLimit bool
 		err      error
 	}
-	batchCallIdx       int
-	lastSoftCutoff     time.Time
-	lastReceiptCutoff  time.Time
-	lastBatchSize      int
-	inspectCalled      bool
-	purgeCalledCounter int
+	batchCallIdx        int
+	lastSoftCutoff      time.Time
+	lastReceiptCutoff   time.Time
+	lastAuditLogCutoff  time.Time
+	lastBatchSize       int
+	inspectCalled       bool
+	purgeCalledCounter  int
 }
 
-func (m *mockRetentionStore) InspectExpired(_ context.Context, softDeleteCutoff, receiptCutoff time.Time) (postgres.RetentionCounts, error) {
+func (m *mockRetentionStore) InspectExpired(_ context.Context, softDeleteCutoff, receiptCutoff, auditLogCutoff time.Time) (postgres.RetentionCounts, error) {
 	m.inspectCalled = true
 	m.lastSoftCutoff = softDeleteCutoff
 	m.lastReceiptCutoff = receiptCutoff
+	m.lastAuditLogCutoff = auditLogCutoff
 	return m.inspectCounts, m.inspectErr
 }
 
-func (m *mockRetentionStore) PurgeExpiredBatch(_ context.Context, softDeleteCutoff, receiptCutoff time.Time, batchSize int) (postgres.RetentionCounts, bool, error) {
+func (m *mockRetentionStore) PurgeExpiredBatch(_ context.Context, softDeleteCutoff, receiptCutoff, auditLogCutoff time.Time, batchSize int) (postgres.RetentionCounts, bool, error) {
 	m.purgeCalledCounter++
 	m.lastSoftCutoff = softDeleteCutoff
 	m.lastReceiptCutoff = receiptCutoff
+	m.lastAuditLogCutoff = auditLogCutoff
 	m.lastBatchSize = batchSize
 	if m.batchCallIdx >= len(m.batches) {
 		return postgres.RetentionCounts{}, false, nil
@@ -70,7 +73,7 @@ func (a *stubTokenAuthenticator) Authenticate(r *http.Request) (*domain.User, *m
 }
 
 func setupRetentionTestRouter(store *mockRetentionStore, cronSecret string) chi.Router {
-	svc := service.NewRetentionService(store, 90, 30)
+	svc := service.NewRetentionService(store, 90, 30, 365)
 	h := NewRetentionHandler(svc)
 	auth := &stubTokenAuthenticator{
 		users: map[string]*domain.User{
@@ -135,6 +138,7 @@ func TestRetentionHandler_AuthAndValidation(t *testing.T) {
 		`{"retentionDays":90}`,
 		`{"retention_days":0}`,
 		`{"receipt_retention_days":-5}`,
+		`{"audit_log_retention_days":3651}`,
 		`{"batch_size":5001}`,
 	} {
 		req = httptest.NewRequest(http.MethodPost, "/api/v1/admin/retention/cleanup", bytes.NewBufferString(body))
@@ -173,7 +177,7 @@ func TestRetentionHandler_ExecutionModes(t *testing.T) {
 		if err := json.Unmarshal(rr.Body.Bytes(), &envelope); err != nil {
 			t.Fatal(err)
 		}
-		if !envelope.Data.DryRun || envelope.Data.RetentionDays != 90 || envelope.Data.ReceiptRetentionDays != 30 || envelope.Data.Counts.Total() != 18 {
+		if !envelope.Data.DryRun || envelope.Data.RetentionDays != 90 || envelope.Data.ReceiptRetentionDays != 30 || envelope.Data.AuditLogRetentionDays != 365 || envelope.Data.Counts.Total() != 18 {
 			t.Fatalf("unexpected dry_run result: %+v", envelope.Data)
 		}
 	})

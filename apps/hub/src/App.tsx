@@ -8,6 +8,7 @@ import { LoginView } from './pages/LoginView';
 import { TeamsView } from './pages/TeamsView';
 import { ProjectsView } from './pages/ProjectsView';
 import { SuperadminView } from './pages/SuperadminView';
+import { AuditLogsView } from './pages/AuditLogsView';
 
 export const App: React.FC = () => {
   const token = useHubStore((state) => state.token);
@@ -16,7 +17,12 @@ export const App: React.FC = () => {
   const updateUser = useHubStore((state) => state.updateUser);
   const selectedTab = useHubStore((state) => state.activeTab);
   const currentUser = useHubStore((state) => state.user);
-  const activeTab = selectedTab === 'superadmin' && !hasSystemCapability(currentUser, 'users:read') ? 'teams' : selectedTab;
+  const activeTab =
+    selectedTab === 'superadmin' && !hasSystemCapability(currentUser, 'users:read')
+      ? 'teams'
+      : selectedTab === 'audit' && !hasSystemCapability(currentUser, 'system:settings')
+      ? 'teams'
+      : selectedTab;
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
@@ -70,6 +76,7 @@ export const App: React.FC = () => {
           {activeTab === 'teams' && <TeamsView />}
           {activeTab === 'projects' && <ProjectsView />}
           {activeTab === 'superadmin' && <SuperadminView />}
+          {activeTab === 'audit' && <AuditLogsView />}
         </main>
       </div>
     </div>

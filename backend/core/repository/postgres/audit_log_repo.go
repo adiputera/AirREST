@@ -14,11 +14,14 @@ import (
 
 // AuditLogFilter constrains queries against security_audit_logs.
 type AuditLogFilter struct {
-	Action   string
-	ActorID  *uuid.UUID
-	TargetID *uuid.UUID
-	Before   *time.Time
-	Limit    int
+	Action     string
+	TargetType string
+	ActorID    *uuid.UUID
+	TargetID   *uuid.UUID
+	TeamID     *uuid.UUID
+	ProjectID  *uuid.UUID
+	Before     *time.Time
+	Limit      int
 }
 
 // AuditLogRepository persists and queries append-only security audit events.
@@ -93,6 +96,11 @@ func (r *AuditLogRepository) List(ctx context.Context, filter AuditLogFilter) ([
 		args = append(args, action)
 		argIdx++
 	}
+	if targetType := strings.TrimSpace(filter.TargetType); targetType != "" {
+		conditions = append(conditions, fmt.Sprintf("target_type = $%d", argIdx))
+		args = append(args, targetType)
+		argIdx++
+	}
 	if filter.ActorID != nil {
 		conditions = append(conditions, fmt.Sprintf("actor_id = $%d", argIdx))
 		args = append(args, *filter.ActorID)
@@ -101,6 +109,16 @@ func (r *AuditLogRepository) List(ctx context.Context, filter AuditLogFilter) ([
 	if filter.TargetID != nil {
 		conditions = append(conditions, fmt.Sprintf("target_id = $%d", argIdx))
 		args = append(args, *filter.TargetID)
+		argIdx++
+	}
+	if filter.TeamID != nil {
+		conditions = append(conditions, fmt.Sprintf("scope_team_id = $%d", argIdx))
+		args = append(args, *filter.TeamID)
+		argIdx++
+	}
+	if filter.ProjectID != nil {
+		conditions = append(conditions, fmt.Sprintf("scope_project_id = $%d", argIdx))
+		args = append(args, *filter.ProjectID)
 		argIdx++
 	}
 	if filter.Before != nil {

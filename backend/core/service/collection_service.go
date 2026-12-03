@@ -23,6 +23,7 @@ type CollectionService struct {
 	projectRepo    *postgres.ProjectRepository
 	projectService *ProjectService
 	featurePolicy  *FeaturePolicyService
+	auditRepo      *postgres.AuditLogRepository
 }
 
 func NewCollectionService(
@@ -42,6 +43,13 @@ func NewCollectionService(
 		projectRepo:    projectRepo,
 		projectService: projectService,
 		featurePolicy:  featurePolicy,
+	}
+}
+
+// SetAuditLogRepository configures optional append-only security audit logging.
+func (s *CollectionService) SetAuditLogRepository(auditRepo *postgres.AuditLogRepository) {
+	if s != nil {
+		s.auditRepo = auditRepo
 	}
 }
 
@@ -331,6 +339,23 @@ func (s *CollectionService) UpdateCollection(ctx context.Context, user *domain.U
 		}
 		return nil, err
 	}
+	prevMinRole := existing.MinRole
+	if prevMinRole == "" {
+		prevMinRole = domain.ProjectRoleReader
+	}
+	if c.MinRole != prevMinRole {
+		var scopeTeamID *uuid.UUID
+		if c.ProjectID != nil && s.projectRepo != nil {
+			if proj, projErr := s.projectRepo.GetByID(ctx, *c.ProjectID); projErr == nil {
+				scopeTeamID = &proj.TeamID
+			}
+		}
+		recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionCollectionMinRole, "collection", &c.ID, scopeTeamID, c.ProjectID, map[string]any{
+			"name":              c.Name,
+			"previous_min_role": prevMinRole,
+			"new_min_role":      c.MinRole,
+		})
+	}
 	return c, nil
 }
 
@@ -427,7 +452,17 @@ func (s *CollectionService) MoveCollection(ctx context.Context, user *domain.Use
 				return err
 			}
 		}
-		return s.collectionRepo.MoveCollection(ctx, collectionID, col, nil, targetProjectID, user.ID)
+		if err := s.collectionRepo.MoveCollection(ctx, collectionID, col, nil, targetProjectID, user.ID); err != nil {
+			return err
+		}
+		recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionCollectionMove, "collection", &collectionID, &targetProj.TeamID, targetProjectID, map[string]any{
+			"name":                col.Name,
+			"source_workspace_id": col.WorkspaceID,
+			"source_project_id":   col.ProjectID,
+			"target_workspace_id": nil,
+			"target_project_id":   targetProjectID,
+		})
+		return nil
 	}
 
 	// Case 2: Moving to target personal workspace
@@ -464,7 +499,17 @@ func (s *CollectionService) MoveCollection(ctx context.Context, user *domain.Use
 				return err
 			}
 		}
-		return s.collectionRepo.MoveCollection(ctx, collectionID, col, targetWorkspaceID, nil, user.ID)
+		if err := s.collectionRepo.MoveCollection(ctx, collectionID, col, targetWorkspaceID, nil, user.ID); err != nil {
+			return err
+		}
+		recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionCollectionMove, "collection", &collectionID, nil, nil, map[string]any{
+			"name":                col.Name,
+			"source_workspace_id": col.WorkspaceID,
+			"source_project_id":   col.ProjectID,
+			"target_workspace_id": targetWorkspaceID,
+			"target_project_id":   nil,
+		})
+		return nil
 	}
 
 	return nil

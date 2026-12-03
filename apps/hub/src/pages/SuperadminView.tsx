@@ -591,8 +591,7 @@ export const SuperadminView: React.FC = () => {
         )}
 
         {/* Directory Tabs & Controls */}
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between border-b border-zinc-800">
+        <div className="flex items-center justify-between border-b border-zinc-800">
             <div className="flex items-center gap-5 text-xs font-semibold">
               <button
                 type="button"
@@ -636,6 +635,8 @@ export const SuperadminView: React.FC = () => {
               </button>
             </div>
           </div>
+
+          <div className="flex flex-col gap-3">
 
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1">
@@ -1102,7 +1103,7 @@ export const SuperadminView: React.FC = () => {
               </div>
             </div>
           )}
-        </div>
+            </div>
       </div>
 
       {/* Provision User Modal */}

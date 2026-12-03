@@ -91,12 +91,16 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	projectService := service.NewProjectService(projectRepo, teamRepo, teamService)
 	projectService.SetAuditLogRepository(auditLogRepo)
 	featurePolicyService := service.NewFeaturePolicyService(featurePolicyRepo)
+	featurePolicyService.SetAuditLogRepository(auditLogRepo)
 	collectionService := service.NewCollectionService(collectionRepo, workspaceRepo, projectRepo, projectService, featurePolicyService)
+	collectionService.SetAuditLogRepository(auditLogRepo)
 	duplicateService := service.NewDuplicateService(duplicateRepo)
 	envService := service.NewEnvironmentService(envRepo, collectionService, projectService)
+	envService.SetAuditLogRepository(auditLogRepo)
 	syncService := service.NewSyncService(pool, collectionService, envService)
 	reportService := service.NewReportService(reportRepo, workspaceRepo, projectService, cfg.MaxCloudReportsPerScope, cfg.MaxCloudReportBytes)
-	retentionService := service.NewRetentionService(retentionRepo, cfg.RetentionDays, cfg.ReceiptRetentionDays)
+	retentionService := service.NewRetentionService(retentionRepo, cfg.RetentionDays, cfg.ReceiptRetentionDays, cfg.AuditLogRetentionDays)
+	retentionService.SetAuditLogRepository(auditLogRepo)
 
 	// Bootstrap initial Superadmin if not exists
 	bootstrapCtx, bootstrapCancel := context.WithTimeout(ctx, 10*time.Second)

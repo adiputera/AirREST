@@ -94,21 +94,6 @@ func (r *FeaturePolicyRepository) Update(ctx context.Context, flags domain.Featu
 		return nil, fmt.Errorf("update feature policy: %w", err)
 	}
 
-	const auditQuery = `
-		INSERT INTO feature_policy_audit (
-			revision, collection_move_enabled, collection_delete_enabled, collection_export_enabled, updated_by, created_at
-		) VALUES ($1, $2, $3, $4, $5, $6)
-	`
-	if _, err := tx.Exec(ctx, auditQuery,
-		policy.Revision,
-		flags.CollectionMove,
-		flags.CollectionDelete,
-		flags.CollectionExport,
-		actorID,
-		now,
-	); err != nil {
-		return nil, fmt.Errorf("audit feature policy update: %w", err)
-	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit feature policy update: %w", err)
 	}

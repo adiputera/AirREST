@@ -81,7 +81,13 @@ func (h *FeaturePolicyHandler) Update(w http.ResponseWriter, r *http.Request) {
 		CollectionDelete: *req.Flags.CollectionDelete,
 		CollectionExport: *req.Flags.CollectionExport,
 	}
-	policy, err := h.service.Update(r.Context(), flags, req.BaseRevision, actorID)
+	var policy *domain.FeaturePolicy
+	var err error
+	if actor := middleware.GetUserFromContext(r.Context()); actor != nil {
+		policy, err = h.service.UpdateByActor(r.Context(), flags, req.BaseRevision, actor)
+	} else {
+		policy, err = h.service.Update(r.Context(), flags, req.BaseRevision, actorID)
+	}
 	if errors.Is(err, service.ErrFeaturePolicyConflict) {
 		current, getErr := h.service.Get(r.Context())
 		if getErr == nil {

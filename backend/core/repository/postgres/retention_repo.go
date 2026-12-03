@@ -33,6 +33,7 @@ type RetentionCounts struct {
 	DuplicateOperations         int64 `json:"duplicate_operations"`
 	ItemExampleOperations       int64 `json:"item_example_operations"`
 	CollectionReplaceOperations int64 `json:"collection_replace_operations"`
+	SecurityAuditLogs           int64 `json:"security_audit_logs"`
 }
 
 // Add accumulates batch counts into the receiver.
@@ -46,6 +47,7 @@ func (c *RetentionCounts) Add(other RetentionCounts) {
 	c.DuplicateOperations += other.DuplicateOperations
 	c.ItemExampleOperations += other.ItemExampleOperations
 	c.CollectionReplaceOperations += other.CollectionReplaceOperations
+	c.SecurityAuditLogs += other.SecurityAuditLogs
 }
 
 // Total returns the total row count across all tracked tables.
@@ -58,7 +60,8 @@ func (c RetentionCounts) Total() int64 {
 		c.Environments +
 		c.DuplicateOperations +
 		c.ItemExampleOperations +
-		c.CollectionReplaceOperations
+		c.CollectionReplaceOperations +
+		c.SecurityAuditLogs
 }
 
 // RetentionRepository handles bounded retention inspections and permanent purges.
@@ -73,7 +76,7 @@ func NewRetentionRepository(pool *pgxpool.Pool) *RetentionRepository {
 
 // InspectExpired counts rows eligible for retention cleanup without deleting them.
 // Child rows whose parent container is already eligible for top-down cascade purge are excluded.
-func (r *RetentionRepository) InspectExpired(ctx context.Context, softDeleteCutoff, receiptCutoff time.Time) (RetentionCounts, error) {
+func (r *RetentionRepository) InspectExpired(ctx context.Context, softDeleteCutoff, receiptCutoff, auditLogCutoff time.Time) (RetentionCounts, error) {
 	var counts RetentionCounts
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{
 		IsoLevel:   pgx.RepeatableRead,
@@ -179,6 +182,12 @@ func (r *RetentionRepository) InspectExpired(ctx context.Context, softDeleteCuto
 			cutoff: receiptCutoff,
 			dest:   &counts.CollectionReplaceOperations,
 		},
+		{
+			label:  "security audit logs",
+			query:  `SELECT COUNT(*) FROM security_audit_logs WHERE occurred_at < $1`,
+			cutoff: auditLogCutoff,
+			dest:   &counts.SecurityAuditLogs,
+		},
 	}
 
 	for _, spec := range specs {
@@ -197,7 +206,7 @@ func (r *RetentionRepository) InspectExpired(ctx context.Context, softDeleteCuto
 // and expired idempotency receipts inside a single transaction guarded by a transaction-scoped advisory lock.
 func (r *RetentionRepository) PurgeExpiredBatch(
 	ctx context.Context,
-	softDeleteCutoff, receiptCutoff time.Time,
+	softDeleteCutoff, receiptCutoff, auditLogCutoff time.Time,
 	batchSize int,
 ) (RetentionCounts, bool, error) {
 	var counts RetentionCounts
@@ -253,6 +262,7 @@ func (r *RetentionRepository) PurgeExpiredBatch(
 		},
 		{"item example operations", "item_example_operations", "ctid", "created_at < $1", "ORDER BY created_at ASC", receiptCutoff, batchSize, &counts.ItemExampleOperations},
 		{"collection replace operations", "collection_replace_operations", "ctid", "created_at < $1", "ORDER BY created_at ASC", receiptCutoff, batchSize, &counts.CollectionReplaceOperations},
+		{"security audit logs", "security_audit_logs", "id", "occurred_at < $1", "ORDER BY occurred_at ASC, id ASC", auditLogCutoff, batchSize, &counts.SecurityAuditLogs},
 	}
 
 	for _, step := range steps {

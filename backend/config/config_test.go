@@ -73,12 +73,13 @@ func TestLoadRequiresExplicitKeyAndHasNoBootstrapDefaults(t *testing.T) {
 	if cfgReports.MaxCloudReportsPerScope != 120 || cfgReports.MaxCloudReportBytes != 1048576 || cfgReports.MaxCloudReportGzipBytes != 524288 {
 		t.Fatalf("unexpected custom cloud report config: %#v", cfgReports)
 	}
-	if cfgReports.RetentionDays != 90 || cfgReports.ReceiptRetentionDays != 30 || cfgReports.CronSecret != "" {
+	if cfgReports.RetentionDays != 90 || cfgReports.ReceiptRetentionDays != 30 || cfgReports.AuditLogRetentionDays != 365 || cfgReports.CronSecret != "" {
 		t.Fatalf("unexpected retention defaults: %#v", cfgReports)
 	}
 
 	t.Setenv("RETENTION_DAYS", "120")
 	t.Setenv("RECEIPT_RETENTION_DAYS", "45")
+	t.Setenv("AUDIT_LOG_RETENTION_DAYS", "180")
 	t.Setenv("CRON_SECRET", "short")
 	if _, err := Load(); err == nil {
 		t.Fatal("weak CRON_SECRET must fail Load()")
@@ -89,7 +90,7 @@ func TestLoadRequiresExplicitKeyAndHasNoBootstrapDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error with valid CRON_SECRET: %v", err)
 	}
-	if cfgRetention.RetentionDays != 120 || cfgRetention.ReceiptRetentionDays != 45 || cfgRetention.CronSecret == "" {
+	if cfgRetention.RetentionDays != 120 || cfgRetention.ReceiptRetentionDays != 45 || cfgRetention.AuditLogRetentionDays != 180 || cfgRetention.CronSecret == "" {
 		t.Fatalf("unexpected custom retention config: %#v", cfgRetention)
 	}
 }

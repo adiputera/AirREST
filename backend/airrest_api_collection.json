@@ -2197,7 +2197,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"retention_days\": 90,\n  \"receipt_retention_days\": 30,\n  \"batch_size\": 500,\n  \"dry_run\": true\n}"
+              "raw": "{\n  \"retention_days\": 90,\n  \"receipt_retention_days\": 30,\n  \"audit_log_retention_days\": 365,\n  \"batch_size\": 500,\n  \"dry_run\": true\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/admin/retention/cleanup",

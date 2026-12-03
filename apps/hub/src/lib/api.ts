@@ -667,13 +667,25 @@ export async function apiReactivateUser(
 export async function apiListSecurityAuditLogs(
   apiUrl: string,
   token: string,
-  params?: { action?: string; actor_id?: string; target_id?: string; before?: string; limit?: number },
+  params?: {
+    action?: string;
+    target_type?: string;
+    actor_id?: string;
+    target_id?: string;
+    team_id?: string;
+    project_id?: string;
+    before?: string;
+    limit?: number;
+  },
   refreshToken?: string
 ): Promise<SecurityAuditLog[]> {
   const query = new URLSearchParams();
   if (params?.action) query.set('action', params.action);
+  if (params?.target_type) query.set('target_type', params.target_type);
   if (params?.actor_id) query.set('actor_id', params.actor_id);
   if (params?.target_id) query.set('target_id', params.target_id);
+  if (params?.team_id) query.set('team_id', params.team_id);
+  if (params?.project_id) query.set('project_id', params.project_id);
   if (params?.before) query.set('before', params.before);
   if (params?.limit) query.set('limit', String(params.limit));
   const qs = query.toString();

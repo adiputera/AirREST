@@ -1,5 +1,5 @@
 import React from 'react';
-import { Users, FolderGit2, UserCog, ChevronRight, Cloud, X } from 'lucide-react';
+import { Users, FolderGit2, UserCog, ScrollText, ChevronRight, Cloud, X } from 'lucide-react';
 import { useHubStore, HubTab } from '../store/useHubStore';
 import { hasSystemCapability } from '../lib/permissions';
 
@@ -26,6 +26,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             : hasSystemCapability(user, 'users:manage_all')
             ? 'UAM'
             : 'Admin',
+        }]
+      : []),
+    ...(hasSystemCapability(user, 'system:settings')
+      ? [{
+          id: 'audit' as HubTab,
+          label: 'Audit Logs',
+          icon: ScrollText,
+          badge: 'System',
         }]
       : []),
   ];

@@ -270,6 +270,20 @@ func TestAdminHandler_ListAndReactivateValidation(t *testing.T) {
 			t.Fatalf("expected status 400 for invalid actor_id, got %d", w.Code)
 		}
 
+		reqBadTeamID := withActorContext(httptest.NewRequest(http.MethodGet, "/admin/audit-logs?team_id=bad", nil), superadmin)
+		w = httptest.NewRecorder()
+		adminHandler.ListAuditLogs(w, reqBadTeamID)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected status 400 for invalid team_id, got %d", w.Code)
+		}
+
+		reqBadProjectID := withActorContext(httptest.NewRequest(http.MethodGet, "/admin/audit-logs?project_id=bad", nil), superadmin)
+		w = httptest.NewRecorder()
+		adminHandler.ListAuditLogs(w, reqBadProjectID)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected status 400 for invalid project_id, got %d", w.Code)
+		}
+
 		reqBadLimit := withActorContext(httptest.NewRequest(http.MethodGet, "/admin/audit-logs?limit=500", nil), superadmin)
 		w = httptest.NewRecorder()
 		adminHandler.ListAuditLogs(w, reqBadLimit)
