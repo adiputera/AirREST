@@ -63,8 +63,8 @@ func (s *WorkspaceService) Get(ctx context.Context, user *domain.User, id uuid.U
 		return nil, err
 	}
 
-	// Only owner (or superadmin) can view private workspace
-	if ws.OwnerID != user.ID && !user.IsSuperadmin() {
+	// Only owner (or workspace:bypass) can view private workspace
+	if ws.OwnerID != user.ID && !user.HasCapability(domain.CapWorkspaceBypass) {
 		return nil, ErrForbidden
 	}
 	return ws, nil

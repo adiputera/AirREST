@@ -15,6 +15,7 @@ type ProjectService struct {
 	projectRepo *postgres.ProjectRepository
 	teamRepo    *postgres.TeamRepository
 	teamService *TeamService
+	auditRepo   *postgres.AuditLogRepository
 }
 
 func NewProjectService(
@@ -27,6 +28,11 @@ func NewProjectService(
 		teamRepo:    teamRepo,
 		teamService: teamService,
 	}
+}
+
+// SetAuditLogRepository attaches an append-only audit repository for project membership mutations.
+func (s *ProjectService) SetAuditLogRepository(auditRepo *postgres.AuditLogRepository) {
+	s.auditRepo = auditRepo
 }
 
 // CreateProject creates a project in a team (allowed by Superadmin or Team Admin)
@@ -62,19 +68,24 @@ func (s *ProjectService) CreateProject(ctx context.Context, user *domain.User, t
 	setProjectCreatedActor(project, user)
 	setProjectModifiedActor(project, user)
 
-	if err := s.projectRepo.CreateWithAdmin(ctx, project, user.ID); err != nil {
-		return nil, err
+	if user.HasCapability(domain.CapProjectsManageAll) && !user.HasCapability(domain.CapWorkspaceBypass) {
+		if err := s.projectRepo.Create(ctx, project); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := s.projectRepo.CreateWithAdmin(ctx, project, user.ID); err != nil {
+			return nil, err
+		}
+		role := domain.ProjectRoleAdmin
+		project.UserRole = &role
+		project.Permissions = domain.GetPermissionsForRole(role)
 	}
-
-	role := domain.ProjectRoleAdmin
-	project.UserRole = &role
-	project.Permissions = domain.GetPermissionsForRole(role)
 
 	return project, nil
 }
 
 // ListProjects lists projects visible to the user in a team.
-// If the user is Superadmin or Team Admin: returns all projects in the team.
+// If the user has projects:manage_all or is Team Admin: returns all projects in the team.
 // If regular member: returns ONLY projects explicitly assigned in project_members.
 func (s *ProjectService) ListProjects(ctx context.Context, user *domain.User, teamID uuid.UUID) ([]*domain.Project, error) {
 	if s.teamRepo != nil {
@@ -82,13 +93,41 @@ func (s *ProjectService) ListProjects(ctx context.Context, user *domain.User, te
 			return nil, err
 		}
 	}
-	if !user.IsSuperadmin() {
+	isGlobalManager := user.HasCapability(domain.CapProjectsManageAll)
+	if !isGlobalManager {
 		if _, err := s.teamRepo.GetMember(ctx, teamID, user.ID); err != nil {
 			return nil, ErrForbidden
 		}
 	}
 	isTeamAdmin, _ := s.teamService.CheckIfTeamAdmin(ctx, user, teamID)
-	projects, err := s.projectRepo.ListForUser(ctx, teamID, user.ID, user.IsSuperadmin(), isTeamAdmin)
+	projects, err := s.projectRepo.ListForUser(ctx, teamID, user.ID, isGlobalManager, isTeamAdmin)
+	if err != nil {
+		return nil, err
+	}
+	if projects == nil {
+		projects = make([]*domain.Project, 0)
+	}
+	return projects, nil
+}
+
+// ListProjectsForWorkspace lists projects visible to the user as workspace scopes.
+// Only workspace:bypass grants access without explicit team/project membership.
+func (s *ProjectService) ListProjectsForWorkspace(ctx context.Context, user *domain.User, teamID uuid.UUID) ([]*domain.Project, error) {
+	if s.teamRepo != nil {
+		if _, err := s.teamRepo.GetByID(ctx, teamID); err != nil {
+			return nil, err
+		}
+	}
+	isBypass := user.HasCapability(domain.CapWorkspaceBypass)
+	isActualTeamAdmin := false
+	if !isBypass {
+		member, err := s.teamRepo.GetMember(ctx, teamID, user.ID)
+		if err != nil {
+			return nil, ErrForbidden
+		}
+		isActualTeamAdmin = member.Role == domain.TeamRoleAdmin
+	}
+	projects, err := s.projectRepo.ListForUser(ctx, teamID, user.ID, isBypass, isActualTeamAdmin)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +139,7 @@ func (s *ProjectService) ListProjects(ctx context.Context, user *domain.User, te
 
 // GetProject returns project details if the user has visibility
 func (s *ProjectService) GetProject(ctx context.Context, user *domain.User, projectID uuid.UUID) (*domain.Project, error) {
-	project, role, err := s.getProjectAndEffectiveRole(ctx, user, projectID)
+	project, role, err := s.getProjectForManagement(ctx, user, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -109,9 +148,9 @@ func (s *ProjectService) GetProject(ctx context.Context, user *domain.User, proj
 	return project, nil
 }
 
-// UpdateProject updates project (allowed by Superadmin, Team Admin, or Project Admin)
+// UpdateProject updates project (allowed by projects:manage_all, Team Admin, or Project Admin)
 func (s *ProjectService) UpdateProject(ctx context.Context, user *domain.User, projectID uuid.UUID, name, description string) (*domain.Project, error) {
-	project, role, err := s.getProjectAndEffectiveRole(ctx, user, projectID)
+	project, role, err := s.getProjectForManagement(ctx, user, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -142,9 +181,9 @@ func (s *ProjectService) UpdateProject(ctx context.Context, user *domain.User, p
 	return project, nil
 }
 
-// DeleteProject deletes project (allowed by Superadmin, Team Admin, or Project Admin)
+// DeleteProject deletes project (allowed by projects:manage_all, Team Admin, or Project Admin)
 func (s *ProjectService) DeleteProject(ctx context.Context, user *domain.User, projectID uuid.UUID) error {
-	_, role, err := s.getProjectAndEffectiveRole(ctx, user, projectID)
+	_, role, err := s.getProjectForManagement(ctx, user, projectID)
 	if err != nil {
 		return err
 	}
@@ -156,9 +195,9 @@ func (s *ProjectService) DeleteProject(ctx context.Context, user *domain.User, p
 	return s.projectRepo.Delete(ctx, projectID, user.ID)
 }
 
-// AddProjectMember assigns a user to a project with a role (executed by Team Admin or Project Admin)
+// AddProjectMember assigns a user to a project with a role (executed by projects:manage_all, Team Admin, or Project Admin)
 func (s *ProjectService) AddProjectMember(ctx context.Context, user *domain.User, projectID, targetUserID uuid.UUID, role domain.ProjectRole) error {
-	project, effectiveRole, err := s.getProjectAndEffectiveRole(ctx, user, projectID)
+	project, effectiveRole, err := s.getProjectForManagement(ctx, user, projectID)
 	if err != nil {
 		return err
 	}
@@ -173,8 +212,18 @@ func (s *ProjectService) AddProjectMember(ctx context.Context, user *domain.User
 		return newValidationError("role", "invalid project role, must be admin, maintainer, contributor, or reader")
 	}
 
-	// Ensure target user is already a member of the team
-	if _, err := s.teamRepo.GetMember(ctx, project.TeamID, targetUserID); err != nil && !user.IsSuperadmin() {
+	isNonBypassGlobalManager := user.HasCapability(domain.CapProjectsManageAll) && !user.HasCapability(domain.CapWorkspaceBypass)
+	isExplicitProjectAdmin := false
+	if isNonBypassGlobalManager {
+		_, explicitRole, explicitErr := s.resolveProjectAccess(ctx, user, projectID, false)
+		isExplicitProjectAdmin = explicitErr == nil && explicitRole == domain.ProjectRoleAdmin
+		if !isExplicitProjectAdmin && targetUserID == user.ID {
+			return fmt.Errorf("%w: access managers cannot self-assign to projects", ErrForbidden)
+		}
+	}
+
+	// Ensure target user is already an active member of the parent team for all callers.
+	if _, err := s.teamRepo.GetMember(ctx, project.TeamID, targetUserID); err != nil {
 		if errors.Is(err, postgres.ErrTeamMemberNotFound) {
 			return newValidationError("user_id", "user must be a member of the team before assignment to project")
 		}
@@ -188,17 +237,27 @@ func (s *ProjectService) AddProjectMember(ctx context.Context, user *domain.User
 	if targetUser.IsSuperadmin() {
 		return fmt.Errorf("%w: cannot modify superadmin role in project", ErrForbidden)
 	}
+	if isNonBypassGlobalManager && !isExplicitProjectAdmin && targetUser.Role == domain.RoleAccessManager {
+		return fmt.Errorf("%w: access managers cannot assign peer access_manager accounts without explicit project admin access", ErrForbidden)
+	}
 
-	return s.projectRepo.AddMember(ctx, &domain.ProjectMember{
+	if err := s.projectRepo.AddMember(ctx, &domain.ProjectMember{
 		ProjectID: projectID,
 		UserID:    targetUserID,
 		Role:      role,
+	}); err != nil {
+		return err
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectMemberAdd, "project_member", &targetUserID, &project.TeamID, &projectID, map[string]any{
+		"role":         role,
+		"target_email": targetUser.Email,
 	})
+	return nil
 }
 
 // RemoveProjectMember unassigns a user from a project (making it invisible to them)
 func (s *ProjectService) RemoveProjectMember(ctx context.Context, user *domain.User, projectID, targetUserID uuid.UUID) error {
-	_, effectiveRole, err := s.getProjectAndEffectiveRole(ctx, user, projectID)
+	project, effectiveRole, err := s.getProjectForManagement(ctx, user, projectID)
 	if err != nil {
 		return err
 	}
@@ -212,12 +271,22 @@ func (s *ProjectService) RemoveProjectMember(ctx context.Context, user *domain.U
 		return fmt.Errorf("%w: cannot remove superadmin from project", ErrForbidden)
 	}
 
-	return s.projectRepo.RemoveMember(ctx, projectID, targetUserID)
+	if err := s.projectRepo.RemoveMember(ctx, projectID, targetUserID); err != nil {
+		return err
+	}
+	var targetEmail string
+	if targetUser != nil {
+		targetEmail = targetUser.Email
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectMemberRemove, "project_member", &targetUserID, &project.TeamID, &projectID, map[string]any{
+		"target_email": targetEmail,
+	})
+	return nil
 }
 
 // ListProjectMembers lists members assigned to project
 func (s *ProjectService) ListProjectMembers(ctx context.Context, user *domain.User, projectID uuid.UUID) ([]*domain.ProjectMember, error) {
-	project, _, err := s.getProjectAndEffectiveRole(ctx, user, projectID)
+	project, _, err := s.getProjectForManagement(ctx, user, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -261,19 +330,24 @@ func (s *ProjectService) ListProjectMembers(ctx context.Context, user *domain.Us
 	return members, nil
 }
 
-// GetEffectiveRole returns the user's role on the project (admin, contributor, reader)
+// GetEffectiveRole returns the user's effective workspace/data role on the project.
+// Only workspace:bypass grants universal data access without explicit team/project membership.
 func (s *ProjectService) GetEffectiveRole(ctx context.Context, user *domain.User, projectID uuid.UUID) (domain.ProjectRole, error) {
-	_, role, err := s.getProjectAndEffectiveRole(ctx, user, projectID)
+	_, role, err := s.resolveProjectAccess(ctx, user, projectID, user.HasCapability(domain.CapWorkspaceBypass))
 	return role, err
 }
 
-func (s *ProjectService) getProjectAndEffectiveRole(ctx context.Context, user *domain.User, projectID uuid.UUID) (*domain.Project, domain.ProjectRole, error) {
+func (s *ProjectService) getProjectForManagement(ctx context.Context, user *domain.User, projectID uuid.UUID) (*domain.Project, domain.ProjectRole, error) {
+	return s.resolveProjectAccess(ctx, user, projectID, user.HasCapability(domain.CapProjectsManageAll))
+}
+
+func (s *ProjectService) resolveProjectAccess(ctx context.Context, user *domain.User, projectID uuid.UUID, allowBypass bool) (*domain.Project, domain.ProjectRole, error) {
 	project, err := s.projectRepo.GetByID(ctx, projectID)
 	if err != nil {
 		return nil, "", err
 	}
 
-	if user.IsSuperadmin() {
+	if allowBypass {
 		return project, domain.ProjectRoleAdmin, nil
 	}
 

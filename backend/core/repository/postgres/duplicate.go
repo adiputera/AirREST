@@ -262,7 +262,7 @@ func authorizeScopeWithPermissionInTx(
 			}
 			return "", err
 		}
-		if !user.IsSuperadmin() && ownerID != user.ID {
+		if !user.HasCapability(domain.CapWorkspaceBypass) && ownerID != user.ID {
 			return "", ErrDuplicateForbidden
 		}
 		return domain.ProjectRoleAdmin, nil
@@ -282,7 +282,7 @@ func authorizeScopeWithPermissionInTx(
 		}
 		return "", err
 	}
-	if user.IsSuperadmin() {
+	if user.HasCapability(domain.CapWorkspaceBypass) {
 		return domain.ProjectRoleAdmin, nil
 	}
 
@@ -514,7 +514,7 @@ func resolveCollectionReplayInTx(
 	if authErr != nil {
 		return nil, authErr
 	}
-	if col.ProjectID != nil && !user.IsSuperadmin() && !canAccessCollectionRole(role, col.MinRole) {
+	if col.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !canAccessCollectionRole(role, col.MinRole) {
 		return nil, ErrDuplicateForbidden
 	}
 	status := "committed"
@@ -583,7 +583,7 @@ func resolveItemReplayInTx(
 		if authErr != nil {
 			return nil, authErr
 		}
-		if col.ProjectID != nil && !user.IsSuperadmin() && !canAccessCollectionRole(role, col.MinRole) {
+		if col.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !canAccessCollectionRole(role, col.MinRole) {
 			return nil, ErrDuplicateForbidden
 		}
 	} else if rec.TargetWorkspaceID != nil || rec.TargetProjectID != nil {
@@ -712,7 +712,7 @@ func (r *DuplicateRepository) DuplicateCollection(
 		}
 
 		sourceRole := roles[scopeKey(sourceCol.WorkspaceID, sourceCol.ProjectID)]
-		if sourceCol.ProjectID != nil && !user.IsSuperadmin() && !canAccessCollectionRole(sourceRole, sourceCol.MinRole) {
+		if sourceCol.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !canAccessCollectionRole(sourceRole, sourceCol.MinRole) {
 			return ErrDuplicateForbidden
 		}
 
@@ -722,7 +722,7 @@ func (r *DuplicateRepository) DuplicateCollection(
 			effectiveMinRole = domain.ProjectRoleReader
 		}
 		if targetProjectID != nil {
-			if user.IsSuperadmin() {
+			if user.HasCapability(domain.CapWorkspaceBypass) {
 				effectiveMinRole = sourceCol.MinRole
 				if effectiveMinRole == "" {
 					effectiveMinRole = domain.ProjectRoleReader
@@ -1038,7 +1038,7 @@ func (r *DuplicateRepository) DuplicateItem(
 		}
 
 		role := roles[scopeKey(srcCol.WorkspaceID, srcCol.ProjectID)]
-		if srcCol.ProjectID != nil && !user.IsSuperadmin() {
+		if srcCol.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 			if !canAccessCollectionRole(role, srcCol.MinRole) || !canAccessCollectionRole(role, tgtCol.MinRole) {
 				return ErrDuplicateForbidden
 			}
@@ -1681,7 +1681,7 @@ func resolveEnvironmentReplayInTx(
 	if authErr != nil {
 		return nil, authErr
 	}
-	if env.ProjectID != nil && !user.IsSuperadmin() && !canAccessCollectionRole(role, env.MinRole) {
+	if env.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !canAccessCollectionRole(role, env.MinRole) {
 		return nil, ErrDuplicateForbidden
 	}
 	status := "committed"
@@ -1791,7 +1791,7 @@ func (r *DuplicateRepository) DuplicateEnvironment(
 		}
 
 		sourceRole := roles[scopeKey(sourceEnv.WorkspaceID, sourceEnv.ProjectID)]
-		if sourceEnv.ProjectID != nil && !user.IsSuperadmin() && !canAccessCollectionRole(sourceRole, sourceEnv.MinRole) {
+		if sourceEnv.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !canAccessCollectionRole(sourceRole, sourceEnv.MinRole) {
 			return ErrDuplicateForbidden
 		}
 
@@ -1800,7 +1800,7 @@ func (r *DuplicateRepository) DuplicateEnvironment(
 		if effectiveMinRole == "" {
 			effectiveMinRole = domain.ProjectRoleReader
 		}
-		if targetProjectID != nil && !user.IsSuperadmin() {
+		if targetProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 			effectiveMinRole = clampMinRoleForTarget(effectiveMinRole, targetRole)
 		}
 

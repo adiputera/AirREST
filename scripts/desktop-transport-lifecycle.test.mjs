@@ -2181,22 +2181,41 @@ test('T-VN4 (V-NEW-4): user cannot escalate environment minRole beyond their own
   const envAfterReplace = runtime.store.getState().environments.find((e) => e.id === 'env-contrib');
   assert.equal(envAfterReplace?.minRole, 'contributor', 'replaceEnvironment must preserve existing minRole when incoming exceeds user rank');
 
-  // 4. Legitimate admin user CAN assign minRole: 'admin'
+  // 4. Legitimate project admin CAN assign minRole: 'admin'
   runtime.store.setState({
     cloudConfig: {
       ...runtime.store.getState().cloudConfig,
-      user: { id: 'u-admin', role: 'admin' },
+      user: { id: 'u-proj-admin', role: 'user' },
       activeScope: {
         type: 'project',
         id: 'proj1',
         role: 'admin',
-        permissions: ['env:write', 'env:delete'],
+        permissions: ['*'],
       },
     },
   });
   runtime.store.getState().updateEnvironment('env-contrib', { minRole: 'admin' });
   const envAfterAdminUpdate = runtime.store.getState().environments.find((e) => e.id === 'env-contrib');
-  assert.equal(envAfterAdminUpdate?.minRole, 'admin', 'Admin user must be allowed to update minRole to admin');
+  assert.equal(envAfterAdminUpdate?.minRole, 'admin', 'Project admin user must be allowed to update minRole to admin');
+
+  // 5. System role 'admin' or 'access_manager' without project admin '*' capability MUST NOT bypass project permissions
+  for (const sysRole of ['admin', 'access_manager']) {
+    runtime.store.setState({
+      cloudConfig: {
+        ...runtime.store.getState().cloudConfig,
+        user: { id: `u-${sysRole}`, role: sysRole },
+        activeScope: {
+          type: 'project',
+          id: 'proj1',
+          role: 'contributor',
+          permissions: ['env:write'],
+        },
+      },
+    });
+    runtime.store.getState().updateEnvironment('env-contrib', { name: 'Blocked Bypass' });
+    const unchangedEnv = runtime.store.getState().environments.find((e) => e.id === 'env-contrib');
+    assert.equal(unchangedEnv?.name, 'Tampered Replaced Env', `System role ${sysRole} must not bypass admin-only environment lock`);
+  }
 
   runtime.dispose();
 });

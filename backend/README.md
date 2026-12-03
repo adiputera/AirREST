@@ -214,13 +214,15 @@ Database integration suites (security, concurrent migrations, concurrent superad
 - `POST /api/v1/sync/push` — Batch push offline mutations with per-item OCC conflict reporting
 - `POST /api/v1/sync/import-batch` — Claim and import existing offline LocalStorage collections into user's private workspace
 
-### Superadmin Administration
-- `GET /api/v1/admin/users?status=active|inactive|all` — List registered users filtered by account status (`active` default)
-- `POST /api/v1/admin/users` — Provision new user with custom role
-- `PUT /api/v1/admin/users/{userId}` — Update user display name / avatar URL
-- `PUT /api/v1/admin/users/{userId}/password` — Reset / change user password directly
-- `DELETE /api/v1/admin/users/{userId}` — Deactivate (soft-delete) user account, revoke active sessions & team/project memberships, and preserve personal workspaces & historical audit metadata
-- `POST /api/v1/admin/users/{userId}/reactivate` — Restore a deactivated user account (`409 Conflict` if an active account already uses the email)
+### Superadmin & Access Administration
+- `GET /api/v1/admin/audit-logs?action=...&actor_id=...&target_id=...&before=...&limit=50` — List append-only RBAC and account security audit logs (*Superadmin `system:settings` only*)
+- `GET /api/v1/admin/users?status=active|inactive|all` — List registered users filtered by account status (`active` default; `admin` scoped to self, `created_by = self`, and active co-team members)
+- `POST /api/v1/admin/users` — Provision new user (`admin` limited to `user`; `access_manager` limited to non-`superadmin`; `superadmin` unlimited)
+- `PUT /api/v1/admin/users/{userId}` — Update user display name / avatar URL (`access_manager` non-`superadmin`, or `superadmin`)
+- `PUT /api/v1/admin/users/{userId}/password` — Reset / change user password directly (`access_manager` non-`superadmin`, or `superadmin`)
+- `PUT /api/v1/admin/users/{userId}/role` — Change user system role (`access_manager` non-`superadmin`, or `superadmin`)
+- `DELETE /api/v1/admin/users/{userId}` — Deactivate (soft-delete) user account, revoke active sessions & team/project memberships, and preserve personal workspaces & historical audit metadata (`access_manager` non-`superadmin`, or `superadmin`)
+- `POST /api/v1/admin/users/{userId}/reactivate` — Restore a deactivated user account (`409 Conflict` if an active account already uses the email; `access_manager` non-`superadmin`, or `superadmin`)
 - `POST /api/v1/admin/retention/cleanup` — Purge soft-deleted entities (`teams`, `projects`, non-default `workspaces`, `collections`, `collection_items`, `environments`) older than `RETENTION_DAYS` (`90` default) and expired idempotency receipts older than `RECEIPT_RETENTION_DAYS` (`30` default), excluding `users`. Accepts Superadmin Bearer JWT or optional `X-Cron-Secret` header (`CRON_SECRET`), and supports `{ "dry_run": true, "batch_size": 500 }`.
 
 ### Scheduled Retention Cleanup (AKS CronJob Example)

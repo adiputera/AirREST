@@ -9,7 +9,7 @@ export const LoginView: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [showServerConfig, setShowServerConfig] = useState(true);
 
   const apiUrl = useHubStore((state) => state.apiUrl);
   const setApiUrl = useHubStore((state) => state.setApiUrl);

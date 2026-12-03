@@ -1160,5 +1160,237 @@ func TestSecurityIntegration(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("admin role enforces team/project isolation, user-only management boundaries, and superadmin role promotion/revocation", func(t *testing.T) {
+		superAccess, _, err := tm.GenerateToken(admin.ID, admin.Email, string(admin.Role), admin.TokenVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+		provision := func(token, email, name, role string, expectedStatus int) domain.User {
+			resp := request("POST", "/api/v1/admin/users", token, map[string]any{
+				"email":    email,
+				"password": "initial-test-password",
+				"name":     name,
+				"role":     role,
+			})
+			assertStatus(resp, expectedStatus)
+			if expectedStatus != 201 {
+				return domain.User{}
+			}
+			var out struct {
+				Data domain.User `json:"data"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatal(err)
+			}
+			return out.Data
+		}
+
+		adminA := provision(superAccess, "admin-a@example.com", "Admin A", "admin", 201)
+		adminB := provision(superAccess, "admin-b@example.com", "Admin B", "admin", 201)
+		_, adminATokens, err := auth.Login(ctx, adminA.Email, "initial-test-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, adminBTokens, err := auth.Login(ctx, adminB.Email, "initial-test-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Admin A can provision a standard user, cannot modify/reset/delete users, and cannot touch Admin B, Superadmin, or Feature Policy
+		managedUser := provision(adminATokens.AccessToken, "managed-u@example.com", "Managed User", "user", 201)
+		provision(adminATokens.AccessToken, "elevated@example.com", "Blocked Admin", "admin", 403)
+		provision(adminATokens.AccessToken, "elevated2@example.com", "Blocked Super", "superadmin", 403)
+		assertStatus(request("GET", "/api/v1/admin/feature-policy", adminATokens.AccessToken, nil), 403)
+		assertStatus(request("GET", "/api/v1/admin/audit-logs", adminATokens.AccessToken, nil), 403)
+		assertStatus(request("PUT", "/api/v1/admin/users/"+managedUser.ID.String(), adminATokens.AccessToken, map[string]any{"name": "Managed Renamed"}), 403)
+		assertStatus(request("PUT", "/api/v1/admin/users/"+managedUser.ID.String()+"/password", adminATokens.AccessToken, map[string]any{"password": "new-password-123"}), 403)
+		assertStatus(request("DELETE", "/api/v1/admin/users/"+managedUser.ID.String(), adminATokens.AccessToken, nil), 403)
+		assertStatus(request("PUT", "/api/v1/admin/users/"+adminB.ID.String(), adminATokens.AccessToken, map[string]any{"name": "Tampered"}), 403)
+		assertStatus(request("DELETE", "/api/v1/admin/users/"+adminB.ID.String(), adminATokens.AccessToken, nil), 403)
+		assertStatus(request("PUT", "/api/v1/admin/users/"+managedUser.ID.String()+"/role", adminATokens.AccessToken, map[string]any{"role": "admin"}), 403)
+
+		// Admin A's GET /admin/users is scoped: sees self and managedUser, never Admin B or Superadmin
+		adminAListResp := request("GET", "/api/v1/admin/users?status=all", adminATokens.AccessToken, nil)
+		assertStatus(adminAListResp, 200)
+		var adminAList struct {
+			Data []domain.User `json:"data"`
+		}
+		if err := json.NewDecoder(adminAListResp.Body).Decode(&adminAList); err != nil {
+			t.Fatal(err)
+		}
+		for _, listed := range adminAList.Data {
+			if listed.ID == adminB.ID || listed.Role == domain.RoleSuperadmin {
+				t.Fatalf("Admin A directory leaked out-of-scope user: %+v", listed)
+			}
+		}
+
+		// Admin A creates Team A, Admin B creates Team B -> mutual isolation
+		teamAResp := request("POST", "/api/v1/teams", adminATokens.AccessToken, map[string]any{"name": "Team A"})
+		assertStatus(teamAResp, 201)
+		var teamAOut struct {
+			Data domain.Team `json:"data"`
+		}
+		if err := json.NewDecoder(teamAResp.Body).Decode(&teamAOut); err != nil {
+			t.Fatal(err)
+		}
+		teamBResp := request("POST", "/api/v1/teams", adminBTokens.AccessToken, map[string]any{"name": "Team B"})
+		assertStatus(teamBResp, 201)
+		var teamBOut struct {
+			Data domain.Team `json:"data"`
+		}
+		if err := json.NewDecoder(teamBResp.Body).Decode(&teamBOut); err != nil {
+			t.Fatal(err)
+		}
+
+		// Admin A cannot see or mutate Team B; Admin A can update Team A
+		assertStatus(request("GET", "/api/v1/teams/"+teamBOut.Data.ID.String(), adminATokens.AccessToken, nil), 403)
+		assertStatus(request("PUT", "/api/v1/teams/"+teamBOut.Data.ID.String(), adminATokens.AccessToken, map[string]any{"name": "Hijack B"}), 403)
+		assertStatus(request("PUT", "/api/v1/teams/"+teamAOut.Data.ID.String(), adminATokens.AccessToken, map[string]any{"name": "Team A Updated"}), 200)
+
+		// Admin A invites Admin B as regular member in Team A -> Admin B can view Team A, cannot rename/delete it
+		assertStatus(request("POST", "/api/v1/teams/"+teamAOut.Data.ID.String()+"/members", adminATokens.AccessToken, map[string]any{
+			"user_id": adminB.ID.String(),
+			"role":    "member",
+		}), 200)
+		assertStatus(request("GET", "/api/v1/teams/"+teamAOut.Data.ID.String(), adminBTokens.AccessToken, nil), 200)
+		assertStatus(request("PUT", "/api/v1/teams/"+teamAOut.Data.ID.String(), adminBTokens.AccessToken, map[string]any{"name": "Hijack A"}), 403)
+		assertStatus(request("DELETE", "/api/v1/teams/"+teamAOut.Data.ID.String(), adminBTokens.AccessToken, nil), 403)
+
+		// Admin A cannot bypass into existing project/workspace they are not a member of
+		assertStatus(request("GET", "/api/v1/collections?project_id="+projectID.String(), adminATokens.AccessToken, nil), 403)
+		assertStatus(request("GET", "/api/v1/workspaces/"+workspaceID.String(), adminATokens.AccessToken, nil), 403)
+
+		// Superadmin promotes managedUser -> admin, revoking old session
+		_, managedTokens, err := auth.Login(ctx, managedUser.Email, "initial-test-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertStatus(request("GET", "/api/v1/auth/me", managedTokens.AccessToken, nil), 200)
+		assertStatus(request("PUT", "/api/v1/admin/users/"+managedUser.ID.String()+"/role", superAccess, map[string]any{"role": "admin"}), 200)
+		assertStatus(request("GET", "/api/v1/auth/me", managedTokens.AccessToken, nil), 401)
+	})
+
+	t.Run("access_manager (UAM) has full Hub management without workspace data access unless explicitly assigned", func(t *testing.T) {
+		superAccess, _, err := tm.GenerateToken(admin.ID, admin.Email, string(admin.Role), admin.TokenVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+		createUamResp := request("POST", "/api/v1/admin/users", superAccess, map[string]any{
+			"email":    "uam-manager@example.com",
+			"password": "initial-test-password",
+			"name":     "UAM Manager",
+			"role":     "access_manager",
+		})
+		assertStatus(createUamResp, 201)
+		var uamOut struct {
+			Data domain.User `json:"data"`
+		}
+		if err := json.NewDecoder(createUamResp.Body).Decode(&uamOut); err != nil {
+			t.Fatal(err)
+		}
+		_, uamTokens, err := auth.Login(ctx, uamOut.Data.Email, "initial-test-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// 1. UAM sees all existing teams & projects in Hub management scope, but ZERO in workspace scope
+		mgmtTeamsResp := request("GET", "/api/v1/teams", uamTokens.AccessToken, nil)
+		assertStatus(mgmtTeamsResp, 200)
+		var mgmtTeams struct {
+			Data []domain.Team `json:"data"`
+		}
+		if err := json.NewDecoder(mgmtTeamsResp.Body).Decode(&mgmtTeams); err != nil || len(mgmtTeams.Data) == 0 {
+			t.Fatalf("expected UAM to list teams in management scope, got len=%d err=%v", len(mgmtTeams.Data), err)
+		}
+
+		wsTeamsResp := request("GET", "/api/v1/teams?scope=workspace", uamTokens.AccessToken, nil)
+		assertStatus(wsTeamsResp, 200)
+		var wsTeams struct {
+			Data []domain.Team `json:"data"`
+		}
+		if err := json.NewDecoder(wsTeamsResp.Body).Decode(&wsTeams); err != nil || len(wsTeams.Data) != 0 {
+			t.Fatalf("expected UAM to see 0 unassigned teams in workspace scope, got len=%d err=%v", len(wsTeams.Data), err)
+		}
+
+		// 2. UAM creates a new Team & Project WITHOUT auto-membership -> still 0 in ?scope=workspace & 403 on collections
+		uamTeamResp := request("POST", "/api/v1/teams", uamTokens.AccessToken, map[string]any{"name": "UAM Provisioned Team"})
+		assertStatus(uamTeamResp, 201)
+		var uamTeamOut struct {
+			Data domain.Team `json:"data"`
+		}
+		if err := json.NewDecoder(uamTeamResp.Body).Decode(&uamTeamOut); err != nil {
+			t.Fatal(err)
+		}
+		uamProjResp := request("POST", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/projects", uamTokens.AccessToken, map[string]any{"name": "UAM Provisioned Project"})
+		assertStatus(uamProjResp, 201)
+		var uamProjOut struct {
+			Data domain.Project `json:"data"`
+		}
+		if err := json.NewDecoder(uamProjResp.Body).Decode(&uamProjOut); err != nil {
+			t.Fatal(err)
+		}
+
+		wsTeamsAfter := request("GET", "/api/v1/teams?scope=workspace", uamTokens.AccessToken, nil)
+		assertStatus(wsTeamsAfter, 200)
+		var wsTeamsAfterOut struct {
+			Data []domain.Team `json:"data"`
+		}
+		if err := json.NewDecoder(wsTeamsAfter.Body).Decode(&wsTeamsAfterOut); err != nil || len(wsTeamsAfterOut.Data) != 0 {
+			t.Fatalf("expected UAM creating team NOT to auto-assign workspace membership, got len=%d", len(wsTeamsAfterOut.Data))
+		}
+		assertStatus(request("GET", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/projects?scope=workspace", uamTokens.AccessToken, nil), 403)
+		assertStatus(request("GET", "/api/v1/collections?project_id="+uamProjOut.Data.ID.String(), uamTokens.AccessToken, nil), 403)
+		assertStatus(request("GET", "/api/v1/environments?project_id="+uamProjOut.Data.ID.String(), uamTokens.AccessToken, nil), 403)
+		assertStatus(request("GET", "/api/v1/workspaces/"+workspaceID.String(), uamTokens.AccessToken, nil), 403)
+
+		// 3. UAM can manage non-superadmin global roles and assign OTHER team members, but cannot touch superadmin, self-assign, or access system settings
+		assertStatus(request("GET", "/api/v1/admin/feature-policy", uamTokens.AccessToken, nil), 403)
+		assertStatus(request("GET", "/api/v1/admin/audit-logs", uamTokens.AccessToken, nil), 403)
+		assertStatus(request("POST", "/api/v1/admin/retention/cleanup", uamTokens.AccessToken, map[string]any{"dry_run": true}), 403)
+		assertStatus(request("PUT", "/api/v1/admin/users/"+uamOut.Data.ID.String()+"/role", uamTokens.AccessToken, map[string]any{"role": "superadmin"}), 400)
+		assertStatus(request("POST", "/api/v1/admin/users", uamTokens.AccessToken, map[string]any{
+			"email":    "uam-mint-super@example.com",
+			"password": "initial-test-password",
+			"name":     "Blocked Super",
+			"role":     "superadmin",
+		}), 403)
+		assertStatus(request("PUT", "/api/v1/admin/users/"+admin.ID.String()+"/password", uamTokens.AccessToken, map[string]any{"password": "hijack-super-123"}), 403)
+		assertStatus(request("PUT", "/api/v1/admin/users/"+contributor.ID.String()+"/role", uamTokens.AccessToken, map[string]any{"role": "superadmin"}), 403)
+		// Self-assignment and orphan project assignment by UAM are blocked
+		assertStatus(request("POST", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/members", uamTokens.AccessToken, map[string]any{
+			"user_id": uamOut.Data.ID.String(),
+			"role":    "admin",
+		}), 403)
+		assertStatus(request("POST", "/api/v1/projects/"+uamProjOut.Data.ID.String()+"/members", uamTokens.AccessToken, map[string]any{
+			"user_id": contributor.ID.String(),
+			"role":    "reader",
+		}), 400)
+
+		// Superadmin explicitly assigns UAM to the team & project as reader -> UAM now sees that team/project in workspace scope
+		assertStatus(request("POST", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/members", superAccess, map[string]any{
+			"user_id": uamOut.Data.ID.String(),
+			"role":    "member",
+		}), 200)
+		assertStatus(request("POST", "/api/v1/projects/"+uamProjOut.Data.ID.String()+"/members", superAccess, map[string]any{
+			"user_id": uamOut.Data.ID.String(),
+			"role":    "reader",
+		}), 200)
+
+		// 4. Once explicitly assigned by superadmin, UAM sees that team/project in workspace scope and can read collections
+		wsProjAfter := request("GET", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/projects?scope=workspace", uamTokens.AccessToken, nil)
+		assertStatus(wsProjAfter, 200)
+		assertStatus(request("GET", "/api/v1/collections?project_id="+uamProjOut.Data.ID.String(), uamTokens.AccessToken, nil), 200)
+
+		// 5. Superadmin can inspect immutable security audit logs
+		auditLogsResp := request("GET", "/api/v1/admin/audit-logs?limit=20", superAccess, nil)
+		assertStatus(auditLogsResp, 200)
+		var auditLogsOut struct {
+			Data []domain.SecurityAuditLog `json:"data"`
+		}
+		if err := json.NewDecoder(auditLogsResp.Body).Decode(&auditLogsOut); err != nil || len(auditLogsOut.Data) == 0 {
+			t.Fatalf("expected recorded security audit logs, got len=%d err=%v", len(auditLogsOut.Data), err)
+		}
+	})
 	fmt.Fprintln(os.Stdout, "security integration suite verified with isolated schema and single-connection pool")
 }

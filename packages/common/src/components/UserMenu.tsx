@@ -118,11 +118,14 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin }) => {
 
   const displayName = user?.name || user?.email?.split('@')[0] || 'User';
   const roleName = user?.role || 'member';
+  const roleLabel = roleName === 'access_manager' ? 'Access Manager' : roleName;
 
   const getRoleBadgeStyle = (role?: string | null) => {
     switch (String(role || 'member').toLowerCase()) {
       case 'superadmin':
         return 'border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-400';
+      case 'access_manager':
+        return 'border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-400';
       case 'admin':
         return 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400';
       default:
@@ -204,7 +207,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin }) => {
                       roleName
                     )}`}
                   >
-                    {roleName}
+                    {roleLabel}
                   </span>
                 </div>
               </div>

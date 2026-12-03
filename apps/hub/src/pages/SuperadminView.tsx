@@ -1,8 +1,45 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ShieldAlert, Plus, Search, Loader2, UserCheck, X, Eye, EyeOff, KeyRound, AlertCircle, UserX, RotateCcw, AlertTriangle, Save, Pencil } from 'lucide-react';
+import {
+  ShieldAlert,
+  Plus,
+  Search,
+  Loader2,
+  UserCheck,
+  X,
+  Eye,
+  EyeOff,
+  KeyRound,
+  AlertCircle,
+  UserX,
+  RotateCcw,
+  AlertTriangle,
+  Save,
+  Pencil,
+  Shield,
+  Filter,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
 import { useHubStore } from '../store/useHubStore';
-import { apiListAllUsers, apiProvisionUser, apiUpdateUser, apiResetUserPassword, apiDeleteUser, apiReactivateUser, apiGetFeaturePolicy, apiUpdateFeaturePolicy } from '../lib/api';
-import { FeatureFlags, FeaturePolicy, User } from '../types';
+import { apiListAllUsers, apiProvisionUser, apiUpdateUser, apiUpdateUserRole, apiResetUserPassword, apiDeleteUser, apiReactivateUser, apiGetFeaturePolicy, apiUpdateFeaturePolicy } from '../lib/api';
+import { FeatureFlags, FeaturePolicy, SystemRole, User } from '../types';
+import { hasSystemCapability, canManageTargetUser } from '../lib/permissions';
+import {
+  USER_PAGE_SIZE_OPTIONS,
+  SortDirection,
+  UserFilterField,
+  UserFilterRule,
+  UserRoleOperator,
+  UserSortField,
+  UserTextOperator,
+  filterUsers,
+  isActiveFilterRule,
+  paginateUsers,
+  sortUsers,
+} from '../lib/userDirectory';
 import { formatDateTimeOrFallback } from '@airrest/common/date';
 
 export const SuperadminView: React.FC = () => {
@@ -15,6 +52,12 @@ export const SuperadminView: React.FC = () => {
   const [userDirectoryTab, setUserDirectoryTab] = useState<'active' | 'inactive'>('active');
   const [isLoading, setIsLoading] = useState(false);
   const [search, setSearch] = useState('');
+  const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
+  const [filterRules, setFilterRules] = useState<UserFilterRule[]>([]);
+  const [sortField, setSortField] = useState<UserSortField>('created_at');
+  const [sortDir, setSortDir] = useState<SortDirection>('desc');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(10);
   const [reactivatingUserId, setReactivatingUserId] = useState<string | null>(null);
   const [reactivateErrorMsg, setReactivateErrorMsg] = useState<string | null>(null);
 
@@ -24,22 +67,26 @@ export const SuperadminView: React.FC = () => {
   const [newPassword, setNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [newName, setNewName] = useState('');
-  const [newRole, setNewRole] = useState<'user' | 'superadmin'>('user');
+  const [newRole, setNewRole] = useState<SystemRole>('user');
   const [isProvisioning, setIsProvisioning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Edit User Modal
+  // Edit User Modal (Tabbed: Profile, Password, Role)
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [editModalTab, setEditModalTab] = useState<'profile' | 'password' | 'role'>('profile');
   const [editName, setEditName] = useState('');
   const [isUpdatingUser, setIsUpdatingUser] = useState(false);
   const [editErrorMsg, setEditErrorMsg] = useState<string | null>(null);
 
-  // Reset Password Modal
-  const [resetUser, setResetUser] = useState<User | null>(null);
   const [resetPassword, setResetPassword] = useState('');
   const [showResetPassword, setShowResetPassword] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
   const [resetSuccessMsg, setResetSuccessMsg] = useState<string | null>(null);
+  const [resetErrorMsg, setResetErrorMsg] = useState<string | null>(null);
+
+  const [targetRole, setTargetRole] = useState<SystemRole>('user');
+  const [isUpdatingRole, setIsUpdatingRole] = useState(false);
+  const [roleErrorMsg, setRoleErrorMsg] = useState<string | null>(null);
 
   // Delete User Modal
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
@@ -63,13 +110,18 @@ export const SuperadminView: React.FC = () => {
   }, []);
 
   const isAuthenticated = Boolean(token);
+  const canReadUsers = hasSystemCapability(currentUser, 'users:read');
+  const canCreateUsers = hasSystemCapability(currentUser, 'users:create');
+  const canManageAllUsers = hasSystemCapability(currentUser, 'users:manage_all');
+  const canManageSystemSettings = hasSystemCapability(currentUser, 'system:settings');
+  const canManageSuperadminAccounts = currentUser?.role === 'superadmin' || canManageSystemSettings;
   const usersLoadSeqRef = useRef(0);
   const policyLoadSeqRef = useRef(0);
 
   const loadUsers = async () => {
     const seq = ++usersLoadSeqRef.current;
     const live = useHubStore.getState();
-    if (!live.token || currentUser?.role !== 'superadmin') return;
+    if (!live.token || !hasSystemCapability(live.user, 'users:read')) return;
     setIsLoading(true);
     setLoadError(null);
     try {
@@ -89,7 +141,7 @@ export const SuperadminView: React.FC = () => {
   const loadFeaturePolicy = async (clearError = true) => {
     const seq = ++policyLoadSeqRef.current;
     const live = useHubStore.getState();
-    if (!live.token || currentUser?.role !== 'superadmin') return;
+    if (!live.token || !hasSystemCapability(live.user, 'system:settings')) return;
     setIsLoadingFeaturePolicy(true);
     if (clearError) setFeaturePolicyError(null);
     try {
@@ -108,14 +160,16 @@ export const SuperadminView: React.FC = () => {
   };
 
   useEffect(() => {
-    if (isAuthenticated && currentUser?.role === 'superadmin') {
+    if (isAuthenticated && canReadUsers) {
       loadUsers();
+    }
+    if (isAuthenticated && canManageSystemSettings) {
       loadFeaturePolicy();
     }
-  }, [apiUrl, isAuthenticated, currentUser?.id, currentUser?.role]);
+  }, [apiUrl, isAuthenticated, currentUser?.id, currentUser?.role, canReadUsers, canManageSystemSettings]);
 
   const saveFeaturePolicy = async () => {
-    if (!token || !featurePolicy || !featureFlags || currentUser?.role !== 'superadmin') return;
+    if (!token || !featurePolicy || !featureFlags || !canManageSystemSettings) return;
     setIsSavingFeaturePolicy(true);
     setFeaturePolicyError(null);
     try {
@@ -178,16 +232,37 @@ export const SuperadminView: React.FC = () => {
     }
   };
 
-  const handleOpenEditUser = (u: User) => {
+  const handleOpenEditUser = (u: User, initialTab: 'profile' | 'password' | 'role' = 'profile') => {
+    if (resetTimerRef.current) {
+      clearTimeout(resetTimerRef.current as any);
+      resetTimerRef.current = null;
+    }
     setEditingUser(u);
+    setEditModalTab(initialTab);
     setEditName(u.name || '');
     setEditErrorMsg(null);
+    setResetPassword('');
+    setShowResetPassword(false);
+    setResetSuccessMsg(null);
+    setResetErrorMsg(null);
+    setTargetRole(u.role);
+    setRoleErrorMsg(null);
   };
 
   const handleCloseEditUser = () => {
+    if (resetTimerRef.current) {
+      clearTimeout(resetTimerRef.current as any);
+      resetTimerRef.current = null;
+    }
     setEditingUser(null);
+    setEditModalTab('profile');
     setEditName('');
     setEditErrorMsg(null);
+    setResetPassword('');
+    setShowResetPassword(false);
+    setResetSuccessMsg(null);
+    setResetErrorMsg(null);
+    setRoleErrorMsg(null);
   };
 
   const handleUpdateUser = async (e: React.FormEvent) => {
@@ -214,49 +289,46 @@ export const SuperadminView: React.FC = () => {
     }
   };
 
-  const handleOpenResetPassword = (u: User) => {
-    setResetUser(u);
-    setResetPassword('');
-    setShowResetPassword(false);
-    setErrorMsg(null);
-    setResetSuccessMsg(null);
-  };
-
-  const handleCloseResetPassword = () => {
-    if (resetTimerRef.current) {
-      clearTimeout(resetTimerRef.current as any);
-      resetTimerRef.current = null;
-    }
-    setResetUser(null);
-    setResetPassword('');
-    setShowResetPassword(false);
-    setErrorMsg(null);
-    setResetSuccessMsg(null);
-  };
-
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token || !resetUser) return;
+    if (!token || !editingUser) return;
     setIsResetting(true);
-    setErrorMsg(null);
+    setResetErrorMsg(null);
     setResetSuccessMsg(null);
     try {
-      await apiResetUserPassword(apiUrl, token, resetUser.id, resetPassword, refreshToken || undefined);
-      if (resetUser.id === currentUser?.id) {
+      await apiResetUserPassword(apiUrl, token, editingUser.id, resetPassword, refreshToken || undefined);
+      if (editingUser.id === currentUser?.id) {
         useHubStore.getState().logout();
         return;
       }
-      setResetSuccessMsg(`Password for ${resetUser.email} has been updated. All of their sessions are signed out.`);
+      setResetSuccessMsg(`Password for ${editingUser.email} has been updated. All of their sessions are signed out.`);
+      setResetPassword('');
       if (resetTimerRef.current) {
         clearTimeout(resetTimerRef.current as any);
       }
       resetTimerRef.current = setTimeout(() => {
-        handleCloseResetPassword();
+        handleCloseEditUser();
       }, 1500);
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to reset password');
+      setResetErrorMsg(err.message || 'Failed to reset password');
     } finally {
       setIsResetting(false);
+    }
+  };
+
+  const handleUpdateUserRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !editingUser) return;
+    setIsUpdatingRole(true);
+    setRoleErrorMsg(null);
+    try {
+      const updated = await apiUpdateUserRole(apiUrl, token, editingUser.id, targetRole, refreshToken || undefined);
+      setUsers((prev) => prev.map((u) => (u.id === editingUser.id ? { ...u, ...updated } : u)));
+      handleCloseEditUser();
+    } catch (err: any) {
+      setRoleErrorMsg(err?.message || 'Failed to update user role');
+    } finally {
+      setIsUpdatingRole(false);
     }
   };
 
@@ -302,17 +374,133 @@ export const SuperadminView: React.FC = () => {
   const activeUsers = users.filter((u) => !u.deleted_at);
   const inactiveUsers = users.filter((u) => Boolean(u.deleted_at));
   const scopedUsers = userDirectoryTab === 'active' ? activeUsers : inactiveUsers;
-  const normalizedSearch = search.toLowerCase();
-  const filtered = scopedUsers.filter(
-    (u) =>
-      u.email.toLowerCase().includes(normalizedSearch) ||
-      u.name.toLowerCase().includes(normalizedSearch)
-  );
+  const activeFilterCount = filterRules.filter(isActiveFilterRule).length;
+  const filtered = filterUsers(scopedUsers, search, filterRules);
+  const sorted = sortUsers(filtered, sortField, sortDir);
+  const paginated = paginateUsers(sorted, currentPage, pageSize);
 
-  if (currentUser?.role !== 'superadmin') {
+  const createEmptyTextRule = (): UserFilterRule => ({
+    id: `rule-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    field: 'name',
+    operator: 'contains',
+    value: '',
+  });
+
+  const handleToggleFilterPanel = () => {
+    setIsFilterPanelOpen((prev) => {
+      const next = !prev;
+      if (next && filterRules.length === 0) {
+        setFilterRules([createEmptyTextRule()]);
+      }
+      return next;
+    });
+  };
+
+  const handleAddFilterRule = () => {
+    setFilterRules((prev) => [...prev, createEmptyTextRule()]);
+  };
+
+  const handleFilterFieldChange = (ruleId: string, nextField: UserFilterField) => {
+    setFilterRules((prev) =>
+      prev.map((rule) => {
+        if (rule.id !== ruleId) return rule;
+        if (nextField === 'role') {
+          return { id: rule.id, field: 'role', operator: 'eq', value: 'admin' };
+        }
+        return {
+          id: rule.id,
+          field: nextField,
+          operator: rule.field === 'role' ? 'contains' : rule.operator,
+          value: rule.field === 'role' ? '' : rule.value,
+        };
+      })
+    );
+    setCurrentPage(1);
+  };
+
+  const handleFilterOperatorChange = (ruleId: string, nextOp: UserRoleOperator | UserTextOperator) => {
+    setFilterRules((prev) =>
+      prev.map((rule) => {
+        if (rule.id !== ruleId) return rule;
+        if (rule.field === 'role') {
+          return { ...rule, operator: nextOp as UserRoleOperator };
+        }
+        return { ...rule, operator: nextOp as UserTextOperator };
+      })
+    );
+    setCurrentPage(1);
+  };
+
+  const handleFilterValueChange = (ruleId: string, nextValue: string) => {
+    setFilterRules((prev) =>
+      prev.map((rule) => {
+        if (rule.id !== ruleId) return rule;
+        if (rule.field === 'role') {
+          return { ...rule, value: nextValue as SystemRole };
+        }
+        return { ...rule, value: nextValue };
+      })
+    );
+    setCurrentPage(1);
+  };
+
+  const handleRemoveFilterRule = (ruleId: string) => {
+    setFilterRules((prev) => prev.filter((r) => r.id !== ruleId));
+    setCurrentPage(1);
+  };
+
+  const handleClearAllFilters = () => {
+    setSearch('');
+    setFilterRules([]);
+    setCurrentPage(1);
+  };
+
+  const handleToggleColumnSort = (field: UserSortField) => {
+    if (sortField === field) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir(field === 'created_at' || field === 'deleted_at' || field === 'role' ? 'desc' : 'asc');
+    }
+    setCurrentPage(1);
+  };
+
+  const handleSortSelectChange = (encoded: string) => {
+    const [field, dir] = encoded.split(':') as [UserSortField, SortDirection];
+    if (field && (dir === 'asc' || dir === 'desc')) {
+      setSortField(field);
+      setSortDir(dir);
+      setCurrentPage(1);
+    }
+  };
+
+  const renderSortIcon = (field: UserSortField) => {
+    if (sortField !== field) {
+      return <ArrowUpDown className="h-3 w-3 text-zinc-600" />;
+    }
+    return sortDir === 'asc'
+      ? <ArrowUp className="h-3 w-3 text-amber-400" />
+      : <ArrowDown className="h-3 w-3 text-amber-400" />;
+  };
+
+  const buildPageNumbers = (page: number, totalPages: number): Array<number | 'ellipsis'> => {
+    if (totalPages <= 5) {
+      return Array.from({ length: totalPages }, (_, idx) => idx + 1);
+    }
+    const pages: Array<number | 'ellipsis'> = [1];
+    const start = Math.max(2, page - 1);
+    const end = Math.min(totalPages - 1, page + 1);
+    if (start > 2) pages.push('ellipsis');
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (end < totalPages - 1) pages.push('ellipsis');
+    pages.push(totalPages);
+    return pages;
+  };
+
+  if (!canReadUsers) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-zinc-400">
-        Access Denied: Superadmin privileges required.
+        Access Denied: Administrator privileges required.
       </div>
     );
   }
@@ -327,66 +515,80 @@ export const SuperadminView: React.FC = () => {
               <ShieldAlert className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-zinc-100">Superadmin System Console</h1>
+              <h1 className="text-lg font-bold text-zinc-100">
+                {canManageSystemSettings
+                  ? 'Superadmin System Console'
+                  : canManageAllUsers
+                  ? 'User & Access Management Console'
+                  : 'User Administration Console'}
+              </h1>
               <p className="text-xs text-zinc-400 mt-0.5">
-                System-wide user administration, account provisioning, and global role management.
+                {canManageSystemSettings
+                  ? 'System-wide user administration, account provisioning, and global role management.'
+                  : canManageAllUsers
+                  ? 'Full user & access management across all non-superadmin users, teams, and projects.'
+                  : 'Provision standard user accounts and view users across your teams.'}
               </p>
             </div>
           </div>
 
-          <button
-            onClick={handleOpenProvision}
-            className="flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition shadow-md shadow-amber-500/20 shrink-0 self-start sm:self-auto"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Provision New User</span>
-          </button>
+          {canCreateUsers && (
+            <button
+              onClick={handleOpenProvision}
+              className="flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition shadow-md shadow-amber-500/20 shrink-0 self-start sm:self-auto"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Provision New User</span>
+            </button>
+          )}
         </div>
 
-        <section className="rounded-2xl border border-sky-500/20 bg-sky-500/5 p-4 sm:p-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <h2 className="text-sm font-bold text-zinc-100">Global Feature Controls</h2>
-              <p className="mt-1 text-xs text-zinc-400">Applies to every cloud workspace, team, and project. Role permissions still apply.</p>
+        {canManageSystemSettings && (
+          <section className="rounded-2xl border border-sky-500/20 bg-sky-500/5 p-4 sm:p-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-zinc-100">Global Feature Controls</h2>
+                <p className="mt-1 text-xs text-zinc-400">Applies to every cloud workspace, team, and project. Role permissions still apply.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void saveFeaturePolicy()}
+                disabled={!featurePolicy || !featureFlags || isLoadingFeaturePolicy || isSavingFeaturePolicy}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50 shrink-0 self-start sm:self-auto"
+              >
+                {isSavingFeaturePolicy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                Save controls
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => void saveFeaturePolicy()}
-              disabled={!featurePolicy || !featureFlags || isLoadingFeaturePolicy || isSavingFeaturePolicy}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50 shrink-0 self-start sm:self-auto"
-            >
-              {isSavingFeaturePolicy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-              Save controls
-            </button>
-          </div>
 
-          {featurePolicyError && <p className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">{featurePolicyError}</p>}
-          {isLoadingFeaturePolicy ? (
-            <p className="mt-4 text-xs text-zinc-400"><Loader2 className="mr-2 inline h-3.5 w-3.5 animate-spin" />Loading feature controls…</p>
-          ) : featureFlags ? (
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {([
-                ['collection.move', 'Move Collection', 'Allow moving cloud collections between eligible scopes.'],
-                ['collection.delete', 'Delete Collection', 'Allow deleting cloud collections, including sync deletions.'],
-                ['collection.export', 'Export Collection', 'Allow supported clients to export cloud collections.'],
-              ] as const).map(([key, label, description]) => (
-                <label key={key} className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
-                  <span>
-                    <span className="block text-xs font-semibold text-zinc-200">{label}</span>
-                    <span className="mt-1 block text-[11px] leading-relaxed text-zinc-500">{description}</span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={featureFlags[key]}
-                    onChange={(event) => setFeatureFlags((current) => current ? { ...current, [key]: event.target.checked } : current)}
-                    className="mt-0.5 h-4 w-4 accent-sky-500"
-                  />
-                </label>
-              ))}
-            </div>
-          ) : null}
-          {featurePolicy && <p className="mt-3 text-[11px] text-zinc-500">Policy revision {featurePolicy.revision} · last updated {formatDateTimeOrFallback(featurePolicy.updated_at)}</p>}
-        </section>
+            {featurePolicyError && <p className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">{featurePolicyError}</p>}
+            {isLoadingFeaturePolicy ? (
+              <p className="mt-4 text-xs text-zinc-400"><Loader2 className="mr-2 inline h-3.5 w-3.5 animate-spin" />Loading feature controls…</p>
+            ) : featureFlags ? (
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {([
+                  ['collection.move', 'Move Collection', 'Allow moving cloud collections between eligible scopes.'],
+                  ['collection.delete', 'Delete Collection', 'Allow deleting cloud collections, including sync deletions.'],
+                  ['collection.export', 'Export Collection', 'Allow supported clients to export cloud collections.'],
+                ] as const).map(([key, label, description]) => (
+                  <label key={key} className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
+                    <span>
+                      <span className="block text-xs font-semibold text-zinc-200">{label}</span>
+                      <span className="mt-1 block text-[11px] leading-relaxed text-zinc-500">{description}</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={featureFlags[key]}
+                      onChange={(event) => setFeatureFlags((current) => current ? { ...current, [key]: event.target.checked } : current)}
+                      className="mt-0.5 h-4 w-4 accent-sky-500"
+                    />
+                  </label>
+                ))}
+              </div>
+            ) : null}
+            {featurePolicy && <p className="mt-3 text-[11px] text-zinc-500">Policy revision {featurePolicy.revision} · last updated {formatDateTimeOrFallback(featurePolicy.updated_at)}</p>}
+          </section>
+        )}
 
         {/* Directory Tabs & Controls */}
         <div className="flex flex-col gap-3">
@@ -397,6 +599,11 @@ export const SuperadminView: React.FC = () => {
                 onClick={() => {
                   setUserDirectoryTab('active');
                   setReactivateErrorMsg(null);
+                  setCurrentPage(1);
+                  if (sortField === 'deleted_at') {
+                    setSortField('created_at');
+                    setSortDir('desc');
+                  }
                 }}
                 className={`flex items-center gap-2 border-b-2 pb-2.5 transition ${
                   userDirectoryTab === 'active'
@@ -414,6 +621,7 @@ export const SuperadminView: React.FC = () => {
                 onClick={() => {
                   setUserDirectoryTab('inactive');
                   setReactivateErrorMsg(null);
+                  setCurrentPage(1);
                 }}
                 className={`flex items-center gap-2 border-b-2 pb-2.5 transition ${
                   userDirectoryTab === 'inactive'
@@ -429,23 +637,188 @@ export const SuperadminView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="relative w-full sm:w-72">
-              <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
-              <input
-                type="text"
-                placeholder={userDirectoryTab === 'active' ? 'Search active users...' : 'Search inactive users...'}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 pl-9 pr-3 py-2 text-xs text-zinc-200 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
-              />
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1">
+              <div className="relative w-full sm:w-72">
+                <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+                <input
+                  type="text"
+                  placeholder={userDirectoryTab === 'active' ? 'Search active users...' : 'Search inactive users...'}
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 pl-9 pr-3 py-2 text-xs text-zinc-200 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleToggleFilterPanel}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  isFilterPanelOpen || activeFilterCount > 0
+                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                    : 'border-zinc-800 bg-zinc-900/90 text-zinc-300 hover:bg-zinc-800 hover:text-white'
+                }`}
+              >
+                <Filter className="h-3.5 w-3.5" />
+                <span>Filters</span>
+                {activeFilterCount > 0 && (
+                  <span className="rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-bold text-zinc-950">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+
+              <div className="flex items-center gap-2">
+                <label htmlFor="user-directory-sort" className="text-[11px] font-medium text-zinc-400 whitespace-nowrap">
+                  Sort:
+                </label>
+                <select
+                  id="user-directory-sort"
+                  value={`${sortField}:${sortDir}`}
+                  onChange={(e) => handleSortSelectChange(e.target.value)}
+                  className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
+                >
+                  <option value="created_at:desc">Newest created</option>
+                  <option value="created_at:asc">Oldest created</option>
+                  <option value="name:asc">Name (A–Z)</option>
+                  <option value="name:desc">Name (Z–A)</option>
+                  <option value="email:asc">Email (A–Z)</option>
+                  <option value="email:desc">Email (Z–A)</option>
+                  <option value="role:desc">Role (Highest first)</option>
+                  <option value="role:asc">Role (Lowest first)</option>
+                  {userDirectoryTab === 'inactive' && (
+                    <>
+                      <option value="deleted_at:desc">Recently deactivated</option>
+                      <option value="deleted_at:asc">Oldest deactivated</option>
+                    </>
+                  )}
+                </select>
+              </div>
             </div>
 
-            <div className="text-xs text-zinc-400">
-              {userDirectoryTab === 'active' ? 'Active' : 'Inactive'} Users:{' '}
-              <strong className="text-zinc-200">{scopedUsers.length}</strong>
+            <div className="text-xs text-zinc-400 whitespace-nowrap">
+              {activeFilterCount > 0 || search.trim() ? (
+                <>
+                  Matching: <strong className="text-zinc-200">{filtered.length}</strong> / {scopedUsers.length}
+                </>
+              ) : (
+                <>
+                  {userDirectoryTab === 'active' ? 'Active' : 'Inactive'} Users:{' '}
+                  <strong className="text-zinc-200">{scopedUsers.length}</strong>
+                </>
+              )}
             </div>
           </div>
+
+          {isFilterPanelOpen && (
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3.5 sm:p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
+                  <Filter className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Advanced Filters</span>
+                  <span className="text-[11px] font-normal text-zinc-400">(match all conditions)</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleAddFilterRule}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:bg-zinc-700 transition"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>Add rule</span>
+                  </button>
+                  {(filterRules.length > 0 || search.trim() !== '') && (
+                    <button
+                      type="button"
+                      onClick={handleClearAllFilters}
+                      className="rounded-lg px-2 py-1 text-[11px] font-semibold text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 transition"
+                    >
+                      Clear all
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {filterRules.length === 0 ? (
+                <p className="text-[11px] text-zinc-500">
+                  No filter rules added. Click &ldquo;Add rule&rdquo; to filter by role, name, or email.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {filterRules.map((rule) => (
+                    <div key={rule.id} className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <select
+                        aria-label="Filter field"
+                        value={rule.field}
+                        onChange={(e) => handleFilterFieldChange(rule.id, e.target.value as UserFilterField)}
+                        className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none sm:w-32"
+                      >
+                        <option value="role">Role</option>
+                        <option value="name">Name</option>
+                        <option value="email">Email</option>
+                      </select>
+
+                      <select
+                        aria-label="Filter operator"
+                        value={rule.operator}
+                        onChange={(e) => handleFilterOperatorChange(rule.id, e.target.value as UserRoleOperator | UserTextOperator)}
+                        className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none sm:w-36"
+                      >
+                        {rule.field === 'role' ? (
+                          <>
+                            <option value="eq">Equals</option>
+                            <option value="neq">Not equals</option>
+                          </>
+                        ) : (
+                          <>
+                            <option value="contains">Contains</option>
+                            <option value="eq">Equals</option>
+                            <option value="starts_with">Starts with</option>
+                          </>
+                        )}
+                      </select>
+
+                      {rule.field === 'role' ? (
+                        <select
+                          aria-label="Filter role value"
+                          value={rule.value}
+                          onChange={(e) => handleFilterValueChange(rule.id, e.target.value)}
+                          className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
+                        >
+                          <option value="user">User</option>
+                          <option value="admin">Admin</option>
+                          <option value="access_manager">Access Manager</option>
+                          <option value="superadmin">Superadmin</option>
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          aria-label="Filter text value"
+                          placeholder={rule.field === 'email' ? 'e.g. @example.com' : 'e.g. Alice'}
+                          value={rule.value}
+                          onChange={(e) => handleFilterValueChange(rule.id, e.target.value)}
+                          className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
+                        />
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFilterRule(rule.id)}
+                        aria-label="Remove filter rule"
+                        className="self-end sm:self-auto rounded-lg border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-rose-400 transition"
+                        title="Remove rule"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {reactivateErrorMsg && (
             <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
@@ -460,14 +833,48 @@ export const SuperadminView: React.FC = () => {
             <table className="w-full min-w-[680px] sm:min-w-full text-left text-xs">
               <thead className="border-b border-zinc-800 bg-zinc-950/80 text-zinc-400 uppercase text-[10px] font-semibold">
                 <tr>
-                  <th className="px-4 py-3">User</th>
-                  <th className="px-4 py-3">Email Address</th>
-                  <th className="px-4 py-3">{userDirectoryTab === 'active' ? 'System Role' : 'Last Role'}</th>
-                  {userDirectoryTab === 'active' ? (
-                    <th className="px-4 py-3">User ID</th>
-                  ) : (
+                  <th className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleColumnSort('name')}
+                      className="inline-flex items-center gap-1 uppercase hover:text-zinc-200 transition"
+                    >
+                      <span>User</span>
+                      {renderSortIcon('name')}
+                    </button>
+                  </th>
+                  <th className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleColumnSort('email')}
+                      className="inline-flex items-center gap-1 uppercase hover:text-zinc-200 transition"
+                    >
+                      <span>Email Address</span>
+                      {renderSortIcon('email')}
+                    </button>
+                  </th>
+                  <th className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleColumnSort('role')}
+                      className="inline-flex items-center gap-1 uppercase hover:text-zinc-200 transition"
+                    >
+                      <span>{userDirectoryTab === 'active' ? 'System Role' : 'Last Role'}</span>
+                      {renderSortIcon('role')}
+                    </button>
+                  </th>
+                  {userDirectoryTab === 'inactive' && (
                     <>
-                      <th className="px-4 py-3">Deactivated At</th>
+                      <th className="px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleColumnSort('deleted_at')}
+                          className="inline-flex items-center gap-1 uppercase hover:text-zinc-200 transition"
+                        >
+                          <span>Deactivated At</span>
+                          {renderSortIcon('deleted_at')}
+                        </button>
+                      </th>
                       <th className="px-4 py-3">Deactivated By</th>
                     </>
                   )}
@@ -477,28 +884,31 @@ export const SuperadminView: React.FC = () => {
               <tbody className="divide-y divide-zinc-800/60 text-zinc-200">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={userDirectoryTab === 'active' ? 5 : 6} className="py-10 text-center text-zinc-500">
+                    <td colSpan={userDirectoryTab === 'active' ? 4 : 6} className="py-10 text-center text-zinc-500">
                       <Loader2 className="h-4 w-4 animate-spin inline mr-2 text-amber-400" />
                       Loading registered users...
                     </td>
                   </tr>
                 ) : loadError ? (
                   <tr>
-                    <td colSpan={userDirectoryTab === 'active' ? 5 : 6} className="py-10 text-center text-rose-400">
+                    <td colSpan={userDirectoryTab === 'active' ? 4 : 6} className="py-10 text-center text-rose-400">
                       <div className="flex items-center justify-center gap-2">
                         <AlertCircle className="h-4 w-4 text-rose-400" />
                         <span>{loadError}</span>
                       </div>
                     </td>
                   </tr>
-                ) : filtered.length === 0 ? (
+                ) : paginated.items.length === 0 ? (
                   <tr>
-                    <td colSpan={userDirectoryTab === 'active' ? 5 : 6} className="py-10 text-center text-zinc-500">
+                    <td colSpan={userDirectoryTab === 'active' ? 4 : 6} className="py-10 text-center text-zinc-500">
                       {userDirectoryTab === 'active' ? 'No matching active users found.' : 'No inactive users found.'}
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((u) => (
+                  paginated.items.map((u) => {
+                    const canManageRow = canManageTargetUser(currentUser, u);
+                    const isSelf = u.id === currentUser?.id;
+                    return (
                     <tr key={u.id} className="hover:bg-zinc-800/30 transition">
                       <td className="px-4 py-3 font-medium flex items-center gap-2">
                         <div className="h-7 w-7 rounded-full bg-zinc-800 flex items-center justify-center font-bold text-[11px] text-zinc-300 border border-zinc-700/50">
@@ -509,18 +919,20 @@ export const SuperadminView: React.FC = () => {
                       <td className="px-4 py-3 text-zinc-400">{u.email}</td>
                       <td className="px-4 py-3">
                         <span
-                          className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                          className={`inline-flex items-center whitespace-nowrap rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                             u.role === 'superadmin'
                               ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                              : u.role === 'access_manager'
+                              ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20'
+                              : u.role === 'admin'
+                              ? 'bg-sky-500/10 text-sky-400 border border-sky-500/20'
                               : 'bg-zinc-800 text-zinc-300'
                           }`}
                         >
-                          {u.role}
+                          {u.role === 'access_manager' ? 'access manager' : u.role}
                         </span>
                       </td>
-                      {userDirectoryTab === 'active' ? (
-                        <td className="px-4 py-3 text-zinc-500 font-mono text-[11px]">{u.id}</td>
-                      ) : (
+                      {userDirectoryTab === 'inactive' && (
                         <>
                           <td className="px-4 py-3 text-zinc-400 text-[11px]">
                             {u.deleted_at ? formatDateTimeOrFallback(u.deleted_at) : '—'}
@@ -539,27 +951,31 @@ export const SuperadminView: React.FC = () => {
                           <div className="flex items-center justify-end gap-2">
                             <button
                               onClick={() => handleOpenEditUser(u)}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white hover:border-sky-500/40 transition"
-                              title="Edit User Name"
+                              disabled={!canManageRow}
+                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white hover:border-sky-500/40 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                              title={
+                                canManageRow
+                                  ? 'Edit user profile, password, or role'
+                                  : u.role === 'superadmin'
+                                  ? 'Only Superadmin can modify Superadmin accounts'
+                                  : 'Access Manager or Superadmin required to modify user accounts'
+                              }
                             >
                               <Pencil className="h-3.5 w-3.5 text-sky-400" />
                               <span>Edit</span>
                             </button>
 
-                            <button
-                              onClick={() => handleOpenResetPassword(u)}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white hover:border-amber-500/40 transition"
-                              title="Change / Reset Password"
-                            >
-                              <KeyRound className="h-3.5 w-3.5 text-amber-400" />
-                              <span>Change Password</span>
-                            </button>
-
-                            {u.id === currentUser?.id ? (
+                            {isSelf || !canManageRow ? (
                               <button
                                 disabled
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800/40 bg-zinc-900/30 px-2.5 py-1 text-xs font-semibold text-zinc-600 cursor-not-allowed"
-                                title="You cannot deactivate your own account"
+                                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800/40 bg-zinc-900/30 px-2.5 py-1 text-xs font-semibold text-zinc-600 cursor-not-allowed"
+                                title={
+                                  isSelf
+                                    ? 'You cannot deactivate your own account'
+                                    : u.role === 'superadmin'
+                                    ? 'Only Superadmin can deactivate Superadmin accounts'
+                                    : 'Access Manager or Superadmin required to deactivate user accounts'
+                                }
                               >
                                 <UserX className="h-3.5 w-3.5" />
                                 <span>Deactivate</span>
@@ -567,7 +983,7 @@ export const SuperadminView: React.FC = () => {
                             ) : (
                               <button
                                 onClick={() => handleOpenDeleteUser(u)}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/40 hover:text-rose-300 transition"
+                                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/40 hover:text-rose-300 transition"
                                 title="Deactivate user account"
                               >
                                 <UserX className="h-3.5 w-3.5" />
@@ -579,10 +995,16 @@ export const SuperadminView: React.FC = () => {
                           <div className="flex items-center justify-end">
                             <button
                               type="button"
-                              disabled={reactivatingUserId === u.id}
+                              disabled={reactivatingUserId === u.id || !canManageRow}
                               onClick={() => void handleReactivateUser(u)}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-emerald-400 hover:bg-emerald-500/10 hover:border-emerald-500/40 hover:text-emerald-300 transition disabled:opacity-50"
-                              title="Reactivate user account"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-emerald-400 hover:bg-emerald-500/10 hover:border-emerald-500/40 hover:text-emerald-300 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                              title={
+                                canManageRow
+                                  ? 'Reactivate user account'
+                                  : u.role === 'superadmin'
+                                  ? 'Only Superadmin can reactivate Superadmin accounts'
+                                  : 'Access Manager or Superadmin required to reactivate user accounts'
+                              }
                             >
                               {reactivatingUserId === u.id ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -595,11 +1017,91 @@ export const SuperadminView: React.FC = () => {
                         )}
                       </td>
                     </tr>
-                  ))
+                  );
+                  })
                 )}
               </tbody>
             </table>
           </div>
+
+          {/* Pagination Footer */}
+          {!isLoading && !loadError && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-zinc-800/80 bg-zinc-950/60 px-4 py-3 text-xs text-zinc-400">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <label htmlFor="user-directory-page-size" className="text-[11px] text-zinc-400">
+                    Rows per page:
+                  </label>
+                  <select
+                    id="user-directory-page-size"
+                    value={pageSize}
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value));
+                      setCurrentPage(1);
+                    }}
+                    className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
+                  >
+                    {USER_PAGE_SIZE_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <span className="text-[11px] text-zinc-400">
+                  {paginated.totalItems === 0
+                    ? 'Showing 0 users'
+                    : `Showing ${paginated.startIndex}–${paginated.endIndex} of ${paginated.totalItems}`}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1 self-end sm:self-auto">
+                <button
+                  type="button"
+                  disabled={paginated.page <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  aria-label="Previous page"
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Prev</span>
+                </button>
+
+                {buildPageNumbers(paginated.page, paginated.totalPages).map((entry, idx) =>
+                  entry === 'ellipsis' ? (
+                    <span key={`ellipsis-${idx}`} className="px-1.5 text-zinc-500">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={entry}
+                      type="button"
+                      onClick={() => setCurrentPage(entry)}
+                      className={`min-w-[28px] rounded-lg border px-2 py-1 text-xs font-semibold transition ${
+                        entry === paginated.page
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+                      }`}
+                    >
+                      {entry}
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  disabled={paginated.page >= paginated.totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(paginated.totalPages, p + 1))}
+                  aria-label="Next page"
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -685,13 +1187,27 @@ export const SuperadminView: React.FC = () => {
               <div>
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">System Role</label>
                 <select
-                  value={newRole}
-                  onChange={(e) => setNewRole(e.target.value as any)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
+                  value={canManageAllUsers ? newRole : 'user'}
+                  disabled={!canManageAllUsers}
+                  onChange={(e) => setNewRole(e.target.value as SystemRole)}
+                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <option value="user">User (Standard account)</option>
-                  <option value="superadmin">Superadmin (Full platform control)</option>
+                  {canManageAllUsers && (
+                    <>
+                      <option value="admin">Admin (Team &amp; user provisioning)</option>
+                      <option value="access_manager">Access Manager (Full user, team &amp; project access management)</option>
+                      {canManageSuperadminAccounts && (
+                        <option value="superadmin">Superadmin (Full platform control)</option>
+                      )}
+                    </>
+                  )}
                 </select>
+                {!canManageAllUsers && (
+                  <p className="mt-1 text-[11px] text-zinc-500">
+                    Admins can only provision standard User accounts.
+                  </p>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -715,185 +1231,279 @@ export const SuperadminView: React.FC = () => {
         </div>
       )}
 
-      {/* Edit User Modal */}
-      {editingUser && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isUpdatingUser) {
-              handleCloseEditUser();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <Pencil className="h-5 w-5 text-sky-400" />
-                <span>Edit User</span>
-              </h3>
-              <button
-                onClick={handleCloseEditUser}
-                disabled={isUpdatingUser}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 disabled:opacity-50"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {editErrorMsg && (
-              <div className="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
-                {editErrorMsg}
-              </div>
-            )}
-
-            <form onSubmit={handleUpdateUser} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Email Address</label>
-                <input
-                  type="email"
-                  value={editingUser.email}
-                  disabled
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2 text-xs text-zinc-500 cursor-not-allowed"
-                />
-                <p className="mt-1 text-[11px] text-zinc-500">Email address cannot be changed.</p>
+      {/* Unified Edit User Modal (Profile | Password | Role) */}
+      {editingUser && canManageTargetUser(currentUser, editingUser) && (() => {
+        const isEditingBusy = isUpdatingUser || isResetting || isUpdatingRole;
+        const canChangeThisUsersRole = canManageAllUsers && editingUser.id !== currentUser?.id;
+        return (
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !isEditingBusy) {
+                handleCloseEditUser();
+              }
+            }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
+          >
+            <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
+                  <Pencil className="h-5 w-5 text-sky-400" />
+                  <span>Edit User</span>
+                </h3>
+                <button
+                  onClick={handleCloseEditUser}
+                  disabled={isEditingBusy}
+                  className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 disabled:opacity-50"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Display Name</label>
-                <input
-                  type="text"
-                  required
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  placeholder="e.g. John Doe"
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-sky-500 focus:outline-none"
-                />
+              {/* Target user summary */}
+              <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-xs">
+                <div className="min-w-0">
+                  <div className="font-semibold text-zinc-200 text-sm truncate">{editingUser.name}</div>
+                  <div className="text-zinc-400 text-[11px] truncate">{editingUser.email}</div>
+                </div>
+                <span
+                  className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    editingUser.role === 'superadmin'
+                      ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                      : editingUser.role === 'access_manager'
+                      ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20'
+                      : editingUser.role === 'admin'
+                      ? 'bg-sky-500/10 text-sky-400 border border-sky-500/20'
+                      : 'bg-zinc-800 text-zinc-300'
+                  }`}
+                >
+                  {editingUser.role === 'access_manager' ? 'access manager' : editingUser.role}
+                </span>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              {/* Modal Section Tabs */}
+              <div className="mb-4 flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900/60 p-1 text-xs font-semibold">
                 <button
                   type="button"
-                  onClick={handleCloseEditUser}
-                  disabled={isUpdatingUser}
-                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 disabled:opacity-50"
+                  disabled={isEditingBusy}
+                  onClick={() => setEditModalTab('profile')}
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 transition ${
+                    editModalTab === 'profile'
+                      ? 'bg-zinc-800 text-white shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
                 >
-                  Cancel
+                  <Pencil className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Profile</span>
                 </button>
                 <button
-                  type="submit"
-                  disabled={isUpdatingUser || !editName.trim()}
-                  className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
+                  type="button"
+                  disabled={isEditingBusy}
+                  onClick={() => setEditModalTab('password')}
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 transition ${
+                    editModalTab === 'password'
+                      ? 'bg-zinc-800 text-white shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
                 >
-                  {isUpdatingUser ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Saving...</span>
-                    </>
-                  ) : (
-                    <span>Save Changes</span>
-                  )}
+                  <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Password</span>
                 </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Reset Password Modal */}
-      {resetUser && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isResetting) {
-              handleCloseResetPassword();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <KeyRound className="h-5 w-5 text-amber-400" />
-                <span>Change User Password</span>
-              </h3>
-              <button
-                onClick={handleCloseResetPassword}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Target user details */}
-            <div className="mb-4 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-xs">
-              <div className="text-zinc-400">Target User:</div>
-              <div className="font-semibold text-zinc-200 text-sm mt-0.5">{resetUser.name}</div>
-              <div className="text-zinc-400 text-[11px]">{resetUser.email}</div>
-            </div>
-
-            {errorMsg && (
-              <div className="mb-4 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-
-            {resetSuccessMsg && (
-              <div className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs text-emerald-300">
-                <UserCheck className="h-4 w-4 shrink-0 text-emerald-400" />
-                <span>{resetSuccessMsg}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleResetPassword} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  New Password
-                </label>
-                <div className="relative">
-                  <input
-                    type={showResetPassword ? 'text' : 'password'}
-                    required
-                    minLength={8}
-                    placeholder="Minimum 8 characters"
-                    value={resetPassword}
-                    onChange={(e) => setResetPassword(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-3 pr-10 py-2 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
-                  />
+                {canChangeThisUsersRole && (
                   <button
                     type="button"
-                    onClick={() => setShowResetPassword(!showResetPassword)}
-                    className="absolute right-3 top-2.5 text-zinc-500 hover:text-zinc-300 transition"
-                    title={showResetPassword ? 'Hide password' : 'Show password'}
-                    aria-label={showResetPassword ? 'Hide password' : 'Show password'}
+                    disabled={isEditingBusy}
+                    onClick={() => setEditModalTab('role')}
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 transition ${
+                      editModalTab === 'role'
+                        ? 'bg-zinc-800 text-white shadow-sm'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
                   >
-                    {showResetPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    <Shield className="h-3.5 w-3.5 text-indigo-400" />
+                    <span>Role</span>
                   </button>
-                </div>
-                <p className="text-[10px] text-zinc-500 mt-1">
-                  Directly updates the user&apos;s password hash in the database.
-                </p>
+                )}
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={handleCloseResetPassword}
-                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isResetting || resetPassword.length < 8}
-                  className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition shadow-md shadow-amber-500/20 disabled:opacity-50"
-                >
-                  {isResetting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Update Password'}
-                </button>
-              </div>
-            </form>
+              {editModalTab === 'profile' && (
+                <>
+                  {editErrorMsg && (
+                    <div className="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
+                      {editErrorMsg}
+                    </div>
+                  )}
+
+                  <form onSubmit={handleUpdateUser} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-300 mb-1">Email Address</label>
+                      <input
+                        type="email"
+                        value={editingUser.email}
+                        disabled
+                        className="w-full rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2 text-xs text-zinc-500 cursor-not-allowed"
+                      />
+                      <p className="mt-1 text-[11px] text-zinc-500">Email address cannot be changed.</p>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-300 mb-1">Display Name</label>
+                      <input
+                        type="text"
+                        required
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        placeholder="e.g. John Doe"
+                        className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-sky-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={handleCloseEditUser}
+                        disabled={isEditingBusy}
+                        className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isUpdatingUser || !editName.trim()}
+                        className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
+                      >
+                        {isUpdatingUser ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>Saving...</span>
+                          </>
+                        ) : (
+                          <span>Save Changes</span>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
+
+              {editModalTab === 'password' && (
+                <>
+                  {resetErrorMsg && (
+                    <div className="mb-4 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
+                      <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+                      <span>{resetErrorMsg}</span>
+                    </div>
+                  )}
+
+                  {resetSuccessMsg && (
+                    <div className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs text-emerald-300">
+                      <UserCheck className="h-4 w-4 shrink-0 text-emerald-400" />
+                      <span>{resetSuccessMsg}</span>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleResetPassword} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                        New Password
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={showResetPassword ? 'text' : 'password'}
+                          required
+                          minLength={8}
+                          placeholder="Minimum 8 characters"
+                          value={resetPassword}
+                          onChange={(e) => setResetPassword(e.target.value)}
+                          className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-3 pr-10 py-2 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowResetPassword(!showResetPassword)}
+                          className="absolute right-3 top-2.5 text-zinc-500 hover:text-zinc-300 transition"
+                          title={showResetPassword ? 'Hide password' : 'Show password'}
+                          aria-label={showResetPassword ? 'Hide password' : 'Show password'}
+                        >
+                          {showResetPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-zinc-500 mt-1.5">
+                        Updating the password immediately signs out all active sessions for this user.
+                      </p>
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={handleCloseEditUser}
+                        disabled={isEditingBusy}
+                        className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isResetting || resetPassword.length < 8}
+                        className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition shadow-md shadow-amber-500/20 disabled:opacity-50"
+                      >
+                        {isResetting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Update Password'}
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
+
+              {editModalTab === 'role' && canChangeThisUsersRole && (
+                <>
+                  {roleErrorMsg && (
+                    <div className="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
+                      {roleErrorMsg}
+                    </div>
+                  )}
+
+                  <form onSubmit={handleUpdateUserRole} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-300 mb-1">System Role</label>
+                      <select
+                        value={targetRole}
+                        onChange={(e) => setTargetRole(e.target.value as SystemRole)}
+                        className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-indigo-500 focus:outline-none"
+                      >
+                        <option value="user">User (Standard account)</option>
+                        <option value="admin">Admin (Team &amp; user provisioning)</option>
+                        <option value="access_manager">Access Manager (Full user, team &amp; project access management)</option>
+                        {canManageSuperadminAccounts && (
+                          <option value="superadmin">Superadmin (Full platform control)</option>
+                        )}
+                      </select>
+                      <p className="mt-1.5 text-[11px] text-zinc-500">
+                        Changing a user&apos;s system role immediately revokes their active sessions across Extension, Desktop, and Hub.
+                      </p>
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={handleCloseEditUser}
+                        disabled={isEditingBusy}
+                        className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isUpdatingRole || targetRole === editingUser.role}
+                        className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition shadow-md disabled:opacity-50"
+                      >
+                        {isUpdatingRole ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Role'}
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Deactivate User Confirmation Modal */}
       {userToDelete && (

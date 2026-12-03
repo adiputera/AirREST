@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { User, FeaturePolicy } from '../types';
+import { hasSystemCapability } from '../lib/permissions';
 import {
   DEFAULT_API_URL,
   validateHubApiUrl,
@@ -77,7 +78,7 @@ export const useHubStore = create<HubStoreState>()(
       },
       updateUser: (user) => set((state) => ({
         user,
-        activeTab: state.activeTab === 'superadmin' && user.role !== 'superadmin' ? 'teams' : state.activeTab,
+        activeTab: state.activeTab === 'superadmin' && !hasSystemCapability(user, 'users:read') ? 'teams' : state.activeTab,
       })),
       updateTokens: (token, refreshToken, tokenExpiresAt) =>
         set({ token, refreshToken, tokenExpiresAt }),
@@ -86,7 +87,7 @@ export const useHubStore = create<HubStoreState>()(
         set(signedOutState);
       },
       setActiveTab: (activeTab) => set((state) => ({
-        activeTab: activeTab === 'superadmin' && state.user?.role !== 'superadmin' ? 'teams' : activeTab,
+        activeTab: activeTab === 'superadmin' && !hasSystemCapability(state.user, 'users:read') ? 'teams' : activeTab,
       })),
       setSelectedTeamId: (selectedTeamId) => set({ selectedTeamId, selectedProjectId: null }),
       setSelectedProjectId: (selectedProjectId) => set({ selectedProjectId }),

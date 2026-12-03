@@ -1925,6 +1925,37 @@
       "name": "7. Superadmin User Management",
       "item": [
         {
+          "name": "List Security Audit Logs",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/audit-logs?limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "audit-logs"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            },
+            "description": "Lists append-only administrative and membership security audit events newest-first (superadmin system:settings only)."
+          }
+        },
+        {
           "name": "List All Users",
           "request": {
             "method": "GET",
@@ -2060,7 +2091,42 @@
                 "{{targetUserId}}"
               ]
             },
-            "description": "Updates a user's display name and optional avatar URL as superadmin."
+            "description": "Updates a user's display name and optional avatar URL."
+          }
+        },
+        {
+          "name": "Update User System Role",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"admin\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/users/{{targetUserId}}/role",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users",
+                "{{targetUserId}}",
+                "role"
+              ]
+            },
+            "description": "Updates another active user's global system role (superadmin, admin, or user) as a users:manage_all administrator and revokes their existing sessions."
           }
         },
         {

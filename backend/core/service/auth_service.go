@@ -25,8 +25,11 @@ var (
 	ErrIncorrectCurrentPassword = errors.New("current password is incorrect")
 	ErrNameRequired             = errors.New("name is required")
 	ErrNameTooLong              = errors.New("name must not exceed 100 characters")
-	ErrCannotDeleteSelf         = errors.New("cannot delete your own account")
-	ErrCannotDeleteLastAdmin    = errors.New("cannot delete the last superadmin account")
+	ErrCannotDeleteSelf        = errors.New("cannot delete your own account")
+	ErrCannotDeleteLastAdmin   = errors.New("cannot delete the last superadmin account")
+	ErrCannotModifySelfRole    = errors.New("cannot change your own system role")
+	ErrCannotDemoteLastAdmin   = errors.New("cannot demote the last superadmin account")
+	ErrInvalidSystemRole       = errors.New("invalid system role")
 )
 
 func validateEmailAddress(raw string) (string, error) {
@@ -54,6 +57,7 @@ func validatePasswordStrength(password string) error {
 type AuthService struct {
 	userRepo     *postgres.UserRepository
 	tokenManager *token.TokenManager
+	auditRepo    *postgres.AuditLogRepository
 }
 
 func NewAuthService(userRepo *postgres.UserRepository, tokenManager *token.TokenManager) *AuthService {
@@ -61,6 +65,11 @@ func NewAuthService(userRepo *postgres.UserRepository, tokenManager *token.Token
 		userRepo:     userRepo,
 		tokenManager: tokenManager,
 	}
+}
+
+// SetAuditLogRepository attaches an append-only audit repository for administrative mutations.
+func (s *AuthService) SetAuditLogRepository(auditRepo *postgres.AuditLogRepository) {
+	s.auditRepo = auditRepo
 }
 
 type TokenPair struct {
@@ -310,6 +319,28 @@ func (s *AuthService) ListUsersByStatus(ctx context.Context, status string) ([]*
 	return s.userRepo.ListByStatus(ctx, status)
 }
 
+// ListUsersByStatusForActor returns users visible to actor according to their system capabilities.
+func (s *AuthService) ListUsersByStatusForActor(ctx context.Context, actor *domain.User, status string) ([]*domain.User, error) {
+	if actor == nil || !actor.HasCapability(domain.CapUsersRead) {
+		return nil, ErrForbidden
+	}
+	if actor.HasCapability(domain.CapUsersManageAll) {
+		return s.userRepo.ListByStatus(ctx, status)
+	}
+	return s.userRepo.ListScopedForAdmin(ctx, actor.ID, status)
+}
+
+// ListAuditLogs returns immutable security audit events for system:settings actors.
+func (s *AuthService) ListAuditLogs(ctx context.Context, actor *domain.User, filter postgres.AuditLogFilter) ([]*domain.SecurityAuditLog, error) {
+	if actor == nil || !actor.HasCapability(domain.CapSystemSettings) {
+		return nil, ErrForbidden
+	}
+	if s.auditRepo == nil {
+		return []*domain.SecurityAuditLog{}, nil
+	}
+	return s.auditRepo.List(ctx, filter)
+}
+
 // GetUserByID returns user by ID
 func (s *AuthService) GetUserByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
 	return s.userRepo.GetByID(ctx, id)
@@ -330,6 +361,57 @@ func (s *AuthService) UpdateProfileByAdmin(ctx context.Context, actorID, userID 
 		return nil, ErrNameTooLong
 	}
 	return s.userRepo.UpdateProfileWithActor(ctx, userID, actorID, name, avatarURL)
+}
+
+func canActorManageTargetRole(actor *domain.User, targetRole domain.SystemRole) bool {
+	return domain.CanActorManageTargetRole(actor, targetRole)
+}
+
+// CreateUserByActor creates a new user while enforcing the actor's role provisioning boundaries.
+func (s *AuthService) CreateUserByActor(ctx context.Context, actor *domain.User, email, password, name string, role domain.SystemRole) (*domain.User, error) {
+	if actor == nil || !actor.HasCapability(domain.CapUsersCreate) {
+		return nil, ErrForbidden
+	}
+	if !domain.IsValidSystemRole(role) {
+		return nil, ErrInvalidSystemRole
+	}
+	if !canActorManageTargetRole(actor, role) {
+		return nil, fmt.Errorf("%w: insufficient permissions to provision %s account", ErrForbidden, role)
+	}
+	created, err := s.CreateUserByAdminWithActor(ctx, &actor.ID, email, password, name, role)
+	if err != nil {
+		return nil, err
+	}
+	recordSecurityAudit(ctx, s.auditRepo, actor, domain.AuditActionUserCreate, "user", &created.ID, nil, nil, map[string]any{
+		"email": created.Email,
+		"role":  created.Role,
+	})
+	return created, nil
+}
+
+// UpdateProfileByActor updates a target user's profile after atomically verifying target-role management boundaries.
+func (s *AuthService) UpdateProfileByActor(ctx context.Context, actor *domain.User, targetUserID uuid.UUID, name string, avatarURL *string) (*domain.User, error) {
+	if actor == nil || !actor.HasCapability(domain.CapUsersUpdate) {
+		return nil, ErrForbidden
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, ErrNameRequired
+	}
+	if len([]rune(name)) > 100 {
+		return nil, ErrNameTooLong
+	}
+	updated, err := s.userRepo.UpdateProfileForActor(ctx, targetUserID, actor, name, avatarURL)
+	if err != nil {
+		if errors.Is(err, postgres.ErrTargetRoleForbidden) {
+			return nil, fmt.Errorf("%w: insufficient permissions to update target account", ErrForbidden)
+		}
+		return nil, err
+	}
+	recordSecurityAudit(ctx, s.auditRepo, actor, domain.AuditActionUserUpdate, "user", &targetUserID, nil, nil, map[string]any{
+		"target_role": updated.Role,
+	})
+	return updated, nil
 }
 
 // ChangePassword verifies the current password, revokes other sessions, and returns a replacement token pair.
@@ -390,8 +472,33 @@ func (s *AuthService) ResetPasswordByAdminWithActor(ctx context.Context, actorID
 	return s.userRepo.UpdatePasswordWithActor(ctx, userID, actorID, newHash, nil)
 }
 
-// SearchUsers searches users by email or name (minimum 2 non-wildcard characters query)
-func (s *AuthService) SearchUsers(ctx context.Context, query string) ([]*domain.User, error) {
+// ResetPasswordByActor resets a target user's password after atomically enforcing target-role management boundaries.
+func (s *AuthService) ResetPasswordByActor(ctx context.Context, actor *domain.User, targetUserID uuid.UUID, newPassword string) error {
+	if actor == nil || !actor.HasCapability(domain.CapUsersUpdate) {
+		return ErrForbidden
+	}
+	if err := validatePasswordStrength(newPassword); err != nil {
+		return err
+	}
+	newHash, err := hasher.HashPassword(newPassword)
+	if err != nil {
+		return fmt.Errorf("failed to hash new password: %w", err)
+	}
+	targetRole, err := s.userRepo.ResetPasswordForActor(ctx, targetUserID, actor, newHash)
+	if err != nil {
+		if errors.Is(err, postgres.ErrTargetRoleForbidden) {
+			return fmt.Errorf("%w: insufficient permissions to reset password for target account", ErrForbidden)
+		}
+		return err
+	}
+	recordSecurityAudit(ctx, s.auditRepo, actor, domain.AuditActionUserPasswordReset, "user", &targetUserID, nil, nil, map[string]any{
+		"target_role": targetRole,
+	})
+	return nil
+}
+
+// SearchUsers searches non-superadmin users by email or name (minimum 2 non-wildcard characters query)
+func (s *AuthService) SearchUsers(ctx context.Context, query string) ([]*domain.UserSearchResult, error) {
 	query = strings.TrimSpace(query)
 	nonWildcard := 0
 	for _, r := range query {
@@ -400,7 +507,7 @@ func (s *AuthService) SearchUsers(ctx context.Context, query string) ([]*domain.
 		}
 	}
 	if nonWildcard < 2 {
-		return []*domain.User{}, nil
+		return []*domain.UserSearchResult{}, nil
 	}
 	return s.userRepo.SearchUsers(ctx, query, 20)
 }
@@ -429,6 +536,30 @@ func (s *AuthService) DeleteUserByAdmin(ctx context.Context, adminID, targetUser
 	return s.userRepo.Delete(ctx, targetUserID, adminID)
 }
 
+// DeleteUserByActor soft-deletes a target user after atomically enforcing target-role boundaries.
+func (s *AuthService) DeleteUserByActor(ctx context.Context, actor *domain.User, targetUserID uuid.UUID) error {
+	if actor == nil || !actor.HasCapability(domain.CapUsersDelete) {
+		return ErrForbidden
+	}
+	if actor.ID == targetUserID {
+		return ErrCannotDeleteSelf
+	}
+	targetRole, err := s.userRepo.DeleteForActor(ctx, targetUserID, actor)
+	if err != nil {
+		if errors.Is(err, postgres.ErrTargetRoleForbidden) {
+			return fmt.Errorf("%w: insufficient permissions to deactivate target account", ErrForbidden)
+		}
+		if errors.Is(err, postgres.ErrLastSuperadminProtected) {
+			return ErrCannotDeleteLastAdmin
+		}
+		return err
+	}
+	recordSecurityAudit(ctx, s.auditRepo, actor, domain.AuditActionUserDeactivate, "user", &targetUserID, nil, nil, map[string]any{
+		"target_role": targetRole,
+	})
+	return nil
+}
+
 // ReactivateUserByAdmin restores a previously deactivated user account.
 func (s *AuthService) ReactivateUserByAdmin(ctx context.Context, adminID, targetUserID uuid.UUID) (*domain.User, error) {
 	u, err := s.userRepo.Reactivate(ctx, targetUserID, adminID, "Default Workspace")
@@ -438,5 +569,57 @@ func (s *AuthService) ReactivateUserByAdmin(ctx context.Context, adminID, target
 		}
 		return nil, err
 	}
+	return u, nil
+}
+
+// ReactivateUserByActor restores a deactivated user account after atomically enforcing target-role boundaries.
+func (s *AuthService) ReactivateUserByActor(ctx context.Context, actor *domain.User, targetUserID uuid.UUID) (*domain.User, error) {
+	if actor == nil || !actor.HasCapability(domain.CapUsersDelete) {
+		return nil, ErrForbidden
+	}
+	u, err := s.userRepo.ReactivateForActor(ctx, targetUserID, actor, "Default Workspace")
+	if err != nil {
+		if errors.Is(err, postgres.ErrTargetRoleForbidden) {
+			return nil, fmt.Errorf("%w: insufficient permissions to reactivate target account", ErrForbidden)
+		}
+		if errors.Is(err, postgres.ErrUserAlreadyExists) {
+			return nil, ErrEmailAlreadyExists
+		}
+		return nil, err
+	}
+	recordSecurityAudit(ctx, s.auditRepo, actor, domain.AuditActionUserReactivate, "user", &targetUserID, nil, nil, map[string]any{
+		"target_role": u.Role,
+	})
+	return u, nil
+}
+
+// UpdateUserRoleByActor updates a user's system role (requires users:manage_all) and revokes existing sessions.
+func (s *AuthService) UpdateUserRoleByActor(ctx context.Context, actor *domain.User, targetUserID uuid.UUID, newRole domain.SystemRole) (*domain.User, error) {
+	if actor == nil || !actor.HasCapability(domain.CapUsersManageAll) {
+		return nil, ErrForbidden
+	}
+	if !domain.IsValidSystemRole(newRole) {
+		return nil, ErrInvalidSystemRole
+	}
+	if actor.ID == targetUserID {
+		return nil, ErrCannotModifySelfRole
+	}
+	if !canActorManageTargetRole(actor, newRole) {
+		return nil, fmt.Errorf("%w: insufficient permissions to assign %s role", ErrForbidden, newRole)
+	}
+	u, prevRole, err := s.userRepo.UpdateRoleForActor(ctx, targetUserID, actor, newRole)
+	if err != nil {
+		if errors.Is(err, postgres.ErrTargetRoleForbidden) {
+			return nil, fmt.Errorf("%w: insufficient permissions to modify target account role", ErrForbidden)
+		}
+		if errors.Is(err, postgres.ErrLastSuperadminProtected) {
+			return nil, ErrCannotDemoteLastAdmin
+		}
+		return nil, err
+	}
+	recordSecurityAudit(ctx, s.auditRepo, actor, domain.AuditActionUserRoleChange, "user", &targetUserID, nil, nil, map[string]any{
+		"previous_role": prevRole,
+		"new_role":      newRole,
+	})
 	return u, nil
 }

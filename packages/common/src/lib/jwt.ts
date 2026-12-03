@@ -96,7 +96,7 @@ export function hasScopePermission(
   if (workspaceMode === 'offline') return true;
   if (!scope || scope.type === 'offline_workspace' || scope.type === 'workspace') return true;
   const normalizedUserRole = userRole?.toLowerCase();
-  if (normalizedUserRole === 'superadmin' || normalizedUserRole === 'admin') return true;
+  if (normalizedUserRole === 'superadmin') return true;
   if (!permission) return true;
 
   // 1. Direct capability permissions array check
@@ -118,7 +118,7 @@ export function getUserScopeRank(
 ): number {
   if (workspaceMode === 'offline') return 4;
   const effectiveUserRole = (user?.role || getRoleFromJwt(token) || '').toLowerCase();
-  if (effectiveUserRole === 'superadmin' || effectiveUserRole === 'admin') {
+  if (effectiveUserRole === 'superadmin') {
     return 4;
   }
   if (!activeScope || activeScope.type === 'workspace' || activeScope.type === 'offline_workspace') {

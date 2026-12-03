@@ -97,7 +97,7 @@ func (s *ReportService) checkScopeAccess(
 	if user == nil {
 		return "", ErrForbidden
 	}
-	if user.IsSuperadmin() {
+	if user.HasCapability(domain.CapWorkspaceBypass) {
 		if workspaceID != nil && s.workspaceRepo != nil {
 			if _, err := s.workspaceRepo.GetByID(ctx, *workspaceID); err != nil {
 				return "", err
@@ -246,7 +246,7 @@ func (s *ReportService) SyncReport(ctx context.Context, user *domain.User, input
 		if !sameOptionalScopeUUID(info.WorkspaceID, input.WorkspaceID) || !sameOptionalScopeUUID(info.ProjectID, input.ProjectID) {
 			return nil, false, ErrForbidden
 		}
-		if input.ProjectID != nil && !user.IsSuperadmin() && !CanAccessCollection(userRole, info.MinRole) {
+		if input.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !CanAccessCollection(userRole, info.MinRole) {
 			return nil, false, ErrForbidden
 		}
 		derivedMinRole = domain.MaxProjectRole(derivedMinRole, info.MinRole)
@@ -294,7 +294,7 @@ func (s *ReportService) ListReports(ctx context.Context, user *domain.User, filt
 		return nil, err
 	}
 
-	if filter.ProjectID != nil && !user.IsSuperadmin() {
+	if filter.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 		filtered := make([]*domain.RunReportMeta, 0, len(reports))
 		for _, rep := range reports {
 			if CanAccessCollection(userRole, rep.MinRole) {
@@ -315,7 +315,7 @@ func (s *ReportService) GetReport(ctx context.Context, user *domain.User, id uui
 	if err != nil {
 		return nil, err
 	}
-	if detail.ProjectID != nil && !user.IsSuperadmin() && !CanAccessCollection(userRole, detail.MinRole) {
+	if detail.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !CanAccessCollection(userRole, detail.MinRole) {
 		return nil, ErrForbidden
 	}
 	return detail, nil
@@ -330,7 +330,7 @@ func (s *ReportService) DeleteReport(ctx context.Context, user *domain.User, id 
 	if err != nil {
 		return err
 	}
-	if detail.ProjectID != nil && !user.IsSuperadmin() {
+	if detail.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 		if !CanAccessCollection(userRole, detail.MinRole) {
 			return ErrForbidden
 		}

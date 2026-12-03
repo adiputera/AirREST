@@ -418,7 +418,8 @@ export interface CloudUser {
   id: string;
   email: string;
   name: string;
-  role: string;
+  role: 'superadmin' | 'access_manager' | 'admin' | 'user' | string;
+  permissions?: string[];
   avatar_url?: string;
 }
 

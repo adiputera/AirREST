@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/adiputera/airrest-backend/core/domain"
@@ -16,6 +17,11 @@ func TestSuperadminTeamRules(t *testing.T) {
 		Role: domain.RoleUser,
 	}
 
+	adminUser := &domain.User{
+		ID:   uuid.New(),
+		Role: domain.RoleAdmin,
+	}
+
 	superadmin := &domain.User{
 		ID:   uuid.New(),
 		Role: domain.RoleSuperadmin,
@@ -25,30 +31,64 @@ func TestSuperadminTeamRules(t *testing.T) {
 
 	// 1. Regular user (even team admin) cannot delete team
 	err := teamService.DeleteTeam(ctx, regularUser, uuid.New())
-	if err != ErrSuperadminRequired {
-		t.Fatalf("expected ErrSuperadminRequired when regular user deletes team, got: %v", err)
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when regular user deletes team, got: %v", err)
 	}
 
 	// 2. Regular user cannot create team
 	_, err = teamService.CreateTeam(ctx, regularUser, "Team A", "desc")
-	if err != ErrSuperadminRequired {
-		t.Fatalf("expected ErrSuperadminRequired when regular user creates team, got: %v", err)
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when regular user creates team, got: %v", err)
 	}
 
 	// 3. Regular user cannot update team
 	_, err = teamService.UpdateTeam(ctx, regularUser, uuid.New(), "Team A", "desc")
-	if err != ErrSuperadminRequired {
-		t.Fatalf("expected ErrSuperadminRequired when regular user updates team, got: %v", err)
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when regular user updates team, got: %v", err)
 	}
 
-	// 4. Superadmin passes the permission check on delete team
-	// (will fail later on nil repo, but must NOT fail with ErrSuperadminRequired)
+	// 4. Admin passes the capability check on CreateTeam / UpdateTeam / DeleteTeam (only reaches nil repo)
+	for _, fn := range []func(){
+		func() { _, _ = teamService.CreateTeam(ctx, adminUser, "Team A", "desc") },
+		func() { _, _ = teamService.UpdateTeam(ctx, adminUser, uuid.New(), "Team A", "desc") },
+		func() { _ = teamService.DeleteTeam(ctx, adminUser, uuid.New()) },
+	} {
+		func() {
+			defer func() {
+				if r := recover(); r == nil {
+					t.Fatalf("expected nil-repo call after passing capability check")
+				}
+			}()
+			fn()
+		}()
+	}
+
+	// 5. Superadmin passes the permission check on delete team
+	// (will fail later on nil repo, but must NOT fail with ErrForbidden)
 	defer func() {
 		_ = recover() // Catch nil repo call if reached
 	}()
 	err = teamService.DeleteTeam(ctx, superadmin, uuid.New())
-	if err == ErrSuperadminRequired {
-		t.Fatalf("superadmin should not get ErrSuperadminRequired")
+	if errors.Is(err, ErrForbidden) {
+		t.Fatalf("superadmin should not get ErrForbidden")
+	}
+}
+
+func TestAdminLacksWorkspaceBypassInCollections(t *testing.T) {
+	colService := NewCollectionService(nil, nil, nil, nil)
+	for _, role := range []domain.SystemRole{domain.RoleAdmin, domain.RoleAccessManager} {
+		actor := &domain.User{ID: uuid.New(), Role: role}
+		ctx := context.Background()
+		wsID := uuid.New()
+
+		func() {
+			defer func() {
+				if r := recover(); r == nil {
+					t.Fatalf("expected %s to hit workspaceRepo ownership check instead of universal bypass", role)
+				}
+			}()
+			_ = colService.CheckPermission(ctx, actor, &wsID, nil, true)
+		}()
 	}
 }
 

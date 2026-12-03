@@ -27,6 +27,8 @@ function load(file, overrides = {}, globals = {}) {
   vm.runInNewContext(compiled, {
     exports, console, Headers, Response, TextEncoder, URL, Error, VITE_ENV: {},
     require: (id) => id in overrides ? overrides[id]
+      : (id === '../lib/permissions' || id === './lib/permissions') ? load('apps/hub/src/lib/permissions.ts', {}, globals)
+      : (id === '../lib/userDirectory' || id === './lib/userDirectory') ? load('apps/hub/src/lib/userDirectory.ts', {}, globals)
       : id === '@airrest/common/cloud' ? load('packages/common/src/lib/cloudApi.ts', {}, globals)
         : id === '@airrest/common/date' ? load('packages/common/src/lib/dateFormat.ts', {}, globals)
           : id === '@airrest/common/configuration' ? load('packages/common/src/distributionConfig.ts', {
@@ -40,7 +42,11 @@ function load(file, overrides = {}, globals = {}) {
 
 function session(fetch, env = {}, persisted = null) {
   const api = load('apps/hub/src/lib/api.ts', {}, { fetch, VITE_ENV: env });
-  const { useHubStore: store } = load('apps/hub/src/store/useHubStore.ts', { '../lib/api': api }, {
+  const permissions = load('apps/hub/src/lib/permissions.ts');
+  const { useHubStore: store } = load('apps/hub/src/store/useHubStore.ts', {
+    '../lib/api': api,
+    '../lib/permissions': permissions,
+  }, {
     VITE_ENV: env,
     localStorage: { getItem: () => persisted, setItem() { }, removeItem() { } },
   });
@@ -262,6 +268,8 @@ function component(file, exportName, initialState = {}, api = {}) {
     react: reactOverride,
     '../store/useHubStore': { useHubStore }, './store/useHubStore': { useHubStore },
     '../lib/api': apiWithDefaults, './lib/api': apiWithDefaults,
+    '../lib/permissions': load('apps/hub/src/lib/permissions.ts'),
+    './lib/permissions': load('apps/hub/src/lib/permissions.ts'),
     '../lib/environmentVariables': load('apps/hub/src/lib/environmentVariables.ts'),
     '../lib/audit': load('apps/hub/src/lib/audit.ts'),
     '../components/AuditMetadataBanner': load('apps/hub/src/components/AuditMetadataBanner.tsx', {
@@ -595,6 +603,19 @@ test('LoginView clears password and resets showPassword on mount and submit', as
   assert.equal(h.state.showPassword, false);
 });
 
+test('LoginView displays server endpoint input by default and allows toggling', () => {
+  const h = component('apps/hub/src/pages/LoginView.tsx', 'LoginView');
+  const tree = h.render();
+  assert.equal(h.state.showServerConfig, true);
+  assert.equal(findElements(tree, (n) => n.type === 'input' && n.props?.type === 'url').length, 1);
+
+  const toggleBtn = findElements(tree, (n) => n.type === 'button' && renderToStaticMarkup(n).includes('Hide Server Configuration'))[0];
+  assert.ok(toggleBtn, 'toggle button must exist');
+  toggleBtn.props.onClick();
+  assert.equal(h.state.showServerConfig, false);
+  assert.equal(findElements(h.render(), (n) => n.type === 'input' && n.props?.type === 'url').length, 0);
+});
+
 test('TeamsView toggles mobileView between list and detail on mobile', () => {
   const h = component('apps/hub/src/pages/TeamsView.tsx', 'TeamsView', {
     teams: [{ id: 'team-1', name: 'Alpha Team' }],
@@ -657,6 +678,27 @@ test('Sidebar renders mobile drawer overlay and handles close and selection', ()
   const openHtml = renderToStaticMarkup(openElement);
   assert.match(openHtml, /Close navigation overlay/);
   assert.match(openHtml, /translate-x-0/);
+  assert.doesNotMatch(openHtml, />Users</);
+
+  // Admin sees Users nav item with Admin badge
+  const { Sidebar: AdminSidebar } = load('apps/hub/src/components/Sidebar.tsx', {
+    '../store/useHubStore': {
+      useHubStore: (selector) => selector({ activeTab: 'teams', user: { role: 'admin' }, setActiveTab: () => { } }),
+    },
+  });
+  const adminHtml = renderToStaticMarkup(React.createElement(AdminSidebar, { isOpen: false, onClose: () => { } }));
+  assert.match(adminHtml, />Users</);
+  assert.match(adminHtml, />Admin</);
+
+  // Access Manager sees Users nav item with UAM badge
+  const { Sidebar: UamSidebar } = load('apps/hub/src/components/Sidebar.tsx', {
+    '../store/useHubStore': {
+      useHubStore: (selector) => selector({ activeTab: 'teams', user: { role: 'access_manager' }, setActiveTab: () => { } }),
+    },
+  });
+  const uamHtml = renderToStaticMarkup(React.createElement(UamSidebar, { isOpen: false, onClose: () => { } }));
+  assert.match(uamHtml, />Users</);
+  assert.match(uamHtml, />UAM</);
 });
 
 test('ProjectsView disables Move and Delete buttons when featurePolicy flags are false or policy snapshot is stale', () => {
@@ -735,12 +777,103 @@ test('handleSavePermission recovers from 409 Conflict by updating version and pa
   assert.match(h.state.errorMsg, /Conflict: Modified by another user\. Version updated to 5/);
 });
 
-test('SuperadminView renders Access Denied when user is not superadmin', () => {
+test('SuperadminView renders Access Denied for user, gates Feature Policy/Role tab by capability, and consolidates Edit actions cleanly', () => {
   const h = component('apps/hub/src/pages/SuperadminView.tsx', 'SuperadminView');
   h.store.user = { id: 'u', name: 'Regular User', email: 'u@example.com', role: 'user' };
-  const html = renderToStaticMarkup(h.render());
-  assert.match(html, /Access Denied: Superadmin privileges required/);
-  assert.doesNotMatch(html, /Global Feature Controls/);
+  const userHtml = renderToStaticMarkup(h.render());
+  assert.match(userHtml, /Access Denied: Administrator privileges required/);
+  assert.doesNotMatch(userHtml, /Global Feature Controls/);
+
+  // Minimalist admin sees scoped Users console (read/create user only), without Feature Policy or mutations
+  h.store.user = { id: 'adm-1', name: 'Admin A', email: 'admina@example.com', role: 'admin' };
+  h.state.users = [
+    { id: 'u-1', name: 'Standard User', email: 'std@example.com', role: 'user' },
+    { id: 'adm-2', name: 'Admin B', email: 'adminb@example.com', role: 'admin' },
+    { id: 'uam-1', name: 'UAM Manager', email: 'uam@example.com', role: 'access_manager' },
+    { id: 'sa-1', name: 'Root Super', email: 'root@example.com', role: 'superadmin' },
+  ];
+  const adminHtml = renderToStaticMarkup(h.render());
+  assert.match(adminHtml, /User Administration Console/);
+  assert.doesNotMatch(adminHtml, /Global Feature Controls/);
+  assert.doesNotMatch(adminHtml, />User ID</);
+  assert.doesNotMatch(adminHtml, /Change Password/);
+  assert.doesNotMatch(adminHtml, /Change Role/);
+  assert.match(adminHtml, /whitespace-nowrap[^>]*>access manager<\/span>/);
+  assert.match(adminHtml, /Access Manager or Superadmin required to modify user accounts/);
+
+  // Admin has no Edit Profile / Password / Role controls
+  h.state.editingUser = { id: 'u-1', name: 'Standard User', email: 'std@example.com', role: 'user' };
+  h.state.editModalTab = 'profile';
+  const adminModalHtml = renderToStaticMarkup(h.render());
+  assert.doesNotMatch(adminModalHtml, />Profile</);
+  assert.doesNotMatch(adminModalHtml, />Password</);
+  assert.doesNotMatch(adminModalHtml, />Role</);
+
+  // Access Manager sees Full UAM console without Global Feature Controls, with Role tab (without superadmin option), and superadmin rows locked
+  h.store.user = { id: 'uam-1', name: 'UAM Manager', email: 'uam@example.com', role: 'access_manager' };
+  h.state.editModalTab = 'role';
+  const uamHtml = renderToStaticMarkup(h.render());
+  assert.match(uamHtml, /User &amp; Access Management Console/);
+  assert.doesNotMatch(uamHtml, /Global Feature Controls/);
+  assert.match(uamHtml, />Role</);
+  assert.doesNotMatch(uamHtml, /<option value="superadmin"/);
+  assert.match(uamHtml, /Only Superadmin can modify Superadmin accounts/);
+
+  // Superadmin sees Global Feature Controls and Role tab including superadmin option
+  h.store.user = { id: 'sa-1', name: 'Root Super', email: 'root@example.com', role: 'superadmin' };
+  const superHtml = renderToStaticMarkup(h.render());
+  assert.match(superHtml, /Superadmin System Console/);
+  assert.match(superHtml, /Global Feature Controls/);
+  assert.match(superHtml, />Role</);
+  assert.match(superHtml, /<option value="superadmin"/);
+});
+
+test('ProjectsView renders clean Access Management Only notice for restricted access_manager workspace sub-tabs', () => {
+  const h = projects({
+    projectSubTab: 'collections',
+    workspaceAccessRestricted: true,
+    projects: [{ id: 'p', team_id: 't', name: 'Core API', user_role: 'admin' }],
+  });
+  h.store.user = { id: 'uam-1', name: 'UAM Manager', email: 'uam@example.com', role: 'access_manager' };
+  const colHtml = renderToStaticMarkup(h.render());
+  assert.match(colHtml, /Access Manager \(UAM\)/);
+  assert.match(colHtml, /Access Management Only/);
+  assert.match(colHtml, /Edit Project/);
+
+  h.state.projectSubTab = 'environments';
+  const envHtml = renderToStaticMarkup(h.render());
+  assert.match(envHtml, /Access Management Only/);
+
+  // Explicit reader access_manager sees collections read-only without Permission/Move/Delete controls
+  h.state.workspaceAccessRestricted = false;
+  h.state.projectSubTab = 'collections';
+  h.state.projects = [{ id: 'p', team_id: 't', name: 'Core API', user_role: 'reader' }];
+  h.state.collections = [{ id: 'c1', name: 'Public API', min_role: 'reader', items_count: 1 }];
+  const readerUamHtml = renderToStaticMarkup(h.render());
+  assert.doesNotMatch(readerUamHtml, /Access Management Only/);
+  assert.doesNotMatch(readerUamHtml, /title="Permissions"/);
+  assert.doesNotMatch(readerUamHtml, /title="Move Collection"/);
+  assert.doesNotMatch(readerUamHtml, /title="Delete Collection"/);
+});
+
+test('TeamsView gates team create/edit/delete cleanly for admin vs member', () => {
+  const h = component('apps/hub/src/pages/TeamsView.tsx', 'TeamsView', {
+    teams: [
+      { id: 't', name: 'Team A', user_role: 'admin' },
+    ],
+  });
+  h.store.user = { id: 'adm-1', name: 'Admin A', email: 'admina@example.com', role: 'admin' };
+  const adminOwnerHtml = renderToStaticMarkup(h.render());
+  assert.match(adminOwnerHtml, /New Team/);
+  assert.match(adminOwnerHtml, /Edit Team/);
+  assert.match(adminOwnerHtml, /Delete Team/);
+
+  // Admin invited to another team as regular 'member' cannot edit or delete that team
+  h.state.teams = [{ id: 't', name: 'Team B', user_role: 'member' }];
+  const adminMemberHtml = renderToStaticMarkup(h.render());
+  assert.match(adminMemberHtml, /New Team/);
+  assert.doesNotMatch(adminMemberHtml, /Edit Team/);
+  assert.doesNotMatch(adminMemberHtml, /Delete Team/);
 });
 
 test('HUB-01: Hub validates Server URLs, rejects redirects, and enforces CSP security headers', async () => {
@@ -963,4 +1096,276 @@ test('TeamsView and ProjectsView render Created and Last modified audit banner m
   assert.match(envHtml, /21 Oct 2026 09:05:03/);
   assert.match(envHtml, /Env Creator/);
   assert.match(envHtml, /Env Editor/);
+});
+
+test('userDirectory helpers filter (AND rules), sort, and paginate users deterministically', () => {
+  const {
+    USER_PAGE_SIZE_OPTIONS,
+    filterUsers,
+    sortUsers,
+    paginateUsers,
+  } = load('apps/hub/src/lib/userDirectory.ts');
+
+  assert.deepEqual([...USER_PAGE_SIZE_OPTIONS], [10, 20, 30, 40, 50]);
+
+  const sampleUsers = [
+    {
+      id: 'u-1',
+      name: 'Alice Anderson',
+      email: 'alice@example.com',
+      role: 'admin',
+      created_at: '2026-01-01T10:00:00Z',
+    },
+    {
+      id: 'u-2',
+      name: 'Bob Brown',
+      email: 'bob@example.com',
+      role: 'user',
+      created_at: '2026-01-03T10:00:00Z',
+    },
+    {
+      id: 'u-3',
+      name: 'Charlie Admin',
+      email: 'charlie@testing.org',
+      role: 'admin',
+      created_at: '2026-01-02T10:00:00Z',
+    },
+    {
+      id: 'u-4',
+      name: 'Dana UAM',
+      email: 'dana@example.com',
+      role: 'access_manager',
+      created_at: '2026-01-04T10:00:00Z',
+      deleted_at: '2026-02-01T08:00:00Z',
+    },
+  ];
+
+  // role eq / neq
+  assert.deepEqual(
+    Array.from(filterUsers(sampleUsers, '', [{ id: 'r1', field: 'role', operator: 'eq', value: 'admin' }]).map((u) => u.id)),
+    ['u-1', 'u-3'],
+  );
+  assert.deepEqual(
+    Array.from(filterUsers(sampleUsers, '', [{ id: 'r1', field: 'role', operator: 'neq', value: 'admin' }]).map((u) => u.id)),
+    ['u-2', 'u-4'],
+  );
+
+  // name contains / eq / starts_with
+  assert.deepEqual(
+    Array.from(filterUsers(sampleUsers, '', [{ id: 'r1', field: 'name', operator: 'contains', value: 'admin' }]).map((u) => u.id)),
+    ['u-3'],
+  );
+  assert.deepEqual(
+    Array.from(filterUsers(sampleUsers, '', [{ id: 'r1', field: 'name', operator: 'eq', value: 'bob brown' }]).map((u) => u.id)),
+    ['u-2'],
+  );
+  assert.deepEqual(
+    Array.from(filterUsers(sampleUsers, '', [{ id: 'r1', field: 'name', operator: 'starts_with', value: 'ali' }]).map((u) => u.id)),
+    ['u-1'],
+  );
+
+  // email contains / eq / starts_with
+  assert.deepEqual(
+    Array.from(filterUsers(sampleUsers, '', [{ id: 'r1', field: 'email', operator: 'contains', value: 'testing.org' }]).map((u) => u.id)),
+    ['u-3'],
+  );
+  assert.deepEqual(
+    Array.from(filterUsers(sampleUsers, '', [{ id: 'r1', field: 'email', operator: 'eq', value: 'DANA@EXAMPLE.COM' }]).map((u) => u.id)),
+    ['u-4'],
+  );
+  assert.deepEqual(
+    Array.from(filterUsers(sampleUsers, '', [{ id: 'r1', field: 'email', operator: 'starts_with', value: 'bob@' }]).map((u) => u.id)),
+    ['u-2'],
+  );
+
+  // Combined AND rules + quickSearch
+  assert.deepEqual(
+    Array.from(filterUsers(sampleUsers, 'example.com', [
+      { id: 'r1', field: 'role', operator: 'eq', value: 'admin' },
+      { id: 'r2', field: 'name', operator: 'starts_with', value: 'al' },
+    ]).map((u) => u.id)),
+    ['u-1'],
+  );
+
+  // Sorting across fields
+  assert.deepEqual(Array.from(sortUsers(sampleUsers, 'name', 'desc').map((u) => u.id)), ['u-4', 'u-3', 'u-2', 'u-1']);
+  assert.deepEqual(Array.from(sortUsers(sampleUsers, 'email', 'asc').map((u) => u.id)), ['u-1', 'u-2', 'u-3', 'u-4']);
+  assert.deepEqual(Array.from(sortUsers(sampleUsers, 'role', 'desc').map((u) => u.id)), ['u-4', 'u-1', 'u-3', 'u-2']);
+  assert.deepEqual(Array.from(sortUsers(sampleUsers, 'created_at', 'desc').map((u) => u.id)), ['u-4', 'u-2', 'u-3', 'u-1']);
+  assert.equal(sortUsers(sampleUsers, 'deleted_at', 'desc')[0].id, 'u-4');
+
+  // Pagination & bounds clamping
+  const fifteen = Array.from({ length: 15 }, (_, idx) => ({ id: `u-${idx + 1}` }));
+  const page1 = paginateUsers(fifteen, 1, 10);
+  assert.equal(page1.totalItems, 15);
+  assert.equal(page1.totalPages, 2);
+  assert.equal(page1.page, 1);
+  assert.equal(page1.startIndex, 1);
+  assert.equal(page1.endIndex, 10);
+  assert.equal(page1.items.length, 10);
+
+  const clampedPage = paginateUsers(fifteen, 99, 10);
+  assert.equal(clampedPage.page, 2);
+  assert.equal(clampedPage.startIndex, 11);
+  assert.equal(clampedPage.endIndex, 15);
+  assert.equal(clampedPage.items.length, 5);
+
+  const emptyPage = paginateUsers([], 3, 20);
+  assert.equal(emptyPage.page, 1);
+  assert.equal(emptyPage.totalPages, 1);
+  assert.equal(emptyPage.startIndex, 0);
+  assert.equal(emptyPage.endIndex, 0);
+  assert.equal(emptyPage.items.length, 0);
+});
+
+test('SuperadminView renders client-side pagination (10-50), sort controls, and collapsible advanced filter builder', () => {
+  const users = Array.from({ length: 15 }, (_, idx) => ({
+    id: `u-${idx + 1}`,
+    name: `Member ${String(idx + 1).padStart(2, '0')}`,
+    email: `member${idx + 1}@example.com`,
+    role: idx === 0 ? 'admin' : 'user',
+    created_at: `2026-01-${String(idx + 1).padStart(2, '0')}T10:00:00Z`,
+  }));
+
+  const h = component('apps/hub/src/pages/SuperadminView.tsx', 'SuperadminView', {
+    users,
+    pageSize: 10,
+    currentPage: 1,
+    sortField: 'name',
+    sortDir: 'asc',
+  });
+  h.store.user = { id: 'sa-1', name: 'Root Super', email: 'root@example.com', role: 'superadmin' };
+
+  const page1Html = renderToStaticMarkup(h.render());
+  assert.match(page1Html, /Rows per page:/);
+  assert.match(page1Html, /value="10"[^>]*>10<\/option>/);
+  assert.match(page1Html, /value="20"[^>]*>20<\/option>/);
+  assert.match(page1Html, /value="30"[^>]*>30<\/option>/);
+  assert.match(page1Html, /value="40"[^>]*>40<\/option>/);
+  assert.match(page1Html, /value="50"[^>]*>50<\/option>/);
+  assert.match(page1Html, /Member 01/);
+  assert.match(page1Html, /Member 10/);
+  assert.doesNotMatch(page1Html, /Member 11/);
+  assert.match(page1Html, /Filters/);
+  assert.match(page1Html, /Showing/);
+  assert.match(page1Html, /1[^0-9]+10 of 15/);
+
+  // Page 2 renders remaining 5 users
+  h.state.currentPage = 2;
+  const page2Html = renderToStaticMarkup(h.render());
+  assert.doesNotMatch(page2Html, /Member 01/);
+  assert.match(page2Html, /Member 11/);
+  assert.match(page2Html, /Member 15/);
+  assert.match(page2Html, /11[^0-9]+15 of 15/);
+
+  // Open Advanced Filters panel and apply role=admin filter
+  h.state.currentPage = 1;
+  h.state.isFilterPanelOpen = true;
+  h.state.filterRules = [{ id: 'f-1', field: 'role', operator: 'eq', value: 'admin' }];
+  const filteredHtml = renderToStaticMarkup(h.render());
+  assert.match(filteredHtml, /Advanced Filters/);
+  assert.match(filteredHtml, /Add rule/);
+  assert.match(filteredHtml, /Equals/);
+  assert.match(filteredHtml, /Not equals/);
+  assert.match(filteredHtml, /Member 01/);
+  assert.doesNotMatch(filteredHtml, /Member 02/);
+  assert.match(filteredHtml, /1[^0-9]+1 of 1/);
+});
+
+test('TeamsView and ProjectsView exclude self from invite search/picker and show inline errors instead of browser alert()', async () => {
+  const findForm = (node) => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.type === 'form') return node;
+    for (const child of React.Children.toArray(node.props?.children)) {
+      const found = findForm(child);
+      if (found) return found;
+    }
+    return null;
+  };
+  const findSearchInput = (node) => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.type === 'input' && node.props?.placeholder === 'Search user by email or name...') return node;
+    for (const child of React.Children.toArray(node.props?.children)) {
+      const found = findSearchInput(child);
+      if (found) return found;
+    }
+    return null;
+  };
+
+  // 1. TeamsView: self is excluded from search results and add errors render inside the modal without alert()
+  const teamView = component(
+    'apps/hub/src/pages/TeamsView.tsx',
+    'TeamsView',
+    {
+      teams: [{ id: 't', name: 'Core Team', user_role: 'admin' }],
+      isAddMemberOpen: true,
+      userQuery: 'comsec',
+      searchResults: [
+        { id: 'uam-self', name: 'comsec', email: 'comsec@example.com' },
+        { id: 'u-other', name: 'Teammate', email: 'comsec-teammate@example.com' },
+      ],
+      selectedUsersToInvite: [{ id: 'u-other', name: 'Teammate', email: 'comsec-teammate@example.com' }],
+    },
+    {
+      apiSearchUsers: async () => [
+        { id: 'uam-self', name: 'comsec', email: 'comsec@example.com' },
+        { id: 'u-other', name: 'Teammate', email: 'comsec-teammate@example.com' },
+      ],
+      apiAddTeamMember: async () => {
+        throw new Error('forbidden: access managers cannot self-assign to teams');
+      },
+      apiListTeamMembers: async () => [],
+    }
+  );
+  teamView.store.user = { id: 'uam-self', name: 'comsec', email: 'comsec@example.com', role: 'access_manager' };
+
+  const searchInput = findSearchInput(teamView.render());
+  assert.ok(searchInput, 'Add Team Members modal must render search input');
+  await searchInput.props.onChange({ target: { value: 'comsec' } });
+  assert.equal(teamView.state.searchResults.length, 1);
+  assert.equal(teamView.state.searchResults[0].id, 'u-other');
+
+  const teamModalHtml = renderToStaticMarkup(teamView.render());
+  assert.doesNotMatch(teamModalHtml, /comsec@example\.com/);
+  assert.match(teamModalHtml, /comsec-teammate@example\.com/);
+
+  const teamForm = findForm(teamView.render());
+  await teamForm.props.onSubmit({ preventDefault() {} });
+  const teamErrorHtml = renderToStaticMarkup(teamView.render());
+  assert.match(teamErrorHtml, /Failed to add 1 member\(s\)/);
+  assert.match(teamErrorHtml, /forbidden: access managers cannot self-assign to teams/);
+
+  // 2. ProjectsView: self is excluded from member filter picker and assign errors render inline without alert()
+  const projectView = projects(
+    {
+      isAssignMemberOpen: true,
+      memberFilterQuery: 'comsec',
+      teamMembers: [
+        { user_id: 'uam-self', role: 'admin', user: { id: 'uam-self', name: 'comsec', email: 'comsec@example.com', role: 'access_manager' } },
+        { user_id: 'u-other', role: 'member', user: { id: 'u-other', name: 'Comsec Peer', email: 'peer@example.com', role: 'user' } },
+      ],
+      selectedUserIdsToAssign: ['u-other'],
+    },
+    {
+      apiAddProjectMember: async () => {
+        throw new Error('forbidden: parent team membership required');
+      },
+      apiListProjectMembers: async () => [],
+    }
+  );
+  projectView.store.user = { id: 'uam-self', name: 'comsec', email: 'comsec@example.com', role: 'access_manager' };
+
+  const projectModalHtml = renderToStaticMarkup(projectView.render());
+  assert.doesNotMatch(projectModalHtml, /comsec@example\.com/);
+  assert.match(projectModalHtml, /Comsec Peer/);
+
+  const projectForm = findForm(projectView.render());
+  await projectForm.props.onSubmit({ preventDefault() {} });
+  const projectErrorHtml = renderToStaticMarkup(projectView.render());
+  assert.match(projectErrorHtml, /Failed to assign 1 member\(s\)/);
+  assert.match(projectErrorHtml, /forbidden: parent team membership required/);
+
+  // 3. No native browser alert/confirm/prompt calls remain in Hub page modules
+  assert.doesNotMatch(read('apps/hub/src/pages/TeamsView.tsx'), /\balert\s*\(/);
+  assert.doesNotMatch(read('apps/hub/src/pages/ProjectsView.tsx'), /\balert\s*\(/);
 });

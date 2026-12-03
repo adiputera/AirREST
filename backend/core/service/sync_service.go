@@ -60,7 +60,7 @@ func (s *SyncService) PullDelta(
 	}
 
 	var userRole domain.ProjectRole
-	if projectID != nil && !user.IsSuperadmin() {
+	if projectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 		var err error
 		userRole, err = s.collectionService.projectService.GetEffectiveRole(ctx, user, *projectID)
 		if err != nil {
@@ -151,7 +151,7 @@ func (s *SyncService) PullDelta(
 			return nil, fmt.Errorf("failed to scan collection delta: %w", err)
 		}
 
-		if projectID != nil && !user.IsSuperadmin() {
+		if projectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 			if !CanAccessCollection(userRole, c.MinRole) {
 				continue // Do NOT send protected collection to unauthorized user
 			}
@@ -219,7 +219,7 @@ func (s *SyncService) PullDelta(
 			return nil, fmt.Errorf("failed to scan item delta: %w", err)
 		}
 
-		if projectID != nil && !user.IsSuperadmin() {
+		if projectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 			if !CanAccessCollection(userRole, colMinRole) {
 				continue // Do NOT send item if collection is protected
 			}
@@ -276,7 +276,7 @@ func (s *SyncService) PullDelta(
 			return nil, fmt.Errorf("failed to scan environment delta: %w", err)
 		}
 
-		if projectID != nil && !user.IsSuperadmin() {
+		if projectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 			if !CanAccessEnv(userRole, env.MinRole) {
 				continue // Do NOT send protected env to unauthorized user!
 			}

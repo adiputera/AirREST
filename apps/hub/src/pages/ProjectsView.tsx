@@ -22,6 +22,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { useHubStore } from '../store/useHubStore';
+import { hasSystemCapability } from '../lib/permissions';
 import {
   apiListTeams,
   apiListTeamProjects,
@@ -122,6 +123,8 @@ export const ProjectsView: React.FC = () => {
   const [isUpdatingRole, setIsUpdatingRole] = useState(false);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [assignMemberError, setAssignMemberError] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
 
   // Sub-tabs: 'members' | 'collections' | 'environments'
   const [projectSubTab, setProjectSubTab] = useState<'members' | 'collections' | 'environments'>('members');
@@ -130,6 +133,7 @@ export const ProjectsView: React.FC = () => {
   const [revealedEnvVars, setRevealedEnvVars] = useState<Record<string, boolean>>({});
   const [isLoadingCollections, setIsLoadingCollections] = useState(false);
   const [isLoadingEnvironments, setIsLoadingEnvironments] = useState(false);
+  const [workspaceAccessRestricted, setWorkspaceAccessRestricted] = useState(false);
   const [searchCollection, setSearchCollection] = useState('');
   const [searchEnvironment, setSearchEnvironment] = useState('');
   const [collapsedCollections, setCollapsedCollections] = useState<Record<string, boolean>>({});
@@ -253,6 +257,7 @@ export const ProjectsView: React.FC = () => {
     setCollections([]);
     setEnvironments([]);
     setRevealedEnvVars({});
+    setWorkspaceAccessRestricted(false);
     setIsLoadingCollections(false);
     setIsLoadingEnvironments(false);
     if (!selectedProjectId || !isAuthenticated) return;
@@ -277,6 +282,7 @@ export const ProjectsView: React.FC = () => {
           }
         });
         if (cancelled || seq !== resourcesSeqRef.current || useHubStore.getState().selectedProjectId !== selectedProjectId) return;
+        setWorkspaceAccessRestricted(false);
         setCollections(colDetails);
         setEnvironments(envData);
       } catch (err) {
@@ -285,7 +291,15 @@ export const ProjectsView: React.FC = () => {
           setEnvironments([]);
         }
         if (!cancelled && seq === resourcesSeqRef.current) {
-          setErrorMsg(err instanceof Error ? err.message : 'Failed to load project resources');
+          const status = (err as any)?.status;
+          const isUamNonBypass =
+            hasSystemCapability(live.user, 'projects:manage_all') &&
+            !hasSystemCapability(live.user, 'workspace:bypass');
+          if (status === 403 && isUamNonBypass) {
+            setWorkspaceAccessRestricted(true);
+          } else {
+            setErrorMsg(err instanceof Error ? err.message : 'Failed to load project resources');
+          }
         }
       } finally {
         if (!cancelled && seq === resourcesSeqRef.current) {
@@ -316,10 +330,19 @@ export const ProjectsView: React.FC = () => {
         }
       });
       if (useHubStore.getState().selectedProjectId !== targetProjectId) return;
+      setWorkspaceAccessRestricted(false);
       setCollections(colDetails);
       setEnvironments(envData);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to load project resources');
+      const status = (err as any)?.status;
+      const isUamNonBypass =
+        hasSystemCapability(live.user, 'projects:manage_all') &&
+        !hasSystemCapability(live.user, 'workspace:bypass');
+      if (status === 403 && isUamNonBypass) {
+        setWorkspaceAccessRestricted(true);
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to load project resources');
+      }
     }
   };
 
@@ -348,9 +371,22 @@ export const ProjectsView: React.FC = () => {
 
   const activeProject = projects.find((p) => p.id === selectedProjectId);
   const activeTeam = teams.find((t) => t.id === selectedTeamId);
-  const isTeamAdmin = user?.role === 'superadmin' || activeTeam?.user_role === 'admin';
+  const isGlobalProjectAdmin = hasSystemCapability(user, 'projects:manage_all');
+  const hasWorkspaceBypass = hasSystemCapability(user, 'workspace:bypass');
+  const isExplicitTeamAdmin = activeTeam?.user_role === 'admin';
+  const isTeamAdmin = isGlobalProjectAdmin || isExplicitTeamAdmin;
   const canEditProject = isTeamAdmin || activeProject?.user_role === 'admin';
-  const canManagePermissions = canEditProject || activeProject?.user_role === 'maintainer';
+  const canModifyProjectData =
+    hasWorkspaceBypass ||
+    isExplicitTeamAdmin ||
+    activeProject?.user_role === 'admin' ||
+    activeProject?.user_role === 'maintainer';
+  const canManagePermissions = canModifyProjectData;
+  const isNonBypassUamProject =
+    isGlobalProjectAdmin &&
+    !hasWorkspaceBypass &&
+    !isExplicitTeamAdmin &&
+    activeProject?.user_role !== 'admin';
 
   const isPolicyFresh = Boolean(
     featurePolicy &&
@@ -360,15 +396,13 @@ export const ProjectsView: React.FC = () => {
   const isMoveAllowed = isPolicyFresh && featurePolicy?.flags?.['collection.move'] !== false;
   const isDeleteAllowed = isPolicyFresh && featurePolicy?.flags?.['collection.delete'] !== false;
 
-  const canMoveCollection = (canEditProject || activeProject?.user_role === 'maintainer') && isMoveAllowed;
-  const canDeleteCollection = canManagePermissions && isDeleteAllowed;
+  const canMoveCollection = canModifyProjectData && isMoveAllowed;
+  const canDeleteCollection = canModifyProjectData && isDeleteAllowed;
 
   const getEligibleTargetProjects = (minRole: ProjectRole = 'reader') =>
     projects.filter((p) => {
       if (p.id === selectedProjectId) return false;
-      const isSuper = user?.role === 'superadmin';
-      const isTeamAdm = activeTeam?.user_role === 'admin';
-      if (isSuper || isTeamAdm) return true;
+      if (hasWorkspaceBypass || isExplicitTeamAdmin) return true;
       const role = p.user_role as ProjectRole | undefined;
       if (!role || !(role in ROLE_RANK)) return false;
       const requiredRank = Math.max(ROLE_RANK.maintainer, ROLE_RANK[minRole] || ROLE_RANK.reader);
@@ -740,6 +774,7 @@ export const ProjectsView: React.FC = () => {
 
   // Toggle selection for assigning team member to project
   const toggleSelectTeamMember = (userId: string) => {
+    setAssignMemberError(null);
     setSelectedUserIdsToAssign((prev) =>
       prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
     );
@@ -764,6 +799,7 @@ export const ProjectsView: React.FC = () => {
     setMemberFilterQuery('');
     setSelectedUserIdsToAssign([]);
     setAssignedRole('contributor');
+    setAssignMemberError(null);
     setErrorMsg(null);
   };
 
@@ -781,6 +817,7 @@ export const ProjectsView: React.FC = () => {
     e.preventDefault();
     if (!token || !selectedProjectId || selectedUserIdsToAssign.length === 0) return;
     setIsAssigningMember(true);
+    setAssignMemberError(null);
     try {
       const results = await Promise.allSettled(
         selectedUserIdsToAssign.map((userId) =>
@@ -828,12 +865,11 @@ export const ProjectsView: React.FC = () => {
             return `${name}: ${f.error}`;
           })
           .join('\n');
-        alert(
-          `Successfully assigned ${successfulIds.size} member(s).\nFailed to assign ${failedAssignments.length} member(s):\n${errorList}`
-        );
+        const prefix = successfulIds.size > 0 ? `Successfully assigned ${successfulIds.size} member(s). ` : '';
+        setAssignMemberError(`${prefix}Failed to assign ${failedAssignments.length} member(s):\n${errorList}`);
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to assign project member');
+      setAssignMemberError(err.message || 'Failed to assign project member');
     } finally {
       setIsAssigningMember(false);
     }
@@ -853,13 +889,15 @@ export const ProjectsView: React.FC = () => {
   const confirmRemoveMember = async () => {
     if (!token || !selectedProjectId || !memberToRemove) return;
     setIsRemovingMember(true);
+    setConfirmError(null);
     try {
       await apiRemoveProjectMember(apiUrl, token, selectedProjectId, memberToRemove.user_id, refreshToken || undefined);
       if (useHubStore.getState().selectedProjectId !== selectedProjectId) return;
       setProjectMembers((previous) => previous.filter((m) => m.user_id !== memberToRemove.user_id));
       setMemberToRemove(null);
+      setConfirmError(null);
     } catch (err: any) {
-      alert(err.message || 'Failed to unassign member');
+      setConfirmError(err.message || 'Failed to unassign member');
     } finally {
       setIsRemovingMember(false);
     }
@@ -869,6 +907,7 @@ export const ProjectsView: React.FC = () => {
   const confirmDeleteProject = async () => {
     if (!token || !projectToDelete) return;
     setIsDeletingProject(true);
+    setConfirmError(null);
     try {
       await apiDeleteProject(apiUrl, token, projectToDelete.id, refreshToken || undefined);
       if (useHubStore.getState().selectedTeamId !== selectedTeamId) return;
@@ -882,8 +921,9 @@ export const ProjectsView: React.FC = () => {
         }
       }
       setProjectToDelete(null);
+      setConfirmError(null);
     } catch (err: any) {
-      alert(err.message || 'Failed to delete project');
+      setConfirmError(err.message || 'Failed to delete project');
     } finally {
       setIsDeletingProject(false);
     }
@@ -894,16 +934,18 @@ export const ProjectsView: React.FC = () => {
     const live = useHubStore.getState();
     if (!live.token || !collectionToDelete) return;
     setIsDeletingCollection(true);
+    setConfirmError(null);
     try {
       await apiDeleteCollection(apiUrl, live.token, collectionToDelete.id, live.refreshToken || undefined);
       setCollections((prev) => prev.filter((c) => c.id !== collectionToDelete.id));
       setCollectionToDelete(null);
+      setConfirmError(null);
     } catch (err: any) {
       if (err?.code === 'FEATURE_DISABLED' || err?.message?.includes('FEATURE_DISABLED')) {
         await refreshFeaturePolicy();
-        setErrorMsg('This feature has been disabled by an administrator.');
+        setConfirmError('This feature has been disabled by an administrator.');
       } else {
-        setErrorMsg(err.message || 'Failed to delete collection');
+        setConfirmError(err.message || 'Failed to delete collection');
       }
     } finally {
       setIsDeletingCollection(false);
@@ -914,12 +956,14 @@ export const ProjectsView: React.FC = () => {
   const confirmDeleteEnvironment = async () => {
     if (!token || !environmentToDelete) return;
     setIsDeletingEnvironment(true);
+    setConfirmError(null);
     try {
       await apiDeleteEnvironment(apiUrl, token, environmentToDelete.id, refreshToken || undefined);
       setEnvironments((prev) => prev.filter((e) => e.id !== environmentToDelete.id));
       setEnvironmentToDelete(null);
+      setConfirmError(null);
     } catch (err: any) {
-      alert(err.message || 'Failed to delete environment');
+      setConfirmError(err.message || 'Failed to delete environment');
     } finally {
       setIsDeletingEnvironment(false);
     }
@@ -1196,7 +1240,10 @@ export const ProjectsView: React.FC = () => {
                         <span>Edit Project</span>
                       </button>
                       <button
-                        onClick={() => setProjectToDelete(activeProject)}
+                        onClick={() => {
+                          setConfirmError(null);
+                          setProjectToDelete(activeProject);
+                        }}
                         className="flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition shadow-sm whitespace-nowrap"
                         title="Delete Project"
                       >
@@ -1205,13 +1252,18 @@ export const ProjectsView: React.FC = () => {
                       </button>
                     </>
                   )}
-                  {activeProject.user_role && (
+                  {workspaceAccessRestricted ? (
+                    <div className="flex items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2 text-xs shrink-0 whitespace-nowrap">
+                      <Shield className="h-4 w-4 text-indigo-400" />
+                      <span className="font-semibold text-indigo-300">Access Manager (UAM)</span>
+                    </div>
+                  ) : activeProject.user_role ? (
                     <div className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs shrink-0 whitespace-nowrap">
                       <Shield className="h-4 w-4 text-sky-400" />
                       <span className="text-zinc-400">Your Role:</span>
                       <span className="font-bold text-zinc-100 uppercase">{activeProject.user_role}</span>
                     </div>
-                  )}
+                  ) : null}
                 </div>
               </div>
 
@@ -1398,7 +1450,10 @@ export const ProjectsView: React.FC = () => {
                                         </button>
                                         {member.user_id !== user?.id && (
                                           <button
-                                            onClick={() => setMemberToRemove(member)}
+                                            onClick={() => {
+                                              setConfirmError(null);
+                                              setMemberToRemove(member);
+                                            }}
                                             className="rounded p-1 text-zinc-500 hover:bg-rose-500/10 hover:text-rose-400 transition"
                                             title="Unassign Member"
                                           >
@@ -1450,6 +1505,14 @@ export const ProjectsView: React.FC = () => {
                   <div className="py-12 text-center text-xs text-zinc-500">
                     <Loader2 className="h-5 w-5 animate-spin inline mr-2 text-sky-400" />
                     Loading project collections...
+                  </div>
+                ) : workspaceAccessRestricted ? (
+                  <div className="rounded-2xl border border-indigo-500/20 bg-indigo-500/5 p-8 text-center text-xs text-zinc-400">
+                    <Shield className="h-8 w-8 mx-auto text-indigo-400 mb-2" />
+                    <div className="font-semibold text-indigo-200 mb-1">Access Management Only</div>
+                    <p className="max-w-md mx-auto text-zinc-400 leading-relaxed">
+                      Your <span className="font-semibold text-indigo-300">Access Manager</span> role manages team and project membership without workspace data access. Assign your account as a Team Admin or Project Member to view or modify collections in this project.
+                    </p>
                   </div>
                 ) : filteredCollections.length === 0 ? (
                   <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/30 p-10 text-center text-xs text-zinc-500">
@@ -1540,7 +1603,10 @@ export const ProjectsView: React.FC = () => {
                                       <button
                                         type="button"
                                         disabled={(col as any).detailsLoadFailed}
-                                        onClick={() => setCollectionToDelete(col)}
+                                        onClick={() => {
+                                          setConfirmError(null);
+                                          setCollectionToDelete(col);
+                                        }}
                                         className="flex items-center gap-1 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-400 hover:text-red-300 hover:bg-red-500/20 transition disabled:opacity-50"
                                         title={(col as any).detailsLoadFailed ? 'Cannot delete collection while details failed to load' : 'Delete Collection'}
                                       >
@@ -1626,6 +1692,14 @@ export const ProjectsView: React.FC = () => {
                     <Loader2 className="h-5 w-5 animate-spin inline mr-2 text-sky-400" />
                     Loading project environments...
                   </div>
+                ) : workspaceAccessRestricted ? (
+                  <div className="rounded-2xl border border-indigo-500/20 bg-indigo-500/5 p-8 text-center text-xs text-zinc-400">
+                    <Shield className="h-8 w-8 mx-auto text-indigo-400 mb-2" />
+                    <div className="font-semibold text-indigo-200 mb-1">Access Management Only</div>
+                    <p className="max-w-md mx-auto text-zinc-400 leading-relaxed">
+                      Your <span className="font-semibold text-indigo-300">Access Manager</span> role manages team and project membership without workspace data access. Assign your account as a Team Admin or Project Member to view or modify environments in this project.
+                    </p>
+                  </div>
                 ) : filteredEnvironments.length === 0 ? (
                   <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/30 p-10 text-center text-xs text-zinc-500">
                     <Layers className="h-8 w-8 mx-auto text-zinc-600 mb-2" />
@@ -1685,7 +1759,10 @@ export const ProjectsView: React.FC = () => {
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => setEnvironmentToDelete(env)}
+                                      onClick={() => {
+                                        setConfirmError(null);
+                                        setEnvironmentToDelete(env);
+                                      }}
                                       className="flex items-center gap-1 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-400 hover:text-red-300 hover:bg-red-500/20 transition"
                                       title="Delete Environment"
                                     >
@@ -1898,6 +1975,20 @@ export const ProjectsView: React.FC = () => {
             </div>
 
             <form onSubmit={handleAssignMember} className="space-y-4 flex flex-col flex-1 overflow-hidden">
+              {assignMemberError && (
+                <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300 shrink-0">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+                  <span className="flex-1 whitespace-pre-line">{assignMemberError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAssignMemberError(null)}
+                    className="text-rose-400 hover:text-rose-200"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
               {/* Filter search */}
               <div>
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">
@@ -1927,16 +2018,22 @@ export const ProjectsView: React.FC = () => {
               {/* Members Selection List */}
               {(() => {
                 const query = memberFilterQuery.trim().toLowerCase();
+                const selfId = user?.id;
+                const selfEmail = user?.email?.toLowerCase();
                 const filteredTeamMembers = teamMembers.filter((tm) => {
+                  const tmEmail = (tm.user?.email || tm.email || '').toLowerCase();
+                  if (selfId && tm.user_id === selfId) return false;
+                  if (selfEmail && tmEmail === selfEmail) return false;
                   if (!query) return true;
                   const name = (tm.user?.name || tm.name || '').toLowerCase();
-                  const email = (tm.user?.email || tm.email || '').toLowerCase();
-                  return name.includes(query) || email.includes(query);
+                  return name.includes(query) || tmEmail.includes(query);
                 });
 
                 const eligibleList = filteredTeamMembers.filter((tm) => {
                   const isSuper = tm.user?.role === 'superadmin' || (tm as any).user_role === 'superadmin';
-                  return !isSuper && !projectMembers.some((pm) => pm.user_id === tm.user_id);
+                  const isUamRestricted =
+                    isNonBypassUamProject && (tm.user_id === user?.id || tm.user?.role === 'access_manager');
+                  return !isSuper && !isUamRestricted && !projectMembers.some((pm) => pm.user_id === tm.user_id);
                 });
                 const allEligibleSelected =
                   eligibleList.length > 0 &&
@@ -1974,7 +2071,9 @@ export const ProjectsView: React.FC = () => {
                           const tmName = tm.user?.name || tm.name || 'Member';
                           const tmEmail = tm.user?.email || tm.email || '';
                           const isSuper = tm.user?.role === 'superadmin' || (tm as any).user_role === 'superadmin';
-                          const isAlreadyAssigned = isSuper || projectMembers.some((pm) => pm.user_id === tm.user_id);
+                          const isUamRestricted =
+                            isNonBypassUamProject && (tm.user_id === user?.id || tm.user?.role === 'access_manager');
+                          const isAlreadyAssigned = isSuper || isUamRestricted || projectMembers.some((pm) => pm.user_id === tm.user_id);
                           const isChecked = selectedUserIdsToAssign.includes(tm.user_id);
 
                           return (
@@ -2008,6 +2107,10 @@ export const ProjectsView: React.FC = () => {
                                   <span className="text-[10px] uppercase font-bold tracking-wider text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/20 inline-flex items-center gap-1" title="Superadmin automatically has permanent admin access to all projects">
                                     <Shield className="h-2.5 w-2.5" />
                                     Superadmin
+                                  </span>
+                                ) : isUamRestricted ? (
+                                  <span className="text-[10px] uppercase font-semibold tracking-wider text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded border border-indigo-500/20">
+                                    UAM Restricted
                                   </span>
                                 ) : isAlreadyAssigned ? (
                                   <span className="text-[10px] uppercase font-semibold tracking-wider text-amber-400/80 bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/20">
@@ -2148,6 +2251,13 @@ export const ProjectsView: React.FC = () => {
               </div>
             </div>
 
+            {errorMsg && (
+              <div className="mb-4 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+                <span className="flex-1">{errorMsg}</span>
+              </div>
+            )}
+
             <form onSubmit={handleUpdateRole} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">
@@ -2287,9 +2397,13 @@ export const ProjectsView: React.FC = () => {
       {/* Confirmation Modal for Unassigning Member */}
       <ConfirmModal
         isOpen={!!memberToRemove}
-        onClose={() => setMemberToRemove(null)}
+        onClose={() => {
+          setMemberToRemove(null);
+          setConfirmError(null);
+        }}
         onConfirm={confirmRemoveMember}
         isLoading={isRemovingMember}
+        error={confirmError}
         title="Unassign Project Member"
         message={
           <span>
@@ -2307,9 +2421,13 @@ export const ProjectsView: React.FC = () => {
       {/* Confirmation Modal for Deleting Project */}
       <ConfirmModal
         isOpen={!!projectToDelete}
-        onClose={() => setProjectToDelete(null)}
+        onClose={() => {
+          setProjectToDelete(null);
+          setConfirmError(null);
+        }}
         onConfirm={confirmDeleteProject}
         isLoading={isDeletingProject}
+        error={confirmError}
         title="Delete Project"
         message={
           <span>
@@ -2324,9 +2442,13 @@ export const ProjectsView: React.FC = () => {
       {/* Confirmation Modal for Deleting Collection */}
       <ConfirmModal
         isOpen={!!collectionToDelete}
-        onClose={() => setCollectionToDelete(null)}
+        onClose={() => {
+          setCollectionToDelete(null);
+          setConfirmError(null);
+        }}
         onConfirm={confirmDeleteCollection}
         isLoading={isDeletingCollection}
+        error={confirmError}
         title="Delete Collection"
         message={
           <span>
@@ -2341,9 +2463,13 @@ export const ProjectsView: React.FC = () => {
       {/* Confirmation Modal for Deleting Environment */}
       <ConfirmModal
         isOpen={!!environmentToDelete}
-        onClose={() => setEnvironmentToDelete(null)}
+        onClose={() => {
+          setEnvironmentToDelete(null);
+          setConfirmError(null);
+        }}
         onConfirm={confirmDeleteEnvironment}
         isLoading={isDeletingEnvironment}
+        error={confirmError}
         title="Delete Environment"
         message={
           <span>

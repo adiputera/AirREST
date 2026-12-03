@@ -241,7 +241,18 @@ test('T-VN3 (V-NEW-3): getUserScopeRank strictly prioritizes user.role over untr
     );
     assert.equal(superadminRank, 4, `${jwtPath}: verified user.role='superadmin' must return rank 4`);
 
-    // 4. Fallback to JWT role only when user object or user.role is absent/null
+    // 4. System roles 'admin' and 'access_manager' must NOT get universal superadmin rank 4 or wildcard bypass
+    for (const systemRole of ['admin', 'access_manager']) {
+      const systemRank = getUserScopeRank(
+        'cloud',
+        { type: 'project', role: 'reader' },
+        null,
+        { role: systemRole }
+      );
+      assert.equal(systemRank, 1, `${jwtPath}: verified user.role='${systemRole}' must obey project scope role 'reader' (rank 1)`);
+    }
+
+    // 5. Fallback to JWT role only when user object or user.role is absent/null
     const fallbackRank = getUserScopeRank(
       'cloud',
       { type: 'project', role: 'reader' },
@@ -249,6 +260,15 @@ test('T-VN3 (V-NEW-3): getUserScopeRank strictly prioritizes user.role over untr
       null
     );
     assert.equal(fallbackRank, 4, `${jwtPath}: absence of user.role should fall back to JWT claim`);
+
+    const { hasScopePermission } = loadCommonModule(jwtPath);
+    for (const systemRole of ['admin', 'access_manager']) {
+      assert.equal(
+        hasScopePermission({ type: 'project', role: 'reader' }, 'collection:write', 'cloud', systemRole),
+        false,
+        `${jwtPath}: system role '${systemRole}' must NOT bypass reader project permissions`
+      );
+    }
   }
 });
 

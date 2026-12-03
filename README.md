@@ -8,7 +8,7 @@
 
 [![GitHub Repository](https://img.shields.io/badge/GitHub-adiputera%2FAirREST-181717?logo=github)](https://github.com/adiputera/AirREST)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld)
-[![Version](https://img.shields.io/badge/Version-1.11.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.12.0-blue.svg)](CHANGELOG.md)
 [![Manifest V3](https://img.shields.io/badge/Chrome%20Extension-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -360,7 +360,8 @@ pm.request.url.query.upsert({
 - **Team Management**: Create and configure teams, invite members simultaneously with multi-select search checkboxes, and assign roles.
 - **Project Administration**: Manage projects and assign members in batch with granular RBAC permissions (`Admin`, `Maintainer`, `Contributor`, `Reader`).
 - **Resource Permissions**: Configure minimum role requirements per collection and environment.
-- **Superadmin Tools**: Active & Inactive user directory tabs, account provisioning, deactivation (soft delete preserving audit history), reactivation, password resets, and system overview.
+- **User & System Role Administration**: Capability-gated directory and user management supporting `superadmin`, `access_manager` (full UAM across all users, teams, and projects without universal workspace data access), `admin` (can provision/manage standard `user` accounts and create/manage their own teams while remaining isolated from unassigned teams/projects), and `user` roles—including Active & Inactive user tabs, client-side pagination (`10`/`20`/`30`/`40`/`50` rows per page), multi-column sorting, collapsible multi-condition advanced filtering (`role`, `name`, `email`), account provisioning, consolidated tabbed editing (profile, password reset, and system role promotion/demotion with session revocation), deactivation (soft delete preserving audit history), reactivation, and global feature controls.
+- **Authorization & RBAC Matrix**: Complete breakdown of system roles, capabilities, team/project roles, and resource `min_role` visibility rules in [AUTHORIZATION_MATRIX.md](AUTHORIZATION_MATRIX.md).
 
 ### 12. 🎨 Theme Mode Customization (Dark / Light / System)
 - **Theme Switcher**: Instant switching between **System Default**, **Dark Mode**, and **Light Mode** via the dedicated header action toggle and user account menu.
@@ -549,6 +550,7 @@ AirREST is completely backend-agnostic! If you prefer implementing the backend i
 │       ├── ci.yml                # Lint, typecheck, extension/hub/backend CI
 │       └── desktop-release.yml   # Multi-OS Tauri v2 build & GitHub Release workflow
 ├── .gitignore                    # Ignore rules (.env, build outputs, dependencies)
+├── AUTHORIZATION_MATRIX.md       # Role, capability, and resource RBAC permission matrix
 ├── BUILD.md                      # Comprehensive multi-target build, release & testing guide
 ├── CHANGELOG.md                  # Release notes & version history
 ├── CHROMEWEBSTORE.md             # Chrome Web Store release notes & listing details

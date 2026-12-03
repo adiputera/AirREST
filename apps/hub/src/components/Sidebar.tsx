@@ -1,6 +1,7 @@
 import React from 'react';
 import { Users, FolderGit2, UserCog, ChevronRight, Cloud, X } from 'lucide-react';
 import { useHubStore, HubTab } from '../store/useHubStore';
+import { hasSystemCapability } from '../lib/permissions';
 
 export interface SidebarProps {
   isOpen?: boolean;
@@ -15,8 +16,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const navItems: { id: HubTab; label: string; icon: React.FC<{ className?: string }>; badge?: string }[] = [
     { id: 'teams', label: 'Teams & Organizations', icon: Users },
     { id: 'projects', label: 'Projects', icon: FolderGit2 },
-    ...(user?.role === 'superadmin'
-      ? [{ id: 'superadmin' as HubTab, label: 'Users', icon: UserCog, badge: 'System' }]
+    ...(hasSystemCapability(user, 'users:read')
+      ? [{
+          id: 'superadmin' as HubTab,
+          label: 'Users',
+          icon: UserCog,
+          badge: hasSystemCapability(user, 'system:settings')
+            ? 'System'
+            : hasSystemCapability(user, 'users:manage_all')
+            ? 'UAM'
+            : 'Admin',
+        }]
       : []),
   ];
 

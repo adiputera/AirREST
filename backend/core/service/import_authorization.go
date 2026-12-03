@@ -21,7 +21,7 @@ func authorizeImportScope(ctx context.Context, tx pgx.Tx, user *domain.User, wor
 			}
 			return "", err
 		}
-		if !user.IsSuperadmin() && owner != user.ID {
+		if !user.HasCapability(domain.CapWorkspaceBypass) && owner != user.ID {
 			return "", ErrForbidden
 		}
 		return domain.ProjectRoleAdmin, nil
@@ -39,7 +39,7 @@ func authorizeImportScope(ctx context.Context, tx pgx.Tx, user *domain.User, wor
 		}
 		return "", err
 	}
-	if user.IsSuperadmin() {
+	if user.HasCapability(domain.CapWorkspaceBypass) {
 		return domain.ProjectRoleAdmin, nil
 	}
 	var teamRole string

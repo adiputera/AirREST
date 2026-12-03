@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { AlertTriangle, Trash2, X, Loader2 } from 'lucide-react';
+import { AlertTriangle, AlertCircle, Trash2, X, Loader2 } from 'lucide-react';
 
 export interface ConfirmModalProps {
   isOpen: boolean;
@@ -11,6 +11,7 @@ export interface ConfirmModalProps {
   cancelText?: string;
   variant?: 'danger' | 'warning' | 'primary';
   isLoading?: boolean;
+  error?: string | null;
 }
 
 export const ConfirmModal: React.FC<ConfirmModalProps> = ({
@@ -23,6 +24,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   cancelText = 'Cancel',
   variant = 'danger',
   isLoading = false,
+  error = null,
 }) => {
   useEffect(() => {
     if (!isOpen) return;
@@ -86,6 +88,13 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             </div>
           </div>
         </div>
+
+        {error && (
+          <div className="mt-4 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+            <span className="flex-1 whitespace-pre-line">{error}</span>
+          </div>
+        )}
 
         <div className="mt-6 flex justify-end gap-2.5">
           <button

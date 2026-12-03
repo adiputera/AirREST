@@ -15,6 +15,7 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import { useHubStore } from '../store/useHubStore';
+import { hasSystemCapability, canEditTeam, canDeleteTeam } from '../lib/permissions';
 import {
   apiListTeams,
   apiCreateTeam,
@@ -63,6 +64,7 @@ export const TeamsView: React.FC = () => {
   const [selectedUsersToInvite, setSelectedUsersToInvite] = useState<User[]>([]);
   const [newMemberRole, setNewMemberRole] = useState<'admin' | 'member'>('member');
   const [isAddingMember, setIsAddingMember] = useState(false);
+  const [addMemberError, setAddMemberError] = useState<string | null>(null);
 
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
   const [editRole, setEditRole] = useState<'admin' | 'member'>('member');
@@ -126,7 +128,15 @@ export const TeamsView: React.FC = () => {
   }, [selectedTeamId, apiUrl, isAuthenticated, user?.id]);
 
   const activeTeam = teams.find((t) => t.id === selectedTeamId);
-  const isTeamAdmin = user?.role === 'superadmin' || activeTeam?.user_role === 'admin';
+  const canCreateTeams = hasSystemCapability(user, 'teams:create');
+  const canEditActiveTeam = canEditTeam(user, activeTeam);
+  const canDeleteActiveTeam = canDeleteTeam(user, activeTeam);
+  const isExplicitTeamAdmin = activeTeam?.user_role === 'admin';
+  const isNonBypassUam =
+    hasSystemCapability(user, 'teams:manage_all') &&
+    !hasSystemCapability(user, 'workspace:bypass') &&
+    !isExplicitTeamAdmin;
+  const isTeamAdmin = hasSystemCapability(user, 'teams:manage_all') || isExplicitTeamAdmin;
 
   // Handle Create Team
   const resetCreateTeamForm = () => {
@@ -223,7 +233,17 @@ export const TeamsView: React.FC = () => {
       const live = useHubStore.getState();
       const results = await apiSearchUsers(apiUrl, live.token || token, query.trim(), (live.refreshToken || refreshToken) || undefined);
       if (seq === searchSeqRef.current) {
-        setSearchResults(results.filter((u) => u.role !== 'superadmin'));
+        const selfId = user?.id;
+        const selfEmail = user?.email?.toLowerCase();
+        setSearchResults(
+          results.filter((u) => {
+            if (selfId && u.id === selfId) return false;
+            if (selfEmail && u.email?.toLowerCase() === selfEmail) return false;
+            if (u.role === 'superadmin') return false;
+            if (isNonBypassUam && u.role === 'access_manager') return false;
+            return true;
+          })
+        );
       }
     } catch {
       if (seq === searchSeqRef.current) {
@@ -238,6 +258,7 @@ export const TeamsView: React.FC = () => {
 
   // Toggle user in multi-selection
   const toggleSelectUser = (targetUser: User) => {
+    setAddMemberError(null);
     setSelectedUsersToInvite((prev) => {
       const exists = prev.some((u) => u.id === targetUser.id);
       if (exists) {
@@ -274,6 +295,7 @@ export const TeamsView: React.FC = () => {
     setSearchResults([]);
     setSelectedUsersToInvite([]);
     setNewMemberRole('member');
+    setAddMemberError(null);
     setErrorMsg(null);
   };
 
@@ -291,6 +313,7 @@ export const TeamsView: React.FC = () => {
     e.preventDefault();
     if (!token || !selectedTeamId || selectedUsersToInvite.length === 0) return;
     setIsAddingMember(true);
+    setAddMemberError(null);
     try {
       const results = await Promise.allSettled(
         selectedUsersToInvite.map((u) =>
@@ -333,10 +356,11 @@ export const TeamsView: React.FC = () => {
         // Keep failed users in selected state for retry
         setSelectedUsersToInvite((prev) => prev.filter((u) => !successfulIds.has(u.id)));
         const errorList = failedUsers.map((f) => `${f.user.name || f.user.email}: ${f.error}`).join('\n');
-        alert(`Added ${successfulIds.size} member(s).\nFailed to add ${failedUsers.length} member(s):\n${errorList}`);
+        const prefix = successfulIds.size > 0 ? `Added ${successfulIds.size} member(s). ` : '';
+        setAddMemberError(`${prefix}Failed to add ${failedUsers.length} member(s):\n${errorList}`);
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to add team members');
+      setAddMemberError(err.message || 'Failed to add team members');
     } finally {
       setIsAddingMember(false);
     }
@@ -347,18 +371,21 @@ export const TeamsView: React.FC = () => {
   const [isRemovingMember, setIsRemovingMember] = useState(false);
   const [teamToDelete, setTeamToDelete] = useState<Team | null>(null);
   const [isDeletingTeam, setIsDeletingTeam] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
 
   // Handle Remove Member Confirmation
   const confirmRemoveMember = async () => {
     if (!token || !selectedTeamId || !memberToRemove) return;
     setIsRemovingMember(true);
+    setConfirmError(null);
     try {
       await apiRemoveTeamMember(apiUrl, token, selectedTeamId, memberToRemove.user_id, refreshToken || undefined);
       if (useHubStore.getState().selectedTeamId !== selectedTeamId) return;
       setMembers((previous) => previous.filter((m) => m.user_id !== memberToRemove.user_id));
       setMemberToRemove(null);
+      setConfirmError(null);
     } catch (err: any) {
-      alert(err.message || 'Failed to remove member');
+      setConfirmError(err.message || 'Failed to remove member');
     } finally {
       setIsRemovingMember(false);
     }
@@ -368,6 +395,7 @@ export const TeamsView: React.FC = () => {
   const confirmDeleteTeam = async () => {
     if (!token || !teamToDelete) return;
     setIsDeletingTeam(true);
+    setConfirmError(null);
     try {
       await apiDeleteTeam(apiUrl, token, teamToDelete.id, refreshToken || undefined);
       const updatedTeams = teams.filter((t) => t.id !== teamToDelete.id);
@@ -380,8 +408,9 @@ export const TeamsView: React.FC = () => {
         }
       }
       setTeamToDelete(null);
+      setConfirmError(null);
     } catch (err: any) {
-      alert(err.message || 'Failed to delete team');
+      setConfirmError(err.message || 'Failed to delete team');
     } finally {
       setIsDeletingTeam(false);
     }
@@ -460,7 +489,7 @@ export const TeamsView: React.FC = () => {
               <Users className="h-4 w-4 text-indigo-400" />
               <span>Teams ({teams.length})</span>
             </h2>
-            {user?.role === 'superadmin' && (
+            {canCreateTeams && (
               <button
                 onClick={handleOpenCreateTeam}
                 className="flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-sm"
@@ -492,7 +521,7 @@ export const TeamsView: React.FC = () => {
             </div>
           ) : filteredTeams.length === 0 ? (
             <div className="py-10 text-center text-xs text-zinc-500">
-              No teams found. {user?.role === 'superadmin' && 'Create one to get started.'}
+              No teams found. {canCreateTeams && 'Create one to get started.'}
             </div>
           ) : (
             filteredTeams.map((team) => {
@@ -577,24 +606,27 @@ export const TeamsView: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0 self-start xl:self-auto">
-                  {user?.role === 'superadmin' && (
-                    <>
-                      <button
-                        onClick={() => handleOpenEditTeam(activeTeam)}
-                        className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800/80 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700 hover:text-white transition shadow-sm whitespace-nowrap"
-                      >
-                        <Pencil className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>Edit Team</span>
-                      </button>
-                      <button
-                        onClick={() => setTeamToDelete(activeTeam)}
-                        className="flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition shadow-sm whitespace-nowrap"
-                        title="Delete Team"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>Delete Team</span>
-                      </button>
-                    </>
+                  {canEditActiveTeam && (
+                    <button
+                      onClick={() => handleOpenEditTeam(activeTeam)}
+                      className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800/80 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700 hover:text-white transition shadow-sm whitespace-nowrap"
+                    >
+                      <Pencil className="h-3.5 w-3.5 text-zinc-400" />
+                      <span>Edit Team</span>
+                    </button>
+                  )}
+                  {canDeleteActiveTeam && (
+                    <button
+                      onClick={() => {
+                        setConfirmError(null);
+                        setTeamToDelete(activeTeam);
+                      }}
+                      className="flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition shadow-sm whitespace-nowrap"
+                      title="Delete Team"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Delete Team</span>
+                    </button>
                   )}
                   {/* View Projects Link */}
                   <button
@@ -724,7 +756,10 @@ export const TeamsView: React.FC = () => {
                                       </button>
                                       {member.user_id !== user?.id && (
                                         <button
-                                          onClick={() => setMemberToRemove(member)}
+                                          onClick={() => {
+                                            setConfirmError(null);
+                                            setMemberToRemove(member);
+                                          }}
                                           className="rounded p-1 text-zinc-500 hover:bg-rose-500/10 hover:text-rose-400 transition"
                                           title="Remove Member"
                                         >
@@ -853,6 +888,20 @@ export const TeamsView: React.FC = () => {
             </div>
 
             <form onSubmit={handleAddMember} className="space-y-4 flex flex-col flex-1 overflow-hidden">
+              {addMemberError && (
+                <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300 shrink-0">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+                  <span className="flex-1 whitespace-pre-line">{addMemberError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAddMemberError(null)}
+                    className="text-rose-400 hover:text-rose-200"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">
                   Search Registered Users
@@ -881,9 +930,15 @@ export const TeamsView: React.FC = () => {
               </div>
 
               {/* Search Results Area */}
-              {userQuery.trim().length >= 2 && (
+              {userQuery.trim().length >= 2 && (() => {
+                const selfId = user?.id;
+                const selfEmail = user?.email?.toLowerCase();
+                const visibleSearchResults = searchResults.filter(
+                  (u) => !(selfId && u.id === selfId) && !(selfEmail && u.email?.toLowerCase() === selfEmail)
+                );
+                return (
                 <div className="flex flex-col flex-1 min-h-[140px] max-h-52 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/60">
-                  {searchResults.length === 0 && !isSearchingUsers ? (
+                  {visibleSearchResults.length === 0 && !isSearchingUsers ? (
                     <div className="p-4 text-center text-xs text-zinc-500">
                       No users found matching "{userQuery}"
                     </div>
@@ -891,7 +946,11 @@ export const TeamsView: React.FC = () => {
                     <>
                       {/* Select all header */}
                       {(() => {
-                        const eligibleUsers = searchResults.filter((u) => u.role !== 'superadmin' && !members.some((m) => m.user_id === u.id));
+                        const isBlockedUamTarget = (candidate: User) =>
+                          isNonBypassUam && (candidate.id === user?.id || candidate.role === 'access_manager');
+                        const eligibleUsers = visibleSearchResults.filter(
+                          (u) => u.role !== 'superadmin' && !isBlockedUamTarget(u) && !members.some((m) => m.user_id === u.id)
+                        );
                         const allEligibleSelected =
                           eligibleUsers.length > 0 &&
                           eligibleUsers.every((eu) => selectedUsersToInvite.some((u) => u.id === eu.id));
@@ -911,7 +970,7 @@ export const TeamsView: React.FC = () => {
                               </span>
                             </label>
                             <span>
-                              {eligibleUsers.length} available · {searchResults.length - eligibleUsers.length} in team / superadmin
+                              {eligibleUsers.length} available · {visibleSearchResults.length - eligibleUsers.length} unavailable
                             </span>
                           </div>
                         );
@@ -919,9 +978,10 @@ export const TeamsView: React.FC = () => {
 
                       {/* User Items List */}
                       <div className="overflow-y-auto divide-y divide-zinc-800/60 p-1">
-                        {searchResults.map((u) => {
+                        {visibleSearchResults.map((u) => {
                           const isSuperadmin = u.role === 'superadmin';
-                          const isAlreadyMember = isSuperadmin || members.some((m) => m.user_id === u.id);
+                          const isUamRestricted = isNonBypassUam && (u.id === user?.id || u.role === 'access_manager');
+                          const isAlreadyMember = isSuperadmin || isUamRestricted || members.some((m) => m.user_id === u.id);
                           const isChecked = selectedUsersToInvite.some((su) => su.id === u.id);
 
                           return (
@@ -953,6 +1013,10 @@ export const TeamsView: React.FC = () => {
                                   <Shield className="h-2.5 w-2.5" />
                                   Superadmin
                                 </span>
+                              ) : isUamRestricted ? (
+                                <span className="text-[10px] uppercase font-semibold tracking-wider text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded border border-indigo-500/20 shrink-0">
+                                  UAM Restricted
+                                </span>
                               ) : isAlreadyMember ? (
                                 <span className="text-[10px] uppercase font-semibold tracking-wider text-amber-400/80 bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/20 shrink-0">
                                   In Team
@@ -965,7 +1029,8 @@ export const TeamsView: React.FC = () => {
                     </>
                   )}
                 </div>
-              )}
+                );
+              })()}
 
               {/* Selected Users Chips */}
               <div>
@@ -1079,6 +1144,13 @@ export const TeamsView: React.FC = () => {
                 {editingMember.user?.email || editingMember.email}
               </div>
             </div>
+
+            {errorMsg && (
+              <div className="mb-4 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+                <span className="flex-1">{errorMsg}</span>
+              </div>
+            )}
 
             <form onSubmit={handleUpdateRole} className="space-y-4">
               <div>
@@ -1217,9 +1289,13 @@ export const TeamsView: React.FC = () => {
       {/* Confirmation Modal for Removing Member */}
       <ConfirmModal
         isOpen={!!memberToRemove}
-        onClose={() => setMemberToRemove(null)}
+        onClose={() => {
+          setMemberToRemove(null);
+          setConfirmError(null);
+        }}
         onConfirm={confirmRemoveMember}
         isLoading={isRemovingMember}
+        error={confirmError}
         title="Remove Team Member"
         message={
           <span>
@@ -1237,9 +1313,13 @@ export const TeamsView: React.FC = () => {
       {/* Confirmation Modal for Deleting Team */}
       <ConfirmModal
         isOpen={!!teamToDelete}
-        onClose={() => setTeamToDelete(null)}
+        onClose={() => {
+          setTeamToDelete(null);
+          setConfirmError(null);
+        }}
         onConfirm={confirmDeleteTeam}
         isLoading={isDeletingTeam}
+        error={confirmError}
         title="Delete Team"
         message={
           <span>

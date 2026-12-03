@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/adiputera/airrest-backend/core/domain"
 	"github.com/adiputera/airrest-backend/core/middleware"
@@ -32,7 +33,21 @@ type TeamMemberRequest struct {
 
 func (h *TeamHandler) List(w http.ResponseWriter, r *http.Request) {
 	user := middleware.GetUserFromContext(r.Context())
-	teams, err := h.teamService.ListTeams(r.Context(), user)
+	scope := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("scope")))
+
+	var (
+		teams []*domain.Team
+		err   error
+	)
+	switch scope {
+	case "", "management":
+		teams, err = h.teamService.ListTeams(r.Context(), user)
+	case "workspace":
+		teams, err = h.teamService.ListTeamsForWorkspace(r.Context(), user)
+	default:
+		response.Error(w, http.StatusBadRequest, "invalid scope filter, must be management or workspace", "VALIDATION_ERROR")
+		return
+	}
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, "failed to list teams", "SERVER_ERROR")
 		return

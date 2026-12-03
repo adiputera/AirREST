@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -9,9 +10,38 @@ import (
 type SystemRole string
 
 const (
-	RoleSuperadmin SystemRole = "superadmin"
-	RoleUser       SystemRole = "user"
+	RoleSuperadmin    SystemRole = "superadmin"
+	RoleAccessManager SystemRole = "access_manager"
+	RoleAdmin         SystemRole = "admin"
+	RoleUser          SystemRole = "user"
 )
+
+type SystemCapability string
+
+const (
+	CapUsersRead         SystemCapability = "users:read"
+	CapUsersCreate       SystemCapability = "users:create"
+	CapUsersUpdate       SystemCapability = "users:update"
+	CapUsersDelete       SystemCapability = "users:delete"
+	CapUsersManageAll    SystemCapability = "users:manage_all"
+	CapTeamsCreate       SystemCapability = "teams:create"
+	CapTeamsUpdate       SystemCapability = "teams:update"
+	CapTeamsDelete       SystemCapability = "teams:delete"
+	CapTeamsManageAll    SystemCapability = "teams:manage_all"
+	CapProjectsCreate    SystemCapability = "projects:create"
+	CapProjectsUpdate    SystemCapability = "projects:update"
+	CapProjectsDelete    SystemCapability = "projects:delete"
+	CapProjectsManageAll SystemCapability = "projects:manage_all"
+	CapWorkspaceBypass   SystemCapability = "workspace:bypass"
+	CapSystemSettings    SystemCapability = "system:settings"
+)
+
+type UserSearchResult struct {
+	ID        uuid.UUID `json:"id"`
+	Email     string    `json:"email"`
+	Name      string    `json:"name"`
+	AvatarURL *string   `json:"avatar_url,omitempty"`
+}
 
 type User struct {
 	ID             uuid.UUID  `json:"id"`
@@ -21,6 +51,7 @@ type User struct {
 	Name           string     `json:"name"`
 	AvatarURL      *string    `json:"avatar_url,omitempty"`
 	Role           SystemRole `json:"role"`
+	Permissions    []string   `json:"permissions"`
 	CreatedBy      *uuid.UUID `json:"created_by,omitempty"`
 	LastModifiedBy *uuid.UUID `json:"last_modified_by,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
@@ -31,6 +62,110 @@ type User struct {
 	DeletedByEmail *string    `json:"deleted_by_email,omitempty"`
 }
 
+// MarshalJSON ensures computed system capabilities are always populated on serialized users.
+func (u User) MarshalJSON() ([]byte, error) {
+	type userAlias User
+	alias := userAlias(u)
+	if alias.Permissions == nil {
+		alias.Permissions = SystemPermissionsForRole(u.Role)
+	}
+	return json.Marshal(alias)
+}
+
+// IsValidSystemRole reports whether role is a recognized system role.
+func IsValidSystemRole(role SystemRole) bool {
+	switch role {
+	case RoleSuperadmin, RoleAccessManager, RoleAdmin, RoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// SystemPermissionsForRole returns the deterministic list of system capabilities for a system role.
+func SystemPermissionsForRole(role SystemRole) []string {
+	switch role {
+	case RoleSuperadmin:
+		return []string{
+			string(CapUsersRead),
+			string(CapUsersCreate),
+			string(CapUsersUpdate),
+			string(CapUsersDelete),
+			string(CapUsersManageAll),
+			string(CapTeamsCreate),
+			string(CapTeamsUpdate),
+			string(CapTeamsDelete),
+			string(CapTeamsManageAll),
+			string(CapProjectsCreate),
+			string(CapProjectsUpdate),
+			string(CapProjectsDelete),
+			string(CapProjectsManageAll),
+			string(CapWorkspaceBypass),
+			string(CapSystemSettings),
+		}
+	case RoleAccessManager:
+		return []string{
+			string(CapUsersRead),
+			string(CapUsersCreate),
+			string(CapUsersUpdate),
+			string(CapUsersDelete),
+			string(CapUsersManageAll),
+			string(CapTeamsCreate),
+			string(CapTeamsUpdate),
+			string(CapTeamsDelete),
+			string(CapTeamsManageAll),
+			string(CapProjectsCreate),
+			string(CapProjectsUpdate),
+			string(CapProjectsDelete),
+			string(CapProjectsManageAll),
+		}
+	case RoleAdmin:
+		return []string{
+			string(CapUsersRead),
+			string(CapUsersCreate),
+			string(CapTeamsCreate),
+			string(CapTeamsUpdate),
+			string(CapTeamsDelete),
+			string(CapProjectsCreate),
+			string(CapProjectsUpdate),
+			string(CapProjectsDelete),
+		}
+	default:
+		return []string{}
+	}
+}
+
 func (u *User) IsSuperadmin() bool {
-	return u.Role == RoleSuperadmin || string(u.Role) == "admin"
+	return u != nil && u.Role == RoleSuperadmin
+}
+
+// CanManageTargetRole reports whether the actor may manage or assign targetRole.
+// Only superadmin may create, modify, promote to, or demote superadmin accounts.
+func CanActorManageTargetRole(actor *User, targetRole SystemRole) bool {
+	if actor == nil || !IsValidSystemRole(targetRole) {
+		return false
+	}
+	if actor.IsSuperadmin() {
+		return true
+	}
+	if actor.HasCapability(CapUsersManageAll) {
+		return targetRole != RoleSuperadmin
+	}
+	if actor.HasCapability(CapUsersCreate) {
+		return targetRole == RoleUser
+	}
+	return false
+}
+
+// HasCapability reports whether the user's system role grants the specified capability.
+func (u *User) HasCapability(cap SystemCapability) bool {
+	if u == nil {
+		return false
+	}
+	for _, perm := range SystemPermissionsForRole(u.Role) {
+		if perm == string(cap) {
+			return true
+		}
+	}
+	return false
 }

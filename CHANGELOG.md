@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.12.0] - 2026-12-03
+
+### Added
+- **`admin` & `access_manager` (UAM) System Roles and Team/Workspace Isolation (Hub, Extension, Desktop & Backend)**:
+  - Introduced the **`admin`** system role between `user` and `superadmin` with delegated, scoped user read/provision capabilities (viewing only themselves, accounts they created, and active co-team members, and provisioning standard `user` accounts while profile updates, password resets, and deactivations stay restricted to Access Managers and Superadmins).
+  - Enabled `admin` accounts to create new teams (automatically becoming Team Admin) and edit or delete teams where they hold Team Admin status, while remaining strictly isolated from teams and projects they are not assigned to—unless explicitly invited—and restricted from platform-wide settings (`Global Feature Controls`, `Security Audit Logs`, and `Retention Cleanup`).
+  - Introduced the **`access_manager`** (User & Access Management / UAM) system role for user, team, and project access administration across AirREST Hub (including profile updates, password resets, deactivation/reactivation, and role changes on non-`superadmin` accounts, plus team/project administration across the Hub) without granting universal workspace data access in AirREST Extension or Desktop unless explicitly assigned (`Access Management Only` notice in Hub for unassigned project collections/environments, explicit-role gating on assigned Hub projects, and workspace-scoped team/project discovery in the client).
+- **System Capabilities, Role Management & Security Audit Trail**:
+  - Added granular computed capability permissions on authenticated user profiles (`users:*`, `teams:*`, `projects:*`, `workspace:bypass`, `system:settings`) separating Hub administrative authority from universal workspace data access.
+  - Added **Change Role** management in AirREST Hub for `superadmin` and `access_manager` accounts with anti-self-modification, strict `superadmin`-only protection for root accounts, and automatic session revocation on role changes.
+  - Added an append-only security audit log recording administrative account lifecycle actions and team/project membership changes, queryable by `superadmin` accounts.
+- **AirREST Hub User Directory Controls & Compact Editing**:
+  - Consolidated user profile editing, password resets, and role updates into a single tabbed **Edit User** modal and hid raw User IDs from the directory table for a cleaner, less crowded action layout.
+  - Added client-side pagination (`10`, `20`, `30`, `40`, or `50` rows per page), multi-column sorting (header toggles and sort selector across user name, email, role, and timestamps), and a collapsible multi-condition **Advanced Filters** builder (`role` equals/not equals; `name` and `email` contains/equals/starts with).
+
+### Changed
+- **AirREST Hub Login Server Endpoint Visibility**: Expanded the **Server Endpoint** configuration input by default on the AirREST Hub sign-in screen to match the Extension and Desktop login modal.
+
+### Security
+- Removed legacy client and backend role-alias handling that treated `'admin'` as a universal workspace bypass, ensuring both `admin` and `access_manager` accounts obey normal team, project, and personal workspace isolation rules across AirREST Extension, Desktop, and Hub.
+- Hardened `access_manager` and team/project boundaries so `access_manager` cannot create, inspect via minimal directory search, modify, reset passwords, deactivate, promote, or demote `superadmin` accounts, cannot self-assign or assign peer `access_manager` accounts without explicit Team/Project Admin membership, enforces parent-team membership across all project member assignments, minimizes `/api/v1/users/search` responses, and scopes `min_role` mutations on create to `maintainer`/`admin`.
+- Updated AirREST Hub team and project member assignment modals to exclude the signed-in user from search/selection lists and display membership and deletion errors inline inside modals instead of browser alert dialogs.
+
 ## [1.11.0] - 2026-12-03
 
 ### Added

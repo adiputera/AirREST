@@ -15,10 +15,11 @@ import (
 )
 
 var (
-	ErrCredentialsChanged = errors.New("credentials changed; sign in again")
-	ErrUserNotFound       = errors.New("user not found")
-	ErrUserAlreadyExists  = errors.New("user with this email already exists")
-	ErrUserAlreadyActive  = errors.New("user account is already active")
+	ErrCredentialsChanged  = errors.New("credentials changed; sign in again")
+	ErrUserNotFound        = errors.New("user not found")
+	ErrUserAlreadyExists   = errors.New("user with this email already exists")
+	ErrUserAlreadyActive   = errors.New("user account is already active")
+	ErrTargetRoleForbidden = errors.New("insufficient permissions for target user role")
 )
 
 type UserRepository struct {
@@ -186,6 +187,40 @@ func (r *UserRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Use
 	return &u, nil
 }
 
+// GetByIDIncludeDeleted retrieves a user by UUID regardless of soft-delete status.
+func (r *UserRepository) GetByIDIncludeDeleted(ctx context.Context, id uuid.UUID) (*domain.User, error) {
+	query := `
+		SELECT id, email, password_hash, name, avatar_url, role, created_by, last_modified_by, created_at, updated_at, token_version, deleted_at, deleted_by
+		FROM users
+		WHERE id = $1
+	`
+	var u domain.User
+	var roleStr string
+	err := r.pool.QueryRow(ctx, query, id).Scan(
+		&u.ID,
+		&u.Email,
+		&u.PasswordHash,
+		&u.Name,
+		&u.AvatarURL,
+		&roleStr,
+		&u.CreatedBy,
+		&u.LastModifiedBy,
+		&u.CreatedAt,
+		&u.UpdatedAt,
+		&u.TokenVersion,
+		&u.DeletedAt,
+		&u.DeletedBy,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, fmt.Errorf("failed to query user by id: %w", err)
+	}
+	u.Role = domain.SystemRole(roleStr)
+	return &u, nil
+}
+
 // CountSuperadmins returns the number of active superadmin users in the system.
 func (r *UserRepository) CountSuperadmins(ctx context.Context) (int, error) {
 	query := `SELECT COUNT(*) FROM users WHERE role = 'superadmin' AND deleted_at IS NULL`
@@ -204,15 +239,48 @@ func (r *UserRepository) ListAll(ctx context.Context) ([]*domain.User, error) {
 
 // ListByStatus returns users filtered by "active", "inactive", or "all".
 func (r *UserRepository) ListByStatus(ctx context.Context, status string) ([]*domain.User, error) {
-	whereClause := "WHERE u.deleted_at IS NULL"
+	return r.listUsersWithScope(ctx, status, nil)
+}
+
+// ListScopedForAdmin returns users visible to a team-scoped admin (self, users provisioned by self, and co-members of active teams).
+func (r *UserRepository) ListScopedForAdmin(ctx context.Context, actorID uuid.UUID, status string) ([]*domain.User, error) {
+	return r.listUsersWithScope(ctx, status, &actorID)
+}
+
+func (r *UserRepository) listUsersWithScope(ctx context.Context, status string, scopedActorID *uuid.UUID) ([]*domain.User, error) {
+	var conditions []string
 	orderClause := "ORDER BY u.created_at DESC"
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "inactive":
-		whereClause = "WHERE u.deleted_at IS NOT NULL"
+		conditions = append(conditions, "u.deleted_at IS NOT NULL")
 		orderClause = "ORDER BY u.deleted_at DESC, u.created_at DESC"
 	case "all":
-		whereClause = ""
 		orderClause = "ORDER BY (u.deleted_at IS NOT NULL) ASC, u.created_at DESC"
+	default:
+		conditions = append(conditions, "u.deleted_at IS NULL")
+	}
+
+	var args []any
+	if scopedActorID != nil {
+		args = append(args, *scopedActorID)
+		conditions = append(conditions, `(
+			u.id = $1
+			OR u.created_by = $1
+			OR EXISTS (
+				SELECT 1
+				FROM team_members tm_actor
+				JOIN team_members tm_target ON tm_target.team_id = tm_actor.team_id
+				JOIN teams t ON t.id = tm_actor.team_id
+				WHERE tm_actor.user_id = $1
+				  AND tm_target.user_id = u.id
+				  AND t.deleted_at IS NULL
+			)
+		)`)
+	}
+
+	whereClause := ""
+	if len(conditions) > 0 {
+		whereClause = "WHERE " + strings.Join(conditions, " AND ")
 	}
 
 	query := fmt.Sprintf(`
@@ -224,7 +292,7 @@ func (r *UserRepository) ListByStatus(ctx context.Context, status string) ([]*do
 		%s
 		%s
 	`, whereClause, orderClause)
-	rows, err := r.pool.Query(ctx, query)
+	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query users: %w", err)
 	}
@@ -329,6 +397,50 @@ func (r *UserRepository) UpdateProfileWithActor(ctx context.Context, id, actorID
 	return &u, nil
 }
 
+// UpdateProfileForActor atomically checks target-role boundaries under FOR UPDATE before updating profile.
+func (r *UserRepository) UpdateProfileForActor(ctx context.Context, targetID uuid.UUID, actor *domain.User, name string, avatarURL *string) (*domain.User, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin profile update transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var currentRoleStr string
+	if err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, targetID).Scan(&currentRoleStr); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, fmt.Errorf("failed to inspect user role: %w", err)
+	}
+	if !domain.CanActorManageTargetRole(actor, domain.SystemRole(currentRoleStr)) {
+		return nil, ErrTargetRoleForbidden
+	}
+
+	now := time.Now().UTC()
+	var u domain.User
+	var roleStr string
+	err = tx.QueryRow(ctx, `
+		UPDATE users
+		SET name = $1, avatar_url = $2, last_modified_by = $3, updated_at = $4
+		WHERE id = $5 AND deleted_at IS NULL
+		RETURNING id, email, password_hash, name, avatar_url, role, created_by, last_modified_by, created_at, updated_at, token_version
+	`, name, avatarURL, actor.ID, now, targetID).Scan(
+		&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.AvatarURL,
+		&roleStr, &u.CreatedBy, &u.LastModifiedBy, &u.CreatedAt, &u.UpdatedAt, &u.TokenVersion,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, fmt.Errorf("failed to update user profile: %w", err)
+	}
+	u.Role = domain.SystemRole(roleStr)
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit profile update: %w", err)
+	}
+	return &u, nil
+}
+
 // UpdatePassword updates the hashed password of an active user.
 func (r *UserRepository) UpdatePassword(ctx context.Context, id uuid.UUID, newPasswordHash string, expectedVersion *int64) error {
 	return r.UpdatePasswordWithActor(ctx, id, id, newPasswordHash, expectedVersion)
@@ -355,8 +467,46 @@ func (r *UserRepository) UpdatePasswordWithActor(ctx context.Context, id, actorI
 	return nil
 }
 
-// SearchUsers searches active users by email or name (limit bounded to max 50).
-func (r *UserRepository) SearchUsers(ctx context.Context, queryStr string, limit int) ([]*domain.User, error) {
+// ResetPasswordForActor atomically checks target-role boundaries under FOR UPDATE and revokes target sessions.
+func (r *UserRepository) ResetPasswordForActor(ctx context.Context, targetID uuid.UUID, actor *domain.User, newPasswordHash string) (domain.SystemRole, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to begin password reset transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var currentRoleStr string
+	if err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, targetID).Scan(&currentRoleStr); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", ErrUserNotFound
+		}
+		return "", fmt.Errorf("failed to inspect user role: %w", err)
+	}
+	targetRole := domain.SystemRole(currentRoleStr)
+	if !domain.CanActorManageTargetRole(actor, targetRole) {
+		return "", ErrTargetRoleForbidden
+	}
+
+	now := time.Now().UTC()
+	res, err := tx.Exec(ctx, `
+		UPDATE users
+		SET password_hash = $1, last_modified_by = $2, updated_at = $3, token_version = token_version + 1
+		WHERE id = $4 AND deleted_at IS NULL
+	`, newPasswordHash, actor.ID, now, targetID)
+	if err != nil {
+		return "", fmt.Errorf("failed to reset user password: %w", err)
+	}
+	if res.RowsAffected() == 0 {
+		return "", ErrUserNotFound
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("failed to commit password reset: %w", err)
+	}
+	return targetRole, nil
+}
+
+// SearchUsers searches active non-superadmin users by email or name and returns minimal invite metadata.
+func (r *UserRepository) SearchUsers(ctx context.Context, queryStr string, limit int) ([]*domain.UserSearchResult, error) {
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
@@ -368,13 +518,15 @@ func (r *UserRepository) SearchUsers(ctx context.Context, queryStr string, limit
 		}
 	}
 	if nonWildcard < 2 {
-		return []*domain.User{}, nil
+		return []*domain.UserSearchResult{}, nil
 	}
 	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(trimmed)
 	query := `
-		SELECT id, email, password_hash, name, avatar_url, role, created_by, last_modified_by, created_at, updated_at, token_version
+		SELECT id, email, name, avatar_url
 		FROM users
-		WHERE deleted_at IS NULL AND (email ILIKE '%' || $1 || '%' ESCAPE '\' OR name ILIKE '%' || $1 || '%' ESCAPE '\')
+		WHERE deleted_at IS NULL
+		  AND role <> 'superadmin'
+		  AND (email ILIKE '%' || $1 || '%' ESCAPE '\' OR name ILIKE '%' || $1 || '%' ESCAPE '\')
 		ORDER BY name ASC, email ASC
 		LIMIT $2
 	`
@@ -384,27 +536,12 @@ func (r *UserRepository) SearchUsers(ctx context.Context, queryStr string, limit
 	}
 	defer rows.Close()
 
-	users := make([]*domain.User, 0)
+	users := make([]*domain.UserSearchResult, 0)
 	for rows.Next() {
-		var u domain.User
-		var roleStr string
-		err := rows.Scan(
-			&u.ID,
-			&u.Email,
-			&u.PasswordHash,
-			&u.Name,
-			&u.AvatarURL,
-			&roleStr,
-			&u.CreatedBy,
-			&u.LastModifiedBy,
-			&u.CreatedAt,
-			&u.UpdatedAt,
-			&u.TokenVersion,
-		)
-		if err != nil {
+		var u domain.UserSearchResult
+		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.AvatarURL); err != nil {
 			return nil, fmt.Errorf("failed to scan user: %w", err)
 		}
-		u.Role = domain.SystemRole(roleStr)
 		users = append(users, &u)
 	}
 	if err := rows.Err(); err != nil {
@@ -416,17 +553,48 @@ func (r *UserRepository) SearchUsers(ctx context.Context, queryStr string, limit
 // Delete soft-deletes a user, revokes active sessions and team/project memberships,
 // and preserves personal workspaces and historical creator/modifier references.
 func (r *UserRepository) Delete(ctx context.Context, targetUserID, actorID uuid.UUID) error {
+	_, err := r.deleteInternal(ctx, targetUserID, actorID, nil)
+	return err
+}
+
+// DeleteForActor atomically enforces target-role and last-superadmin guards under FOR UPDATE before soft-deleting.
+func (r *UserRepository) DeleteForActor(ctx context.Context, targetUserID uuid.UUID, actor *domain.User) (domain.SystemRole, error) {
+	return r.deleteInternal(ctx, targetUserID, actor.ID, actor)
+}
+
+func (r *UserRepository) deleteInternal(ctx context.Context, targetUserID, actorID uuid.UUID, actor *domain.User) (domain.SystemRole, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
+		return "", fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
+	var currentRoleStr string
+	if err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, targetUserID).Scan(&currentRoleStr); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", ErrUserNotFound
+		}
+		return "", fmt.Errorf("failed to inspect user role: %w", err)
+	}
+	targetRole := domain.SystemRole(currentRoleStr)
+	if actor != nil && !domain.CanActorManageTargetRole(actor, targetRole) {
+		return "", ErrTargetRoleForbidden
+	}
+	if targetRole == domain.RoleSuperadmin {
+		var superCount int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'superadmin' AND deleted_at IS NULL`).Scan(&superCount); err != nil {
+			return "", fmt.Errorf("failed to count active superadmins: %w", err)
+		}
+		if superCount <= 1 {
+			return "", ErrLastSuperadminProtected
+		}
+	}
+
 	if _, err := tx.Exec(ctx, `DELETE FROM team_members WHERE user_id = $1`, targetUserID); err != nil {
-		return fmt.Errorf("failed to remove team memberships: %w", err)
+		return "", fmt.Errorf("failed to remove team memberships: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM project_members WHERE user_id = $1`, targetUserID); err != nil {
-		return fmt.Errorf("failed to remove project memberships: %w", err)
+		return "", fmt.Errorf("failed to remove project memberships: %w", err)
 	}
 
 	now := time.Now().UTC()
@@ -436,30 +604,46 @@ func (r *UserRepository) Delete(ctx context.Context, targetUserID, actorID uuid.
 		WHERE id = $3 AND deleted_at IS NULL
 	`, now, actorID, targetUserID)
 	if err != nil {
-		return fmt.Errorf("failed to deactivate user: %w", err)
+		return "", fmt.Errorf("failed to deactivate user: %w", err)
 	}
 	if res.RowsAffected() == 0 {
-		return ErrUserNotFound
+		return "", ErrUserNotFound
 	}
 
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("failed to commit deactivation: %w", err)
+	}
+	return targetRole, nil
 }
 
 // Reactivate restores a soft-deleted user and ensures they have a default personal workspace.
 func (r *UserRepository) Reactivate(ctx context.Context, targetUserID, actorID uuid.UUID, defaultWorkspaceName string) (*domain.User, error) {
+	return r.reactivateInternal(ctx, targetUserID, actorID, nil, defaultWorkspaceName)
+}
+
+// ReactivateForActor atomically enforces target-role boundaries under FOR UPDATE before restoring a user.
+func (r *UserRepository) ReactivateForActor(ctx context.Context, targetUserID uuid.UUID, actor *domain.User, defaultWorkspaceName string) (*domain.User, error) {
+	return r.reactivateInternal(ctx, targetUserID, actor.ID, actor, defaultWorkspaceName)
+}
+
+func (r *UserRepository) reactivateInternal(ctx context.Context, targetUserID, actorID uuid.UUID, actor *domain.User, defaultWorkspaceName string) (*domain.User, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin reactivation transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
+	var currentRoleStr string
 	var existingDeletedAt *time.Time
-	err = tx.QueryRow(ctx, `SELECT deleted_at FROM users WHERE id = $1 FOR UPDATE`, targetUserID).Scan(&existingDeletedAt)
+	err = tx.QueryRow(ctx, `SELECT role, deleted_at FROM users WHERE id = $1 FOR UPDATE`, targetUserID).Scan(&currentRoleStr, &existingDeletedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrUserNotFound
 		}
 		return nil, fmt.Errorf("failed to inspect user for reactivation: %w", err)
+	}
+	if actor != nil && !domain.CanActorManageTargetRole(actor, domain.SystemRole(currentRoleStr)) {
+		return nil, ErrTargetRoleForbidden
 	}
 	if existingDeletedAt == nil {
 		return nil, ErrUserAlreadyActive
@@ -512,4 +696,88 @@ func (r *UserRepository) Reactivate(ctx context.Context, targetUserID, actorID u
 		return nil, fmt.Errorf("failed to commit user reactivation: %w", err)
 	}
 	return &u, nil
+}
+
+// ErrLastSuperadminProtected indicates an attempt to demote or remove the last active superadmin.
+var ErrLastSuperadminProtected = errors.New("cannot demote the last superadmin account")
+
+// UpdateRoleWithActor updates an active user's system role atomically, increments token_version
+// to revoke existing sessions when the role changes, and guards against demoting the last superadmin.
+func (r *UserRepository) UpdateRoleWithActor(ctx context.Context, targetUserID, actorID uuid.UUID, newRole domain.SystemRole) (*domain.User, error) {
+	u, _, err := r.updateRoleInternal(ctx, targetUserID, actorID, nil, newRole)
+	return u, err
+}
+
+// UpdateRoleForActor atomically enforces actor target-role boundaries, last-superadmin guard, and session revocation.
+func (r *UserRepository) UpdateRoleForActor(ctx context.Context, targetUserID uuid.UUID, actor *domain.User, newRole domain.SystemRole) (*domain.User, domain.SystemRole, error) {
+	return r.updateRoleInternal(ctx, targetUserID, actor.ID, actor, newRole)
+}
+
+func (r *UserRepository) updateRoleInternal(ctx context.Context, targetUserID, actorID uuid.UUID, actor *domain.User, newRole domain.SystemRole) (*domain.User, domain.SystemRole, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to begin role update transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var currentRoleStr string
+	err = tx.QueryRow(ctx, `SELECT role FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, targetUserID).Scan(&currentRoleStr)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, "", ErrUserNotFound
+		}
+		return nil, "", fmt.Errorf("failed to inspect user role: %w", err)
+	}
+
+	currentRole := domain.SystemRole(currentRoleStr)
+	if actor != nil {
+		if !domain.CanActorManageTargetRole(actor, currentRole) || !domain.CanActorManageTargetRole(actor, newRole) {
+			return nil, "", ErrTargetRoleForbidden
+		}
+	}
+	if currentRole == domain.RoleSuperadmin && newRole != domain.RoleSuperadmin {
+		var superCount int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'superadmin' AND deleted_at IS NULL`).Scan(&superCount); err != nil {
+			return nil, "", fmt.Errorf("failed to count active superadmins: %w", err)
+		}
+		if superCount <= 1 {
+			return nil, "", ErrLastSuperadminProtected
+		}
+	}
+
+	var u domain.User
+	var roleStr string
+	if currentRole == newRole {
+		err = tx.QueryRow(ctx, `
+			SELECT id, email, password_hash, name, avatar_url, role, created_by, last_modified_by, created_at, updated_at, token_version
+			FROM users
+			WHERE id = $1 AND deleted_at IS NULL
+		`, targetUserID).Scan(
+			&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.AvatarURL,
+			&roleStr, &u.CreatedBy, &u.LastModifiedBy, &u.CreatedAt, &u.UpdatedAt, &u.TokenVersion,
+		)
+	} else {
+		now := time.Now().UTC()
+		err = tx.QueryRow(ctx, `
+			UPDATE users
+			SET role = $1, last_modified_by = $2, updated_at = $3, token_version = token_version + 1
+			WHERE id = $4 AND deleted_at IS NULL
+			RETURNING id, email, password_hash, name, avatar_url, role, created_by, last_modified_by, created_at, updated_at, token_version
+		`, string(newRole), actorID, now, targetUserID).Scan(
+			&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.AvatarURL,
+			&roleStr, &u.CreatedBy, &u.LastModifiedBy, &u.CreatedAt, &u.UpdatedAt, &u.TokenVersion,
+		)
+	}
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, "", ErrUserNotFound
+		}
+		return nil, "", fmt.Errorf("failed to update user role: %w", err)
+	}
+	u.Role = domain.SystemRole(roleStr)
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, "", fmt.Errorf("failed to commit role update: %w", err)
+	}
+	return &u, currentRole, nil
 }

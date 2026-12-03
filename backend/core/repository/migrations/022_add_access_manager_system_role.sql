@@ -1,0 +1,4 @@
+-- Add 'access_manager' (UAM) system role
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check
+CHECK (role IN ('superadmin', 'access_manager', 'admin', 'user'));

@@ -3,7 +3,7 @@
   "info": {
     "title": "AirREST Backend API Contract",
     "version": "1.1.2",
-    "description": "# AirREST Cloud Backend API Specification & Contract\n\nThis document defines the formal API Contract for the AirREST backend synchronization and collaboration service.\nThe default backend uses bearer JWT authentication. A custom client provider may use a separate cookie-backed\nproxy or replacement authenticator, but cookie authentication is not provided by the default backend contract.\nAny backend implementation (written in Go, Node.js/TypeScript, Python, Java, Rust, C#, PHP, etc.) that complies\nwith this specification will work as an immediate drop-in replacement for:\n- **AirREST Chrome Extension** (DevTools / Popup REST client)\n- **AirREST Hub** (Web-based workspace and team collaboration dashboard)\n\n---\n\n## Key Architectural Principles\n\n### 1. Standard Response Envelope\nAll HTTP endpoints return responses wrapped in a consistent Envelope structure:\n```json\n{\n  \"success\": true,\n  \"data\": { ... }\n}\n```\nOn errors:\n```json\n{\n  \"success\": false,\n  \"error\": \"Human-readable error description\",\n  \"code\": \"ERROR_CODE_STRING\"\n}\n```\n\n### 2. Authentication & Silent Rolling Refresh\n- Authenticated endpoints require `Authorization: Bearer <access_token>`.\n- Access tokens are JWTs (HS256) valid for 72 hours.\n- Refresh tokens are rolling 30-day tokens.\n- When the client receives HTTP `401 Unauthorized`, it transparently calls `POST /api/v1/auth/refresh`\n  with `{ \"refresh_token\": \"...\" }` and retries the original request upon renewal.\n\n### 3. Optimistic Concurrency Control (OCC)\n- Mutable entities (`collections`, `collection_items`, `environments`) include a numeric `version` (int64).\n- When updating, clients send `base_version`.\n- If `base_version != current_server_version`, the server aborts the write and returns HTTP `409 Conflict`:\n  ```json\n  {\n    \"success\": false,\n    \"error\": \"conflict: item has been modified by another user\",\n    \"code\": \"CONFLICT\",\n    \"data\": { ...latest_server_object... }\n  }\n  ```\n\n### 4. Soft-Deletes & Tombstone Deltas\n- Deletions are soft-deletes setting `deleted_at = NOW()`.\n- `GET /api/v1/sync/pull?since=<timestamp>` returns active items AND deleted items (`deleted_at != null`)\n  so that distributed clients purge deleted entities locally and never re-upload them as zombies.\n\n### 5. Hierarchical RBAC & Project Isolation\n- **System Roles**: `superadmin`, `user`\n- **Team Roles**: `admin`, `member`\n- **Project Roles**: `admin`, `maintainer`, `contributor`, `reader`\n- **Project Isolation**: Non-superadmin users can only view or query projects to which they are explicitly assigned.\n- **Granular Permissions**: Collections and Environments support `min_role` (`admin`, `maintainer`, `contributor`, `reader`).\n  Users with a project role below `min_role` are prohibited from reading or writing that resource.\n\n### 6. CORS Configuration\nCloud requests from the packaged Chrome Extension are issued by an extension page with declared host permissions; the script sandbox only executes local scripts and does not call this API. AirREST Hub remains a Web SPA and is subject to browser CORS.\nThe bundled backend config accepts the following web origins by default:\n- Allowed Origins: `http://localhost:*`, `http://127.0.0.1:*`, and `https://*` (overridable via `ALLOWED_ORIGINS`)\n- Allowed Methods: `GET, POST, PUT, PATCH, DELETE, OPTIONS`\n- Allowed Headers: `Accept, Authorization, Content-Type, Content-Encoding, X-CSRF-Token`\n- Exposed Headers: `Link`\n- Allow Credentials: `false` by default (automatically enabled when `ALLOWED_ORIGINS` is configured with explicit origins, or controlled via `CORS_ALLOW_CREDENTIALS`)\nDeployments that expose the API to other web origins must configure and test those origins deliberately. Do not add the sandbox's opaque `null` origin: it is not a cloud transport context.\n\n### Session revocation and resource limits\n Both access and refresh JWTs carry a nonnegative integer token_version matching users.token_version. Missing or stale versions are rejected with 401. Password changes and administrator resets atomically increment the version and revoke existing sessions. A self-service password change returns a replacement token pair for the current device; administrator resets revoke every target-device session. Profile changes do not revoke sessions. Refresh tokens can be reused until expiry or account-wide revocation; they are not single-use. Clients clear tokens and sign in again after a rejected refresh.\n Requests are limited to 4 MiB (including chunked bodies), 16 concurrent handlers per instance, and 300 seconds (5 minutes). Oversized bodies return 413 PAYLOAD_TOO_LARGE. Collection sync push/import also accept a single `Content-Encoding: gzip` member: compressed bytes are limited to 3,000,000 and decoded JSON to 16 MiB; requests must contain exactly one JSON document. Collection list/detail and sync pull responses use identity up to 4 MiB or gzip up to 3,000,000 bytes, with a 16 MiB decoded serialization cap. If no accepted representation fits, the server returns 413 RESPONSE_PAYLOAD_TOO_LARGE; if identity and gzip are both excluded, it returns 406 NOT_ACCEPTABLE. Saturation returns 503 SERVER_BUSY with Retry-After: 1; timeouts return 503 REQUEST_TIMEOUT. Proxy limits may be smaller. Serverless initialization attempts are serialized with a 20-second deadline (120 seconds when boot migrations are enabled) and retries after 1, 2, 4, 8, 16, then 30 seconds; requests during attempts/backoff receive 503 and Retry-After: 1, retaining the nested SERVICE_UNAVAILABLE envelope with an additive `reason` (INITIALIZING, CONFIG_INVALID, DATABASE_UNAVAILABLE, MIGRATION_FAILED, BOOTSTRAP_FAILED, INITIALIZATION_FAILED).\nContributors cannot delete collections/environments or move collections. Request/folder deletion is collection:write authoring. Moves require collection:move and min_role access in both project scopes; private scopes require ownership (superadmins bypass role/ownership restrictions).\n"
+    "description": "# AirREST Cloud Backend API Specification & Contract\n\nThis document defines the formal API Contract for the AirREST backend synchronization and collaboration service.\nThe default backend uses bearer JWT authentication. A custom client provider may use a separate cookie-backed\nproxy or replacement authenticator, but cookie authentication is not provided by the default backend contract.\nAny backend implementation (written in Go, Node.js/TypeScript, Python, Java, Rust, C#, PHP, etc.) that complies\nwith this specification will work as an immediate drop-in replacement for:\n- **AirREST Chrome Extension** (DevTools / Popup REST client)\n- **AirREST Hub** (Web-based workspace and team collaboration dashboard)\n\n---\n\n## Key Architectural Principles\n\n### 1. Standard Response Envelope\nAll HTTP endpoints return responses wrapped in a consistent Envelope structure:\n```json\n{\n  \"success\": true,\n  \"data\": { ... }\n}\n```\nOn errors:\n```json\n{\n  \"success\": false,\n  \"error\": \"Human-readable error description\",\n  \"code\": \"ERROR_CODE_STRING\"\n}\n```\n\n### 2. Authentication & Silent Rolling Refresh\n- Authenticated endpoints require `Authorization: Bearer <access_token>`.\n- Access tokens are JWTs (HS256) valid for 72 hours.\n- Refresh tokens are rolling 30-day tokens.\n- When the client receives HTTP `401 Unauthorized`, it transparently calls `POST /api/v1/auth/refresh`\n  with `{ \"refresh_token\": \"...\" }` and retries the original request upon renewal.\n\n### 3. Optimistic Concurrency Control (OCC)\n- Mutable entities (`collections`, `collection_items`, `environments`) include a numeric `version` (int64).\n- When updating, clients send `base_version`.\n- If `base_version != current_server_version`, the server aborts the write and returns HTTP `409 Conflict`:\n  ```json\n  {\n    \"success\": false,\n    \"error\": \"conflict: item has been modified by another user\",\n    \"code\": \"CONFLICT\",\n    \"data\": { ...latest_server_object... }\n  }\n  ```\n\n### 4. Soft-Deletes & Tombstone Deltas\n- Deletions are soft-deletes setting `deleted_at = NOW()`.\n- `GET /api/v1/sync/pull?since=<timestamp>` returns active items AND deleted items (`deleted_at != null`)\n  so that distributed clients purge deleted entities locally and never re-upload them as zombies.\n\n### 5. Hierarchical RBAC & Project Isolation\n- **System Roles**: `superadmin`, `access_manager`, `admin`, `user`\n- **System Capabilities (`User.permissions`)**: `users:read`, `users:create`, `users:update`, `users:delete`, `users:manage_all`, `teams:create`, `teams:update`, `teams:delete`, `teams:manage_all`, `projects:create`, `projects:update`, `projects:delete`, `projects:manage_all`, `workspace:bypass`, `system:settings`\n- **Team & Project Isolation**: Only `superadmin` and `access_manager` (`teams:manage_all` / `projects:manage_all`) see all teams and projects globally in Hub management scope (`scope=management`, default). In workspace scope (`scope=workspace`, used by Extension/Desktop), only `superadmin` (`workspace:bypass`) sees unassigned teams and projects. Standard `user` and `admin` accounts only see teams they belong to and projects they are assigned to (or all projects within a team where they are Team Admin).\n- **Delegated vs UAM Boundaries**: `admin` holds only `users:read` (scoped to self, `created_by = self`, and active co-team members), `users:create` (`user` role only), and team/project lifecycle capabilities (`teams:create/update/delete`, `projects:create/update/delete`); `admin` does **not** hold `users:update`, `users:delete`, or `users:manage_all`. `access_manager` holds `users:*`, `teams:*`, and `projects:*`, **but cannot create, inspect, modify, reset password, deactivate, reactivate, promote to, or demote `superadmin` accounts (`403`)**, and cannot assign self or peer `access_manager` accounts into teams/projects unless already an explicit Team/Project Admin (`403`). Assigning any user to a project requires active membership in that project's parent team for all callers.\n- **Workspace Data Isolation**: Only `superadmin` holds `workspace:bypass` for universal app/workspace access; `access_manager` and `admin` accounts follow normal team/project membership rules in workspaces, collections, environments, reports, and delta sync. In Hub, an explicitly assigned `access_manager` exercises data/metadata capabilities strictly matching their explicit `ProjectRole`.\n- **Granular Permissions**: Collections and Environments support `min_role` (`admin`, `maintainer`, `contributor`, `reader`).\n  Users with a project role below `min_role` are prohibited from reading or writing that resource.\n\n### 6. CORS Configuration\nCloud requests from the packaged Chrome Extension are issued by an extension page with declared host permissions; the script sandbox only executes local scripts and does not call this API. AirREST Hub remains a Web SPA and is subject to browser CORS.\nThe bundled backend config accepts the following web origins by default:\n- Allowed Origins: `http://localhost:*`, `http://127.0.0.1:*`, and `https://*` (overridable via `ALLOWED_ORIGINS`)\n- Allowed Methods: `GET, POST, PUT, PATCH, DELETE, OPTIONS`\n- Allowed Headers: `Accept, Authorization, Content-Type, Content-Encoding, X-CSRF-Token`\n- Exposed Headers: `Link`\n- Allow Credentials: `false` by default (automatically enabled when `ALLOWED_ORIGINS` is configured with explicit origins, or controlled via `CORS_ALLOW_CREDENTIALS`)\nDeployments that expose the API to other web origins must configure and test those origins deliberately. Do not add the sandbox's opaque `null` origin: it is not a cloud transport context.\n\n### Session revocation and resource limits\n Both access and refresh JWTs carry a nonnegative integer token_version matching users.token_version. Missing or stale versions are rejected with 401. Password changes and administrator resets atomically increment the version and revoke existing sessions. A self-service password change returns a replacement token pair for the current device; administrator resets revoke every target-device session. Profile changes do not revoke sessions. Refresh tokens can be reused until expiry or account-wide revocation; they are not single-use. Clients clear tokens and sign in again after a rejected refresh.\n Requests are limited to 4 MiB (including chunked bodies), 16 concurrent handlers per instance, and 300 seconds (5 minutes). Oversized bodies return 413 PAYLOAD_TOO_LARGE. Collection sync push/import also accept a single `Content-Encoding: gzip` member: compressed bytes are limited to 3,000,000 and decoded JSON to 16 MiB; requests must contain exactly one JSON document. Collection list/detail and sync pull responses use identity up to 4 MiB or gzip up to 3,000,000 bytes, with a 16 MiB decoded serialization cap. If no accepted representation fits, the server returns 413 RESPONSE_PAYLOAD_TOO_LARGE; if identity and gzip are both excluded, it returns 406 NOT_ACCEPTABLE. Saturation returns 503 SERVER_BUSY with Retry-After: 1; timeouts return 503 REQUEST_TIMEOUT. Proxy limits may be smaller. Serverless initialization attempts are serialized with a 20-second deadline (120 seconds when boot migrations are enabled) and retries after 1, 2, 4, 8, 16, then 30 seconds; requests during attempts/backoff receive 503 and Retry-After: 1, retaining the nested SERVICE_UNAVAILABLE envelope with an additive `reason` (INITIALIZING, CONFIG_INVALID, DATABASE_UNAVAILABLE, MIGRATION_FAILED, BOOTSTRAP_FAILED, INITIALIZATION_FAILED).\nContributors cannot delete collections/environments or move collections. Request/folder deletion is collection:write authoring. Moves require collection:move and min_role access in both project scopes; private scopes require ownership (superadmins bypass role/ownership restrictions).\n"
   },
   "servers": [
     {
@@ -62,7 +62,7 @@
     },
     {
       "name": "Admin Management",
-      "description": "Superadmin user provisioning and password resets"
+      "description": "Capability-gated user administration, security audit logs (`superadmin`), and platform maintenance"
     },
     {
       "name": "Feature Controls",
@@ -480,7 +480,7 @@
           "User Directory"
         ],
         "summary": "Search registered users",
-        "description": "Search registered users by email or name (minimum 2 characters). Used for team/project assignments.",
+        "description": "Search registered active users by email or name (minimum 2 non-wildcard characters). Excludes `superadmin` accounts and returns minimal directory metadata (`id`, `email`, `name`, `avatar_url`) for team/project invitations.",
         "security": [
           {
             "BearerAuth": []
@@ -506,11 +506,11 @@
         ],
         "responses": {
           "200": {
-            "description": "Matching users list.",
+            "description": "Matching users list (minimal DTO).",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserListEnvelope"
+                  "$ref": "#/components/schemas/UserSearchListEnvelope"
                 }
               }
             }
@@ -823,10 +823,26 @@
           "Teams & Members"
         ],
         "summary": "List accessible teams",
-        "description": "Lists teams of which the user is a member (or all teams if caller is Superadmin).",
+        "description": "Lists teams of which the user is a member, or all teams if `scope=management` (default) and caller holds `teams:manage_all` (`superadmin` or `access_manager`). Pass `scope=workspace` (used by App/Extension) to return only teams with explicit membership unless caller holds `workspace:bypass`.",
         "security": [
           {
             "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "management",
+                "workspace"
+              ],
+              "default": "management"
+            },
+            "description": "Listing scope (`management` for Hub access administration, `workspace` for App/Extension workspace selection)."
           }
         ],
         "responses": {
@@ -836,6 +852,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TeamListEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid scope filter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -866,7 +892,7 @@
           "Teams & Members"
         ],
         "summary": "Create team",
-        "description": "Creates a new organization team. Restricted to Superadmin.",
+        "description": "Creates a new organization team and assigns the creator as Team Admin. Requires `teams:create` (`admin` or `superadmin`).",
         "security": [
           {
             "BearerAuth": []
@@ -897,7 +923,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Superadmin privileges required.",
+            "description": "System permission `teams:create` required.",
             "content": {
               "application/json": {
                 "schema": {
@@ -984,7 +1010,7 @@
           "Teams & Members"
         ],
         "summary": "Update team details",
-        "description": "Updates team name and description. Restricted to Superadmin.",
+        "description": "Updates team name and description. Requires `teams:manage_all`, or `teams:update` while holding Team Admin role on the target team.",
         "security": [
           {
             "BearerAuth": []
@@ -1048,7 +1074,7 @@
           "Teams & Members"
         ],
         "summary": "Delete team",
-        "description": "Soft-deletes the team and cascades soft-delete to active child projects while preserving historical audit metadata. Restricted to Superadmin.",
+        "description": "Soft-deletes the team and cascades soft-delete to active child projects while preserving historical audit metadata. Requires `teams:manage_all`, or `teams:delete` while holding Team Admin role on the target team.",
         "security": [
           {
             "BearerAuth": []
@@ -1157,7 +1183,7 @@
           "Teams & Members"
         ],
         "summary": "Add or update team member",
-        "description": "Adds a user to the team or updates their role (`admin` or `member`). Requires Team Admin or Superadmin.",
+        "description": "Adds a user to the team or updates their role (`admin` or `member`). Requires Team Admin or `teams:manage_all`. Non-superadmin callers cannot mutate `superadmin` memberships, and unassigned `access_manager` callers cannot assign themselves or another `access_manager` without explicit Team Admin membership (`403 FORBIDDEN`).",
         "security": [
           {
             "BearerAuth": []
@@ -1288,7 +1314,7 @@
           "Projects & Isolation"
         ],
         "summary": "List team projects",
-        "description": "Lists projects in team that are visible to the authenticated user.\n**Project Isolation rule**: Unassigned projects are completely hidden unless the caller is Superadmin or Team Admin.\n",
+        "description": "Lists projects in team that are visible to the authenticated user.\n**Project Isolation rule**: Unassigned projects are hidden unless the caller is Team Admin, holds `projects:manage_all` in `scope=management` (default), or holds `workspace:bypass` in `scope=workspace`.\n",
         "security": [
           {
             "BearerAuth": []
@@ -1303,6 +1329,20 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "management",
+                "workspace"
+              ],
+              "default": "management"
+            },
+            "description": "Listing scope (`management` for Hub access administration, `workspace` for App/Extension workspace selection)."
           }
         ],
         "responses": {
@@ -1312,6 +1352,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProjectListEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid team ID or scope filter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -1635,7 +1685,7 @@
           "Projects & Isolation"
         ],
         "summary": "Assign member to project",
-        "description": "Assigns a user to the project with an RBAC role (`admin`, `maintainer`, `contributor`, `reader`).",
+        "description": "Assigns an active parent-team member to the project with an RBAC role (`admin`, `maintainer`, `contributor`, `reader`). Parent-team membership is required for all callers. Non-superadmin callers cannot mutate `superadmin` memberships, and unassigned `access_manager` callers cannot assign themselves or another `access_manager` without explicit Project Admin membership (`403 FORBIDDEN`).",
         "security": [
           {
             "BearerAuth": []
@@ -4785,13 +4835,131 @@
         }
       }
     },
+    "/api/v1/admin/audit-logs": {
+      "get": {
+        "tags": [
+          "Admin Management"
+        ],
+        "summary": "List security audit logs (`system:settings`)",
+        "description": "Returns append-only administrative account and team/project membership security audit events ordered newest-first. Strictly requires `system:settings` (`superadmin` only).",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by audit action identifier (e.g. `user.role_change`, `team.member_add`)."
+          },
+          {
+            "in": "query",
+            "name": "actor_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Filter by acting user UUID."
+          },
+          {
+            "in": "query",
+            "name": "target_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Filter by target entity UUID."
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Cursor timestamp (RFC 3339) returning events before this time."
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "description": "Maximum number of audit log entries to return (1..200)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Security audit logs retrieved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityAuditLogListEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query filter parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "System permission `system:settings` required (`superadmin` only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "tags": [
           "Admin Management"
         ],
-        "summary": "List registered users (Superadmin only)",
-        "description": "Lists registered users across the platform filtered by status (`active` default, `inactive`, or `all`).",
+        "summary": "List registered users (`users:read`)",
+        "description": "Lists registered users filtered by status (`active` default, `inactive`, or `all`). Requires `users:read`. `access_manager` and `superadmin` (`users:manage_all`) list the platform directory; `admin` is scoped to self, users with `created_by = self`, and active co-team members.",
         "security": [
           {
             "BearerAuth": []
@@ -4839,7 +5007,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Superadmin access required.",
+            "description": "System permission `users:read` required.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4870,8 +5038,8 @@
         "tags": [
           "Admin Management"
         ],
-        "summary": "Provision new user account (Superadmin only)",
-        "description": "Creates a user account with a specified system role (`superadmin` or `user`).",
+        "summary": "Provision new user account (`users:create`)",
+        "description": "Creates a user account with a specified system role (`superadmin`, `access_manager`, `admin`, or `user`). `admin` callers may only provision `user` accounts; `access_manager` callers may provision `user`, `admin`, or `access_manager` (`403 FORBIDDEN` for `superadmin`); only `superadmin` may provision `superadmin`.",
         "security": [
           {
             "BearerAuth": []
@@ -4900,6 +5068,16 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden (`users:create` required, or `users:manage_all` required to provision elevated roles).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           },
           "409": {
             "description": "User with this email already exists.",
@@ -4935,8 +5113,8 @@
         "tags": [
           "Admin Management"
         ],
-        "summary": "Reset user password (Superadmin only)",
-        "description": "Resets the target user's password and atomically increments their session version, revoking all their access and refresh tokens. Resetting your own password also signs out the current session.",
+        "summary": "Reset user password (`users:update`)",
+        "description": "Resets the target user's password and atomically increments their session version, revoking all their access and refresh tokens. Requires `users:update` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`).",
         "security": [
           {
             "BearerAuth": []
@@ -4977,6 +5155,16 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "description": "Forbidden (`users:update` required, or `users:manage_all` required for elevated target roles).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
@@ -4996,13 +5184,99 @@
         }
       }
     },
+    "/api/v1/admin/users/{userId}/role": {
+      "put": {
+        "tags": [
+          "Admin Management"
+        ],
+        "summary": "Update user system role (`users:manage_all`)",
+        "description": "Changes another active user's global system role (`superadmin`, `access_manager`, `admin`, or `user`) and atomically increments `token_version` when the role changes, revoking all existing sessions. Blocks changing own role, demoting the last active `superadmin`, or promoting to / demoting `superadmin` by a non-`superadmin` actor (`403 FORBIDDEN`).",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUpdateUserRoleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "User system role updated successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid user ID, invalid role, self-role modification attempt, or last superadmin demotion attempt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden (`users:manage_all` capability required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/api/v1/admin/users/{userId}": {
       "put": {
         "tags": [
           "Admin Management"
         ],
-        "summary": "Update user profile (Superadmin only)",
-        "description": "Updates display name and optional avatar URL of a user.",
+        "summary": "Update user profile (`users:update`)",
+        "description": "Updates display name and optional avatar URL of a user. Requires `users:update` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`).",
         "security": [
           {
             "BearerAuth": []
@@ -5054,7 +5328,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Forbidden (Superadmin required).",
+            "description": "Forbidden (`users:update` required, or `users:manage_all` required for elevated target roles).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5085,8 +5359,8 @@
         "tags": [
           "Admin Management"
         ],
-        "summary": "Deactivate (soft-delete) a user account (Superadmin only)",
-        "description": "Soft-deletes a user account, revokes active sessions and team/project memberships, and preserves personal workspaces and historical audit trail references.",
+        "summary": "Deactivate (soft-delete) a user account (`users:delete`)",
+        "description": "Soft-deletes a user account, revokes active sessions and team/project memberships, and preserves personal workspaces and historical audit trail references. Requires `users:delete` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`).",
         "security": [
           {
             "BearerAuth": []
@@ -5135,7 +5409,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (Superadmin required).",
+            "description": "Forbidden (`users:delete` required, or `users:manage_all` required for elevated target roles).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5168,8 +5442,8 @@
         "tags": [
           "Admin Management"
         ],
-        "summary": "Reactivate a deactivated user account (Superadmin only)",
-        "description": "Restores a previously soft-deleted user account and provisions a default personal workspace if none exists. Fails with 409 if an active account already uses the same email.",
+        "summary": "Reactivate a deactivated user account (`users:delete`)",
+        "description": "Restores a previously soft-deleted user account and provisions a default personal workspace if none exists. Fails with 409 if an active account already uses the same email. Requires `users:delete` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`).",
         "security": [
           {
             "BearerAuth": []
@@ -5211,7 +5485,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Forbidden (Superadmin required).",
+            "description": "Forbidden (`users:delete` required, or `users:manage_all` required for elevated target roles).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5358,6 +5632,8 @@
         "type": "string",
         "enum": [
           "superadmin",
+          "access_manager",
+          "admin",
           "user"
         ],
         "example": "user"
@@ -5747,6 +6023,56 @@
           }
         }
       },
+      "UserSearchResult": {
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "c1f7a4e2-63b9-4a92-8db3-982827170123"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "example": "developer@example.com"
+          },
+          "name": {
+            "type": "string",
+            "example": "Alice Developer"
+          },
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "https://example.com/avatar.png"
+          }
+        }
+      },
+      "UserSearchListEnvelope": {
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserSearchResult"
+            }
+          }
+        }
+      },
       "WorkspaceEnvelope": {
         "type": "object",
         "required": [
@@ -6070,6 +6396,23 @@
           },
           "role": {
             "$ref": "#/components/schemas/SystemRole"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Computed global system capabilities for this role.",
+            "example": [
+              "users:read",
+              "users:create",
+              "teams:create",
+              "teams:update",
+              "teams:delete",
+              "projects:create",
+              "projects:update",
+              "projects:delete"
+            ]
           },
           "created_by": {
             "type": [
@@ -9360,9 +9703,22 @@
             "type": "string",
             "enum": [
               "superadmin",
+              "access_manager",
+              "admin",
               "user"
             ],
             "example": "user"
+          }
+        }
+      },
+      "AdminUpdateUserRoleRequest": {
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/SystemRole"
           }
         }
       },
@@ -9785,6 +10141,93 @@
           },
           "data": {
             "$ref": "#/components/schemas/RetentionCleanupResult"
+          }
+        }
+      },
+      "SecurityAuditLog": {
+        "type": "object",
+        "required": [
+          "id",
+          "occurred_at",
+          "actor_email",
+          "actor_role",
+          "action",
+          "target_type",
+          "metadata"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "actor_email": {
+            "type": "string"
+          },
+          "actor_role": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "example": "user.role_change"
+          },
+          "target_type": {
+            "type": "string",
+            "example": "user"
+          },
+          "target_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "scope_team_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "scope_project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "SecurityAuditLogListEnvelope": {
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecurityAuditLog"
+            }
           }
         }
       }

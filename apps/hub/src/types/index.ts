@@ -1,4 +1,35 @@
-export type SystemRole = 'superadmin' | 'user';
+export type SystemRole = 'superadmin' | 'access_manager' | 'admin' | 'user';
+
+export type SystemCapability =
+  | 'users:read'
+  | 'users:create'
+  | 'users:update'
+  | 'users:delete'
+  | 'users:manage_all'
+  | 'teams:create'
+  | 'teams:update'
+  | 'teams:delete'
+  | 'teams:manage_all'
+  | 'projects:create'
+  | 'projects:update'
+  | 'projects:delete'
+  | 'projects:manage_all'
+  | 'workspace:bypass'
+  | 'system:settings';
+
+export interface SecurityAuditLog {
+  id: string;
+  occurred_at: string;
+  actor_id?: string;
+  actor_email: string;
+  actor_role: string;
+  action: string;
+  target_type: string;
+  target_id?: string;
+  scope_team_id?: string;
+  scope_project_id?: string;
+  metadata?: Record<string, any>;
+}
 
 export interface FeatureFlags {
   'collection.move': boolean;
@@ -18,6 +49,7 @@ export interface User {
   email: string;
   name: string;
   role: SystemRole;
+  permissions?: SystemCapability[] | string[];
   avatar_url?: string;
   created_at?: string;
   updated_at?: string;
@@ -55,7 +87,7 @@ export interface TeamMember {
     id: string;
     email: string;
     name: string;
-    role?: 'superadmin' | 'user';
+    role?: SystemRole;
   };
 }
 
@@ -92,7 +124,7 @@ export interface ProjectMember {
     id: string;
     email: string;
     name: string;
-    role?: 'superadmin' | 'user';
+    role?: SystemRole;
   };
 }
 

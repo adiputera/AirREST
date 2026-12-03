@@ -1,4 +1,4 @@
-import { User, Team, TeamMember, Project, ProjectMember, Collection, Environment, ProjectRole, FeaturePolicy, FeatureFlags } from '../types';
+import { User, Team, TeamMember, Project, ProjectMember, Collection, Environment, ProjectRole, FeaturePolicy, FeatureFlags, SecurityAuditLog } from '../types';
 import { requestPasswordRefresh } from '@airrest/common/cloud';
 import { createApplicationDistributionConfig, normalizeDistributionApiUrl } from '@airrest/common/configuration';
 
@@ -570,6 +570,25 @@ export async function apiUpdateUser(
   return unwrapData<User>(json);
 }
 
+export async function apiUpdateUserRole(
+  apiUrl: string,
+  token: string,
+  userId: string,
+  role: 'superadmin' | 'access_manager' | 'admin' | 'user',
+  refreshToken?: string
+) {
+  const res = await fetchWithAuth(`/api/v1/admin/users/${userId}/role`, {
+    method: 'PUT',
+    apiUrl,
+    token,
+    refreshToken,
+    body: JSON.stringify({ role }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(extractError(json, 'Failed to update user role'));
+  return unwrapData<User>(json);
+}
+
 export async function apiDeleteUser(
   apiUrl: string,
   token: string,
@@ -604,6 +623,29 @@ export async function apiReactivateUser(
   return unwrapData<User>(json);
 }
 
+export async function apiListSecurityAuditLogs(
+  apiUrl: string,
+  token: string,
+  params?: { action?: string; actor_id?: string; target_id?: string; before?: string; limit?: number },
+  refreshToken?: string
+): Promise<SecurityAuditLog[]> {
+  const query = new URLSearchParams();
+  if (params?.action) query.set('action', params.action);
+  if (params?.actor_id) query.set('actor_id', params.actor_id);
+  if (params?.target_id) query.set('target_id', params.target_id);
+  if (params?.before) query.set('before', params.before);
+  if (params?.limit) query.set('limit', String(params.limit));
+  const qs = query.toString();
+  const res = await fetchWithAuth(`/api/v1/admin/audit-logs${qs ? `?${qs}` : ''}`, {
+    apiUrl,
+    token,
+    refreshToken,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(extractError(json, 'Failed to fetch security audit logs'));
+  return unwrapData<SecurityAuditLog[]>(json);
+}
+
 // ----------------- Project Collections & Environments Endpoints -----------------
 
 export async function apiListProjectCollections(
@@ -618,7 +660,7 @@ export async function apiListProjectCollections(
     refreshToken,
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to list collections'));
+  if (!res.ok) throw createApiError(json, res.status, 'Failed to list collections');
   const data = unwrapData<any>(json);
   return (Array.isArray(data) ? data : []) as Collection[];
 }

@@ -65,4 +65,16 @@ func TestTeamHandler_Validation(t *testing.T) {
 			t.Fatalf("expected status 400, got %d", w.Code)
 		}
 	})
+
+	t.Run("List rejects invalid scope query parameter", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/teams?scope=invalid", nil)
+		req = req.WithContext(context.WithValue(req.Context(), middleware.UserContextKey, user))
+
+		w := httptest.NewRecorder()
+		teamHandler.List(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected status 400, got %d", w.Code)
+		}
+	})
 }

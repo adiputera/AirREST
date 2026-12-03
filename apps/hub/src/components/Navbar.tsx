@@ -91,6 +91,16 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar }) => {
                       Superadmin
                     </span>
                   )}
+                  {user.role === 'access_manager' && (
+                    <span className="rounded bg-indigo-500/10 px-1 py-0.2 text-[9px] font-bold text-indigo-400 border border-indigo-500/20">
+                      Access Manager
+                    </span>
+                  )}
+                  {user.role === 'admin' && (
+                    <span className="rounded bg-sky-500/10 px-1 py-0.2 text-[9px] font-bold text-sky-400 border border-sky-500/20">
+                      Admin
+                    </span>
+                  )}
                 </div>
                 <div className="text-[10px] text-zinc-400 truncate max-w-[150px]">{user.email}</div>
               </div>

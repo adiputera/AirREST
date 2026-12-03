@@ -109,13 +109,16 @@ func (s *EnvironmentService) Create(ctx context.Context, user *domain.User, env 
 		return err
 	}
 
-	if env.ProjectID != nil && !user.IsSuperadmin() {
+	if env.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 		role, err := s.projectService.GetEffectiveRole(ctx, user, *env.ProjectID)
 		if err != nil {
 			return ErrForbidden
 		}
 		// Caller cannot create an environment with a min_role higher than their own role
 		if !CanAccessEnv(role, env.MinRole) {
+			return ErrEnvAccessDenied
+		}
+		if env.MinRole != domain.ProjectRoleReader && !CanModifyMinRole(role) {
 			return ErrEnvAccessDenied
 		}
 	}
@@ -139,8 +142,8 @@ func (s *EnvironmentService) List(ctx context.Context, user *domain.User, worksp
 		envs = make([]*domain.Environment, 0)
 	}
 
-	// If project scoped and user is not superadmin, filter environments based on user's effective role
-	if projectID != nil && !user.IsSuperadmin() {
+	// If project scoped and user lacks workspace:bypass, filter environments based on user's effective role
+	if projectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 		role, err := s.projectService.GetEffectiveRole(ctx, user, *projectID)
 		if err != nil {
 			return nil, ErrForbidden
@@ -172,7 +175,7 @@ func (s *EnvironmentService) Get(ctx context.Context, user *domain.User, id uuid
 		return nil, err
 	}
 
-	if env.ProjectID != nil && !user.IsSuperadmin() {
+	if env.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 		role, err := s.projectService.GetEffectiveRole(ctx, user, *env.ProjectID)
 		if err != nil {
 			return nil, ErrForbidden
@@ -199,7 +202,7 @@ func (s *EnvironmentService) Update(ctx context.Context, user *domain.User, env 
 		return nil, err
 	}
 
-	if existing.ProjectID != nil && !user.IsSuperadmin() {
+	if existing.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 		role, err := s.projectService.GetEffectiveRole(ctx, user, *existing.ProjectID)
 		if err != nil {
 			return nil, ErrForbidden
@@ -276,7 +279,7 @@ func (s *EnvironmentService) Delete(ctx context.Context, user *domain.User, id u
 		return err
 	}
 
-	if existing.ProjectID != nil && !user.IsSuperadmin() {
+	if existing.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 		role, err := s.projectService.GetEffectiveRole(ctx, user, *existing.ProjectID)
 		if err != nil {
 			return ErrForbidden

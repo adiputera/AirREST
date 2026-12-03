@@ -129,8 +129,28 @@ func RequireSuperadmin(next http.Handler) http.Handler {
 	})
 }
 
+// RequireCapability ensures the authenticated user holds the specified system capability.
+func RequireCapability(cap domain.SystemCapability) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			user := GetUserFromContext(r.Context())
+			if user == nil {
+				response.Error(w, http.StatusUnauthorized, "unauthenticated", "UNAUTHORIZED")
+				return
+			}
+
+			if !user.HasCapability(cap) {
+				response.Error(w, http.StatusForbidden, "forbidden: insufficient system permissions", "FORBIDDEN")
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // RequireSuperadminOrCronSecret authorizes either a matching X-Cron-Secret header
-// (when configured) or an authenticated Superadmin JWT session.
+// (when configured) or an authenticated session with system settings capability.
 func RequireSuperadminOrCronSecret(authenticator Authenticator, cronSecret string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -152,7 +172,7 @@ func RequireSuperadminOrCronSecret(authenticator Authenticator, cronSecret strin
 				response.Error(w, http.StatusUnauthorized, "unauthenticated", "UNAUTHORIZED")
 				return
 			}
-			if !user.IsSuperadmin() {
+			if !user.HasCapability(domain.CapSystemSettings) {
 				response.Error(w, http.StatusForbidden, "forbidden: superadmin access required", "FORBIDDEN")
 				return
 			}

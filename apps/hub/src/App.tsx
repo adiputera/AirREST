@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useHubStore } from './store/useHubStore';
+import { hasSystemCapability } from './lib/permissions';
 import { apiGetMe } from './lib/api';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
@@ -14,8 +15,8 @@ export const App: React.FC = () => {
   const apiUrl = useHubStore((state) => state.apiUrl);
   const updateUser = useHubStore((state) => state.updateUser);
   const selectedTab = useHubStore((state) => state.activeTab);
-  const role = useHubStore((state) => state.user?.role);
-  const activeTab = selectedTab === 'superadmin' && role !== 'superadmin' ? 'teams' : selectedTab;
+  const currentUser = useHubStore((state) => state.user);
+  const activeTab = selectedTab === 'superadmin' && !hasSystemCapability(currentUser, 'users:read') ? 'teams' : selectedTab;
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 

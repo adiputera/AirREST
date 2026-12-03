@@ -113,3 +113,82 @@ func TestRequireSuperadmin(t *testing.T) {
 		})
 	}
 }
+
+func TestRequireCapability(t *testing.T) {
+	tests := []struct {
+		name           string
+		user           *domain.User
+		cap            domain.SystemCapability
+		expectedStatus int
+	}{
+		{
+			name:           "admin allowed for users:read",
+			user:           &domain.User{ID: uuid.New(), Role: domain.RoleAdmin},
+			cap:            domain.CapUsersRead,
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name:           "admin forbidden for users:manage_all",
+			user:           &domain.User{ID: uuid.New(), Role: domain.RoleAdmin},
+			cap:            domain.CapUsersManageAll,
+			expectedStatus: http.StatusForbidden,
+		},
+		{
+			name:           "admin forbidden for system:settings",
+			user:           &domain.User{ID: uuid.New(), Role: domain.RoleAdmin},
+			cap:            domain.CapSystemSettings,
+			expectedStatus: http.StatusForbidden,
+		},
+		{
+			name:           "access_manager allowed for users:manage_all",
+			user:           &domain.User{ID: uuid.New(), Role: domain.RoleAccessManager},
+			cap:            domain.CapUsersManageAll,
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name:           "access_manager forbidden for system:settings",
+			user:           &domain.User{ID: uuid.New(), Role: domain.RoleAccessManager},
+			cap:            domain.CapSystemSettings,
+			expectedStatus: http.StatusForbidden,
+		},
+		{
+			name:           "superadmin allowed for users:manage_all",
+			user:           &domain.User{ID: uuid.New(), Role: domain.RoleSuperadmin},
+			cap:            domain.CapUsersManageAll,
+			expectedStatus: http.StatusOK,
+		},
+		{
+			name:           "user forbidden for users:read",
+			user:           &domain.User{ID: uuid.New(), Role: domain.RoleUser},
+			cap:            domain.CapUsersRead,
+			expectedStatus: http.StatusForbidden,
+		},
+		{
+			name:           "unauthenticated returns 401",
+			user:           nil,
+			cap:            domain.CapUsersRead,
+			expectedStatus: http.StatusUnauthorized,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler := RequireCapability(tt.cap)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}))
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/users", nil)
+			if tt.user != nil {
+				ctx := context.WithValue(req.Context(), UserContextKey, tt.user)
+				req = req.WithContext(ctx)
+			}
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			if rr.Code != tt.expectedStatus {
+				t.Errorf("expected status %d, got %d", tt.expectedStatus, rr.Code)
+			}
+		})
+	}
+}

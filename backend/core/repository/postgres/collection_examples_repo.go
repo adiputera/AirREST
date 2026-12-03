@@ -373,6 +373,28 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 	}
 	defer tx.Rollback(ctx)
 
+	var col domain.Collection
+	err = tx.QueryRow(ctx, `
+		SELECT id, workspace_id, project_id, name, description, min_role, version, deleted_at
+		FROM collections
+		WHERE id = $1
+		FOR UPDATE
+	`, collectionID).Scan(&col.ID, &col.WorkspaceID, &col.ProjectID, &col.Name, &col.Description, &col.MinRole, &col.Version, &col.DeletedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrCollectionNotFound
+		}
+		return nil, err
+	}
+	if col.DeletedAt != nil {
+		return nil, ErrCollectionNotFound
+	}
+	if beforeCommitCheck != nil {
+		if err := beforeCommitCheck(&col); err != nil {
+			return nil, err
+		}
+	}
+
 	var existingFP string
 	var existingResp json.RawMessage
 	err = tx.QueryRow(ctx, `
@@ -396,28 +418,6 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("failed to check replace receipt: %w", err)
-	}
-
-	var col domain.Collection
-	err = tx.QueryRow(ctx, `
-		SELECT id, workspace_id, project_id, name, description, min_role, version, deleted_at
-		FROM collections
-		WHERE id = $1
-		FOR UPDATE
-	`, collectionID).Scan(&col.ID, &col.WorkspaceID, &col.ProjectID, &col.Name, &col.Description, &col.MinRole, &col.Version, &col.DeletedAt)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrCollectionNotFound
-		}
-		return nil, err
-	}
-	if col.DeletedAt != nil {
-		return nil, ErrCollectionNotFound
-	}
-	if beforeCommitCheck != nil {
-		if err := beforeCommitCheck(&col); err != nil {
-			return nil, err
-		}
 	}
 	if col.Version != baseVersion {
 		return nil, ErrVersionConflict

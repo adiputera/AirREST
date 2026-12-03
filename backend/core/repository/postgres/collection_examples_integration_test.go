@@ -205,6 +205,13 @@ func TestCollectionExamplesRepository_PatchPaginationAndReplace(t *testing.T) {
 		t.Fatalf("replace replay failed: err=%v receipt=%+v", err, replayedReceipt)
 	}
 
+	// Replay must still run beforeCommitCheck so revoked callers cannot fetch cached receipts.
+	if _, err := repo.ReplaceCollectionAtomic(ctx, userID, colID, replaceOpID, "fp-replace-1", colVer, "Replaced Col", nil, nil, nil, nil, func(_ *domain.Collection) error {
+		return errors.New("access revoked")
+	}); err == nil || err.Error() != "access revoked" {
+		t.Fatalf("expected beforeCommitCheck error on replace replay, got %v", err)
+	}
+
 	// Different fingerprint with same operation_id must fail with ErrVersionConflict.
 	if _, err := repo.ReplaceCollectionAtomic(ctx, userID, colID, replaceOpID, "fp-replace-other", colVer, "Replaced Col", nil, nil, nil, nil, nil); !errors.Is(err, ErrVersionConflict) {
 		t.Fatalf("expected ErrVersionConflict for mismatched replace fingerprint, got %v", err)

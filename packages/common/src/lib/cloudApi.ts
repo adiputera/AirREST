@@ -905,7 +905,7 @@ export async function fetchUserTeams(
   signal?: AbortSignal,
   client = defaultCloudClientState,
 ) {
-  const res = await fetchWithAuth('/api/v1/teams', { apiUrl, token, refreshToken, signal }, client);
+  const res = await fetchWithAuth('/api/v1/teams?scope=workspace', { apiUrl, token, refreshToken, signal }, client);
   const json = await safeJson(res);
   if (!res.ok) {
     throw new Error(extractError(json, 'Failed to fetch teams', res.status));
@@ -922,7 +922,7 @@ export async function fetchTeamProjects(
   signal?: AbortSignal,
   client = defaultCloudClientState,
 ) {
-  const res = await fetchWithAuth(`/api/v1/teams/${teamId}/projects`, { apiUrl, token, refreshToken, signal }, client);
+  const res = await fetchWithAuth(`/api/v1/teams/${teamId}/projects?scope=workspace`, { apiUrl, token, refreshToken, signal }, client);
   const json = await safeJson(res);
   if (!res.ok) {
     throw new Error(extractError(json, 'Failed to fetch team projects', res.status));

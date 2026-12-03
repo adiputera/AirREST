@@ -18,8 +18,9 @@ var (
 )
 
 type TeamService struct {
-	teamRepo *postgres.TeamRepository
-	userRepo *postgres.UserRepository
+	teamRepo  *postgres.TeamRepository
+	userRepo  *postgres.UserRepository
+	auditRepo *postgres.AuditLogRepository
 }
 
 func NewTeamService(teamRepo *postgres.TeamRepository, userRepo *postgres.UserRepository) *TeamService {
@@ -29,10 +30,15 @@ func NewTeamService(teamRepo *postgres.TeamRepository, userRepo *postgres.UserRe
 	}
 }
 
-// CreateTeam can only be executed by Superadmin
+// SetAuditLogRepository attaches an append-only audit repository for team membership mutations.
+func (s *TeamService) SetAuditLogRepository(auditRepo *postgres.AuditLogRepository) {
+	s.auditRepo = auditRepo
+}
+
+// CreateTeam creates a new team and assigns the creator as team admin.
 func (s *TeamService) CreateTeam(ctx context.Context, user *domain.User, name, description string) (*domain.Team, error) {
-	if !user.IsSuperadmin() {
-		return nil, ErrSuperadminRequired
+	if !user.HasCapability(domain.CapTeamsCreate) {
+		return nil, fmt.Errorf("%w: system permission teams:create required", ErrForbidden)
 	}
 
 	name = strings.TrimSpace(name)
@@ -54,17 +60,34 @@ func (s *TeamService) CreateTeam(ctx context.Context, user *domain.User, name, d
 	setTeamCreatedActor(team, user)
 	setTeamModifiedActor(team, user)
 
-	if err := s.teamRepo.CreateWithAdmin(ctx, team, user.ID); err != nil {
-		return nil, err
+	if user.HasCapability(domain.CapTeamsManageAll) && !user.HasCapability(domain.CapWorkspaceBypass) {
+		if err := s.teamRepo.Create(ctx, team); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := s.teamRepo.CreateWithAdmin(ctx, team, user.ID); err != nil {
+			return nil, err
+		}
+		role := domain.TeamRoleAdmin
+		team.UserRole = &role
 	}
 
 	return team, nil
 }
 
-// UpdateTeam can only be executed by Superadmin
+// UpdateTeam updates team name and description (allowed for teams:manage_all or teams:update + Team Admin).
 func (s *TeamService) UpdateTeam(ctx context.Context, user *domain.User, id uuid.UUID, name, description string) (*domain.Team, error) {
-	if !user.IsSuperadmin() {
-		return nil, ErrSuperadminRequired
+	if !user.HasCapability(domain.CapTeamsManageAll) {
+		if !user.HasCapability(domain.CapTeamsUpdate) {
+			return nil, fmt.Errorf("%w: system permission teams:update required", ErrForbidden)
+		}
+		isAdmin, err := s.CheckIfTeamAdmin(ctx, user, id)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdmin {
+			return nil, ErrTeamAdminRequired
+		}
 	}
 
 	team, err := s.teamRepo.GetByID(ctx, id)
@@ -92,17 +115,38 @@ func (s *TeamService) UpdateTeam(ctx context.Context, user *domain.User, id uuid
 	return team, nil
 }
 
-// DeleteTeam can only be executed by Superadmin
+// DeleteTeam soft-deletes a team (allowed for teams:manage_all or teams:delete + Team Admin).
 func (s *TeamService) DeleteTeam(ctx context.Context, user *domain.User, id uuid.UUID) error {
-	if !user.IsSuperadmin() {
-		return ErrSuperadminRequired
+	if !user.HasCapability(domain.CapTeamsManageAll) {
+		if !user.HasCapability(domain.CapTeamsDelete) {
+			return fmt.Errorf("%w: system permission teams:delete required", ErrForbidden)
+		}
+		isAdmin, err := s.CheckIfTeamAdmin(ctx, user, id)
+		if err != nil {
+			return err
+		}
+		if !isAdmin {
+			return ErrTeamAdminRequired
+		}
 	}
 	return s.teamRepo.Delete(ctx, id, user.ID)
 }
 
-// ListTeams returns teams accessible to user
+// ListTeams returns teams accessible to user in management scope.
 func (s *TeamService) ListTeams(ctx context.Context, user *domain.User) ([]*domain.Team, error) {
-	teams, err := s.teamRepo.ListForUser(ctx, user.ID, user.IsSuperadmin())
+	teams, err := s.teamRepo.ListForUser(ctx, user.ID, user.HasCapability(domain.CapTeamsManageAll))
+	if err != nil {
+		return nil, err
+	}
+	if teams == nil {
+		teams = make([]*domain.Team, 0)
+	}
+	return teams, nil
+}
+
+// ListTeamsForWorkspace returns teams accessible to user as workspace scopes (only teams with explicit membership unless workspace:bypass).
+func (s *TeamService) ListTeamsForWorkspace(ctx context.Context, user *domain.User) ([]*domain.Team, error) {
+	teams, err := s.teamRepo.ListForUser(ctx, user.ID, user.HasCapability(domain.CapWorkspaceBypass))
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +162,7 @@ func (s *TeamService) GetTeam(ctx context.Context, user *domain.User, id uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	if !user.IsSuperadmin() {
+	if !user.HasCapability(domain.CapTeamsManageAll) {
 		// Check membership
 		if _, err := s.teamRepo.GetMember(ctx, id, user.ID); err != nil {
 			return nil, ErrForbidden
@@ -127,14 +171,14 @@ func (s *TeamService) GetTeam(ctx context.Context, user *domain.User, id uuid.UU
 	return team, nil
 }
 
-// CheckIfTeamAdmin returns true if user is superadmin or team admin
+// CheckIfTeamAdmin returns true if user has global team management capability or is team admin
 func (s *TeamService) CheckIfTeamAdmin(ctx context.Context, user *domain.User, teamID uuid.UUID) (bool, error) {
 	if s.teamRepo != nil {
 		if _, err := s.teamRepo.GetByID(ctx, teamID); err != nil {
 			return false, err
 		}
 	}
-	if user.IsSuperadmin() {
+	if user.HasCapability(domain.CapTeamsManageAll) {
 		return true, nil
 	}
 	member, err := s.teamRepo.GetMember(ctx, teamID, user.ID)
@@ -160,6 +204,15 @@ func (s *TeamService) AddMember(ctx context.Context, user *domain.User, teamID, 
 		return newValidationError("role", "invalid team role, must be admin or member")
 	}
 
+	isNonBypassGlobalManager := user.HasCapability(domain.CapTeamsManageAll) && !user.HasCapability(domain.CapWorkspaceBypass)
+	if isNonBypassGlobalManager {
+		member, memberErr := s.teamRepo.GetMember(ctx, teamID, user.ID)
+		isExplicitTeamAdmin := memberErr == nil && member.Role == domain.TeamRoleAdmin
+		if !isExplicitTeamAdmin && targetUserID == user.ID {
+			return fmt.Errorf("%w: access managers cannot self-assign to teams", ErrForbidden)
+		}
+	}
+
 	// Verify target user exists
 	targetUser, err := s.userRepo.GetByID(ctx, targetUserID)
 	if err != nil {
@@ -169,12 +222,26 @@ func (s *TeamService) AddMember(ctx context.Context, user *domain.User, teamID, 
 	if targetUser.IsSuperadmin() {
 		return fmt.Errorf("%w: cannot modify superadmin role in team", ErrForbidden)
 	}
+	if isNonBypassGlobalManager && targetUser.Role == domain.RoleAccessManager {
+		member, memberErr := s.teamRepo.GetMember(ctx, teamID, user.ID)
+		isExplicitTeamAdmin := memberErr == nil && member.Role == domain.TeamRoleAdmin
+		if !isExplicitTeamAdmin {
+			return fmt.Errorf("%w: access managers cannot assign peer access_manager accounts without explicit team admin membership", ErrForbidden)
+		}
+	}
 
-	return s.teamRepo.AddMember(ctx, &domain.TeamMember{
+	if err := s.teamRepo.AddMember(ctx, &domain.TeamMember{
 		TeamID: teamID,
 		UserID: targetUserID,
 		Role:   role,
+	}); err != nil {
+		return err
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionTeamMemberAdd, "team_member", &targetUserID, &teamID, nil, map[string]any{
+		"role":         role,
+		"target_email": targetUser.Email,
 	})
+	return nil
 }
 
 // RemoveMember removes a member from team (executed by Superadmin or Team Admin)
@@ -195,7 +262,17 @@ func (s *TeamService) RemoveMember(ctx context.Context, user *domain.User, teamI
 		return fmt.Errorf("%w: cannot remove superadmin from team", ErrForbidden)
 	}
 
-	return s.teamRepo.RemoveMember(ctx, teamID, targetUserID)
+	if err := s.teamRepo.RemoveMember(ctx, teamID, targetUserID); err != nil {
+		return err
+	}
+	var targetEmail string
+	if targetUser != nil {
+		targetEmail = targetUser.Email
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionTeamMemberRemove, "team_member", &targetUserID, &teamID, nil, map[string]any{
+		"target_email": targetEmail,
+	})
+	return nil
 }
 
 // GetUserByID retrieves a user by ID
@@ -210,7 +287,7 @@ func (s *TeamService) ListMembers(ctx context.Context, user *domain.User, teamID
 			return nil, err
 		}
 	}
-	if !user.IsSuperadmin() {
+	if !user.HasCapability(domain.CapTeamsManageAll) {
 		_, err := s.teamRepo.GetMember(ctx, teamID, user.ID)
 		if err != nil {
 			return nil, ErrForbidden

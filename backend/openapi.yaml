@@ -60,10 +60,11 @@ info:
       so that distributed clients purge deleted entities locally and never re-upload them as zombies.
 
     ### 5. Hierarchical RBAC & Project Isolation
-    - **System Roles**: `superadmin`, `user`
-    - **Team Roles**: `admin`, `member`
-    - **Project Roles**: `admin`, `maintainer`, `contributor`, `reader`
-    - **Project Isolation**: Non-superadmin users can only view or query projects to which they are explicitly assigned.
+    - **System Roles**: `superadmin`, `access_manager`, `admin`, `user`
+    - **System Capabilities (`User.permissions`)**: `users:read`, `users:create`, `users:update`, `users:delete`, `users:manage_all`, `teams:create`, `teams:update`, `teams:delete`, `teams:manage_all`, `projects:create`, `projects:update`, `projects:delete`, `projects:manage_all`, `workspace:bypass`, `system:settings`
+    - **Team & Project Isolation**: Only `superadmin` and `access_manager` (`teams:manage_all` / `projects:manage_all`) see all teams and projects globally in Hub management scope (`scope=management`, default). In workspace scope (`scope=workspace`, used by Extension/Desktop), only `superadmin` (`workspace:bypass`) sees unassigned teams and projects. Standard `user` and `admin` accounts only see teams they belong to and projects they are assigned to (or all projects within a team where they are Team Admin).
+    - **Delegated vs UAM Boundaries**: `admin` holds only `users:read` (scoped to self, `created_by = self`, and active co-team members), `users:create` (`user` role only), and team/project lifecycle capabilities (`teams:create/update/delete`, `projects:create/update/delete`); `admin` does **not** hold `users:update`, `users:delete`, or `users:manage_all`. `access_manager` holds `users:*`, `teams:*`, and `projects:*`, **but cannot create, inspect, modify, reset password, deactivate, reactivate, promote to, or demote `superadmin` accounts (`403`)**, and cannot assign self or peer `access_manager` accounts into teams/projects unless already an explicit Team/Project Admin (`403`). Assigning any user to a project requires active membership in that project's parent team for all callers.
+    - **Workspace Data Isolation**: Only `superadmin` holds `workspace:bypass` for universal app/workspace access; `access_manager` and `admin` accounts follow normal team/project membership rules in workspaces, collections, environments, reports, and delta sync. In Hub, an explicitly assigned `access_manager` exercises data/metadata capabilities strictly matching their explicit `ProjectRole`.
     - **Granular Permissions**: Collections and Environments support `min_role` (`admin`, `maintainer`, `contributor`, `reader`).
       Users with a project role below `min_role` are prohibited from reading or writing that resource.
 
@@ -111,7 +112,7 @@ tags:
   - name: Stateless Delta Sync
     description: Offline-to-cloud synchronization, delta pulls, batch pushes, and imports
   - name: Admin Management
-    description: Superadmin user provisioning and password resets
+    description: Capability-gated user administration, security audit logs (`superadmin`), and platform maintenance
   - name: Feature Controls
     description: Global cloud collection capabilities controlled by superadmins
 
@@ -379,7 +380,7 @@ paths:
       tags:
         - User Directory
       summary: Search registered users
-      description: Search registered users by email or name (minimum 2 characters). Used for team/project assignments.
+      description: Search registered active users by email or name (minimum 2 non-wildcard characters). Excludes `superadmin` accounts and returns minimal directory metadata (`id`, `email`, `name`, `avatar_url`) for team/project invitations.
       security:
         - BearerAuth: []
       parameters:
@@ -395,11 +396,11 @@ paths:
           description: General search query (alias for email query)
       responses:
         '200':
-          description: Matching users list.
+          description: Matching users list (minimal DTO).
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserListEnvelope'
+                $ref: '#/components/schemas/UserSearchListEnvelope'
 
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
@@ -589,9 +590,18 @@ paths:
       tags:
         - Teams & Members
       summary: List accessible teams
-      description: Lists teams of which the user is a member (or all teams if caller is Superadmin).
+      description: Lists teams of which the user is a member, or all teams if `scope=management` (default) and caller holds `teams:manage_all` (`superadmin` or `access_manager`). Pass `scope=workspace` (used by App/Extension) to return only teams with explicit membership unless caller holds `workspace:bypass`.
       security:
         - BearerAuth: []
+      parameters:
+        - in: query
+          name: scope
+          required: false
+          schema:
+            type: string
+            enum: [management, workspace]
+            default: management
+          description: Listing scope (`management` for Hub access administration, `workspace` for App/Extension workspace selection).
       responses:
         '200':
           description: Teams list retrieved.
@@ -599,6 +609,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TeamListEnvelope'
+        '400':
+          description: Invalid scope filter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
@@ -615,7 +631,7 @@ paths:
       tags:
         - Teams & Members
       summary: Create team
-      description: Creates a new organization team. Restricted to Superadmin.
+      description: Creates a new organization team and assigns the creator as Team Admin. Requires `teams:create` (`admin` or `superadmin`).
       security:
         - BearerAuth: []
       requestBody:
@@ -632,7 +648,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/TeamEnvelope'
         '403':
-          description: Superadmin privileges required.
+          description: System permission `teams:create` required.
           content:
             application/json:
               schema:
@@ -687,7 +703,7 @@ paths:
       tags:
         - Teams & Members
       summary: Update team details
-      description: Updates team name and description. Restricted to Superadmin.
+      description: Updates team name and description. Requires `teams:manage_all`, or `teams:update` while holding Team Admin role on the target team.
       security:
         - BearerAuth: []
       parameters:
@@ -726,7 +742,7 @@ paths:
       tags:
         - Teams & Members
       summary: Delete team
-      description: Soft-deletes the team and cascades soft-delete to active child projects while preserving historical audit metadata. Restricted to Superadmin.
+      description: Soft-deletes the team and cascades soft-delete to active child projects while preserving historical audit metadata. Requires `teams:manage_all`, or `teams:delete` while holding Team Admin role on the target team.
       security:
         - BearerAuth: []
       parameters:
@@ -793,7 +809,7 @@ paths:
       tags:
         - Teams & Members
       summary: Add or update team member
-      description: Adds a user to the team or updates their role (`admin` or `member`). Requires Team Admin or Superadmin.
+      description: Adds a user to the team or updates their role (`admin` or `member`). Requires Team Admin or `teams:manage_all`. Non-superadmin callers cannot mutate `superadmin` memberships, and unassigned `access_manager` callers cannot assign themselves or another `access_manager` without explicit Team Admin membership (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:
@@ -877,7 +893,7 @@ paths:
       summary: List team projects
       description: |
         Lists projects in team that are visible to the authenticated user.
-        **Project Isolation rule**: Unassigned projects are completely hidden unless the caller is Superadmin or Team Admin.
+        **Project Isolation rule**: Unassigned projects are hidden unless the caller is Team Admin, holds `projects:manage_all` in `scope=management` (default), or holds `workspace:bypass` in `scope=workspace`.
       security:
         - BearerAuth: []
       parameters:
@@ -887,6 +903,14 @@ paths:
           schema:
             type: string
             format: uuid
+        - in: query
+          name: scope
+          required: false
+          schema:
+            type: string
+            enum: [management, workspace]
+            default: management
+          description: Listing scope (`management` for Hub access administration, `workspace` for App/Extension workspace selection).
       responses:
         '200':
           description: Projects list retrieved.
@@ -894,6 +918,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProjectListEnvelope'
+        '400':
+          description: Invalid team ID or scope filter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
@@ -1090,7 +1120,7 @@ paths:
       tags:
         - Projects & Isolation
       summary: Assign member to project
-      description: Assigns a user to the project with an RBAC role (`admin`, `maintainer`, `contributor`, `reader`).
+      description: Assigns an active parent-team member to the project with an RBAC role (`admin`, `maintainer`, `contributor`, `reader`). Parent-team membership is required for all callers. Non-superadmin callers cannot mutate `superadmin` memberships, and unassigned `access_manager` callers cannot assign themselves or another `access_manager` without explicit Project Admin membership (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:
@@ -3072,12 +3102,88 @@ paths:
                 $ref: '#/components/schemas/ConflictEnvelope'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/audit-logs:
+    get:
+      tags:
+        - Admin Management
+      summary: List security audit logs (`system:settings`)
+      description: Returns append-only administrative account and team/project membership security audit events ordered newest-first. Strictly requires `system:settings` (`superadmin` only).
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: action
+          required: false
+          schema:
+            type: string
+          description: Filter by audit action identifier (e.g. `user.role_change`, `team.member_add`).
+        - in: query
+          name: actor_id
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Filter by acting user UUID.
+        - in: query
+          name: target_id
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Filter by target entity UUID.
+        - in: query
+          name: before
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Cursor timestamp (RFC 3339) returning events before this time.
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+          description: Maximum number of audit log entries to return (1..200).
+      responses:
+        '200':
+          description: Security audit logs retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityAuditLogListEnvelope'
+        '400':
+          description: Invalid query filter parameter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: System permission `system:settings` required (`superadmin` only).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/admin/users:
     get:
       tags:
         - Admin Management
-      summary: List registered users (Superadmin only)
-      description: Lists registered users across the platform filtered by status (`active` default, `inactive`, or `all`).
+      summary: List registered users (`users:read`)
+      description: Lists registered users filtered by status (`active` default, `inactive`, or `all`). Requires `users:read`. `access_manager` and `superadmin` (`users:manage_all`) list the platform directory; `admin` is scoped to self, users with `created_by = self`, and active co-team members.
       security:
         - BearerAuth: []
       parameters:
@@ -3103,7 +3209,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
         '403':
-          description: Superadmin access required.
+          description: System permission `users:read` required.
           content:
             application/json:
               schema:
@@ -3123,8 +3229,8 @@ paths:
     post:
       tags:
         - Admin Management
-      summary: Provision new user account (Superadmin only)
-      description: Creates a user account with a specified system role (`superadmin` or `user`).
+      summary: Provision new user account (`users:create`)
+      description: Creates a user account with a specified system role (`superadmin`, `access_manager`, `admin`, or `user`). `admin` callers may only provision `user` accounts; `access_manager` callers may provision `user`, `admin`, or `access_manager` (`403 FORBIDDEN` for `superadmin`); only `superadmin` may provision `superadmin`.
       security:
         - BearerAuth: []
       requestBody:
@@ -3140,6 +3246,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserEnvelope'
+        '403':
+          description: Forbidden (`users:create` required, or `users:manage_all` required to provision elevated roles).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
         '409':
           description: User with this email already exists.
           content:
@@ -3163,8 +3275,8 @@ paths:
     put:
       tags:
         - Admin Management
-      summary: Reset user password (Superadmin only)
-      description: "Resets the target user's password and atomically increments their session version, revoking all their access and refresh tokens. Resetting your own password also signs out the current session."
+      summary: Reset user password (`users:update`)
+      description: "Resets the target user's password and atomically increments their session version, revoking all their access and refresh tokens. Requires `users:update` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`)."
       security:
         - BearerAuth: []
       parameters:
@@ -3187,7 +3299,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageEnvelope'
-
+        '403':
+          description: Forbidden (`users:update` required, or `users:manage_all` required for elevated target roles).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
@@ -3200,12 +3317,64 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/v1/admin/users/{userId}/role:
+    put:
+      tags:
+        - Admin Management
+      summary: Update user system role (`users:manage_all`)
+      description: Changes another active user's global system role (`superadmin`, `access_manager`, `admin`, or `user`) and atomically increments `token_version` when the role changes, revoking all existing sessions. Blocks changing own role, demoting the last active `superadmin`, or promoting to / demoting `superadmin` by a non-`superadmin` actor (`403 FORBIDDEN`).
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUpdateUserRoleRequest'
+      responses:
+        '200':
+          description: User system role updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserEnvelope'
+        '400':
+          description: Invalid user ID, invalid role, self-role modification attempt, or last superadmin demotion attempt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden (`users:manage_all` capability required).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: User not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/admin/users/{userId}:
     put:
       tags:
         - Admin Management
-      summary: Update user profile (Superadmin only)
-      description: Updates display name and optional avatar URL of a user.
+      summary: Update user profile (`users:update`)
+      description: Updates display name and optional avatar URL of a user. Requires `users:update` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:
@@ -3237,7 +3406,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: Forbidden (Superadmin required).
+          description: Forbidden (`users:update` required, or `users:manage_all` required for elevated target roles).
           content:
             application/json:
               schema:
@@ -3255,8 +3424,8 @@ paths:
     delete:
       tags:
         - Admin Management
-      summary: Deactivate (soft-delete) a user account (Superadmin only)
-      description: Soft-deletes a user account, revokes active sessions and team/project memberships, and preserves personal workspaces and historical audit trail references.
+      summary: Deactivate (soft-delete) a user account (`users:delete`)
+      description: Soft-deletes a user account, revokes active sessions and team/project memberships, and preserves personal workspaces and historical audit trail references. Requires `users:delete` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:
@@ -3286,7 +3455,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
         '403':
-          description: Forbidden (Superadmin required).
+          description: Forbidden (`users:delete` required, or `users:manage_all` required for elevated target roles).
           content:
             application/json:
               schema:
@@ -3306,8 +3475,8 @@ paths:
     post:
       tags:
         - Admin Management
-      summary: Reactivate a deactivated user account (Superadmin only)
-      description: Restores a previously soft-deleted user account and provisions a default personal workspace if none exists. Fails with 409 if an active account already uses the same email.
+      summary: Reactivate a deactivated user account (`users:delete`)
+      description: Restores a previously soft-deleted user account and provisions a default personal workspace if none exists. Fails with 409 if an active account already uses the same email. Requires `users:delete` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:
@@ -3333,7 +3502,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: Forbidden (Superadmin required).
+          description: Forbidden (`users:delete` required, or `users:manage_all` required for elevated target roles).
           content:
             application/json:
               schema:
@@ -3423,7 +3592,7 @@ components:
     # ------------------ Core Enums ------------------
     SystemRole:
       type: string
-      enum: [superadmin, user]
+      enum: [superadmin, access_manager, admin, user]
       example: user
 
     TeamRole:
@@ -3698,6 +3867,42 @@ components:
           items:
             $ref: '#/components/schemas/User'
 
+    UserSearchResult:
+      type: object
+      required:
+        - id
+        - email
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 'c1f7a4e2-63b9-4a92-8db3-982827170123'
+        email:
+          type: string
+          format: email
+          example: 'developer@example.com'
+        name:
+          type: string
+          example: 'Alice Developer'
+        avatar_url:
+          type: [string, 'null']
+          example: 'https://example.com/avatar.png'
+
+    UserSearchListEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserSearchResult'
+
     WorkspaceEnvelope:
       type: object
       required:
@@ -3939,6 +4144,12 @@ components:
           example: 'https://example.com/avatar.png'
         role:
           $ref: '#/components/schemas/SystemRole'
+        permissions:
+          type: array
+          items:
+            type: string
+          description: Computed global system capabilities for this role.
+          example: ['users:read', 'users:create', 'teams:create', 'teams:update', 'teams:delete', 'projects:create', 'projects:update', 'projects:delete']
         created_by:
           type: [string, 'null']
           format: uuid
@@ -6012,8 +6223,16 @@ components:
           example: 'Alice Developer'
         role:
           type: string
-          enum: [superadmin, user]
+          enum: [superadmin, access_manager, admin, user]
           example: user
+
+    AdminUpdateUserRoleRequest:
+      type: object
+      required:
+        - role
+      properties:
+        role:
+          $ref: '#/components/schemas/SystemRole'
 
     AdminResetPasswordRequest:
       type: object
@@ -6328,6 +6547,63 @@ components:
           example: true
         data:
           $ref: '#/components/schemas/RetentionCleanupResult'
+
+    SecurityAuditLog:
+      type: object
+      required:
+        - id
+        - occurred_at
+        - actor_email
+        - actor_role
+        - action
+        - target_type
+        - metadata
+      properties:
+        id:
+          type: string
+          format: uuid
+        occurred_at:
+          type: string
+          format: date-time
+        actor_id:
+          type: [string, 'null']
+          format: uuid
+        actor_email:
+          type: string
+        actor_role:
+          type: string
+        action:
+          type: string
+          example: 'user.role_change'
+        target_type:
+          type: string
+          example: 'user'
+        target_id:
+          type: [string, 'null']
+          format: uuid
+        scope_team_id:
+          type: [string, 'null']
+          format: uuid
+        scope_project_id:
+          type: [string, 'null']
+          format: uuid
+        metadata:
+          type: object
+          additionalProperties: true
+
+    SecurityAuditLogListEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecurityAuditLog'
   responses:
     PayloadTooLarge:
       description: 'PAYLOAD_TOO_LARGE: body exceeds 4194304 bytes. Sync/import may also return BATCH_LIMIT_EXCEEDED

@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/adiputera/airrest-backend/core/domain"
 	"github.com/adiputera/airrest-backend/core/middleware"
@@ -39,7 +40,17 @@ func (h *ProjectHandler) ListByTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	projects, err := h.projectService.ListProjects(r.Context(), user, teamID)
+	scope := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("scope")))
+	var projects []*domain.Project
+	switch scope {
+	case "", "management":
+		projects, err = h.projectService.ListProjects(r.Context(), user, teamID)
+	case "workspace":
+		projects, err = h.projectService.ListProjectsForWorkspace(r.Context(), user, teamID)
+	default:
+		response.Error(w, http.StatusBadRequest, "invalid scope filter, must be management or workspace", "VALIDATION_ERROR")
+		return
+	}
 	if err != nil {
 		writeMappedError(w, "list team projects", err, nil)
 		return

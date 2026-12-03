@@ -68,4 +68,20 @@ func TestProjectHandler_Validation(t *testing.T) {
 			t.Fatalf("expected status 400, got %d", w.Code)
 		}
 	})
+
+	t.Run("ListByTeam rejects invalid scope query parameter", func(t *testing.T) {
+		validUUID := uuid.New().String()
+		req := httptest.NewRequest(http.MethodGet, "/teams/"+validUUID+"/projects?scope=invalid", nil)
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("teamId", validUUID)
+		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+		req = req.WithContext(context.WithValue(req.Context(), middleware.UserContextKey, user))
+
+		w := httptest.NewRecorder()
+		projectHandler.ListByTeam(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected status 400, got %d", w.Code)
+		}
+	})
 }

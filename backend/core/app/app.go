@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/adiputera/airrest-backend/config"
+	"github.com/adiputera/airrest-backend/core/domain"
 	"github.com/adiputera/airrest-backend/core/handler"
 	"github.com/adiputera/airrest-backend/core/middleware"
 	"github.com/adiputera/airrest-backend/core/repository/postgres"
@@ -73,10 +74,12 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	featurePolicyRepo := postgres.NewFeaturePolicyRepository(pool)
 	reportRepo := postgres.NewReportRepository(pool)
 	retentionRepo := postgres.NewRetentionRepository(pool)
+	auditLogRepo := postgres.NewAuditLogRepository(pool)
 
 	// Initialize Services
 	tokenManager := token.NewTokenManager(cfg.JWTSecret, cfg.JWTExpirationHours, cfg.JWTRefreshExpirationDays)
 	authService := service.NewAuthService(userRepo, tokenManager)
+	authService.SetAuditLogRepository(auditLogRepo)
 	authenticator, err := selectAuthenticator(options, tokenManager, authService)
 	if err != nil {
 		pool.Close()
@@ -84,7 +87,9 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	}
 	workspaceService := service.NewWorkspaceService(workspaceRepo)
 	teamService := service.NewTeamService(teamRepo, userRepo)
+	teamService.SetAuditLogRepository(auditLogRepo)
 	projectService := service.NewProjectService(projectRepo, teamRepo, teamService)
+	projectService.SetAuditLogRepository(auditLogRepo)
 	featurePolicyService := service.NewFeaturePolicyService(featurePolicyRepo)
 	collectionService := service.NewCollectionService(collectionRepo, workspaceRepo, projectRepo, projectService, featurePolicyService)
 	duplicateService := service.NewDuplicateService(duplicateRepo)
@@ -291,15 +296,16 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 
 			r.Group(func(r chi.Router) {
 				r.Use(middleware.AuthenticateWith(authenticator))
-				r.Use(middleware.RequireSuperadmin)
-				r.Get("/feature-policy", featurePolicyHandler.GetAdmin)
-				r.Put("/feature-policy", featurePolicyHandler.Update)
-				r.Get("/users", adminHandler.ListUsers)
-				r.Post("/users", adminHandler.CreateUser)
-				r.Put("/users/{userId}", adminHandler.UpdateUser)
-				r.Put("/users/{userId}/password", adminHandler.ResetUserPassword)
-				r.Post("/users/{userId}/reactivate", adminHandler.ReactivateUser)
-				r.Delete("/users/{userId}", adminHandler.DeleteUser)
+				r.With(middleware.RequireCapability(domain.CapSystemSettings)).Get("/feature-policy", featurePolicyHandler.GetAdmin)
+				r.With(middleware.RequireCapability(domain.CapSystemSettings)).Put("/feature-policy", featurePolicyHandler.Update)
+				r.With(middleware.RequireCapability(domain.CapSystemSettings)).Get("/audit-logs", adminHandler.ListAuditLogs)
+				r.With(middleware.RequireCapability(domain.CapUsersRead)).Get("/users", adminHandler.ListUsers)
+				r.With(middleware.RequireCapability(domain.CapUsersCreate)).Post("/users", adminHandler.CreateUser)
+				r.With(middleware.RequireCapability(domain.CapUsersUpdate)).Put("/users/{userId}", adminHandler.UpdateUser)
+				r.With(middleware.RequireCapability(domain.CapUsersUpdate)).Put("/users/{userId}/password", adminHandler.ResetUserPassword)
+				r.With(middleware.RequireCapability(domain.CapUsersManageAll)).Put("/users/{userId}/role", adminHandler.UpdateUserRole)
+				r.With(middleware.RequireCapability(domain.CapUsersDelete)).Post("/users/{userId}/reactivate", adminHandler.ReactivateUser)
+				r.With(middleware.RequireCapability(domain.CapUsersDelete)).Delete("/users/{userId}", adminHandler.DeleteUser)
 			})
 		})
 	})

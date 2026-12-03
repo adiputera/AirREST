@@ -1,9 +1,55 @@
 package service
 
 import (
+	"context"
+	"encoding/json"
+	"log/slog"
+
 	"github.com/adiputera/airrest-backend/core/domain"
+	"github.com/adiputera/airrest-backend/core/repository/postgres"
 	"github.com/google/uuid"
 )
+
+func recordSecurityAudit(
+	ctx context.Context,
+	auditRepo *postgres.AuditLogRepository,
+	actor *domain.User,
+	action, targetType string,
+	targetID, scopeTeamID, scopeProjectID *uuid.UUID,
+	metadata map[string]any,
+) {
+	if auditRepo == nil {
+		return
+	}
+	var actorID *uuid.UUID
+	actorEmail := ""
+	actorRole := ""
+	if actor != nil {
+		id := actor.ID
+		actorID = &id
+		actorEmail = actor.Email
+		actorRole = string(actor.Role)
+	}
+	var metaRaw json.RawMessage
+	if len(metadata) > 0 {
+		if encoded, err := json.Marshal(metadata); err == nil {
+			metaRaw = encoded
+		}
+	}
+	if err := auditRepo.Record(ctx, &domain.SecurityAuditLog{
+		ActorID:        actorID,
+		ActorEmail:     actorEmail,
+		ActorRole:      actorRole,
+		Action:         action,
+		TargetType:     targetType,
+		TargetID:       targetID,
+		ScopeTeamID:    scopeTeamID,
+		ScopeProjectID: scopeProjectID,
+		Metadata:       metaRaw,
+	}); err != nil {
+		slog.Error("failed to record security audit log", "action", action, "error", err)
+	}
+}
 
 func setCollectionCreatedActor(c *domain.Collection, user *domain.User) {
 	if c == nil || user == nil {

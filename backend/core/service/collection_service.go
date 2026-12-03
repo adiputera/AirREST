@@ -50,7 +50,7 @@ func (s *CollectionService) CheckPermission(ctx context.Context, user *domain.Us
 	if (workspaceID == nil) == (projectID == nil) {
 		return ErrInvalidScope
 	}
-	if user.IsSuperadmin() {
+	if user.HasCapability(domain.CapWorkspaceBypass) {
 		if workspaceID != nil && s.workspaceRepo != nil {
 			if _, err := s.workspaceRepo.GetByID(ctx, *workspaceID); err != nil {
 				return err
@@ -117,7 +117,7 @@ func (s *CollectionService) CheckCollectionAccess(ctx context.Context, user *dom
 		return err
 	}
 
-	if col.ProjectID != nil && !user.IsSuperadmin() {
+	if col.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 		role, err := s.projectService.GetEffectiveRole(ctx, user, *col.ProjectID)
 		if err != nil {
 			return ErrForbidden
@@ -159,12 +159,15 @@ func (s *CollectionService) CreateCollection(ctx context.Context, user *domain.U
 		return newValidationError("min_role", "invalid min_role, must be admin, maintainer, contributor, or reader")
 	}
 
-	if c.ProjectID != nil && !user.IsSuperadmin() {
+	if c.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 		role, err := s.projectService.GetEffectiveRole(ctx, user, *c.ProjectID)
 		if err != nil {
 			return ErrForbidden
 		}
 		if !CanAccessCollection(role, c.MinRole) {
+			return ErrForbidden
+		}
+		if c.MinRole != domain.ProjectRoleReader && !CanModifyMinRole(role) {
 			return ErrForbidden
 		}
 	}
@@ -190,8 +193,8 @@ func (s *CollectionService) ListCollections(ctx context.Context, user *domain.Us
 		collections = make([]*domain.Collection, 0)
 	}
 
-	// If project scoped and user is not superadmin, filter collections based on user's effective role
-	if projectID != nil && !user.IsSuperadmin() {
+	// If project scoped and user lacks workspace:bypass, filter collections based on user's effective role
+	if projectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 		role, err := s.projectService.GetEffectiveRole(ctx, user, *projectID)
 		if err != nil {
 			return nil, ErrForbidden
@@ -260,7 +263,7 @@ func (s *CollectionService) UpdateCollection(ctx context.Context, user *domain.U
 		return nil, err
 	}
 
-	if existing.ProjectID != nil && !user.IsSuperadmin() {
+	if existing.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
 		role, err := s.projectService.GetEffectiveRole(ctx, user, *existing.ProjectID)
 		if err != nil {
 			return nil, ErrForbidden
@@ -414,7 +417,7 @@ func (s *CollectionService) MoveCollection(ctx context.Context, user *domain.Use
 			if err != nil {
 				return err
 			}
-			if ws.OwnerID != user.ID && !user.IsSuperadmin() {
+			if ws.OwnerID != user.ID && !user.HasCapability(domain.CapWorkspaceBypass) {
 				return ErrForbidden
 			}
 		}
@@ -433,7 +436,7 @@ func (s *CollectionService) MoveCollection(ctx context.Context, user *domain.Use
 		if err != nil {
 			return fmt.Errorf("target workspace not found: %w", err)
 		}
-		if targetWs.OwnerID != user.ID && !user.IsSuperadmin() {
+		if targetWs.OwnerID != user.ID && !user.HasCapability(domain.CapWorkspaceBypass) {
 			return ErrForbidden
 		}
 
@@ -445,7 +448,7 @@ func (s *CollectionService) MoveCollection(ctx context.Context, user *domain.Use
 			if err != nil {
 				return err
 			}
-			if sourceWs.OwnerID != user.ID && !user.IsSuperadmin() {
+			if sourceWs.OwnerID != user.ID && !user.HasCapability(domain.CapWorkspaceBypass) {
 				return ErrForbidden
 			}
 		} else if col.ProjectID != nil {
@@ -677,7 +680,7 @@ func (s *CollectionService) CheckOperationPermission(ctx context.Context, user *
 	if err := s.CheckPermission(ctx, user, workspaceID, projectID, true); err != nil {
 		return err
 	}
-	if user.IsSuperadmin() || projectID == nil {
+	if user.HasCapability(domain.CapWorkspaceBypass) || projectID == nil {
 		return nil
 	}
 	role, err := s.projectService.GetEffectiveRole(ctx, user, *projectID)
