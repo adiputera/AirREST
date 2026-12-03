@@ -28,6 +28,7 @@ import type {
   ScriptRequest,
 } from '../types/platform';
 import { materializeAuthForTransport, withEffectiveAuth } from './authHeaders';
+import { isHmacJwtAlgorithm, normalizeJwtAlgorithm, signJwtToken } from './jwtSigner';
 import { ensureFreshOAuth2Auth } from './oauth2Client';
 import {
   getActiveChainedRunState,
@@ -37,11 +38,12 @@ import {
   stopActivePerformanceRun,
 } from './examples';
 import {
+  attemptDigest401Retry,
   categorizeNetworkError,
   getChromiumNetworkError,
   getDefaultPlatformAdapter,
   interpolateVariables,
-  prepareRequest,
+  prepareRequestAsync,
   RESPONSE_SIZE_LIMIT_BYTES,
   ResponseTooLargeError,
 } from './fetcher';
@@ -269,7 +271,7 @@ export async function executePerfHttpStep(
   }, timeoutMs);
 
   try {
-    const prepared = prepareRequest(request, variables);
+    const prepared = await prepareRequestAsync(request, variables);
     finalUrl = prepared.finalUrl;
     if (capturePrepared) {
       capturedHeaders = { ...prepared.finalHeaders };
@@ -323,13 +325,46 @@ export async function executePerfHttpStep(
       ignoreSslErrors: network.ignoreSslErrors,
     };
 
-    const response = adapter
+    let response = adapter
       ? await adapter.transport.fetch(finalUrl, transportInit, transportOptions)
       : await fetch(finalUrl, {
         ...transportInit,
         redirect: network.followRedirects === false ? 'manual' : 'follow',
         cache: 'no-store',
       });
+
+    if (response.status === 401 && request.auth?.type === 'digest') {
+      const digestRetry = await attemptDigest401Retry({
+        request,
+        variables,
+        origin: parsedUrl.origin,
+        finalUrl,
+        finalHeaders: prepared.finalHeaders,
+        finalBody: prepared.finalBody,
+        initialSignedAuthMeta: prepared.signedAuthMeta,
+        response,
+        isWebMode: !adapter,
+        sendRetry: async (retryHeaders, retryBody) => {
+          const retryInit = {
+            method: request.method,
+            headers: retryHeaders,
+            body: request.method !== 'GET' && request.method !== 'HEAD' ? retryBody : undefined,
+            signal: controller.signal,
+          };
+          return adapter
+            ? adapter.transport.fetch(finalUrl, retryInit, transportOptions)
+            : fetch(finalUrl, {
+                ...retryInit,
+                redirect: network.followRedirects === false ? 'manual' : 'follow',
+                cache: 'no-store',
+              });
+        },
+      });
+      response = digestRetry.response;
+      if (capturePrepared && digestRetry.retried) {
+        capturedHeaders = { ...digestRetry.finalHeaders };
+      }
+    }
 
     const isRedirectWarning =
       network.followRedirects === false && response.status >= 300 && response.status < 400;
@@ -1383,19 +1418,62 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
         };
       };
 
-      // Materialize OAuth 2.0 configs into concrete headers/query params before native/JS loop execution
+      // Materialize OAuth 2.0 (and asymmetric JWTs when targeting Native Rust fast path)
+      // into concrete headers/query params before loop execution
       const workingOAuth2Tokens: Record<string, StoredOAuth2Token> = { ...(params.oauth2Tokens || {}) };
+      let warnedAsymmetricNativeJwt = false;
       const materializeDescriptorOAuth2 = async (
         itemsList: PerformanceRequestDescriptor[],
         varsMap: Record<string, string>
       ): Promise<PerformanceRequestDescriptor[]> => {
         const out: PerformanceRequestDescriptor[] = [];
         for (const item of itemsList) {
+          const interpolateFn = (tmpl: string) => interpolateVariables(tmpl, varsMap);
+          if (item.request.auth?.type === 'jwt' && canUseNativeFastPath && adapter?.performanceRunner) {
+            const resolvedAlg = normalizeJwtAlgorithm(
+              interpolateFn(String(item.request.auth.jwt?.algorithm ?? 'HS256'))
+            );
+            if (!isHmacJwtAlgorithm(resolvedAlg)) {
+              const { token, settings } = await signJwtToken({
+                config: item.request.auth.jwt,
+                resolveVariable: interpolateFn,
+              });
+              if (!warnedAsymmetricNativeJwt) {
+                warnedAsymmetricNativeJwt = true;
+                warnings.push(
+                  `Asymmetric JWT (${resolvedAlg}) is pre-signed once at run start in Native High-Concurrency mode.`
+                );
+              }
+              const concrete: import('../types/api').AuthConfig =
+                settings.addTokenTo === 'query'
+                  ? {
+                      type: 'apikey',
+                      apiKeyKey: settings.queryParamKey,
+                      apiKeyValue: token,
+                      apiKeyIn: 'query',
+                    }
+                  : settings.headerName.toLowerCase() === 'authorization' && settings.headerPrefix === 'Bearer'
+                    ? {
+                        type: 'bearer',
+                        bearerToken: token,
+                      }
+                    : {
+                        type: 'apikey',
+                        apiKeyKey: settings.headerName,
+                        apiKeyValue: settings.headerPrefix ? `${settings.headerPrefix} ${token}` : token,
+                        apiKeyIn: 'header',
+                      };
+              out.push({
+                ...item,
+                request: withEffectiveAuth(item.request, concrete),
+              });
+              continue;
+            }
+          }
           if (item.request.auth?.type !== 'oauth2') {
             out.push(item);
             continue;
           }
-          const interpolateFn = (tmpl: string) => interpolateVariables(tmpl, varsMap);
           const fresh = await ensureFreshOAuth2Auth({
             auth: item.request.auth,
             scopeKey: params.oauth2ScopeKey || '',

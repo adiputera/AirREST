@@ -253,6 +253,37 @@ export function collectStepReferencedVariables(request: ApiRequest): string[] {
         scanTemplatePlaceholders(field, vars);
       }
     }
+    if (request.auth.jwt) {
+      const j = request.auth.jwt;
+      for (const field of [
+        j.algorithm,
+        j.secret,
+        j.privateKey,
+        j.payload,
+        j.headers,
+        j.headerName,
+        j.headerPrefix,
+        j.queryParamKey,
+      ]) {
+        scanTemplatePlaceholders(field, vars);
+      }
+    }
+    if (request.auth.digest) {
+      const d = request.auth.digest;
+      for (const field of [
+        d.username,
+        d.password,
+        d.realm,
+        d.nonce,
+        d.algorithm,
+        d.qop,
+        d.nonceCount,
+        d.clientNonce,
+        d.opaque,
+      ]) {
+        scanTemplatePlaceholders(field, vars);
+      }
+    }
   }
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {

@@ -1878,7 +1878,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             ? cloneRequestPreservingAttachments(finalDispatchReq)
             : capturedRequest;
 
-        if (effectiveDispatchAuth.type === 'awsv4' && response.signedAuthMeta) {
+        if ((effectiveDispatchAuth.type === 'awsv4' || effectiveDispatchAuth.type === 'jwt' || effectiveDispatchAuth.type === 'digest') && response.signedAuthMeta) {
           const snapBase = cloneRequestPreservingAttachments(capturedRequest);
           const meta = response.signedAuthMeta;
           const nextHeaders = [...(snapBase.headers || [])];
@@ -1994,7 +1994,9 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         const historyEntry: HistoryItem = {
           id: generateId(),
           request: cloneRequestPreservingAttachments(
-            effectiveDispatchAuth.type === 'awsv4' ? capturedRequest : effectiveCapturedRequest
+            effectiveDispatchAuth.type === 'awsv4' || effectiveDispatchAuth.type === 'jwt'
+              ? capturedRequest
+              : effectiveCapturedRequest
           ),
           response: finalResponse,
           timestamp: Date.now(),

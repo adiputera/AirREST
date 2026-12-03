@@ -85,6 +85,8 @@ const oauth2Client = compileTsModule('../packages/common/src/lib/oauth2Client.ts
 const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './authHeaders': authHeaders,
   './awsSigV4': {},
+  './digestAuth': {},
+  './jwtSigner': {},
   './urlParams': urlParams,
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '', createTrackedRawBody: () => '', getTrackedRawBody: () => undefined },

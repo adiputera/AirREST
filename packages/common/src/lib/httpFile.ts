@@ -997,6 +997,16 @@ function serializeRequestBlock(
     const service = String(cfg.service ?? '').trim() || 'auto';
     const loc = cfg.addAuthDataToQuery ? 'query' : 'header';
     lines.push(`# @auth awsv4 (region=${region}, service=${service}, in=${loc}) - signature computed at runtime`);
+  } else if (request.auth?.type === 'jwt') {
+    const cfg = request.auth.jwt || {};
+    const alg = String(cfg.algorithm ?? '').trim() || 'HS256';
+    const loc = cfg.addTokenTo === 'query' ? 'query' : 'header';
+    lines.push(`# @auth jwt (alg=${alg}, in=${loc}) - token signed at runtime`);
+  } else if (request.auth?.type === 'digest') {
+    const cfg = request.auth.digest || {};
+    const alg = String(cfg.algorithm ?? '').trim() || 'auto';
+    const qop = String(cfg.qop ?? '').trim() || 'auto';
+    lines.push(`# @auth digest (alg=${alg}, qop=${qop}) - challenge-response computed at runtime`);
   }
 
   let effectiveUrl = String(request.url || '').trim() || 'https://example.com';

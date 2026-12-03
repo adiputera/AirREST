@@ -5,6 +5,8 @@ import { ArrowUpRight, Folder, KeyRound, Layers, ShieldOff } from 'lucide-react'
 import type { AuthConfig, ItemAuthType } from '../types/api';
 import { formatAuthTypeLabel, type ResolvedInheritedAuth } from '../lib/authHeaders';
 import { AwsV4ConfigPanel } from './AwsV4ConfigPanel';
+import { DigestConfigPanel } from './DigestConfigPanel';
+import { JwtConfigPanel } from './JwtConfigPanel';
 import { OAuth2ConfigPanel } from './OAuth2ConfigPanel';
 import { VariableInput } from './VariableInput';
 
@@ -38,6 +40,10 @@ function authButtonLabel(type: ItemAuthType): string {
       return 'OAuth 2.0';
     case 'awsv4':
       return 'AWS Signature';
+    case 'jwt':
+      return 'JWT Bearer';
+    case 'digest':
+      return 'Digest Auth';
   }
 }
 
@@ -160,7 +166,7 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
         </div>
       </div>
 
-      {(activeType === 'oauth2' || activeType === 'awsv4') && (
+      {(activeType === 'oauth2' || activeType === 'awsv4' || activeType === 'jwt' || activeType === 'digest') && (
         <div className="flex items-center gap-1.5 text-[11px] text-amber-600/90 dark:text-amber-400/90">
           <span className="inline-flex items-center rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.2 text-[10px] font-semibold uppercase tracking-wide shrink-0">
             Beta
@@ -168,7 +174,11 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
           <span>
             {activeType === 'oauth2'
               ? 'OAuth 2.0 support is currently in beta — verify token exchange, callbacks, and auto-refresh against your provider.'
-              : 'AWS Signature v4 support is currently in beta — verify signed headers or query parameters against your AWS endpoint.'}
+              : activeType === 'awsv4'
+                ? 'AWS Signature v4 support is currently in beta — verify signed headers or query parameters against your AWS endpoint.'
+                : activeType === 'jwt'
+                  ? 'JWT Bearer signing is currently in beta — verify algorithm, claims, and key encoding against your auth server.'
+                  : 'Digest Auth is currently in beta — verify challenge negotiation, algorithm, and qop compatibility against your target server.'}
           </span>
         </div>
       )}
@@ -180,10 +190,10 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
       {activeType === 'none' && (
         <div className="pt-2 text-xs text-tx-muted">
           {entityKind === 'collection'
-            ? 'This collection does not set default authorization. Select Bearer, Basic, API Key, OAuth 2.0, or AWS Signature above to share auth credentials with inheriting folders and requests.'
+            ? 'This collection does not set default authorization. Select Bearer, Basic, API Key, OAuth 2.0, AWS Signature, JWT Bearer, or Digest Auth above to share auth credentials with inheriting folders and requests.'
             : entityKind === 'folder'
               ? 'This folder explicitly disables authorization (blocking parent inheritance for child items set to Inherit).'
-              : 'This request does not use authorization. Select Inherit from parent, Bearer, Basic, API Key, OAuth 2.0, or AWS Signature above to configure auth credentials.'}
+              : 'This request does not use authorization. Select Inherit from parent, Bearer, Basic, API Key, OAuth 2.0, AWS Signature, JWT Bearer, or Digest Auth above to configure auth credentials.'}
         </div>
       )}
 
@@ -314,6 +324,24 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
 
       {activeType === 'awsv4' && (
         <AwsV4ConfigPanel
+          auth={auth}
+          onChange={onChange}
+          maskResetKey={maskResetKey}
+          readOnly={readOnly}
+        />
+      )}
+
+      {activeType === 'jwt' && (
+        <JwtConfigPanel
+          auth={auth}
+          onChange={onChange}
+          maskResetKey={maskResetKey}
+          readOnly={readOnly}
+        />
+      )}
+
+      {activeType === 'digest' && (
+        <DigestConfigPanel
           auth={auth}
           onChange={onChange}
           maskResetKey={maskResetKey}

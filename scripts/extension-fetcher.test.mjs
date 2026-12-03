@@ -57,6 +57,12 @@ function loadFetcher(fetchImpl, hostPermissionResult = null, blobs = new Map(), 
       if (id.includes('awsSigV4')) {
         return {};
       }
+      if (id.includes('digestAuth')) {
+        return {};
+      }
+      if (id.includes('jwtSigner')) {
+        return {};
+      }
       if (id.includes('formatters')) {
         return formatters;
       }

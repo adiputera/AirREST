@@ -1402,7 +1402,7 @@ export function buildOriginalRequestSnapshot(
     }
   }
 
-  // Never emit awsv4 secrets in Postman example snapshots; executed requests carry signed capturedRequest headers/query instead.
+  // Never emit awsv4 or jwt secrets in Postman example snapshots; executed requests carry signed capturedRequest headers/query instead.
   return sanitizeJsonValue({
     method: req.method,
     header: headers,

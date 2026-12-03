@@ -108,6 +108,8 @@ test('fetcher & curl: prepareRequest and generateCurlCommand with path variables
     './urlParams': urlParams,
     './authHeaders': authHeaders,
     './awsSigV4': {},
+    './digestAuth': {},
+    './jwtSigner': {},
     './formatters': formatters,
     '../types/api': {},
     '../types/platform': {},

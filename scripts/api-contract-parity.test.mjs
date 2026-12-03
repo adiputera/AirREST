@@ -207,15 +207,21 @@ test('collection auth and item auth inheritance schemas stay synchronized across
 
   const colAuthEnum = openapi.components.schemas.CollectionAuthConfig?.properties?.type?.enum;
   const itemAuthEnum = openapi.components.schemas.AuthConfig?.properties?.type?.enum;
-  assert.deepEqual(colAuthEnum, ['none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4']);
-  assert.deepEqual(itemAuthEnum, ['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4']);
+  assert.deepEqual(colAuthEnum, ['none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4', 'jwt', 'digest']);
+  assert.deepEqual(itemAuthEnum, ['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4', 'jwt', 'digest']);
   assert.ok(openapi.components.schemas.OAuth2Config?.properties?.grantType, 'OAuth2Config.grantType missing in OpenAPI');
   assert.ok(openapi.components.schemas.OAuth2ExtraParam?.properties?.sendIn, 'OAuth2ExtraParam.sendIn missing in OpenAPI');
   assert.ok(openapi.components.schemas.AwsV4Config?.properties?.accessKey, 'AwsV4Config.accessKey missing in OpenAPI');
+  assert.ok(openapi.components.schemas.JwtConfig?.properties?.algorithm, 'JwtConfig.algorithm missing in OpenAPI');
+  assert.ok(openapi.components.schemas.DigestAuthConfig?.properties?.algorithm, 'DigestAuthConfig.algorithm missing in OpenAPI');
   assert.ok(openapi.components.schemas.CollectionAuthConfig?.properties?.oauth2, 'CollectionAuthConfig.oauth2 missing in OpenAPI');
   assert.ok(openapi.components.schemas.AuthConfig?.properties?.oauth2, 'AuthConfig.oauth2 missing in OpenAPI');
   assert.ok(openapi.components.schemas.CollectionAuthConfig?.properties?.awsv4, 'CollectionAuthConfig.awsv4 missing in OpenAPI');
   assert.ok(openapi.components.schemas.AuthConfig?.properties?.awsv4, 'AuthConfig.awsv4 missing in OpenAPI');
+  assert.ok(openapi.components.schemas.CollectionAuthConfig?.properties?.jwt, 'CollectionAuthConfig.jwt missing in OpenAPI');
+  assert.ok(openapi.components.schemas.AuthConfig?.properties?.jwt, 'AuthConfig.jwt missing in OpenAPI');
+  assert.ok(openapi.components.schemas.CollectionAuthConfig?.properties?.digest, 'CollectionAuthConfig.digest missing in OpenAPI');
+  assert.ok(openapi.components.schemas.AuthConfig?.properties?.digest, 'AuthConfig.digest missing in OpenAPI');
 
   for (const schemaName of [
     'Collection',
@@ -227,7 +233,7 @@ test('collection auth and item auth inheritance schemas stay synchronized across
     assert.ok(openapi.components.schemas[schemaName]?.properties?.auth, `${schemaName}.auth missing in OpenAPI`);
   }
 
-  assert.match(contract, /'inherit' \| 'none' \| 'bearer' \| 'basic' \| 'apikey' \| 'oauth2' \| 'awsv4'/);
+  assert.match(contract, /'inherit' \| 'none' \| 'bearer' \| 'basic' \| 'apikey' \| 'oauth2' \| 'awsv4' \| 'jwt' \| 'digest'/);
   const createColReq = requests.find((item) => item.name === 'Create Collection');
   const updateColReq = requests.find((item) => item.name === 'Update Collection (OCC)');
   assert.match(createColReq?.request?.body?.raw || '', /"auth"/);

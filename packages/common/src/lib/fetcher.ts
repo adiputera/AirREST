@@ -1,4 +1,4 @@
-import { ApiRequest, ApiResponse, NetworkErrorCategory, StoredOAuth2Token } from '../types/api';
+import { ApiRequest, ApiResponse, DigestAuthConfig, NetworkErrorCategory, StoredOAuth2Token } from '../types/api';
 import { PlatformAdapter, TestRequestOptions } from '../types/platform';
 import {
   resolveBodyContentTypeHeader,
@@ -11,6 +11,17 @@ import {
   buildDeterministicMultipartBody,
   signAwsV4Request,
 } from './awsSigV4';
+import {
+  buildDigestAuthorizationHeader,
+  evictDigestChallenge,
+  getCachedDigestChallenge,
+  normalizeDigestAlgorithm,
+  normalizeDigestQop,
+  parseWwwAuthenticateDigest,
+  selectBestDigestChallenge,
+  storeDigestChallenge,
+} from './digestAuth';
+import { signJwtRequest } from './jwtSigner';
 import { createTrackedBlobUrl, createTrackedRawBody, getTrackedRawBody } from './blobManager';
 import { compileEffectiveJsonPayload } from './formatters';
 import { substitutePathVariables } from './urlParams';
@@ -247,7 +258,7 @@ export function prepareRequest(
   const resolvedManualHeaders = resolveManualHeaders(
     request.headers || [],
     [
-      effectiveAuth?.normalizedKey ?? null,
+      effectiveAuth?.normalizedKey ?? (request.auth?.type === 'digest' ? 'authorization' : null),
       bodyContentType?.isManagedByRuntime ? 'content-type' : null,
     ],
     resolveVar
@@ -398,9 +409,194 @@ export function prepareRequest(
   };
 }
 
+function resolveDigestConfigVariables(
+  raw: DigestAuthConfig | undefined,
+  resolveVar: (input: string) => string
+): DigestAuthConfig {
+  const d = raw || {};
+  return {
+    username: resolveVar(String(d.username ?? '')),
+    password: resolveVar(String(d.password ?? '')),
+    realm: resolveVar(String(d.realm ?? '')).trim(),
+    nonce: resolveVar(String(d.nonce ?? '')).trim(),
+    algorithm: normalizeDigestAlgorithm(resolveVar(String(d.algorithm ?? ''))),
+    qop: normalizeDigestQop(resolveVar(String(d.qop ?? ''))),
+    nonceCount: resolveVar(String(d.nonceCount ?? '')).trim(),
+    clientNonce: resolveVar(String(d.clientNonce ?? '')).trim(),
+    opaque: resolveVar(String(d.opaque ?? '')).trim(),
+    disableRetryRequest: Boolean(d.disableRetryRequest),
+  };
+}
+
+function stripAuthorizationHeaderCaseInsensitive(headers: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() !== 'authorization') {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+export interface DigestRetryResult {
+  retried: boolean;
+  response: Response;
+  signedAuthMeta: ApiResponse['signedAuthMeta'];
+  finalHeaders: Record<string, string>;
+}
+
+/**
+ * Shared helper for handling a 401 Digest Auth challenge (single retry + in-memory cache update),
+ * used by both single-request execution (`executeApiRequest`) and JS runner steps (`executePerfHttpStep`).
+ */
+export async function attemptDigest401Retry(params: {
+  request: ApiRequest;
+  variables: Record<string, string>;
+  origin: string;
+  finalUrl: string;
+  finalHeaders: Record<string, string>;
+  finalBody: BodyInit | undefined;
+  initialSignedAuthMeta?: ApiResponse['signedAuthMeta'];
+  response: Response;
+  isWebMode: boolean;
+  sendRetry: (retryHeaders: Record<string, string>, retryBody: BodyInit | undefined) => Promise<Response>;
+}): Promise<DigestRetryResult> {
+  const {
+    request,
+    variables,
+    origin,
+    finalUrl,
+    finalHeaders,
+    finalBody,
+    initialSignedAuthMeta,
+    response,
+    isWebMode,
+    sendRetry,
+  } = params;
+
+  const resolveVar = (input: string) => interpolateVariables(input, variables);
+  const resolvedDigest = resolveDigestConfigVariables(request.auth?.digest, resolveVar);
+  const wwwAuthHeader = response.headers.get('www-authenticate');
+  const challenges = parseWwwAuthenticateDigest(wwwAuthHeader);
+  const bestChallenge = selectBestDigestChallenge(challenges, resolvedDigest.algorithm);
+
+  if (resolvedDigest.disableRetryRequest || !bestChallenge?.nonce) {
+    const corsChallengeBlocked = isWebMode && !wwwAuthHeader;
+    return {
+      retried: false,
+      response,
+      finalHeaders,
+      signedAuthMeta: {
+        mode: 'header',
+        ...(initialSignedAuthMeta?.headers ? { headers: initialSignedAuthMeta.headers } : {}),
+        digest: {
+          ...(initialSignedAuthMeta?.digest || {
+            algorithm: resolvedDigest.algorithm || 'Auto',
+            retriedOn401: false,
+          }),
+          ...(corsChallengeBlocked ? { corsChallengeBlocked: true } : {}),
+        },
+      },
+    };
+  }
+
+  if (response.body) {
+    try {
+      await response.body.cancel();
+    } catch {
+      // ignore cancellation error before retrying
+    }
+  }
+
+  evictDigestChallenge({
+    origin,
+    username: resolvedDigest.username || '',
+    realm: resolvedDigest.realm || bestChallenge.realm,
+  });
+  if (!resolvedDigest.nonce) {
+    storeDigestChallenge({
+      origin,
+      username: resolvedDigest.username || '',
+      challenge: bestChallenge,
+      initialNc: 1,
+    });
+  }
+
+  const retryConfig: DigestAuthConfig = {
+    ...resolvedDigest,
+    nonce: bestChallenge.nonce,
+    realm: resolvedDigest.realm || bestChallenge.realm || '',
+    opaque: resolvedDigest.opaque || bestChallenge.opaque || '',
+  };
+  const retryQop =
+    retryConfig.qop ||
+    (bestChallenge.qopOptions.includes('auth')
+      ? 'auth'
+      : bestChallenge.qopOptions.includes('auth-int')
+        ? 'auth-int'
+        : undefined);
+
+  const retryHeaders = stripAuthorizationHeaderCaseInsensitive(finalHeaders);
+  let retryBody: BodyInit | undefined = finalBody;
+  let retryBodyBytes: Uint8Array | undefined;
+  const methodUpper = String(request.method || 'GET').toUpperCase();
+
+  if (retryQop === 'auth-int' && methodUpper !== 'GET' && methodUpper !== 'HEAD') {
+    if (request.bodyType === 'form-data') {
+      if (finalBody instanceof Uint8Array) {
+        retryBodyBytes = finalBody;
+      } else {
+        const mp = await buildDeterministicMultipartBody(request.bodyFormData || [], resolveVar);
+        retryBodyBytes = mp.bytes;
+        retryBody = mp.bytes as unknown as BodyInit;
+        retryHeaders['Content-Type'] = mp.contentType;
+      }
+    } else {
+      retryBodyBytes = await bodyPayloadToUint8Array(finalBody);
+    }
+  }
+
+  const built = await buildDigestAuthorizationHeader({
+    method: methodUpper,
+    url: finalUrl,
+    config: retryConfig,
+    challenge: bestChallenge,
+    bodyBytes: retryBodyBytes,
+    ncOverride: 1,
+  });
+  retryHeaders['Authorization'] = built.authorizationHeader;
+
+  const retriedResponse = await sendRetry(retryHeaders, retryBody);
+  if (retriedResponse.status === 401) {
+    evictDigestChallenge({
+      origin,
+      username: resolvedDigest.username || '',
+      realm: built.realm,
+    });
+  }
+
+  return {
+    retried: true,
+    response: retriedResponse,
+    finalHeaders: retryHeaders,
+    signedAuthMeta: {
+      mode: 'header',
+      headers: { Authorization: built.authorizationHeader },
+      digest: {
+        realm: built.realm || undefined,
+        algorithm: built.algorithm,
+        ...(built.qop ? { qop: built.qop } : {}),
+        ...(built.nc ? { nc: built.nc } : {}),
+        retriedOn401: true,
+        ...(bestChallenge.stale ? { stale: true } : {}),
+      },
+    },
+  };
+}
+
 /**
  * Asynchronous counterpart to `prepareRequest` that computes deterministic multipart/form-data
- * wire bytes and applies dynamic AWS Signature v4 signing when `request.auth.type === 'awsv4'`.
+ * wire bytes and applies dynamic AWS Signature v4, JWT Bearer, or Digest Auth signing.
  */
 export async function prepareRequestAsync(
   request: ApiRequest,
@@ -414,11 +610,105 @@ export async function prepareRequestAsync(
   signedAuthMeta?: ApiResponse['signedAuthMeta'];
 }> {
   const base = prepareRequest(request, variables, localTokensById);
+  const resolveVar = (input: string) => interpolateVariables(input, variables);
+
+  if (request.auth?.type === 'jwt') {
+    const signed = await signJwtRequest({
+      url: base.finalUrl,
+      headers: base.finalHeaders,
+      config: request.auth.jwt,
+      resolveVariable: resolveVar,
+      now: options?.now,
+    });
+    return {
+      finalUrl: signed.finalUrl,
+      finalHeaders: signed.finalHeaders,
+      finalBody: base.finalBody,
+      signedAuthMeta: signed.signedAuthMeta,
+    };
+  }
+
+  if (request.auth?.type === 'digest') {
+    const resolvedDigest = resolveDigestConfigVariables(request.auth.digest, resolveVar);
+    const method = String(request.method || 'GET').toUpperCase();
+    let origin = '';
+    try {
+      origin = new URL(base.finalUrl).origin;
+    } catch {
+      return base;
+    }
+
+    const hasManualNonce = Boolean(resolvedDigest.nonce);
+    const cached = !hasManualNonce
+      ? getCachedDigestChallenge({
+          origin,
+          username: resolvedDigest.username || '',
+          realm: resolvedDigest.realm,
+        })
+      : null;
+
+    if (!hasManualNonce && !cached) {
+      return {
+        ...base,
+        finalHeaders: stripAuthorizationHeaderCaseInsensitive(base.finalHeaders),
+      };
+    }
+
+    const effectiveQop =
+      resolvedDigest.qop ||
+      (cached?.session.challenge.qopOptions.includes('auth')
+        ? 'auth'
+        : cached?.session.challenge.qopOptions.includes('auth-int')
+          ? 'auth-int'
+          : undefined);
+
+    const nextHeaders = stripAuthorizationHeaderCaseInsensitive(base.finalHeaders);
+    let finalBody: BodyInit | undefined = base.finalBody;
+    let bodyBytes: Uint8Array | undefined;
+
+    if (effectiveQop === 'auth-int' && method !== 'GET' && method !== 'HEAD') {
+      if (request.bodyType === 'form-data') {
+        const mp = await buildDeterministicMultipartBody(request.bodyFormData || [], resolveVar);
+        bodyBytes = mp.bytes;
+        finalBody = mp.bytes as unknown as BodyInit;
+        nextHeaders['Content-Type'] = mp.contentType;
+      } else {
+        bodyBytes = await bodyPayloadToUint8Array(base.finalBody);
+      }
+    }
+
+    const built = await buildDigestAuthorizationHeader({
+      method,
+      url: base.finalUrl,
+      config: resolvedDigest,
+      challenge: cached?.session.challenge ?? null,
+      bodyBytes,
+      ncOverride: cached?.nextNc,
+    });
+
+    nextHeaders['Authorization'] = built.authorizationHeader;
+    return {
+      finalUrl: base.finalUrl,
+      finalHeaders: nextHeaders,
+      finalBody,
+      signedAuthMeta: {
+        mode: 'header',
+        headers: { Authorization: built.authorizationHeader },
+        digest: {
+          realm: built.realm || undefined,
+          algorithm: built.algorithm,
+          ...(built.qop ? { qop: built.qop } : {}),
+          ...(built.nc ? { nc: built.nc } : {}),
+          retriedOn401: false,
+        },
+      },
+    };
+  }
+
   if (request.auth?.type !== 'awsv4') {
     return base;
   }
 
-  const resolveVar = (input: string) => interpolateVariables(input, variables);
   const method = String(request.method || 'GET').toUpperCase();
   const nextHeaders: Record<string, string> = { ...base.finalHeaders };
   let finalBody: BodyInit | undefined = base.finalBody;
@@ -696,12 +986,10 @@ export async function executeApiRequest(
   }, REQUEST_TIMEOUT_MS);
 
   try {
-    const { finalUrl: preparedUrl, finalHeaders, finalBody, signedAuthMeta } = await prepareRequestAsync(
-      request,
-      variables,
-      options?.localTokensById
-    );
+    const { finalUrl: preparedUrl, finalHeaders, finalBody, signedAuthMeta: initialSignedAuthMeta } =
+      await prepareRequestAsync(request, variables, options?.localTokensById);
     finalUrl = preparedUrl;
+    let signedAuthMeta = initialSignedAuthMeta;
 
     let parsedUrl: URL;
     try {
@@ -764,13 +1052,44 @@ export async function executeApiRequest(
       signal: controller.signal,
     };
 
-    const response = resolvedAdapter
+    let response = resolvedAdapter
       ? await resolvedAdapter.transport.fetch(finalUrl, transportInit, options)
       : await fetch(finalUrl, {
           ...transportInit,
           redirect: options?.followRedirects === false ? 'manual' : 'follow',
           cache: 'no-store',
         });
+
+    if (response.status === 401 && request.auth?.type === 'digest') {
+      const digestRetry = await attemptDigest401Retry({
+        request,
+        variables,
+        origin: parsedUrl.origin,
+        finalUrl,
+        finalHeaders,
+        finalBody,
+        initialSignedAuthMeta: signedAuthMeta,
+        response,
+        isWebMode: !resolvedAdapter && !chromeObj?.permissions,
+        sendRetry: async (retryHeaders, retryBody) => {
+          const retryTransportInit = {
+            method: request.method,
+            headers: retryHeaders,
+            body: request.method !== 'GET' && request.method !== 'HEAD' ? retryBody : undefined,
+            signal: controller.signal,
+          };
+          return resolvedAdapter
+            ? resolvedAdapter.transport.fetch(finalUrl, retryTransportInit, options)
+            : fetch(finalUrl, {
+                ...retryTransportInit,
+                redirect: options?.followRedirects === false ? 'manual' : 'follow',
+                cache: 'no-store',
+              });
+        },
+      });
+      response = digestRetry.response;
+      signedAuthMeta = digestRetry.signedAuthMeta;
+    }
 
     const timeMs = Math.round(performance.now() - startTime);
 

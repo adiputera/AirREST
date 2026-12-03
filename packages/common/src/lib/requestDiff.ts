@@ -131,6 +131,48 @@ function normalizeAuth(auth?: AuthConfig) {
       },
     };
   }
+  if (auth.type === 'jwt') {
+    const j = auth.jwt || {};
+    return {
+      type: 'jwt',
+      jwt: {
+        algorithm: j.algorithm || 'HS256',
+        secret: String(j.secret ?? ''),
+        isSecretBase64Encoded: j.isSecretBase64Encoded === true,
+        privateKey: String(j.privateKey ?? ''),
+        payload: String(j.payload ?? ''),
+        headers: String(j.headers ?? ''),
+        addTokenTo: j.addTokenTo === 'query' ? 'query' : 'header',
+        headerName: String(j.headerName ?? 'Authorization').trim() || 'Authorization',
+        headerPrefix: j.headerPrefix !== undefined ? String(j.headerPrefix).trim() : 'Bearer',
+        queryParamKey: String(j.queryParamKey ?? 'token').trim() || 'token',
+        autoIat: j.autoIat === true,
+        autoJti: j.autoJti === true,
+        expiresInSeconds:
+          typeof j.expiresInSeconds === 'number' && Number.isFinite(j.expiresInSeconds)
+            ? Math.trunc(j.expiresInSeconds)
+            : undefined,
+      },
+    };
+  }
+  if (auth.type === 'digest') {
+    const d = auth.digest || {};
+    return {
+      type: 'digest',
+      digest: {
+        username: String(d.username ?? ''),
+        password: String(d.password ?? ''),
+        realm: String(d.realm ?? '').trim(),
+        nonce: String(d.nonce ?? '').trim(),
+        algorithm: d.algorithm || undefined,
+        qop: d.qop || undefined,
+        nonceCount: String(d.nonceCount ?? '').trim(),
+        clientNonce: String(d.clientNonce ?? '').trim(),
+        opaque: String(d.opaque ?? '').trim(),
+        disableRetryRequest: d.disableRetryRequest === true,
+      },
+    };
+  }
   return { type: 'none' };
 }
 
@@ -559,6 +601,18 @@ function cloneAuthShallowOrDeep(auth?: AuthConfig): AuthConfig | undefined {
     return {
       ...auth,
       awsv4: { ...auth.awsv4 },
+    };
+  }
+  if (auth.type === 'jwt' && auth.jwt) {
+    return {
+      ...auth,
+      jwt: { ...auth.jwt },
+    };
+  }
+  if (auth.type === 'digest' && auth.digest) {
+    return {
+      ...auth,
+      digest: { ...auth.digest },
     };
   }
   if (auth.type !== 'oauth2' || !auth.oauth2) {

@@ -6886,6 +6886,127 @@
           }
         }
       },
+      "JwtConfig": {
+        "type": "object",
+        "description": "JWT Bearer signer authorization configuration.",
+        "properties": {
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "HS256",
+              "HS384",
+              "HS512",
+              "RS256",
+              "RS384",
+              "RS512",
+              "ES256",
+              "ES384",
+              "ES512",
+              "PS256",
+              "PS384",
+              "PS512"
+            ],
+            "example": "HS256"
+          },
+          "secret": {
+            "type": "string"
+          },
+          "isSecretBase64Encoded": {
+            "type": "boolean"
+          },
+          "privateKey": {
+            "type": "string"
+          },
+          "payload": {
+            "type": "string"
+          },
+          "headers": {
+            "type": "string"
+          },
+          "addTokenTo": {
+            "type": "string",
+            "enum": [
+              "header",
+              "query"
+            ]
+          },
+          "headerName": {
+            "type": "string",
+            "example": "Authorization"
+          },
+          "headerPrefix": {
+            "type": "string",
+            "example": "Bearer"
+          },
+          "queryParamKey": {
+            "type": "string",
+            "example": "token"
+          },
+          "autoIat": {
+            "type": "boolean"
+          },
+          "autoJti": {
+            "type": "boolean"
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31536000,
+            "example": 3600
+          }
+        }
+      },
+      "DigestAuthConfig": {
+        "type": "object",
+        "description": "HTTP Digest Authentication configuration (RFC 7616 / RFC 2617).",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "realm": {
+            "type": "string"
+          },
+          "nonce": {
+            "type": "string"
+          },
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "MD5",
+              "MD5-sess",
+              "SHA-256",
+              "SHA-256-sess",
+              "SHA-512-256",
+              "SHA-512-256-sess"
+            ],
+            "example": "SHA-256"
+          },
+          "qop": {
+            "type": "string",
+            "enum": [
+              "auth",
+              "auth-int"
+            ],
+            "example": "auth"
+          },
+          "nonceCount": {
+            "type": "string",
+            "example": "00000001"
+          },
+          "clientNonce": {
+            "type": "string"
+          },
+          "opaque": {
+            "type": "string"
+          },
+          "disableRetryRequest": {
+            "type": "boolean"
+          }
+        }
+      },
       "CollectionAuthConfig": {
         "type": "object",
         "description": "Collection-level authorization configuration (root container; cannot use 'inherit').",
@@ -6901,7 +7022,9 @@
               "basic",
               "apikey",
               "oauth2",
-              "awsv4"
+              "awsv4",
+              "jwt",
+              "digest"
             ],
             "example": "bearer"
           },
@@ -6933,6 +7056,12 @@
           },
           "awsv4": {
             "$ref": "#/components/schemas/AwsV4Config"
+          },
+          "jwt": {
+            "$ref": "#/components/schemas/JwtConfig"
+          },
+          "digest": {
+            "$ref": "#/components/schemas/DigestAuthConfig"
           }
         }
       },
@@ -6952,7 +7081,9 @@
               "basic",
               "apikey",
               "oauth2",
-              "awsv4"
+              "awsv4",
+              "jwt",
+              "digest"
             ],
             "example": "bearer"
           },
@@ -6984,6 +7115,12 @@
           },
           "awsv4": {
             "$ref": "#/components/schemas/AwsV4Config"
+          },
+          "jwt": {
+            "$ref": "#/components/schemas/JwtConfig"
+          },
+          "digest": {
+            "$ref": "#/components/schemas/DigestAuthConfig"
           }
         }
       },

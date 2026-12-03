@@ -1,6 +1,10 @@
 #[cfg(desktop)]
 mod aws_sigv4;
 #[cfg(desktop)]
+mod digest_auth;
+#[cfg(desktop)]
+mod jwt_hs;
+#[cfg(desktop)]
 mod oauth_loopback;
 #[cfg(desktop)]
 mod perf_histogram;

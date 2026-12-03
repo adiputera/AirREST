@@ -67,6 +67,8 @@ const requestDiff = compileTsModule('../packages/common/src/lib/requestDiff.ts',
 const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './authHeaders': authHeaders,
   './awsSigV4': awsSigV4,
+  './digestAuth': {},
+  './jwtSigner': {},
   './urlParams': urlParams,
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '', createTrackedRawBody: () => '', getTrackedRawBody: () => undefined },

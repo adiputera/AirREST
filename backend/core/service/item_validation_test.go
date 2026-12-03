@@ -371,7 +371,7 @@ func TestValidateCollectionAndItemAuthInheritance(t *testing.T) {
 	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"inherit"}`)); !errors.Is(err, ErrInvalidItemPayload) {
 		t.Fatalf("expected collection auth with type=inherit to fail validation, got: %v", err)
 	}
-	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"digest"}`)); !errors.Is(err, ErrInvalidItemPayload) {
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"oauth1"}`)); !errors.Is(err, ErrInvalidItemPayload) {
 		t.Fatalf("expected collection auth with unsupported type to fail validation, got: %v", err)
 	}
 
@@ -474,5 +474,59 @@ func TestValidateCollectionAndItemAuthInheritance(t *testing.T) {
 	invalidAwsObj := `{"type":"awsv4","awsv4":"bad"}`
 	if err := ValidateCollectionAuthConfig(rawJSON(invalidAwsObj)); !errors.Is(err, ErrInvalidItemPayload) {
 		t.Fatalf("expected non-object awsv4 to fail, got: %v", err)
+	}
+
+	// JWT Bearer valid & invalid payloads
+	validJwt := `{"type":"jwt","jwt":{"algorithm":"RS256","privateKey":"{{jwt_pem}}","payload":"{\"sub\":\"u1\"}","headers":"{\"kid\":\"k1\"}","addTokenTo":"header","headerName":"X-JWT","headerPrefix":"Bearer","autoIat":true,"autoJti":true,"expiresInSeconds":3600}}`
+	if err := ValidateCollectionAuthConfig(rawJSON(validJwt)); err != nil {
+		t.Fatalf("expected valid collection jwt auth to pass, got: %v", err)
+	}
+	itemJwt := &domain.CollectionItem{
+		ID:           uuid.New(),
+		CollectionID: uuid.New(),
+		Type:         domain.ItemTypeRequest,
+		Name:         "JWT Request",
+		Method:       strPtr("GET"),
+		URL:          strPtr("https://example.com/me"),
+		Auth:         rawJSON(`{"type":"jwt","jwt":{"algorithm":"HS256","secret":"{{jwt_secret}}","isSecretBase64Encoded":true,"addTokenTo":"query","queryParamKey":"token"}}`),
+	}
+	if err := ValidateCollectionItem(itemJwt); err != nil {
+		t.Fatalf("expected valid request jwt auth to pass, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"jwt","jwt":{"algorithm":"NONE"}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected unsupported jwt algorithm to fail, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"jwt","jwt":{"addTokenTo":"body"}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected invalid jwt addTokenTo to fail, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"jwt","jwt":{"expiresInSeconds":0}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected out-of-range jwt expiresInSeconds to fail, got: %v", err)
+	}
+
+	// Digest Auth valid & invalid payloads
+	validDigest := `{"type":"digest","digest":{"username":"alice","password":"{{digest_pass}}","realm":"api@example.com","algorithm":"SHA-256","qop":"auth","nonceCount":"00000001","clientNonce":"abc123","opaque":"op1","disableRetryRequest":false}}`
+	if err := ValidateCollectionAuthConfig(rawJSON(validDigest)); err != nil {
+		t.Fatalf("expected valid collection digest auth to pass, got: %v", err)
+	}
+	itemDigest := &domain.CollectionItem{
+		ID:           uuid.New(),
+		CollectionID: uuid.New(),
+		Type:         domain.ItemTypeRequest,
+		Name:         "Digest Request",
+		Method:       strPtr("POST"),
+		URL:          strPtr("https://example.com/digest"),
+		Auth:         rawJSON(`{"type":"digest","digest":{"username":"bob","password":"secret","algorithm":"SHA-512-256-sess","qop":"auth-int","disableRetryRequest":true}}`),
+	}
+	if err := ValidateCollectionItem(itemDigest); err != nil {
+		t.Fatalf("expected valid request digest auth to pass, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"digest","digest":{"algorithm":"SHA-1"}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected unsupported digest algorithm to fail, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"digest","digest":{"qop":"auth-conf"}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected invalid digest qop to fail, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"digest","digest":{"disableRetryRequest":"yes"}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected non-boolean digest disableRetryRequest to fail, got: %v", err)
 	}
 }

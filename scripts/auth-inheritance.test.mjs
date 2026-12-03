@@ -68,6 +68,8 @@ const duplicate = compileTsModule('../packages/common/src/lib/duplicate.ts', {
 const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './authHeaders': authHeaders,
   './awsSigV4': {},
+  './digestAuth': {},
+  './jwtSigner': {},
   './urlParams': urlParams,
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '' },
@@ -333,11 +335,11 @@ test('Postman v2.1 import/export preserves auth inheritance and reports unsuppor
         name: 'Default Inherit Folder',
         item: [
           {
-            name: 'Digest Unsupported Req',
+            name: 'OAuth1 Unsupported Req',
             request: {
               method: 'GET',
-              url: 'https://httpbin.org/digest',
-              auth: { type: 'digest' },
+              url: 'https://httpbin.org/oauth1',
+              auth: { type: 'oauth1' },
             },
           },
         ],
@@ -363,13 +365,13 @@ test('Postman v2.1 import/export preserves auth inheritance and reports unsuppor
     apiKeyIn: 'header',
   });
   assert.deepEqual(plain(collection.items[3].items[0].request.auth), { type: 'inherit' });
-  // Folder without explicit auth -> inherit; nested digest unsupported -> none
+  // Folder without explicit auth -> inherit; nested oauth1 unsupported -> none
   assert.deepEqual(plain(collection.items[4].auth), { type: 'inherit' });
   assert.deepEqual(plain(collection.items[4].items[0].request.auth), { type: 'none' });
 
   // Unsupported auth summary populated
   assert.equal(authImportSummary.unsupportedCount, 2);
-  assert.deepEqual(plain(authImportSummary.unsupportedTypes), ['ntlm', 'digest']);
+  assert.deepEqual(plain(authImportSummary.unsupportedTypes), ['ntlm', 'oauth1']);
 
   // Export back to Postman v2.1: preserve root auth, folder auth, omit inherit, emit noauth for none
   const exported = JSON.parse(postman.exportPostmanCollection(collection));

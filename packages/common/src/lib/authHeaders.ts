@@ -4,6 +4,11 @@ import {
   AwsV4Config,
   Collection,
   CollectionItem,
+  DigestAlgorithm,
+  DigestAuthConfig,
+  DigestQop,
+  JwtAlgorithm,
+  JwtConfig,
   KeyValuePair,
   OAuth2Config,
   StoredOAuth2Token,
@@ -35,7 +40,7 @@ export interface AuthQueryPreview {
   resolvedKey: string;
   value: string;
   valueType: 'text' | 'password';
-  authType: 'apikey' | 'oauth2' | 'awsv4';
+  authType: 'apikey' | 'oauth2' | 'awsv4' | 'jwt';
 }
 
 export interface EditorQueryParamsAnalysis {
@@ -50,7 +55,7 @@ export interface EffectiveAuthHeader {
   key: string;
   normalizedKey: string;
   value: string;
-  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4';
+  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4' | 'jwt' | 'digest';
   basicCredentials?: {
     username: string;
     password: string;
@@ -60,7 +65,7 @@ export interface EffectiveAuthHeader {
 export interface EffectiveAuthQueryParam {
   key: string;
   value: string;
-  authType: 'apikey' | 'oauth2' | 'awsv4';
+  authType: 'apikey' | 'oauth2' | 'awsv4' | 'jwt';
 }
 
 export interface AuthHeaderPreview {
@@ -70,7 +75,7 @@ export interface AuthHeaderPreview {
   displayKey: string;
   value: string;
   valueType: 'text' | 'password';
-  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4';
+  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4' | 'jwt' | 'digest';
 }
 
 export interface BodyContentTypeHeader {
@@ -522,6 +527,42 @@ export function deriveAuthHeaderPreviews(
     return rows;
   }
 
+  if (auth.type === 'jwt') {
+    const cfg = auth.jwt || {};
+    if (cfg.addTokenTo === 'query') return [];
+    const rawHeaderName = String(cfg.headerName ?? '').trim() || 'Authorization';
+    const resolvedHeaderName = resolveVariable(rawHeaderName).trim() || 'Authorization';
+    const normalizedKey = normalizeHeaderName(resolvedHeaderName);
+    const displayKey = normalizedKey === 'authorization' ? 'Authorization' : resolvedHeaderName;
+    const prefix =
+      cfg.headerPrefix !== undefined ? resolveVariable(String(cfg.headerPrefix)).trim() : 'Bearer';
+    const algLabel = resolveVariable(String(cfg.algorithm ?? 'HS256')).trim().toUpperCase() || 'HS256';
+    return [{
+      id: '__auth_derived_header_jwt__',
+      key: rawHeaderName,
+      normalizedKey,
+      displayKey,
+      value: `${prefix ? `${prefix} ` : ''}<signed JWT (${algLabel}) computed on send>`,
+      valueType: 'password',
+      authType: 'jwt',
+    }];
+  }
+
+  if (auth.type === 'digest') {
+    const cfg = auth.digest || {};
+    const username = resolveVariable(String(cfg.username ?? '')).trim();
+    const algLabel = resolveVariable(String(cfg.algorithm ?? '')).trim() || 'Auto';
+    return [{
+      id: '__auth_derived_header_digest__',
+      key: 'Authorization',
+      normalizedKey: 'authorization',
+      displayKey: 'Authorization',
+      value: `Digest username="${username || '<username>'}", algorithm=${algLabel} (computed on challenge/send)`,
+      valueType: 'password',
+      authType: 'digest',
+    }];
+  }
+
   return [];
 }
 
@@ -660,8 +701,8 @@ export function analyzeHeadersForEditor(
   };
 }
 
-const CONCRETE_AUTH_TYPES = new Set(['none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4']);
-const ITEM_AUTH_TYPES = new Set(['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4']);
+const CONCRETE_AUTH_TYPES = new Set(['none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4', 'jwt', 'digest']);
+const ITEM_AUTH_TYPES = new Set(['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4', 'jwt', 'digest']);
 
 /**
  * Formats a human-readable label for an AuthConfig type.
@@ -680,6 +721,10 @@ export function formatAuthTypeLabel(type?: AuthConfig['type']): string {
       return 'OAuth 2.0';
     case 'awsv4':
       return 'AWS Signature';
+    case 'jwt':
+      return 'JWT Bearer';
+    case 'digest':
+      return 'Digest Auth';
     case 'none':
     default:
       return 'No Auth';
@@ -709,6 +754,43 @@ function cloneAwsV4Config(awsv4?: AwsV4Config): AwsV4Config | undefined {
   };
 }
 
+function cloneJwtConfig(jwt?: JwtConfig): JwtConfig | undefined {
+  if (!jwt || typeof jwt !== 'object') return undefined;
+  return {
+    ...(jwt.algorithm !== undefined ? { algorithm: String(jwt.algorithm) as JwtAlgorithm } : {}),
+    ...(jwt.secret !== undefined ? { secret: String(jwt.secret) } : {}),
+    ...(jwt.isSecretBase64Encoded !== undefined ? { isSecretBase64Encoded: Boolean(jwt.isSecretBase64Encoded) } : {}),
+    ...(jwt.privateKey !== undefined ? { privateKey: String(jwt.privateKey) } : {}),
+    ...(jwt.payload !== undefined ? { payload: String(jwt.payload) } : {}),
+    ...(jwt.headers !== undefined ? { headers: String(jwt.headers) } : {}),
+    ...(jwt.addTokenTo === 'header' || jwt.addTokenTo === 'query' ? { addTokenTo: jwt.addTokenTo } : {}),
+    ...(jwt.headerName !== undefined ? { headerName: String(jwt.headerName) } : {}),
+    ...(jwt.headerPrefix !== undefined ? { headerPrefix: String(jwt.headerPrefix) } : {}),
+    ...(jwt.queryParamKey !== undefined ? { queryParamKey: String(jwt.queryParamKey) } : {}),
+    ...(jwt.autoIat !== undefined ? { autoIat: Boolean(jwt.autoIat) } : {}),
+    ...(jwt.autoJti !== undefined ? { autoJti: Boolean(jwt.autoJti) } : {}),
+    ...(typeof jwt.expiresInSeconds === 'number' && Number.isFinite(jwt.expiresInSeconds)
+      ? { expiresInSeconds: Math.trunc(jwt.expiresInSeconds) }
+      : {}),
+  };
+}
+
+function cloneDigestConfig(digest?: DigestAuthConfig): DigestAuthConfig | undefined {
+  if (!digest || typeof digest !== 'object') return undefined;
+  return {
+    ...(digest.username !== undefined ? { username: String(digest.username) } : {}),
+    ...(digest.password !== undefined ? { password: String(digest.password) } : {}),
+    ...(digest.realm !== undefined ? { realm: String(digest.realm) } : {}),
+    ...(digest.nonce !== undefined ? { nonce: String(digest.nonce) } : {}),
+    ...(digest.algorithm !== undefined ? { algorithm: String(digest.algorithm) as DigestAlgorithm } : {}),
+    ...(digest.qop !== undefined ? { qop: String(digest.qop) as DigestQop } : {}),
+    ...(digest.nonceCount !== undefined ? { nonceCount: String(digest.nonceCount) } : {}),
+    ...(digest.clientNonce !== undefined ? { clientNonce: String(digest.clientNonce) } : {}),
+    ...(digest.opaque !== undefined ? { opaque: String(digest.opaque) } : {}),
+    ...(digest.disableRetryRequest !== undefined ? { disableRetryRequest: Boolean(digest.disableRetryRequest) } : {}),
+  };
+}
+
 /**
  * Normalizes a collection-level AuthConfig (root container; never 'inherit').
  */
@@ -726,6 +808,8 @@ export function normalizeCollectionAuth(auth?: AuthConfig | null): AuthConfig {
     ...(auth.apiKeyIn === 'query' || auth.apiKeyIn === 'header' ? { apiKeyIn: auth.apiKeyIn } : {}),
     ...(auth.type === 'oauth2' ? { oauth2: cloneOAuth2Config(auth.oauth2) ?? {} } : {}),
     ...(auth.type === 'awsv4' ? { awsv4: cloneAwsV4Config(auth.awsv4) ?? {} } : {}),
+    ...(auth.type === 'jwt' ? { jwt: cloneJwtConfig(auth.jwt) ?? {} } : {}),
+    ...(auth.type === 'digest' ? { digest: cloneDigestConfig(auth.digest) ?? {} } : {}),
   };
 }
 
@@ -749,6 +833,8 @@ export function normalizeItemAuth(
     ...(auth.apiKeyIn === 'query' || auth.apiKeyIn === 'header' ? { apiKeyIn: auth.apiKeyIn } : {}),
     ...(auth.type === 'oauth2' ? { oauth2: cloneOAuth2Config(auth.oauth2) ?? {} } : {}),
     ...(auth.type === 'awsv4' ? { awsv4: cloneAwsV4Config(auth.awsv4) ?? {} } : {}),
+    ...(auth.type === 'jwt' ? { jwt: cloneJwtConfig(auth.jwt) ?? {} } : {}),
+    ...(auth.type === 'digest' ? { digest: cloneDigestConfig(auth.digest) ?? {} } : {}),
   };
 }
 
@@ -789,6 +875,41 @@ export function areAuthConfigsEqual(a?: AuthConfig | null, b?: AuthConfig | null
       (la.sessionToken ?? '') === (ra.sessionToken ?? '') &&
       Boolean(la.addAuthDataToQuery) === Boolean(ra.addAuthDataToQuery) &&
       (la.expires ?? 300) === (ra.expires ?? 300)
+    );
+  }
+  if (left.type === 'jwt') {
+    const lj = left.jwt || {};
+    const rj = right.jwt || {};
+    return (
+      (lj.algorithm || 'HS256') === (rj.algorithm || 'HS256') &&
+      (lj.secret ?? '') === (rj.secret ?? '') &&
+      Boolean(lj.isSecretBase64Encoded) === Boolean(rj.isSecretBase64Encoded) &&
+      (lj.privateKey ?? '') === (rj.privateKey ?? '') &&
+      (lj.payload ?? '') === (rj.payload ?? '') &&
+      (lj.headers ?? '') === (rj.headers ?? '') &&
+      (lj.addTokenTo || 'header') === (rj.addTokenTo || 'header') &&
+      (lj.headerName ?? 'Authorization') === (rj.headerName ?? 'Authorization') &&
+      (lj.headerPrefix ?? 'Bearer') === (rj.headerPrefix ?? 'Bearer') &&
+      (lj.queryParamKey ?? 'token') === (rj.queryParamKey ?? 'token') &&
+      Boolean(lj.autoIat) === Boolean(rj.autoIat) &&
+      Boolean(lj.autoJti) === Boolean(rj.autoJti) &&
+      (lj.expiresInSeconds ?? undefined) === (rj.expiresInSeconds ?? undefined)
+    );
+  }
+  if (left.type === 'digest') {
+    const ld = left.digest || {};
+    const rd = right.digest || {};
+    return (
+      (ld.username ?? '') === (rd.username ?? '') &&
+      (ld.password ?? '') === (rd.password ?? '') &&
+      (ld.realm ?? '') === (rd.realm ?? '') &&
+      (ld.nonce ?? '') === (rd.nonce ?? '') &&
+      (ld.algorithm ?? '') === (rd.algorithm ?? '') &&
+      (ld.qop ?? '') === (rd.qop ?? '') &&
+      (ld.nonceCount ?? '') === (rd.nonceCount ?? '') &&
+      (ld.clientNonce ?? '') === (rd.clientNonce ?? '') &&
+      (ld.opaque ?? '') === (rd.opaque ?? '') &&
+      Boolean(ld.disableRetryRequest) === Boolean(rd.disableRetryRequest)
     );
   }
   return true;
@@ -1019,7 +1140,7 @@ export function withEffectiveAuth<T extends ApiRequest>(request: T, effectiveAut
  */
 export function formatOverriddenQueryParamWarning(
   paramKey: string,
-  authType: 'apikey' | 'oauth2' | 'awsv4' = 'apikey'
+  authType: 'apikey' | 'oauth2' | 'awsv4' | 'jwt' = 'apikey'
 ): string {
   const displayKey = String(paramKey ?? '').trim();
   const label =
@@ -1027,7 +1148,9 @@ export function formatOverriddenQueryParamWarning(
       ? 'OAuth 2.0 parameter'
       : authType === 'awsv4'
         ? 'AWS Signature parameter'
-        : 'API Key';
+        : authType === 'jwt'
+          ? 'JWT Bearer parameter'
+          : 'API Key';
   return `This is a duplicate query parameter and will be overridden by the ${displayKey} ${label} set in Auth tab`;
 }
 
@@ -1147,6 +1270,21 @@ export function deriveAuthQueryPreviews(
       });
     }
     return rows;
+  }
+
+  if (auth.type === 'jwt' && auth.jwt?.addTokenTo === 'query') {
+    const cfg = auth.jwt;
+    const rawKey = String(cfg.queryParamKey ?? '').trim() || 'token';
+    const resolvedKey = resolveVariable(rawKey).trim() || 'token';
+    const algLabel = resolveVariable(String(cfg.algorithm ?? 'HS256')).trim().toUpperCase() || 'HS256';
+    return [{
+      id: '__auth_derived_query_jwt__',
+      key: rawKey,
+      resolvedKey,
+      value: `<signed JWT (${algLabel}) computed on send>`,
+      valueType: 'password',
+      authType: 'jwt',
+    }];
   }
 
   return [];

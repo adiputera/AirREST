@@ -85,6 +85,8 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
   const fetcher = transpileRun('../packages/common/src/lib/fetcher.ts', (id) => {
     if (id.includes('authHeaders')) return authHeaders;
     if (id.includes('awsSigV4')) return {};
+    if (id.includes('digestAuth')) return {};
+    if (id.includes('jwtSigner')) return {};
     if (id.includes('urlParams')) return urlParams;
     if (id.includes('formatters')) return formatters;
     if (id.includes('blobManager')) return { createTrackedBlobUrl: () => '' };

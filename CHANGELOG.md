@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.11.0] - 2026-12-03
+
+### Added
+- **JWT Bearer Signer Authorization *(Beta)***:
+  - Added dynamic **JWT Bearer** signing across Collections, Folders, and Requests (participating in **Authorization Inheritance**), supporting `HS256`/`HS384`/`HS512` (plain or Base64-encoded secrets) and `RS256`/`RS384`/`RS512`, `ES256`/`ES384`/`ES512`, and `PS256`/`PS384`/`PS512` (unencrypted PKCS#8, PKCS#1 RSA, and SEC1 EC PEM private keys).
+  - Added JSON payload and custom JOSE header (`kid`, `typ`) configuration with `{{variable}}` and dynamic token interpolation, optional auto-claims (`iat`, `exp` TTL, `jti`), customizable **Request Header** (header name & prefix) or **URL Query Parameter** placement, inline JSON validation, a one-click **Generate Preview JWT** action, and a **Beta** indicator notice matching OAuth 2.0 and AWS Signature v4.
+  - Integrated JWT Bearer with read-only Header and Query Params previews and override warnings, live-signed **Copy as cURL**, secret-safe `.http` annotations and Saved Examples snapshots, Postman v2.1 `jwt` import/export round-trip, Desktop Native Performance Runner (`HS*` per-iteration native signing and per-run pre-signing for asymmetric algorithms), and Cloud Sync validation.
+- **Digest Authentication *(Beta)***:
+  - Added HTTP **Digest Auth** (RFC 7616 / RFC 2617) across Collections, Folders, and Requests (participating in **Authorization Inheritance**), supporting `MD5`, `MD5-sess`, `SHA-256`, `SHA-256-sess`, `SHA-512-256`, and `SHA-512-256-sess` with `Auto` strongest-challenge negotiation, `auth`, `auth-int` (with entity-body hashing), and legacy RFC 2069 compatibility.
+  - Added automatic `401 WWW-Authenticate` challenge-response with bounded in-memory session nonce caching (`nc` auto-increment, `stale=true` re-challenge, manual nonce cache bypass, and an option to disable automatic 401 retries) plus a Response Inspector handshake summary and Web CORS diagnostic hint.
+  - Integrated Digest Auth with read-only Header previews and override warnings, `--digest -u` **Copy as cURL** export & import, secret-safe `.http` annotations, Postman v2.1 `digest` round-trip import/export, Native Desktop Performance Runner high-concurrency challenge-response & shared nonce cache, and Cloud Sync validation.
+- **Unified Version (`1.11.0`)**: Synchronized the unified version across all app manifests, packages, and release metadata.
+
 ## [1.10.0] - 2026-12-02
 
 ### Added

@@ -119,7 +119,66 @@ export interface AwsV4Config {
   expires?: number;
 }
 
-export type CollectionAuthType = 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4';
+export type JwtAlgorithm =
+  | 'HS256'
+  | 'HS384'
+  | 'HS512'
+  | 'RS256'
+  | 'RS384'
+  | 'RS512'
+  | 'ES256'
+  | 'ES384'
+  | 'ES512'
+  | 'PS256'
+  | 'PS384'
+  | 'PS512';
+
+export interface JwtConfig {
+  algorithm?: JwtAlgorithm;
+  secret?: string;
+  isSecretBase64Encoded?: boolean;
+  privateKey?: string;
+  /** JSON string for JWT claims payload (supports {{variables}}). */
+  payload?: string;
+  /** Optional JSON string for extra JWT JOSE header fields (e.g. kid, typ). */
+  headers?: string;
+  addTokenTo?: 'header' | 'query';
+  /** HTTP header name when addTokenTo === 'header' (defaults to 'Authorization'). */
+  headerName?: string;
+  /** Prefix before token in header value (defaults to 'Bearer'; '' omits prefix). */
+  headerPrefix?: string;
+  /** Query parameter name when addTokenTo === 'query' (defaults to 'token'). */
+  queryParamKey?: string;
+  /** Optional auto-claims applied at sign time only when absent from payload JSON. */
+  autoIat?: boolean;
+  autoJti?: boolean;
+  expiresInSeconds?: number;
+}
+
+export type DigestAlgorithm =
+  | 'MD5'
+  | 'MD5-sess'
+  | 'SHA-256'
+  | 'SHA-256-sess'
+  | 'SHA-512-256'
+  | 'SHA-512-256-sess';
+
+export type DigestQop = 'auth' | 'auth-int';
+
+export interface DigestAuthConfig {
+  username?: string;
+  password?: string;
+  realm?: string;
+  nonce?: string;
+  algorithm?: DigestAlgorithm;
+  qop?: DigestQop;
+  nonceCount?: string;
+  clientNonce?: string;
+  opaque?: string;
+  disableRetryRequest?: boolean;
+}
+
+export type CollectionAuthType = 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4' | 'jwt' | 'digest';
 export type ItemAuthType = 'inherit' | CollectionAuthType;
 
 export interface AuthConfig {
@@ -132,6 +191,8 @@ export interface AuthConfig {
   apiKeyIn?: 'header' | 'query';
   oauth2?: OAuth2Config;
   awsv4?: AwsV4Config;
+  jwt?: JwtConfig;
+  digest?: DigestAuthConfig;
 }
 
 export interface AuditActorMetadata {
@@ -199,12 +260,21 @@ export interface ApiResponse {
   hasDecodingError?: boolean;
   /** Snapshot of the request definition captured when this response was executed (pre-script). */
   capturedRequest?: ApiRequest;
-  /** Transient runtime metadata captured when dynamic request signing (e.g., AWS SigV4) ran. */
+  /** Transient runtime metadata captured when dynamic request signing (e.g., AWS SigV4, JWT, Digest) ran. */
   signedAuthMeta?: {
     mode: 'header' | 'query';
     headers?: Record<string, string>;
     queryParams?: Array<[string, string]>;
     signedUrl?: string;
+    digest?: {
+      realm?: string;
+      algorithm: string;
+      qop?: string;
+      nc?: string;
+      retriedOn401: boolean;
+      stale?: boolean;
+      corsChallengeBlocked?: boolean;
+    };
   };
   isBinary?: boolean;
   isImage?: boolean;

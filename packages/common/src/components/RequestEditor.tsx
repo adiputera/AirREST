@@ -1500,7 +1500,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             {activeTab === 'auth' && (
               <AuthConfigFields
                 auth={currentTab?.auth || { type: 'none' }}
-                allowedTypes={['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4']}
+                allowedTypes={['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4', 'jwt', 'digest']}
                 disabledTypes={!savedRequestInfo ? ['inherit'] : []}
                 disabledTypeReason="Save this request to a collection first to inherit authorization from its parent folder or collection."
                 onChange={(updates) => updateAuth(updates)}
@@ -1509,7 +1509,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 resolvedInherit={resolvedRequestAuth}
                 detachedNotice={
                   !savedRequestInfo && currentTab?.auth?.type === 'inherit'
-                    ? 'This request is not saved in a collection. Save it to a collection to inherit parent authorization, or choose Bearer, Basic, API Key, OAuth 2.0, AWS Signature, or No Auth above.'
+                    ? 'This request is not saved in a collection. Save it to a collection to inherit parent authorization, or choose Bearer, Basic, API Key, OAuth 2.0, AWS Signature, JWT Bearer, Digest Auth, or No Auth above.'
                     : undefined
                 }
                 onOpenInheritSource={

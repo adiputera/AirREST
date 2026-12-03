@@ -54,6 +54,10 @@ Whenever changes, features, refactors, or bug fixes are made to the codebase:
    - After running the script, keep workspace versions in `package-lock.json` synchronized (e.g., via `npm install --package-lock-only`) and verify with `npm run test:version-bumper` and `npm run test:release-notes`.
 
 2. **Dual Changelog Synchronization**:
+   - **Feature-Focused & Concise Style (`CHANGELOG.md` & `CHROMEWEBSTORE.md`)**:
+     - Write entries from a **feature and user-facing perspective**—explain what capability was added, improved, or fixed rather than low-level implementation details.
+     - **Do not list changed files or code internals**: Never enumerate modified filenames/paths (e.g., `RequestEditor.tsx`, `aws_sigv4.rs`, migration files, test files), internal function/component/type names, or step-by-step architectural/code-level breakdowns. `CHANGELOG.md` is extracted directly for release notes and must stay clean and readable.
+     - Keep entries concise by summarizing cohesive features and user-visible behavior rather than exhaustive technical sub-bullets; mention platform/app scope (e.g., Extension, Desktop, Hub, Backend) only when helpful to clarify where a feature applies, and avoid listing bumped manifest/package files individually.
    - `CHANGELOG.md`: Always update for any changes across the entire repository (extension, native app, hub, backend, shared libraries) following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) (`## [<version>] - YYYY-MM-DD` with `Added`, `Changed`, `Fixed`, etc.).
    - `CHROMEWEBSTORE.md`: Update **ONLY** for changes affecting the browser extension (`apps/extension` and extension-facing shared modules). Update `> Last Updated: YYYY-MM-DD` and strictly exclude backend, hub, or desktop-only changes. `CHROMEWEBSTORE.md` maintains **two separate release-note sections** for the two extension editions, so update both when applicable:
      - **Full Edition (Online & Offline)** (`npm run build:full` → `dist/`, top release-notes block under `# Chrome Web Store Listings — AirREST`): Add/append the `> <version>: ...` entry covering all extension-facing changes (both local and cloud/online features).
@@ -66,6 +70,16 @@ Whenever changes, features, refactors, or bug fixes are made to the codebase:
      - **If `HEAD` == Latest Tag (`0` commits ahead)**: The previous release is finalized. Bump the version number using `npm run version:desktop -- <new-version>` (choosing `PATCH` for bug fixes/refactors, `MINOR` for backward-compatible features, `MAJOR` for breaking changes) and initialize a new version entry in `CHANGELOG.md` and `CHROMEWEBSTORE.md` (if applicable).
      - **If `HEAD` is Ahead of Latest Tag (`> 0` commits ahead)**: There are un-tagged commits ahead of the last release tag (for example, when `package.json` was already bumped in an earlier un-tagged commit). **Explicitly ask the user for confirmation** whether the version needs to be bumped again or if the new changes should be added to the current unreleased version before updating.
    - **Tagging Convention**: Release tags use `v<version>` for unified releases (or `desktop-v<version>` / `android-v<version>` when triggering target-specific workflows in `.github/workflows/desktop-release.yml`, whose notes are extracted from `CHANGELOG.md` by `scripts/extract-release-notes.mjs`). Never create or push Git tags unless explicitly requested by the user.
+
+## Native Rust Build & Cargo Cache Hygiene
+
+Whenever you run Rust/Tauri builds, checks, or unit tests in `apps/native/src-tauri` (`cargo test`, `cargo check`, `cargo build`, `npm run build:native`, etc.):
+
+1. **Always Clear Stale Cargo Artifacts Afterward**: After finishing your Rust verification or build tasks (and before running a fresh build after a version bump), clear stale `airrest-desktop` Cargo incremental/target artifacts to prevent multi-gigabyte cache buildup and `No space left on device` errors:
+   ```bash
+   cargo clean -p airrest-desktop --manifest-path apps/native/src-tauri/Cargo.toml
+   ```
+2. **Full Target Clean When Needed**: If disk space remains tight or release/debug target directories grow excessively large, run `cargo clean --manifest-path apps/native/src-tauri/Cargo.toml` (only after any needed installer/binary outputs have been collected).
 
 
 

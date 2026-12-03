@@ -988,6 +988,56 @@ export const ResponseViewer: React.FC = () => {
             </div>
           </div>
         )}
+        {activeResponse && !isLoading && activeResponse.signedAuthMeta?.digest && (
+          activeResponse.signedAuthMeta.digest.corsChallengeBlocked ? (
+            <div className="mb-4 flex shrink-0 items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" />
+              <div className="space-y-1">
+                <div className="font-semibold">Digest Auth challenge blocked by browser CORS</div>
+                <p className="leading-relaxed">
+                  The server returned <code className="font-mono">401</code> without exposing{' '}
+                  <code className="font-mono">WWW-Authenticate</code>. In Web mode, the target server must include{' '}
+                  <code className="font-mono">Access-Control-Expose-Headers: WWW-Authenticate</code>, or run this request in AirREST Extension / Desktop.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="mb-4 flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-sky-500/25 bg-sky-500/5 px-3 py-2 text-[11px] text-tx-secondary">
+              <span className="font-semibold text-sky-600 dark:text-sky-400">Digest Auth</span>
+              <span className="rounded bg-element px-1.5 py-0.5 font-mono text-[10px]">
+                {activeResponse.signedAuthMeta.digest.algorithm}
+              </span>
+              {activeResponse.signedAuthMeta.digest.realm && (
+                <span className="font-mono text-[11px]">
+                  realm=&quot;{activeResponse.signedAuthMeta.digest.realm}&quot;
+                </span>
+              )}
+              {activeResponse.signedAuthMeta.digest.qop && (
+                <span className="font-mono text-[11px]">
+                  qop={activeResponse.signedAuthMeta.digest.qop}
+                </span>
+              )}
+              {activeResponse.signedAuthMeta.digest.nc && (
+                <span className="font-mono text-[11px]">
+                  nc={activeResponse.signedAuthMeta.digest.nc}
+                </span>
+              )}
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                  activeResponse.signedAuthMeta.digest.retriedOn401
+                    ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                    : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                {activeResponse.signedAuthMeta.digest.retriedOn401
+                  ? activeResponse.signedAuthMeta.digest.stale
+                    ? '401 stale re-challenged'
+                    : '401 challenge retried'
+                  : 'cached / pre-signed nonce'}
+              </span>
+            </div>
+          )
+        )}
 
         {isLoading ? (
           <div className="my-auto flex shrink-0 flex-col items-center justify-center space-y-3 py-6 text-center">

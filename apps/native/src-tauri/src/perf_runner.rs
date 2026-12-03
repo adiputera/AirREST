@@ -1,6 +1,12 @@
 use crate::aws_sigv4::{
     self, AwsV4ConfigInput, MultipartItem, build_deterministic_multipart_body,
 };
+use crate::digest_auth::{
+    build_digest_authorization_header, parse_www_authenticate_digest,
+    resolve_digest_config_with_vars, select_best_digest_challenge, DigestConfigInput,
+    DigestNonceCache, ResolvedDigestConfig,
+};
+use crate::jwt_hs::{self, JwtConfigInput};
 use crate::perf_histogram::PerfHistogram;
 use base64::Engine as _;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -79,6 +85,8 @@ pub struct AuthConfigInput {
     pub api_key_value: Option<String>,
     pub api_key_in: Option<String>,
     pub awsv4: Option<AwsV4ConfigInput>,
+    pub jwt: Option<JwtConfigInput>,
+    pub digest: Option<DigestConfigInput>,
 }
 
 #[allow(dead_code)]
@@ -1088,12 +1096,23 @@ fn decode_item_attachments(item: &NativeRequestItemInput) -> Result<DecodedAttac
     Ok(DecodedAttachments { binary, form_files })
 }
 
+struct DigestRetryState {
+    config: ResolvedDigestConfig,
+    origin: String,
+    method: Method,
+    parsed_url: url::Url,
+    headers: HeaderMap,
+    body_bytes: Option<Vec<u8>>,
+    had_manual_nonce: bool,
+}
+
 fn prepare_reqwest(
     client: &Client,
     item: &NativeRequestItemInput,
     attachments: &DecodedAttachments,
     vars: &HashMap<String, String>,
-) -> Result<(reqwest::RequestBuilder, String, Option<String>), String> {
+    digest_cache: &DigestNonceCache,
+) -> Result<(reqwest::RequestBuilder, String, Option<String>, Option<DigestRetryState>), String> {
     let req = &item.request;
     let mut raw_url = interpolate_variables(req.url.trim(), vars);
     raw_url = substitute_path_vars(&raw_url, &req.path_variables, vars);
@@ -1199,6 +1218,16 @@ fn prepare_reqwest(
                 }
             }
         }
+        "jwt" => {
+            jwt_hs::attach_hs_jwt_to_request(
+                req.auth.jwt.as_ref(),
+                &mut parsed_url,
+                &mut auth_header,
+                vars,
+                interpolate_variables,
+                pseudo_uuid_v4,
+            )?;
+        }
         _ => {}
     }
 
@@ -1210,6 +1239,7 @@ fn prepare_reqwest(
         && req.method.to_uppercase() != "HEAD"
         && req.body_type != "none";
     let is_awsv4 = req.auth.auth_type == "awsv4";
+    let is_digest = req.auth.auth_type == "digest";
     let auth_key_lower = auth_header.as_ref().map(|(k, _)| k.to_ascii_lowercase());
 
     let mut headers = HeaderMap::new();
@@ -1227,6 +1257,9 @@ fn prepare_reqwest(
         }
         let k_lower = k_trim.to_ascii_lowercase();
         if auth_key_lower.as_deref() == Some(k_lower.as_str()) {
+            continue;
+        }
+        if is_digest && k_lower == "authorization" {
             continue;
         }
         if is_awsv4
@@ -1352,7 +1385,7 @@ fn prepare_reqwest(
                 })
                 .collect();
             if !active.is_empty() {
-                if is_awsv4 {
+                if is_awsv4 || is_digest {
                     let mut ser = url::form_urlencoded::Serializer::new(String::new());
                     for (k, v) in &active {
                         ser.append_pair(k, v);
@@ -1365,7 +1398,7 @@ fn prepare_reqwest(
                 raw_body_bytes = Some(interpolate_variables(&req.body_content, vars).into_bytes());
             }
         } else if body_type == "form-data" {
-            if is_awsv4 {
+            if is_awsv4 || is_digest {
                 let mut text_storage: Vec<(String, String)> = Vec::new();
                 let mut file_indices: Vec<(String, String, String, &Vec<u8>)> = Vec::new();
                 for f in &req.body_form_data {
@@ -1451,6 +1484,65 @@ fn prepare_reqwest(
         final_url = parsed_url.to_string();
     }
 
+    let mut digest_retry_state: Option<DigestRetryState> = None;
+    if is_digest {
+        let resolved_digest = resolve_digest_config_with_vars(
+            req.auth.digest.as_ref(),
+            vars,
+            interpolate_variables,
+        );
+        let origin = DigestNonceCache::url_origin(&parsed_url);
+        let had_manual_nonce = !resolved_digest.nonce.is_empty();
+        let cached = if !had_manual_nonce {
+            digest_cache.get_and_increment(
+                &origin,
+                &resolved_digest.username,
+                &resolved_digest.realm,
+            )
+        } else {
+            None
+        };
+
+        let body_slice = raw_body_bytes.as_deref().unwrap_or(&[]);
+        if had_manual_nonce {
+            let (auth_val, _) = build_digest_authorization_header(
+                &req.method,
+                &parsed_url,
+                &resolved_digest,
+                None,
+                body_slice,
+                None,
+            )?;
+            if let Ok(hv) = HeaderValue::from_str(&auth_val) {
+                headers.insert(HeaderName::from_static("authorization"), hv);
+            }
+        } else if let Some((ch, nc)) = cached {
+            let (auth_val, _) = build_digest_authorization_header(
+                &req.method,
+                &parsed_url,
+                &resolved_digest,
+                Some(&ch),
+                body_slice,
+                Some(nc),
+            )?;
+            if let Ok(hv) = HeaderValue::from_str(&auth_val) {
+                headers.insert(HeaderName::from_static("authorization"), hv);
+            }
+        }
+
+        if !resolved_digest.disable_retry_request {
+            digest_retry_state = Some(DigestRetryState {
+                config: resolved_digest,
+                origin,
+                method: method.clone(),
+                parsed_url: parsed_url.clone(),
+                headers: headers.clone(),
+                body_bytes: raw_body_bytes.clone(),
+                had_manual_nonce,
+            });
+        }
+    }
+
     let mut builder = client.request(method, &final_url);
     if let Some(bytes) = raw_body_bytes {
         builder = builder.body(bytes);
@@ -1461,7 +1553,12 @@ fn prepare_reqwest(
     }
 
     let auth_header_lower = auth_key_lower.clone();
-    Ok((builder.headers(headers), final_url, auth_header_lower))
+    Ok((
+        builder.headers(headers),
+        final_url,
+        auth_header_lower,
+        digest_retry_state,
+    ))
 }
 
 fn is_cross_origin_or_downgrade(prev_url: &url::Url, next_url: &url::Url) -> bool {
@@ -1844,6 +1941,7 @@ pub async fn start_performance_run(
         }
     });
     let seq_row_counter = Arc::new(AtomicUsize::new(0));
+    let digest_cache = Arc::new(DigestNonceCache::new());
     let peak_vus_usize = (peak_vus as usize).max(1);
     let follow_redirects = input.network.follow_redirects;
     let profile = input.load_profile.clone();
@@ -1888,6 +1986,7 @@ pub async fn start_performance_run(
                 let d_rows = data_rows_arc.clone();
                 let d_mode = data_mode.clone();
                 let d_seq = seq_row_counter.clone();
+                let d_cache = digest_cache.clone();
                 let vu_idx = next_vu_index;
                 next_vu_index += 1;
                 let m = metrics.clone();
@@ -1928,7 +2027,13 @@ pub async fn start_performance_run(
                                 break;
                             }
                             let req_start = Instant::now();
-                            let built = prepare_reqwest(&c, item, att, iter_vars.as_ref());
+                            let built = prepare_reqwest(
+                                &c,
+                                item,
+                                att,
+                                iter_vars.as_ref(),
+                                d_cache.as_ref(),
+                            );
                             match built {
                                 Err(err_msg) => {
                                     let t_ms = req_start.elapsed().as_millis() as u64;
@@ -1952,7 +2057,7 @@ pub async fn start_performance_run(
                                         );
                                     }
                                 }
-                                Ok((req_builder, final_url, custom_auth_key_lower)) => {
+                                Ok((req_builder, final_url, custom_auth_key_lower, digest_state)) => {
                                     let send_fut = async {
                                         let mut resp = execute_reqwest_with_safe_redirects(
                                             &c,
@@ -1962,6 +2067,76 @@ pub async fn start_performance_run(
                                             custom_auth_key_lower.as_deref(),
                                         )
                                         .await?;
+                                        if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+                                            if let Some(mut d_state) = digest_state {
+                                                let www_auth = resp
+                                                    .headers()
+                                                    .get(reqwest::header::WWW_AUTHENTICATE)
+                                                    .and_then(|v| v.to_str().ok())
+                                                    .unwrap_or("")
+                                                    .to_string();
+                                                let challenges = parse_www_authenticate_digest(&www_auth);
+                                                if let Some(best) = select_best_digest_challenge(
+                                                    &challenges,
+                                                    d_state.config.algorithm,
+                                                ) {
+                                                    d_cache.evict(
+                                                        &d_state.origin,
+                                                        &d_state.config.username,
+                                                        &d_state.config.realm,
+                                                    );
+                                                    if !d_state.had_manual_nonce {
+                                                        d_cache.store(
+                                                            &d_state.origin,
+                                                            &d_state.config.username,
+                                                            best.clone(),
+                                                        );
+                                                    }
+                                                    let mut retry_cfg = d_state.config.clone();
+                                                    retry_cfg.nonce = best.nonce.clone().unwrap_or_default();
+                                                    if retry_cfg.realm.is_empty() {
+                                                        retry_cfg.realm = best.realm.clone().unwrap_or_default();
+                                                    }
+                                                    if retry_cfg.opaque.is_empty() {
+                                                        retry_cfg.opaque = best.opaque.clone().unwrap_or_default();
+                                                    }
+                                                    let body_slice = d_state.body_bytes.as_deref().unwrap_or(&[]);
+                                                    if let Ok((auth_val, used_realm)) = build_digest_authorization_header(
+                                                        d_state.method.as_str(),
+                                                        &d_state.parsed_url,
+                                                        &retry_cfg,
+                                                        Some(&best),
+                                                        body_slice,
+                                                        Some(1),
+                                                    ) {
+                                                        if let Ok(hv) = HeaderValue::from_str(&auth_val) {
+                                                            d_state.headers.insert(HeaderName::from_static("authorization"), hv);
+                                                        }
+                                                        let mut retry_builder = c.request(d_state.method.clone(), &final_url);
+                                                        if let Some(bytes) = d_state.body_bytes.clone() {
+                                                            retry_builder = retry_builder.body(bytes);
+                                                        }
+                                                        retry_builder = retry_builder.headers(d_state.headers);
+                                                        let retried = execute_reqwest_with_safe_redirects(
+                                                            &c,
+                                                            retry_builder,
+                                                            &final_url,
+                                                            follow_redirects,
+                                                            custom_auth_key_lower.as_deref(),
+                                                        )
+                                                        .await?;
+                                                        if retried.status() == reqwest::StatusCode::UNAUTHORIZED {
+                                                            d_cache.evict(
+                                                                &d_state.origin,
+                                                                &d_state.config.username,
+                                                                &used_realm,
+                                                            );
+                                                        }
+                                                        resp = retried;
+                                                    }
+                                                }
+                                            }
+                                        }
                                         let status = resp.status();
                                         let (is_err, _is_warn) = classify_http_status_outcome(status, follow_redirects);
                                         if let Some(declared_len) = resp.content_length() {

@@ -457,6 +457,7 @@ export function parseCurlCommand(rawCurl: string): Partial<ApiRequest> {
 
   const tokens = tokenizeCurlCommand(cleaned);
   let auth: AuthConfig = { type: 'none' };
+  let isDigestFlag = false;
   let afterDoubleDash = false;
   let hasJsonFlag = false;
   const cookieCrumbs: string[] = [];
@@ -490,20 +491,37 @@ export function parseCurlCommand(rawCurl: string): Partial<ApiRequest> {
       }
     } else if (!afterDoubleDash && (flag === '-G' || flag === '--get')) {
       isGetFlag = true;
+    } else if (!afterDoubleDash && flag === '--digest') {
+      isDigestFlag = true;
+      if (auth.type === 'basic') {
+        auth = {
+          type: 'digest',
+          digest: {
+            username: auth.basicUsername || '',
+            password: auth.basicPassword || '',
+          },
+        };
+      } else if (auth.type === 'none') {
+        auth = { type: 'digest', digest: {} };
+      }
     } else if (!afterDoubleDash && (flag === '-u' || flag === '--user')) {
       const userPass = consumeValue() || '';
       const colonIndex = userPass.indexOf(':');
-      if (colonIndex >= 0) {
+      const parsedUser = colonIndex >= 0 ? userPass.substring(0, colonIndex) : userPass;
+      const parsedPass = colonIndex >= 0 ? userPass.substring(colonIndex + 1) : '';
+      if (isDigestFlag) {
         auth = {
-          type: 'basic',
-          basicUsername: userPass.substring(0, colonIndex),
-          basicPassword: userPass.substring(colonIndex + 1),
+          type: 'digest',
+          digest: {
+            username: parsedUser,
+            password: parsedPass,
+          },
         };
       } else {
         auth = {
           type: 'basic',
-          basicUsername: userPass,
-          basicPassword: '',
+          basicUsername: parsedUser,
+          basicPassword: parsedPass,
         };
       }
     } else if (!afterDoubleDash && flag === '--oauth2-bearer') {
@@ -988,11 +1006,18 @@ export function generateCurlCommand(
   }
 
   const effectiveAuth = resolveEffectiveAuthHeader(effectiveRequestAuth, resolveVar, localTokensById);
+  const digestCredentials =
+    effectiveRequestAuth?.type === 'digest'
+      ? {
+          username: resolveVar(String(effectiveRequestAuth.digest?.username ?? '')),
+          password: resolveVar(String(effectiveRequestAuth.digest?.password ?? '')),
+        }
+      : undefined;
   const bodyContentType = resolveBodyContentTypeHeader(request);
   const resolvedManualHeaders = resolveManualHeaders(
     request.headers || [],
     [
-      effectiveAuth?.normalizedKey ?? null,
+      effectiveAuth?.normalizedKey ?? (digestCredentials ? 'authorization' : null),
       bodyContentType?.isManagedByRuntime ? 'content-type' : null,
     ],
     resolveVar
@@ -1009,6 +1034,7 @@ export function generateCurlCommand(
     manualHeaders: resolvedManualHeaders,
     bodyContentType: bodyContentType && !bodyContentType.isManagedByRuntime && !hasContentType ? bodyContentType.value : undefined,
     effectiveAuth,
+    digestCredentials,
     request,
     variables,
   });
@@ -1020,10 +1046,11 @@ function serializeCurlCommandParts(input: {
   manualHeaders: Array<{ key: string; value: string }>;
   bodyContentType?: string;
   effectiveAuth?: ReturnType<typeof resolveEffectiveAuthHeader>;
+  digestCredentials?: { username: string; password: string };
   request: ApiRequest;
   variables: Record<string, string>;
 }): string {
-  const { method, url, manualHeaders, bodyContentType, effectiveAuth, request, variables } = input;
+  const { method, url, manualHeaders, bodyContentType, effectiveAuth, digestCredentials, request, variables } = input;
   const safeMethod = /^[A-Z]+$/i.test(String(method || '').trim())
     ? String(method).trim().toUpperCase()
     : quoteCurlShellArg(String(method || 'GET'));
@@ -1037,7 +1064,10 @@ function serializeCurlCommandParts(input: {
     parts.push(`-H ${quoteCurlShellArg(`Content-Type: ${bodyContentType}`)}`);
   }
 
-  if (effectiveAuth) {
+  if (digestCredentials) {
+    parts.push('--digest');
+    parts.push(`-u ${quoteCurlShellArg(`${digestCredentials.username}:${digestCredentials.password}`)}`);
+  } else if (effectiveAuth) {
     if (effectiveAuth.authType === 'basic' && effectiveAuth.basicCredentials) {
       parts.push(
         `-u ${quoteCurlShellArg(`${effectiveAuth.basicCredentials.username}:${effectiveAuth.basicCredentials.password}`)}`
@@ -1134,7 +1164,7 @@ export async function generateCurlCommandAsync(
       ? inheritedAuth
       : request.auth;
 
-  if (effectiveRequestAuth?.type !== 'awsv4') {
+  if (effectiveRequestAuth?.type !== 'awsv4' && effectiveRequestAuth?.type !== 'jwt') {
     return generateCurlCommand(request, variables, inheritedAuth, localTokensById);
   }
 
@@ -1152,6 +1182,10 @@ export async function generateCurlCommandAsync(
       variables,
     });
   } catch {
-    return `# Note: AWS Signature v4 credentials are incomplete; generated cURL is unsigned.\n${generateCurlCommand(request, variables, inheritedAuth, localTokensById)}`;
+    const note =
+      effectiveRequestAuth?.type === 'jwt'
+        ? '# Note: JWT Bearer signing failed or credentials are incomplete; generated cURL is unsigned.'
+        : '# Note: AWS Signature v4 credentials are incomplete; generated cURL is unsigned.';
+    return `${note}\n${generateCurlCommand(request, variables, inheritedAuth, localTokensById)}`;
   }
 }

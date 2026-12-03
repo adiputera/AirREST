@@ -61,6 +61,8 @@ const formatters = compileTsModule('../packages/common/src/lib/formatters.ts');
 const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './authHeaders': authHeaders,
   './awsSigV4': {},
+  './digestAuth': {},
+  './jwtSigner': {},
   './urlParams': urlParams,
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '' },

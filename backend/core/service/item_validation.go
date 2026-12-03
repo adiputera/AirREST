@@ -267,7 +267,7 @@ func validateAuthConfigWithMode(raw *json.RawMessage, allowInherit bool) error {
 	}
 
 	switch typeStr {
-	case "none", "bearer", "basic", "apikey", "oauth2", "awsv4":
+	case "none", "bearer", "basic", "apikey", "oauth2", "awsv4", "jwt", "digest":
 		// valid
 	case "inherit":
 		if !allowInherit {
@@ -301,6 +301,138 @@ func validateAuthConfigWithMode(raw *json.RawMessage, allowInherit bool) error {
 	if awsv4Val, exists := authMap["awsv4"]; exists && awsv4Val != nil {
 		if err := validateAwsV4Config(awsv4Val); err != nil {
 			return err
+		}
+	}
+
+	if jwtVal, exists := authMap["jwt"]; exists && jwtVal != nil {
+		if err := validateJwtConfig(jwtVal); err != nil {
+			return err
+		}
+	}
+
+	if digestVal, exists := authMap["digest"]; exists && digestVal != nil {
+		if err := validateDigestConfig(digestVal); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func validateDigestConfig(raw any) error {
+	digestMap, ok := raw.(map[string]any)
+	if !ok {
+		return newValidationError("auth.digest", "must be a JSON object")
+	}
+
+	if algVal, exists := digestMap["algorithm"]; exists && algVal != nil {
+		algStr, ok := algVal.(string)
+		if !ok {
+			return newValidationError("auth.digest.algorithm", "must be a string")
+		}
+		if strings.TrimSpace(algStr) != "" {
+			switch algStr {
+			case "MD5", "MD5-sess", "SHA-256", "SHA-256-sess", "SHA-512-256", "SHA-512-256-sess":
+			default:
+				return newValidationError("auth.digest.algorithm", "unsupported Digest algorithm")
+			}
+		}
+	}
+
+	if qopVal, exists := digestMap["qop"]; exists && qopVal != nil {
+		qopStr, ok := qopVal.(string)
+		if !ok {
+			return newValidationError("auth.digest.qop", "must be a string")
+		}
+		if strings.TrimSpace(qopStr) != "" && qopStr != "auth" && qopStr != "auth-int" {
+			return newValidationError("auth.digest.qop", "must be 'auth' or 'auth-int'")
+		}
+	}
+
+	for _, strField := range []string{
+		"username",
+		"password",
+		"realm",
+		"nonce",
+		"nonceCount",
+		"clientNonce",
+		"opaque",
+	} {
+		if val, exists := digestMap[strField]; exists && val != nil {
+			if _, ok := val.(string); !ok {
+				return newValidationError("auth.digest."+strField, "must be a string")
+			}
+		}
+	}
+
+	if retryVal, exists := digestMap["disableRetryRequest"]; exists && retryVal != nil {
+		if _, ok := retryVal.(bool); !ok {
+			return newValidationError("auth.digest.disableRetryRequest", "must be a boolean")
+		}
+	}
+
+	return nil
+}
+
+func validateJwtConfig(raw any) error {
+	jwtMap, ok := raw.(map[string]any)
+	if !ok {
+		return newValidationError("auth.jwt", "must be a JSON object")
+	}
+
+	if algVal, exists := jwtMap["algorithm"]; exists && algVal != nil {
+		algStr, ok := algVal.(string)
+		if !ok {
+			return newValidationError("auth.jwt.algorithm", "must be a string")
+		}
+		if strings.TrimSpace(algStr) != "" {
+			switch algStr {
+			case "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512":
+			default:
+				return newValidationError("auth.jwt.algorithm", "unsupported JWT algorithm")
+			}
+		}
+	}
+
+	if addToVal, exists := jwtMap["addTokenTo"]; exists && addToVal != nil {
+		addToStr, ok := addToVal.(string)
+		if !ok || (addToStr != "header" && addToStr != "query") {
+			return newValidationError("auth.jwt.addTokenTo", "must be 'header' or 'query'")
+		}
+	}
+
+	for _, strField := range []string{
+		"secret",
+		"privateKey",
+		"payload",
+		"headers",
+		"headerName",
+		"headerPrefix",
+		"queryParamKey",
+	} {
+		if val, exists := jwtMap[strField]; exists && val != nil {
+			if _, ok := val.(string); !ok {
+				return newValidationError("auth.jwt."+strField, "must be a string")
+			}
+		}
+	}
+
+	for _, boolField := range []string{
+		"isSecretBase64Encoded",
+		"autoIat",
+		"autoJti",
+	} {
+		if val, exists := jwtMap[boolField]; exists && val != nil {
+			if _, ok := val.(bool); !ok {
+				return newValidationError("auth.jwt."+boolField, "must be a boolean")
+			}
+		}
+	}
+
+	if expVal, exists := jwtMap["expiresInSeconds"]; exists && expVal != nil {
+		expNum, ok := expVal.(float64)
+		if !ok || math.IsNaN(expNum) || math.IsInf(expNum, 0) || expNum < 1 || expNum > 31536000 || math.Trunc(expNum) != expNum {
+			return newValidationError("auth.jwt.expiresInSeconds", "must be an integer between 1 and 31536000")
 		}
 	}
 
