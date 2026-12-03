@@ -41,6 +41,7 @@ interface HubStoreState {
 
   setApiUrl: (url: string) => void;
   setAuth: (user: User, token: string, refreshToken: string, expiresAt: string) => void;
+  applyAuthSession: (user: User, token: string, refreshToken: string, expiresAt: string) => void;
   updateUser: (user: User) => void;
   updateTokens: (token: string, refreshToken: string, expiresAt: string) => void;
   logout: () => void;
@@ -75,6 +76,16 @@ export const useHubStore = create<HubStoreState>()(
       setAuth: (user, token, refreshToken, tokenExpiresAt) => {
         invalidateHubSession();
         set({ ...signedOutState, user, token, refreshToken, tokenExpiresAt });
+      },
+      applyAuthSession: (user, token, refreshToken, tokenExpiresAt) => {
+        invalidateHubSession();
+        set((state) => ({
+          user,
+          token,
+          refreshToken,
+          tokenExpiresAt,
+          activeTab: state.activeTab === 'superadmin' && !hasSystemCapability(user, 'users:read') ? 'teams' : state.activeTab,
+        }));
       },
       updateUser: (user) => set((state) => ({
         user,

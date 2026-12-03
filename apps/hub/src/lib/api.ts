@@ -249,6 +249,47 @@ export async function apiGetMe(apiUrl: string, token: string, refreshToken?: str
   return unwrapData<User>(json);
 }
 
+export async function apiUpdateProfile(
+  apiUrl: string,
+  token: string,
+  name: string,
+  avatarUrl?: string | null,
+  refreshToken?: string,
+) {
+  const res = await fetchWithAuth('/api/v1/auth/profile', {
+    method: 'PUT',
+    apiUrl,
+    token,
+    refreshToken,
+    body: JSON.stringify({ name, avatar_url: avatarUrl ?? null }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw createApiError(json, res.status, 'Failed to update profile');
+  return unwrapData<User>(json);
+}
+
+export async function apiChangePassword(
+  apiUrl: string,
+  token: string,
+  currentPassword: string,
+  newPassword: string,
+  refreshToken?: string,
+) {
+  const res = await fetchWithAuth('/api/v1/auth/password', {
+    method: 'PUT',
+    apiUrl,
+    token,
+    refreshToken,
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw createApiError(json, res.status, 'Failed to update password');
+  return unwrapData<{ user: User; token: string; refresh_token: string; expires_at: string }>(json);
+}
+
 // ----------------- Teams -----------------
 
 export async function apiListTeams(apiUrl: string, token: string, refreshToken?: string) {

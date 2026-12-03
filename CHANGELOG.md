@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **AirREST Hub User Directory Controls & Compact Editing**:
   - Consolidated user profile editing, password resets, and role updates into a single tabbed **Edit User** modal and hid raw User IDs from the directory table for a cleaner, less crowded action layout.
   - Added client-side pagination (`10`, `20`, `30`, `40`, or `50` rows per page), multi-column sorting (header toggles and sort selector across user name, email, role, and timestamps), and a collapsible multi-condition **Advanced Filters** builder (`role` equals/not equals; `name` and `email` contains/equals/starts with).
+- **AirREST Hub Self-Service Account Menu (Edit Profile & Change Password)**:
+  - Replaced the standalone sign-out button in the top-right Hub navbar with a user dropdown menu offering **Edit Profile**, **Change Password**, and **Sign Out**, backed by a tabbed account settings modal for updating your display name or changing your password (with current-password verification and session token rotation).
 
 ### Changed
 - **AirREST Hub Login Server Endpoint Visibility**: Expanded the **Server Endpoint** configuration input by default on the AirREST Hub sign-in screen to match the Extension and Desktop login modal.

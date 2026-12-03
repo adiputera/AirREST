@@ -246,6 +246,9 @@ function component(file, exportName, initialState = {}, api = {}) {
     setSelectedProjectId(id) { store.selectedProjectId = id; },
     setApiUrl(url) { store.apiUrl = url; },
     setAuth(user, token, refreshToken, tokenExpiresAt) { store.user = user; store.token = token; store.refreshToken = refreshToken; store.tokenExpiresAt = tokenExpiresAt; },
+    applyAuthSession(nextUser, token, refreshToken, tokenExpiresAt) { store.user = nextUser; store.token = token; store.refreshToken = refreshToken; store.tokenExpiresAt = tokenExpiresAt; },
+    updateUser(nextUser) { store.user = nextUser; },
+    logout() { store.user = null; store.token = null; store.refreshToken = null; store.tokenExpiresAt = null; },
   };
   const useHubStore = Object.assign((selector) => selector(store), { getState: () => store });
   const stub = (name) => ({ [name]: () => React.createElement('span', null, name) });
@@ -277,11 +280,12 @@ function component(file, exportName, initialState = {}, api = {}) {
       '../lib/audit': load('apps/hub/src/lib/audit.ts'),
     }),
     '../components/ConfirmModal': { ConfirmModal: () => null },
+    './AccountModal': stub('AccountModal'),
   };
   for (const name of ['Navbar', 'Sidebar']) overrides[`./components/${name}`] = stub(name);
   for (const name of ['LoginView', 'TeamsView', 'ProjectsView', 'SuperadminView']) overrides[`./pages/${name}`] = stub(name);
   const exports = load(file, overrides);
-  return { state, store, effects, render() { index = 0; effects.length = 0; return exports[exportName](); } };
+  return { state, store, effects, render(props) { index = 0; effects.length = 0; return exports[exportName](props); } };
 }
 const base = { teams: [{ id: 't', name: 'Team' }], projects: [{ id: 'p', name: 'Project' }] };
 const projects = (state, api) => component('apps/hub/src/pages/ProjectsView.tsx', 'ProjectsView', { ...base, ...state }, api);
@@ -1368,4 +1372,134 @@ test('TeamsView and ProjectsView exclude self from invite search/picker and show
   // 3. No native browser alert/confirm/prompt calls remain in Hub page modules
   assert.doesNotMatch(read('apps/hub/src/pages/TeamsView.tsx'), /\balert\s*\(/);
   assert.doesNotMatch(read('apps/hub/src/pages/ProjectsView.tsx'), /\balert\s*\(/);
+});
+
+test('Navbar renders top-right user dropdown with Edit Profile, Change Password, and Sign Out', () => {
+  const h = component('apps/hub/src/components/Navbar.tsx', 'Navbar');
+  const initialTree = h.render({});
+  const triggerBtn = findElements(initialTree, (n) => n.type === 'button' && n.props?.['aria-label'] === 'User Menu')[0];
+  assert.ok(triggerBtn, 'User Menu trigger button must exist');
+  assert.equal(findElements(initialTree, (n) => n.props?.role === 'menu').length, 0);
+
+  triggerBtn.props.onClick();
+  const openTree = h.render({});
+  const menuItems = findElements(openTree, (n) => n.type === 'button' && n.props?.role === 'menuitem');
+  assert.equal(menuItems.length, 3);
+
+  const editProfileBtn = menuItems.find((b) => renderToStaticMarkup(b).includes('Edit Profile'));
+  const changePasswordBtn = menuItems.find((b) => renderToStaticMarkup(b).includes('Change Password'));
+  const signOutBtn = menuItems.find((b) => renderToStaticMarkup(b).includes('Sign Out'));
+  assert.ok(editProfileBtn && changePasswordBtn && signOutBtn);
+
+  editProfileBtn.props.onClick();
+  assert.equal(h.state.isUserMenuOpen, false);
+  assert.equal(h.state.isAccountModalOpen, true);
+  assert.equal(h.state.accountModalTab, 'profile');
+
+  changePasswordBtn.props.onClick();
+  assert.equal(h.state.isUserMenuOpen, false);
+  assert.equal(h.state.isAccountModalOpen, true);
+  assert.equal(h.state.accountModalTab, 'password');
+
+  signOutBtn.props.onClick();
+  assert.equal(h.state.isUserMenuOpen, false);
+  assert.equal(h.store.token, null);
+  assert.equal(h.store.user, null);
+});
+
+test('AccountModal updates display name, validates and changes password, and updates session tokens', async () => {
+  let profileCalls = 0;
+  let passwordCalls = 0;
+  let closedCount = 0;
+  const h = component(
+    'apps/hub/src/components/AccountModal.tsx',
+    'AccountModal',
+    {},
+    {
+      apiUpdateProfile: async (_apiUrl, _token, name, avatarUrl) => {
+        profileCalls++;
+        return { ...user, name, avatar_url: avatarUrl };
+      },
+      apiChangePassword: async (_apiUrl, _token, currentPassword, newPassword) => {
+        passwordCalls++;
+        if (currentPassword === 'wrong-pass') {
+          const err = new Error('incorrect current password');
+          err.code = 'INVALID_CURRENT_PASSWORD';
+          throw err;
+        }
+        return {
+          user: { ...user, updated_at: '2026-12-03T16:00:00Z' },
+          token: `new-tok-${newPassword.length}`,
+          refresh_token: 'new-refresh',
+          expires_at: '2030-01-01T00:00:00Z',
+        };
+      },
+    }
+  );
+  const modalProps = { isOpen: true, initialTab: 'profile', onClose: () => { closedCount++; } };
+
+  // 1. Profile tab updates display name and closes modal
+  h.state.name = '  Updated Name  ';
+  const profileForm = findElements(h.render(modalProps), (n) => n.type === 'form')[0];
+  await profileForm.props.onSubmit({ preventDefault() {} });
+  assert.equal(profileCalls, 1);
+  assert.equal(h.store.user.name, 'Updated Name');
+  assert.equal(closedCount, 1);
+
+  // 2. Switch to Password tab and verify client validation
+  h.state.activeTab = 'password';
+  h.state.currentPassword = 'oldpassword123';
+  h.state.newPassword = 'newpassword123';
+  h.state.confirmPassword = 'mismatch123';
+  let passwordForm = findElements(h.render(modalProps), (n) => n.type === 'form')[0];
+  await passwordForm.props.onSubmit({ preventDefault() {} });
+  assert.equal(passwordCalls, 0);
+  assert.match(h.state.passwordError, /do not match/);
+
+  // 3. Incorrect current password maps cleanly
+  h.state.currentPassword = 'wrong-pass';
+  h.state.confirmPassword = 'newpassword123';
+  passwordForm = findElements(h.render(modalProps), (n) => n.type === 'form')[0];
+  await passwordForm.props.onSubmit({ preventDefault() {} });
+  assert.equal(passwordCalls, 1);
+  assert.match(h.state.passwordError, /current password you entered is incorrect/i);
+
+  // 4. Valid password change updates session tokens, clears inputs/visibility, and shows confirmation
+  h.state.currentPassword = 'oldpassword123';
+  h.state.showCurrentPassword = true;
+  h.state.showNewPassword = true;
+  h.state.showConfirmPassword = true;
+  passwordForm = findElements(h.render(modalProps), (n) => n.type === 'form')[0];
+  await passwordForm.props.onSubmit({ preventDefault() {} });
+  assert.equal(passwordCalls, 2);
+  assert.equal(h.store.token, 'new-tok-14');
+  assert.equal(h.store.refreshToken, 'new-refresh');
+  assert.equal(h.state.currentPassword, '');
+  assert.equal(h.state.newPassword, '');
+  assert.equal(h.state.confirmPassword, '');
+  assert.equal(h.state.showCurrentPassword, false);
+  assert.equal(h.state.showNewPassword, false);
+  assert.equal(h.state.showConfirmPassword, false);
+  assert.match(h.state.passwordSuccess, /Password updated/);
+});
+
+test('applyAuthSession replaces tokens and invalidates in-flight session without resetting navigation', async () => {
+  const response = deferred();
+  const { api, store } = session(() => response.promise);
+  login(store);
+  store.getState().setSelectedTeamId('team-1');
+  store.getState().setSelectedProjectId('proj-1');
+  store.getState().setActiveTab('superadmin');
+
+  const oldRequest = assert.rejects(request(api, store), /Session changed/);
+  store.getState().applyAuthSession({ ...user, name: 'Renamed' }, 'rotated-access', 'rotated-refresh', '2030-01-01T00:00:00Z');
+  response.resolve(json({}, 401));
+  await oldRequest;
+
+  assert.equal(store.getState().token, 'rotated-access');
+  assert.equal(store.getState().refreshToken, 'rotated-refresh');
+  assert.equal(store.getState().user.name, 'Renamed');
+  assert.equal(store.getState().selectedTeamId, 'team-1');
+  assert.equal(store.getState().selectedProjectId, 'proj-1');
+  assert.equal(store.getState().activeTab, 'superadmin');
 });

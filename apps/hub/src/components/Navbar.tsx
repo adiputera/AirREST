@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { Cloud, Server, LogOut, User as UserIcon, Menu } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Cloud, Server, LogOut, User as UserIcon, Menu, ChevronDown, Pencil, KeyRound } from 'lucide-react';
 import { useHubStore } from '../store/useHubStore';
 import { DEFAULT_API_URL, validateHubApiUrl } from '../lib/api';
+import { AccountModal, AccountModalTab } from './AccountModal';
 
 export interface NavbarProps {
   onOpenSidebar?: () => void;
@@ -16,6 +17,39 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar }) => {
   const [isServerModalOpen, setIsServerModalOpen] = useState(false);
   const [tempUrl, setTempUrl] = useState(apiUrl);
   const [urlError, setUrlError] = useState<string | null>(null);
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [accountModalTab, setAccountModalTab] = useState<AccountModalTab>('profile');
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isUserMenuOpen) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
+        setIsUserMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsUserMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isUserMenuOpen]);
+
+  const openAccountModal = (tab: AccountModalTab) => {
+    setIsUserMenuOpen(false);
+    setAccountModalTab(tab);
+    setIsAccountModalOpen(true);
+  };
 
   const handleSaveUrl = (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,47 +111,143 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar }) => {
             <span className="hidden sm:inline font-mono text-[11px] max-w-[120px] md:max-w-[150px] truncate">{apiUrl}</span>
           </button>
 
-          {/* User Info */}
+          {/* User Menu */}
           {user && (
-            <div className="flex items-center gap-1.5 sm:gap-2 border-l border-zinc-800 pl-2 sm:pl-3">
-              <div className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 font-bold text-xs border border-zinc-700/60 shrink-0">
-                {user.name ? user.name[0].toUpperCase() : <UserIcon className="h-4 w-4" />}
-              </div>
-              <div className="hidden lg:block text-left">
-                <div className="text-xs font-semibold text-zinc-200 flex items-center gap-1">
-                  <span>{user.name}</span>
-                  {user.role === 'superadmin' && (
-                    <span className="rounded bg-amber-500/10 px-1 py-0.2 text-[9px] font-bold text-amber-400 border border-amber-500/20">
-                      Superadmin
-                    </span>
-                  )}
-                  {user.role === 'access_manager' && (
-                    <span className="rounded bg-indigo-500/10 px-1 py-0.2 text-[9px] font-bold text-indigo-400 border border-indigo-500/20">
-                      Access Manager
-                    </span>
-                  )}
-                  {user.role === 'admin' && (
-                    <span className="rounded bg-sky-500/10 px-1 py-0.2 text-[9px] font-bold text-sky-400 border border-sky-500/20">
-                      Admin
-                    </span>
-                  )}
-                </div>
-                <div className="text-[10px] text-zinc-400 truncate max-w-[150px]">{user.email}</div>
-              </div>
-
-              {/* Logout Button */}
+            <div className="relative border-l border-zinc-800 pl-2 sm:pl-3" ref={userMenuRef}>
               <button
-                onClick={logout}
-                className="rounded-lg p-1.5 sm:p-2 text-zinc-400 hover:bg-zinc-800 hover:text-rose-400 transition"
-                title="Sign Out"
-                aria-label="Sign Out"
+                type="button"
+                onClick={() => setIsUserMenuOpen((prev) => !prev)}
+                aria-expanded={isUserMenuOpen}
+                aria-haspopup="menu"
+                aria-label="User Menu"
+                className="group flex items-center gap-1.5 sm:gap-2 rounded-xl border border-zinc-800/80 bg-zinc-900/70 p-1 pr-2 hover:border-zinc-700 hover:bg-zinc-900 transition focus:outline-none focus:ring-1 focus:ring-sky-500"
               >
-                <LogOut className="h-4 w-4" />
+                <div className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-zinc-800 text-zinc-300 font-bold text-xs border border-zinc-700/60 shrink-0">
+                  {user.name ? user.name[0].toUpperCase() : <UserIcon className="h-4 w-4" />}
+                </div>
+                <div className="hidden lg:block text-left">
+                  <div className="text-xs font-semibold text-zinc-200 flex items-center gap-1">
+                    <span className="max-w-[120px] truncate">{user.name}</span>
+                    {user.role === 'superadmin' && (
+                      <span className="rounded bg-amber-500/10 px-1 py-0.2 text-[9px] font-bold text-amber-400 border border-amber-500/20">
+                        Superadmin
+                      </span>
+                    )}
+                    {user.role === 'access_manager' && (
+                      <span className="rounded bg-indigo-500/10 px-1 py-0.2 text-[9px] font-bold text-indigo-400 border border-indigo-500/20">
+                        Access Manager
+                      </span>
+                    )}
+                    {user.role === 'admin' && (
+                      <span className="rounded bg-sky-500/10 px-1 py-0.2 text-[9px] font-bold text-sky-400 border border-sky-500/20">
+                        Admin
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-zinc-400 truncate max-w-[150px]">{user.email}</div>
+                </div>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-zinc-400 group-hover:text-zinc-200 transition-transform duration-150 ${
+                    isUserMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
+
+              {isUserMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="User Menu Options"
+                  className="absolute right-0 top-full mt-2 w-64 rounded-2xl border border-zinc-800 bg-zinc-950/95 backdrop-blur-xl p-2 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-100"
+                >
+                  {/* Profile Summary Header */}
+                  <div className="flex items-center gap-3 p-2.5 rounded-xl bg-zinc-900/70 border border-zinc-800/80 mb-1.5">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-800 text-zinc-200 font-bold text-xs border border-zinc-700/60">
+                      {user.name ? user.name[0].toUpperCase() : <UserIcon className="h-4 w-4" />}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-semibold text-zinc-100">{user.name}</div>
+                      <div className="truncate text-[11px] text-zinc-400">{user.email}</div>
+                      <div className="mt-1">
+                        <span
+                          className={`inline-block rounded-full border px-2 py-0.2 text-[9px] font-semibold uppercase tracking-wider ${
+                            user.role === 'superadmin'
+                              ? 'border-amber-500/30 bg-amber-500/10 text-amber-400'
+                              : user.role === 'access_manager'
+                              ? 'border-indigo-500/30 bg-indigo-500/10 text-indigo-400'
+                              : user.role === 'admin'
+                              ? 'border-sky-500/30 bg-sky-500/10 text-sky-400'
+                              : 'border-zinc-700 bg-zinc-800 text-zinc-300'
+                          }`}
+                        >
+                          {user.role === 'access_manager' ? 'Access Manager' : user.role}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Menu Items */}
+                  <div className="space-y-0.5">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => openAccountModal('profile')}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-900 hover:text-white transition group text-left"
+                    >
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-sky-500/20 bg-sky-500/10 text-sky-400 group-hover:bg-sky-500/20 transition">
+                        <Pencil className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="flex-1">
+                        <div className="font-medium text-zinc-100">Edit Profile</div>
+                        <div className="text-[10px] text-zinc-400">Update display name</div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => openAccountModal('password')}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-900 hover:text-white transition group text-left"
+                    >
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-500/20 bg-amber-500/10 text-amber-400 group-hover:bg-amber-500/20 transition">
+                        <KeyRound className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="flex-1">
+                        <div className="font-medium text-zinc-100">Change Password</div>
+                        <div className="text-[10px] text-zinc-400">Update account password</div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
+                        logout();
+                      }}
+                      className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-rose-400 hover:bg-rose-500/10 transition group text-left"
+                    >
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-rose-500/20 bg-rose-500/10 text-rose-400 group-hover:bg-rose-500/20 transition">
+                        <LogOut className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="flex-1">
+                        <div className="font-medium text-rose-300">Sign Out</div>
+                        <div className="text-[10px] text-rose-400/70">End current Hub session</div>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
       </header>
+
+      {/* Account Settings Modal (Profile & Change Password) */}
+      <AccountModal
+        isOpen={isAccountModalOpen}
+        initialTab={accountModalTab}
+        onClose={() => setIsAccountModalOpen(false)}
+      />
 
       {/* Server Configuration Modal */}
       {isServerModalOpen && (
