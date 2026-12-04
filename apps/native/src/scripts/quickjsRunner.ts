@@ -706,6 +706,7 @@ export async function runQuickJsGuest(
             basic: true,
             apikey: true,
             oauth2: true,
+            oauth1: true,
             awsv4: true,
             jwt: true,
             digest: true
@@ -844,7 +845,7 @@ export async function runQuickJsGuest(
             }
           });
 
-          const authSchemeNames = ['bearer', 'basic', 'apikey', 'oauth2', 'awsv4', 'jwt', 'digest'];
+          const authSchemeNames = ['bearer', 'basic', 'apikey', 'oauth2', 'oauth1', 'awsv4', 'jwt', 'digest'];
           for (let i = 0; i < authSchemeNames.length; i++) {
             const schemeName = authSchemeNames[i];
             _Object_defineProperty(auth, schemeName, {

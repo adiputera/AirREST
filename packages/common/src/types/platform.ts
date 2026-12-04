@@ -56,6 +56,7 @@ export type ScriptAuthType =
   | 'basic'
   | 'apikey'
   | 'oauth2'
+  | 'oauth1'
   | 'awsv4'
   | 'jwt'
   | 'digest';

@@ -7,6 +7,7 @@ use crate::digest_auth::{
     DigestNonceCache, ResolvedDigestConfig,
 };
 use crate::jwt_hs::{self, JwtConfigInput};
+use crate::oauth1_auth::{self, OAuth1ConfigInput};
 use crate::perf_histogram::PerfHistogram;
 use base64::Engine as _;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -85,6 +86,7 @@ pub struct AuthConfigInput {
     pub api_key_value: Option<String>,
     pub api_key_in: Option<String>,
     pub awsv4: Option<AwsV4ConfigInput>,
+    pub oauth1: Option<OAuth1ConfigInput>,
     pub jwt: Option<JwtConfigInput>,
     pub digest: Option<DigestConfigInput>,
 }
@@ -1240,6 +1242,14 @@ fn prepare_reqwest(
         && req.body_type != "none";
     let is_awsv4 = req.auth.auth_type == "awsv4";
     let is_digest = req.auth.auth_type == "digest";
+    let is_oauth1 = req.auth.auth_type == "oauth1";
+    let oauth1_header_mode = is_oauth1
+        && req
+            .auth
+            .oauth1
+            .as_ref()
+            .and_then(|o| o.add_params_to_header)
+            .unwrap_or(true);
     let auth_key_lower = auth_header.as_ref().map(|(k, _)| k.to_ascii_lowercase());
 
     let mut headers = HeaderMap::new();
@@ -1260,6 +1270,9 @@ fn prepare_reqwest(
             continue;
         }
         if is_digest && k_lower == "authorization" {
+            continue;
+        }
+        if oauth1_header_mode && k_lower == "authorization" {
             continue;
         }
         if is_awsv4
@@ -1480,6 +1493,22 @@ fn prepare_reqwest(
             body_slice,
             &settings,
             None,
+        )?;
+        final_url = parsed_url.to_string();
+    }
+
+    if is_oauth1 {
+        let is_form_urlencoded = req.body_type == "x-www-form-urlencoded";
+        oauth1_auth::sign_request_in_place(
+            &req.method,
+            &mut parsed_url,
+            &mut headers,
+            raw_body_bytes.as_mut(),
+            is_form_urlencoded,
+            req.auth.oauth1.as_ref(),
+            vars,
+            interpolate_variables,
+            &pseudo_uuid_v4,
         )?;
         final_url = parsed_url.to_string();
     }

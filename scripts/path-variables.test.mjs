@@ -110,6 +110,7 @@ test('fetcher & curl: prepareRequest and generateCurlCommand with path variables
     './awsSigV4': {},
     './digestAuth': {},
     './jwtSigner': {},
+    './oauth1Signer': {},
     './formatters': formatters,
     '../types/api': {},
     '../types/platform': {},

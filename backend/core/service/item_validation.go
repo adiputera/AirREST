@@ -267,7 +267,7 @@ func validateAuthConfigWithMode(raw *json.RawMessage, allowInherit bool) error {
 	}
 
 	switch typeStr {
-	case "none", "bearer", "basic", "apikey", "oauth2", "awsv4", "jwt", "digest":
+	case "none", "bearer", "basic", "apikey", "oauth2", "oauth1", "awsv4", "jwt", "digest":
 		// valid
 	case "inherit":
 		if !allowInherit {
@@ -298,6 +298,12 @@ func validateAuthConfigWithMode(raw *json.RawMessage, allowInherit bool) error {
 		}
 	}
 
+	if oauth1Val, exists := authMap["oauth1"]; exists && oauth1Val != nil {
+		if err := validateOAuth1Config(oauth1Val); err != nil {
+			return err
+		}
+	}
+
 	if awsv4Val, exists := authMap["awsv4"]; exists && awsv4Val != nil {
 		if err := validateAwsV4Config(awsv4Val); err != nil {
 			return err
@@ -313,6 +319,62 @@ func validateAuthConfigWithMode(raw *json.RawMessage, allowInherit bool) error {
 	if digestVal, exists := authMap["digest"]; exists && digestVal != nil {
 		if err := validateDigestConfig(digestVal); err != nil {
 			return err
+		}
+	}
+
+	return nil
+}
+
+func validateOAuth1Config(raw any) error {
+	oauth1Map, ok := raw.(map[string]any)
+	if !ok {
+		return newValidationError("auth.oauth1", "must be a JSON object")
+	}
+
+	if sigVal, exists := oauth1Map["signatureMethod"]; exists && sigVal != nil {
+		sigStr, ok := sigVal.(string)
+		if !ok {
+			return newValidationError("auth.oauth1.signatureMethod", "must be a string")
+		}
+		if strings.TrimSpace(sigStr) != "" {
+			switch sigStr {
+			case "HMAC-SHA1", "HMAC-SHA256", "HMAC-SHA512", "RSA-SHA1", "RSA-SHA256", "RSA-SHA512", "PLAINTEXT":
+			default:
+				return newValidationError("auth.oauth1.signatureMethod", "unsupported OAuth 1.0 signatureMethod")
+			}
+		}
+	}
+
+	for _, strField := range []string{
+		"consumerKey",
+		"consumerSecret",
+		"token",
+		"tokenSecret",
+		"privateKey",
+		"callback",
+		"verifier",
+		"timestamp",
+		"nonce",
+		"version",
+		"realm",
+	} {
+		if val, exists := oauth1Map[strField]; exists && val != nil {
+			if _, ok := val.(string); !ok {
+				return newValidationError("auth.oauth1."+strField, "must be a string")
+			}
+		}
+	}
+
+	for _, boolField := range []string{
+		"addParamsToHeader",
+		"addEmptyParamsToSign",
+		"includeBodyHash",
+		"encodeSignature",
+	} {
+		if val, exists := oauth1Map[boolField]; exists && val != nil {
+			if _, ok := val.(bool); !ok {
+				return newValidationError("auth.oauth1."+boolField, "must be a boolean")
+			}
 		}
 	}
 
@@ -487,9 +549,43 @@ func validateOAuth2Config(raw any) error {
 			return newValidationError("auth.oauth2.grantType", "must be a string")
 		}
 		switch grantStr {
-		case "authorization_code", "authorization_code_with_pkce", "implicit", "client_credentials", "password_credentials", "refresh_token":
+		case "authorization_code", "authorization_code_with_pkce", "implicit", "client_credentials", "password_credentials", "refresh_token", "device_code", "jwt_bearer":
 		default:
 			return newValidationError("auth.oauth2.grantType", "unsupported grantType")
+		}
+	}
+
+	if modeVal, exists := oauthMap["jwtAssertionMode"]; exists && modeVal != nil {
+		modeStr, ok := modeVal.(string)
+		if !ok || (modeStr != "sign" && modeStr != "raw") {
+			return newValidationError("auth.oauth2.jwtAssertionMode", "must be 'sign' or 'raw'")
+		}
+	}
+
+	if algVal, exists := oauthMap["jwtAssertionAlgorithm"]; exists && algVal != nil {
+		algStr, ok := algVal.(string)
+		if !ok {
+			return newValidationError("auth.oauth2.jwtAssertionAlgorithm", "must be a string")
+		}
+		if strings.TrimSpace(algStr) != "" {
+			switch algStr {
+			case "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512":
+			default:
+				return newValidationError("auth.oauth2.jwtAssertionAlgorithm", "unsupported JWT assertion algorithm")
+			}
+		}
+	}
+
+	if secretB64Val, exists := oauthMap["jwtAssertionSecretBase64"]; exists && secretB64Val != nil {
+		if _, ok := secretB64Val.(bool); !ok {
+			return newValidationError("auth.oauth2.jwtAssertionSecretBase64", "must be a boolean")
+		}
+	}
+
+	if expVal, exists := oauthMap["jwtAssertionExpiresInSeconds"]; exists && expVal != nil {
+		expNum, ok := expVal.(float64)
+		if !ok || math.IsNaN(expNum) || math.IsInf(expNum, 0) || expNum < 1 || expNum > 86400 || math.Trunc(expNum) != expNum {
+			return newValidationError("auth.oauth2.jwtAssertionExpiresInSeconds", "must be an integer between 1 and 86400")
 		}
 	}
 
@@ -535,6 +631,7 @@ func validateOAuth2Config(raw any) error {
 		"queryParamKey",
 		"authUrl",
 		"accessTokenUrl",
+		"deviceAuthUrl",
 		"callbackUrl",
 		"clientId",
 		"clientSecret",
@@ -544,6 +641,11 @@ func validateOAuth2Config(raw any) error {
 		"password",
 		"refreshToken",
 		"codeVerifier",
+		"jwtAssertion",
+		"jwtAssertionSecret",
+		"jwtAssertionPrivateKey",
+		"jwtAssertionPayload",
+		"jwtAssertionHeaders",
 	} {
 		if val, exists := oauthMap[strField]; exists && val != nil {
 			if _, ok := val.(string); !ok {

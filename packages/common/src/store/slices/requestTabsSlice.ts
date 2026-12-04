@@ -1901,11 +1901,18 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             ? cloneRequestPreservingAttachments(finalDispatchReq)
             : capturedRequest;
 
-        if ((effectiveDispatchAuth.type === 'awsv4' || effectiveDispatchAuth.type === 'jwt' || effectiveDispatchAuth.type === 'digest') && response.signedAuthMeta) {
+        if (
+          (effectiveDispatchAuth.type === 'awsv4' ||
+            effectiveDispatchAuth.type === 'jwt' ||
+            effectiveDispatchAuth.type === 'digest' ||
+            effectiveDispatchAuth.type === 'oauth1') &&
+          response.signedAuthMeta
+        ) {
           const snapBase = cloneRequestPreservingAttachments(capturedRequest);
           const meta = response.signedAuthMeta;
           const nextHeaders = [...(snapBase.headers || [])];
           const nextParams = [...(snapBase.params || [])];
+          let nextUrlEncoded = snapBase.bodyUrlEncoded;
           if (meta.mode === 'header' && meta.headers) {
             for (const [k, v] of Object.entries(meta.headers)) {
               const lowerK = k.toLowerCase();
@@ -1922,12 +1929,23 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
               if (existingIdx >= 0) nextParams[existingIdx] = row;
               else nextParams.push(row);
             }
+          } else if (meta.mode === 'body' && meta.bodyParams) {
+            const updatedBodyRows = [...(snapBase.bodyUrlEncoded || [])];
+            for (const [k, v] of meta.bodyParams) {
+              const lowerK = k.toLowerCase();
+              const existingIdx = updatedBodyRows.findIndex((p) => String(p.key ?? '').trim().toLowerCase() === lowerK);
+              const row = { id: generateId(), key: k, value: v, enabled: true };
+              if (existingIdx >= 0) updatedBodyRows[existingIdx] = row;
+              else updatedBodyRows.push(row);
+            }
+            nextUrlEncoded = updatedBodyRows;
           }
           effectiveCapturedRequest = {
             ...snapBase,
             auth: { type: 'none' },
             headers: nextHeaders,
             params: nextParams,
+            ...(nextUrlEncoded !== snapBase.bodyUrlEncoded ? { bodyUrlEncoded: nextUrlEncoded } : {}),
           };
         }
 
@@ -2024,7 +2042,9 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         const historyEntry: HistoryItem = {
           id: generateId(),
           request: cloneRequestPreservingAttachments(
-            effectiveDispatchAuth.type === 'awsv4' || effectiveDispatchAuth.type === 'jwt'
+            effectiveDispatchAuth.type === 'awsv4' ||
+              effectiveDispatchAuth.type === 'jwt' ||
+              effectiveDispatchAuth.type === 'oauth1'
               ? capturedRequest
               : effectiveCapturedRequest
           ),

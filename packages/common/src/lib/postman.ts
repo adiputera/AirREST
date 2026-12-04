@@ -13,10 +13,13 @@ import {
   DigestQop,
   JwtAlgorithm,
   JwtConfig,
+  OAuth1Config,
+  OAuth1SignatureMethod,
   OAuth2Config,
   OAuth2ExtraParam,
   OAuth2ExtraParamTarget,
   OAuth2GrantType,
+  OAuth2JwtAssertionMode,
   BinaryFileData,
   BodyType,
   RawType,
@@ -114,6 +117,7 @@ export interface PostmanAuth {
   type?: string;
   bearer?: PostmanAuthAttribute[] | Record<string, unknown> | string;
   oauth2?: PostmanAuthAttribute[] | Record<string, unknown>;
+  oauth1?: PostmanAuthAttribute[] | Record<string, unknown>;
   awsv4?: PostmanAuthAttribute[] | Record<string, unknown>;
   jwt?: PostmanAuthAttribute[] | Record<string, unknown>;
   digest?: PostmanAuthAttribute[] | Record<string, unknown>;
@@ -426,6 +430,8 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
     else if (rawGrant === 'client_credentials') grantType = 'client_credentials';
     else if (rawGrant === 'password_credentials' || rawGrant === 'password') grantType = 'password_credentials';
     else if (rawGrant === 'refresh_token') grantType = 'refresh_token';
+    else if (rawGrant === 'device_code' || rawGrant === 'urn:ietf:params:oauth:grant-type:device_code') grantType = 'device_code';
+    else if (rawGrant === 'jwt_bearer' || rawGrant === 'urn:ietf:params:oauth:grant-type:jwt-bearer') grantType = 'jwt_bearer';
 
     const rawAddTo = String(readStr('addtokento') ?? 'header').trim().toLowerCase();
     const addTokenTo = rawAddTo === 'query' || rawAddTo === 'queryparams' ? 'query' : 'header';
@@ -491,6 +497,18 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
     const queryParamKeyRaw = readStr('queryparamkey', 'queryparam');
     const autoRefreshRaw = rawMap.autorefresh;
 
+    const rawJwtMode = readStr('jwtassertionmode');
+    const jwtAssertionMode: OAuth2JwtAssertionMode | undefined =
+      rawJwtMode === 'raw' ? 'raw' : rawJwtMode === 'sign' ? 'sign' : undefined;
+    const rawJwtAlg = readStr('jwtassertionalgorithm');
+    const jwtAssertionAlgorithm =
+      rawJwtAlg && ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512', 'PS256', 'PS384', 'PS512'].includes(rawJwtAlg.toUpperCase())
+        ? (rawJwtAlg.toUpperCase() as JwtAlgorithm)
+        : undefined;
+    const rawJwtExp = readStr('jwtassertionexpiresinseconds');
+    const parsedJwtExp = rawJwtExp ? Number.parseInt(rawJwtExp, 10) : NaN;
+    const rawJwtSecretB64 = rawMap.jwtassertionsecretbase64;
+
     const oauth2: OAuth2Config = {
       grantType,
       addTokenTo,
@@ -500,6 +518,9 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
       ...(autoRefreshRaw === false || autoRefreshRaw === 'false' ? { autoRefresh: false } : {}),
       ...(readStr('authurl') !== undefined ? { authUrl: readStr('authurl') } : {}),
       ...(readStr('accesstokenurl') !== undefined ? { accessTokenUrl: readStr('accesstokenurl') } : {}),
+      ...(readStr('deviceauthurl', 'device_authorization_endpoint') !== undefined
+        ? { deviceAuthUrl: readStr('deviceauthurl', 'device_authorization_endpoint') }
+        : {}),
       ...(readStr('redirect_uri', 'redirecturi', 'callbackurl') !== undefined
         ? { callbackUrl: readStr('redirect_uri', 'redirecturi', 'callbackurl') }
         : {}),
@@ -519,6 +540,19 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
       clientAuthentication,
       ...(readStr('tokenname') !== undefined ? { tokenName: readStr('tokenname') } : {}),
       ...(accessToken ? { accessToken } : {}),
+      ...(jwtAssertionMode !== undefined ? { jwtAssertionMode } : {}),
+      ...(readStr('jwtassertion', 'assertion') !== undefined
+        ? { jwtAssertion: readStr('jwtassertion', 'assertion') }
+        : {}),
+      ...(jwtAssertionAlgorithm !== undefined ? { jwtAssertionAlgorithm } : {}),
+      ...(readStr('jwtassertionsecret') !== undefined ? { jwtAssertionSecret: readStr('jwtassertionsecret') } : {}),
+      ...(rawJwtSecretB64 === true || rawJwtSecretB64 === 'true' ? { jwtAssertionSecretBase64: true } : {}),
+      ...(readStr('jwtassertionprivatekey') !== undefined
+        ? { jwtAssertionPrivateKey: readStr('jwtassertionprivatekey') }
+        : {}),
+      ...(readStr('jwtassertionpayload') !== undefined ? { jwtAssertionPayload: readStr('jwtassertionpayload') } : {}),
+      ...(readStr('jwtassertionheaders') !== undefined ? { jwtAssertionHeaders: readStr('jwtassertionheaders') } : {}),
+      ...(Number.isFinite(parsedJwtExp) && parsedJwtExp > 0 ? { jwtAssertionExpiresInSeconds: parsedJwtExp } : {}),
       ...(extraParams.length > 0 ? { extraParams } : {}),
     };
 
@@ -780,6 +814,85 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
     return {
       type: 'digest',
       digest,
+    };
+  }
+
+  // 7b. OAuth 1.0 (RFC 5849)
+  if (authType === 'oauth1') {
+    const rawMap: Record<string, unknown> = {};
+    if (Array.isArray(rawAuth.oauth1)) {
+      for (const item of rawAuth.oauth1 as PostmanAuthAttribute[]) {
+        if (!item || !item.key) continue;
+        rawMap[String(item.key).toLowerCase()] = item.value;
+      }
+    } else if (rawAuth.oauth1 && typeof rawAuth.oauth1 === 'object') {
+      for (const [k, v] of Object.entries(rawAuth.oauth1 as Record<string, unknown>)) {
+        rawMap[String(k).toLowerCase()] = v;
+      }
+    }
+
+    const readStr = (...keys: string[]): string | undefined => {
+      for (const k of keys) {
+        const val = rawMap[k];
+        if (typeof val === 'string') return val;
+        if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+      }
+      return undefined;
+    };
+
+    const readBool = (...keys: string[]): boolean | undefined => {
+      for (const k of keys) {
+        const val = rawMap[k];
+        if (typeof val === 'boolean') return val;
+        if (typeof val === 'string') {
+          const lower = val.trim().toLowerCase();
+          if (lower === 'true') return true;
+          if (lower === 'false') return false;
+        }
+      }
+      return undefined;
+    };
+
+    const rawSigMethod = readStr('signaturemethod')?.trim().toUpperCase();
+    const validSigMethods: ReadonlySet<string> = new Set([
+      'HMAC-SHA1',
+      'HMAC-SHA256',
+      'HMAC-SHA512',
+      'RSA-SHA1',
+      'RSA-SHA256',
+      'RSA-SHA512',
+      'PLAINTEXT',
+    ]);
+    const signatureMethod: OAuth1SignatureMethod | undefined =
+      rawSigMethod && validSigMethods.has(rawSigMethod) ? (rawSigMethod as OAuth1SignatureMethod) : undefined;
+
+    const addParamsToHeader = readBool('addparamstoheader');
+    const addEmptyParamsToSign = readBool('addemptyparamstosign');
+    const includeBodyHash = readBool('includebodyhash');
+    const encodeSignature = readBool('encodeoauthsign', 'encodesignature');
+
+    const oauth1: OAuth1Config = {
+      ...(signatureMethod !== undefined ? { signatureMethod } : {}),
+      ...(readStr('consumerkey') !== undefined ? { consumerKey: readStr('consumerkey') } : {}),
+      ...(readStr('consumersecret') !== undefined ? { consumerSecret: readStr('consumersecret') } : {}),
+      ...(readStr('token') !== undefined ? { token: readStr('token') } : {}),
+      ...(readStr('tokensecret') !== undefined ? { tokenSecret: readStr('tokensecret') } : {}),
+      ...(readStr('privatekey') !== undefined ? { privateKey: readStr('privatekey') } : {}),
+      ...(readStr('callback') !== undefined ? { callback: readStr('callback') } : {}),
+      ...(readStr('verifier') !== undefined ? { verifier: readStr('verifier') } : {}),
+      ...(readStr('timestamp') !== undefined ? { timestamp: readStr('timestamp') } : {}),
+      ...(readStr('nonce') !== undefined ? { nonce: readStr('nonce') } : {}),
+      ...(readStr('version') !== undefined ? { version: readStr('version') } : {}),
+      ...(readStr('realm') !== undefined ? { realm: readStr('realm') } : {}),
+      ...(addParamsToHeader !== undefined ? { addParamsToHeader } : {}),
+      ...(addEmptyParamsToSign !== undefined ? { addEmptyParamsToSign } : {}),
+      ...(includeBodyHash !== undefined ? { includeBodyHash } : {}),
+      ...(encodeSignature !== undefined ? { encodeSignature } : {}),
+    };
+
+    return {
+      type: 'oauth1',
+      oauth1,
     };
   }
 
@@ -1475,6 +1588,7 @@ function authConfigToPostmanAuth(
     pushStr('grant_type', o.grantType || 'authorization_code_with_pkce');
     pushStr('authUrl', o.authUrl);
     pushStr('accessTokenUrl', o.accessTokenUrl);
+    pushStr('deviceAuthUrl', o.deviceAuthUrl);
     pushStr('redirect_uri', o.callbackUrl);
     pushStr('clientId', o.clientId);
     pushStr('clientSecret', o.clientSecret);
@@ -1484,6 +1598,21 @@ function authConfigToPostmanAuth(
     pushStr('password', o.password);
     pushStr('refreshToken', o.refreshToken);
     pushStr('code_verifier', o.codeVerifier);
+    if (o.grantType === 'jwt_bearer') {
+      pushStr('jwtAssertionMode', o.jwtAssertionMode);
+      pushStr('jwtAssertion', o.jwtAssertion);
+      pushStr('jwtAssertionAlgorithm', o.jwtAssertionAlgorithm);
+      pushStr('jwtAssertionSecret', o.jwtAssertionSecret);
+      if (o.jwtAssertionSecretBase64) {
+        attrs.push({ key: 'jwtAssertionSecretBase64', value: true, type: 'boolean' });
+      }
+      pushStr('jwtAssertionPrivateKey', o.jwtAssertionPrivateKey);
+      pushStr('jwtAssertionPayload', o.jwtAssertionPayload);
+      pushStr('jwtAssertionHeaders', o.jwtAssertionHeaders);
+      if (o.jwtAssertionExpiresInSeconds) {
+        attrs.push({ key: 'jwtAssertionExpiresInSeconds', value: o.jwtAssertionExpiresInSeconds, type: 'number' });
+      }
+    }
     if (o.pkceMethod && o.grantType !== 'implicit') {
       attrs.push({ key: 'challengeAlgorithm', value: o.pkceMethod, type: 'string' });
     }
@@ -1621,6 +1750,39 @@ function authConfigToPostmanAuth(
     return {
       type: 'digest',
       digest: attrs,
+    };
+  }
+  if (auth.type === 'oauth1') {
+    const o = auth.oauth1 || {};
+    const attrs: PostmanAuthAttribute[] = [];
+    const pushStr = (key: string, val: string | undefined) => {
+      if (val !== undefined && val !== '') {
+        attrs.push({ key, value: val, type: 'string' });
+      }
+    };
+    pushStr('signatureMethod', o.signatureMethod || 'HMAC-SHA1');
+    pushStr('consumerKey', o.consumerKey);
+    pushStr('consumerSecret', o.consumerSecret);
+    pushStr('token', o.token);
+    pushStr('tokenSecret', o.tokenSecret);
+    pushStr('privateKey', o.privateKey);
+    pushStr('callback', o.callback);
+    pushStr('verifier', o.verifier);
+    pushStr('timestamp', o.timestamp);
+    pushStr('nonce', o.nonce);
+    pushStr('version', o.version || '1.0');
+    pushStr('realm', o.realm);
+    attrs.push({ key: 'addParamsToHeader', value: o.addParamsToHeader !== false, type: 'boolean' });
+    if (o.addEmptyParamsToSign) {
+      attrs.push({ key: 'addEmptyParamsToSign', value: true, type: 'boolean' });
+    }
+    if (o.includeBodyHash) {
+      attrs.push({ key: 'includeBodyHash', value: true, type: 'boolean' });
+    }
+    attrs.push({ key: 'encodeOAuthSign', value: o.encodeSignature !== false, type: 'boolean' });
+    return {
+      type: 'oauth1',
+      oauth1: attrs,
     };
   }
   return undefined;
@@ -2114,7 +2276,7 @@ export function exportPostmanEnvironment(env: Environment): string {
       })),
     _postman_variable_scope: 'environment',
     _postman_exported_at: new Date().toISOString(),
-    _postman_exported_using: 'AirREST/1.14.0',
+    _postman_exported_using: 'AirREST/1.15.0',
   };
 
   return JSON.stringify(postmanFormat, null, 2);

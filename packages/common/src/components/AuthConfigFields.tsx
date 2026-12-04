@@ -7,6 +7,7 @@ import { formatAuthTypeLabel, type ResolvedInheritedAuth } from '../lib/authHead
 import { AwsV4ConfigPanel } from './AwsV4ConfigPanel';
 import { DigestConfigPanel } from './DigestConfigPanel';
 import { JwtConfigPanel } from './JwtConfigPanel';
+import { OAuth1ConfigPanel } from './OAuth1ConfigPanel';
 import { OAuth2ConfigPanel } from './OAuth2ConfigPanel';
 import { VariableInput } from './VariableInput';
 
@@ -38,6 +39,8 @@ function authButtonLabel(type: ItemAuthType): string {
       return 'API Key';
     case 'oauth2':
       return 'OAuth 2.0';
+    case 'oauth1':
+      return 'OAuth 1.0';
     case 'awsv4':
       return 'AWS Signature';
     case 'jwt':
@@ -166,7 +169,7 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
         </div>
       </div>
 
-      {(activeType === 'oauth2' || activeType === 'awsv4' || activeType === 'jwt' || activeType === 'digest') && (
+      {(activeType === 'oauth2' || activeType === 'awsv4' || activeType === 'jwt' || activeType === 'digest' || activeType === 'oauth1') && (
         <div className="flex items-center gap-1.5 text-[11px] text-amber-600/90 dark:text-amber-400/90">
           <span className="inline-flex items-center rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.2 text-[10px] font-semibold uppercase tracking-wide shrink-0">
             Beta
@@ -174,11 +177,13 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
           <span>
             {activeType === 'oauth2'
               ? 'OAuth 2.0 support is currently in beta — verify token exchange, callbacks, and auto-refresh against your provider.'
-              : activeType === 'awsv4'
-                ? 'AWS Signature v4 support is currently in beta — verify signed headers or query parameters against your AWS endpoint.'
-                : activeType === 'jwt'
-                  ? 'JWT Bearer signing is currently in beta — verify algorithm, claims, and key encoding against your auth server.'
-                  : 'Digest Auth is currently in beta — verify challenge negotiation, algorithm, and qop compatibility against your target server.'}
+              : activeType === 'oauth1'
+                ? 'OAuth 1.0 support is currently in beta — verify signature method, realm, and parameter placement against your provider.'
+                : activeType === 'awsv4'
+                  ? 'AWS Signature v4 support is currently in beta — verify signed headers or query parameters against your AWS endpoint.'
+                  : activeType === 'jwt'
+                    ? 'JWT Bearer signing is currently in beta — verify algorithm, claims, and key encoding against your auth server.'
+                    : 'Digest Auth is currently in beta — verify challenge negotiation, algorithm, and qop compatibility against your target server.'}
           </span>
         </div>
       )}
@@ -315,6 +320,15 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
 
       {activeType === 'oauth2' && (
         <OAuth2ConfigPanel
+          auth={auth}
+          onChange={onChange}
+          maskResetKey={maskResetKey}
+          readOnly={readOnly}
+        />
+      )}
+
+      {activeType === 'oauth1' && (
+        <OAuth1ConfigPanel
           auth={auth}
           onChange={onChange}
           maskResetKey={maskResetKey}

@@ -7157,7 +7157,9 @@
               "implicit",
               "client_credentials",
               "password_credentials",
-              "refresh_token"
+              "refresh_token",
+              "device_code",
+              "jwt_bearer"
             ],
             "example": "authorization_code_with_pkce"
           },
@@ -7195,6 +7197,10 @@
           },
           "accessTokenUrl": {
             "type": "string"
+          },
+          "deviceAuthUrl": {
+            "type": "string",
+            "description": "RFC 8628 Device Authorization Endpoint URL."
           },
           "callbackUrl": {
             "type": "string"
@@ -7240,11 +7246,123 @@
           "autoRefresh": {
             "type": "boolean"
           },
+          "jwtAssertionMode": {
+            "type": "string",
+            "enum": [
+              "sign",
+              "raw"
+            ]
+          },
+          "jwtAssertion": {
+            "type": "string"
+          },
+          "jwtAssertionAlgorithm": {
+            "type": "string",
+            "enum": [
+              "HS256",
+              "HS384",
+              "HS512",
+              "RS256",
+              "RS384",
+              "RS512",
+              "ES256",
+              "ES384",
+              "ES512",
+              "PS256",
+              "PS384",
+              "PS512"
+            ]
+          },
+          "jwtAssertionSecret": {
+            "type": "string"
+          },
+          "jwtAssertionSecretBase64": {
+            "type": "boolean"
+          },
+          "jwtAssertionPrivateKey": {
+            "type": "string"
+          },
+          "jwtAssertionPayload": {
+            "type": "string"
+          },
+          "jwtAssertionHeaders": {
+            "type": "string"
+          },
+          "jwtAssertionExpiresInSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400
+          },
           "extraParams": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OAuth2ExtraParam"
             }
+          }
+        }
+      },
+      "OAuth1Config": {
+        "type": "object",
+        "description": "OAuth 1.0 (RFC 5849) request signing configuration.",
+        "properties": {
+          "signatureMethod": {
+            "type": "string",
+            "enum": [
+              "HMAC-SHA1",
+              "HMAC-SHA256",
+              "HMAC-SHA512",
+              "RSA-SHA1",
+              "RSA-SHA256",
+              "RSA-SHA512",
+              "PLAINTEXT"
+            ],
+            "example": "HMAC-SHA1"
+          },
+          "consumerKey": {
+            "type": "string"
+          },
+          "consumerSecret": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "tokenSecret": {
+            "type": "string"
+          },
+          "privateKey": {
+            "type": "string"
+          },
+          "callback": {
+            "type": "string"
+          },
+          "verifier": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string"
+          },
+          "nonce": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "example": "1.0"
+          },
+          "realm": {
+            "type": "string"
+          },
+          "addParamsToHeader": {
+            "type": "boolean"
+          },
+          "addEmptyParamsToSign": {
+            "type": "boolean"
+          },
+          "includeBodyHash": {
+            "type": "boolean"
+          },
+          "encodeSignature": {
+            "type": "boolean"
           }
         }
       },
@@ -7416,6 +7534,7 @@
               "basic",
               "apikey",
               "oauth2",
+              "oauth1",
               "awsv4",
               "jwt",
               "digest"
@@ -7447,6 +7566,9 @@
           },
           "oauth2": {
             "$ref": "#/components/schemas/OAuth2Config"
+          },
+          "oauth1": {
+            "$ref": "#/components/schemas/OAuth1Config"
           },
           "awsv4": {
             "$ref": "#/components/schemas/AwsV4Config"
@@ -7475,6 +7597,7 @@
               "basic",
               "apikey",
               "oauth2",
+              "oauth1",
               "awsv4",
               "jwt",
               "digest"
@@ -7506,6 +7629,9 @@
           },
           "oauth2": {
             "$ref": "#/components/schemas/OAuth2Config"
+          },
+          "oauth1": {
+            "$ref": "#/components/schemas/OAuth1Config"
           },
           "awsv4": {
             "$ref": "#/components/schemas/AwsV4Config"

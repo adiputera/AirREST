@@ -173,6 +173,30 @@ function normalizeAuth(auth?: AuthConfig) {
       },
     };
   }
+  if (auth.type === 'oauth1') {
+    const o = auth.oauth1 || {};
+    return {
+      type: 'oauth1',
+      oauth1: {
+        signatureMethod: o.signatureMethod || 'HMAC-SHA1',
+        consumerKey: String(o.consumerKey ?? ''),
+        consumerSecret: String(o.consumerSecret ?? ''),
+        token: String(o.token ?? ''),
+        tokenSecret: String(o.tokenSecret ?? ''),
+        privateKey: String(o.privateKey ?? ''),
+        callback: String(o.callback ?? '').trim(),
+        verifier: String(o.verifier ?? '').trim(),
+        timestamp: String(o.timestamp ?? '').trim(),
+        nonce: String(o.nonce ?? '').trim(),
+        version: String(o.version ?? '1.0').trim() || '1.0',
+        realm: String(o.realm ?? '').trim(),
+        addParamsToHeader: o.addParamsToHeader !== false,
+        addEmptyParamsToSign: o.addEmptyParamsToSign === true,
+        includeBodyHash: o.includeBodyHash === true,
+        encodeSignature: o.encodeSignature !== false,
+      },
+    };
+  }
   return { type: 'none' };
 }
 
@@ -613,6 +637,12 @@ function cloneAuthShallowOrDeep(auth?: AuthConfig): AuthConfig | undefined {
     return {
       ...auth,
       digest: { ...auth.digest },
+    };
+  }
+  if (auth.type === 'oauth1' && auth.oauth1) {
+    return {
+      ...auth,
+      oauth1: { ...auth.oauth1 },
     };
   }
   if (auth.type !== 'oauth2' || !auth.oauth2) {

@@ -22,6 +22,7 @@ import {
   storeDigestChallenge,
 } from './digestAuth';
 import { signJwtRequest } from './jwtSigner';
+import { signOAuth1Request } from './oauth1Signer';
 import { createTrackedBlobUrl, createTrackedRawBody, getTrackedRawBody } from './blobManager';
 import { compileEffectiveJsonPayload } from './formatters';
 import { substitutePathVariables } from './urlParams';
@@ -258,7 +259,11 @@ export function prepareRequest(
   const resolvedManualHeaders = resolveManualHeaders(
     request.headers || [],
     [
-      effectiveAuth?.normalizedKey ?? (request.auth?.type === 'digest' ? 'authorization' : null),
+      effectiveAuth?.normalizedKey ??
+        (request.auth?.type === 'digest' ||
+        (request.auth?.type === 'oauth1' && request.auth.oauth1?.addParamsToHeader !== false)
+          ? 'authorization'
+          : null),
       bodyContentType?.isManagedByRuntime ? 'content-type' : null,
     ],
     resolveVar
@@ -624,6 +629,39 @@ export async function prepareRequestAsync(
       finalUrl: signed.finalUrl,
       finalHeaders: signed.finalHeaders,
       finalBody: base.finalBody,
+      signedAuthMeta: signed.signedAuthMeta,
+    };
+  }
+
+  if (request.auth?.type === 'oauth1') {
+    const method = String(request.method || 'GET').toUpperCase();
+    const bodyText = typeof base.finalBody === 'string' ? base.finalBody : undefined;
+    let bodyBytes: Uint8Array | undefined;
+    if (request.auth.oauth1?.includeBodyHash && method !== 'GET' && method !== 'HEAD') {
+      if (request.bodyType === 'form-data') {
+        const mp = await buildDeterministicMultipartBody(request.bodyFormData || [], resolveVar);
+        bodyBytes = mp.bytes;
+        base.finalBody = mp.bytes as unknown as BodyInit;
+        base.finalHeaders['Content-Type'] = mp.contentType;
+      } else if (bodyText === undefined) {
+        bodyBytes = await bodyPayloadToUint8Array(base.finalBody);
+      }
+    }
+    const signed = await signOAuth1Request({
+      method,
+      url: base.finalUrl,
+      headers: base.finalHeaders,
+      bodyBytes,
+      bodyText,
+      isFormUrlEncoded: request.bodyType === 'x-www-form-urlencoded',
+      config: request.auth.oauth1,
+      resolveVariable: resolveVar,
+      now: options?.now,
+    });
+    return {
+      finalUrl: signed.finalUrl,
+      finalHeaders: signed.finalHeaders,
+      finalBody: signed.finalBody !== undefined ? signed.finalBody : base.finalBody,
       signedAuthMeta: signed.signedAuthMeta,
     };
   }

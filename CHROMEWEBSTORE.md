@@ -5,6 +5,8 @@
 
 > Chrome Web Store release notes describe browser-extension changes only. Do not include backend, Hub, or desktop release notes here.
 
+> 1.15.0: Added **OAuth 1.0** *(Beta)* authorization across Collections, Folders, and Requests (participating in **Authorization Inheritance**) supporting `HMAC-SHA1`/`HMAC-SHA256`/`HMAC-SHA512`, `RSA-SHA1`/`RSA-SHA256`/`RSA-SHA512`, and `PLAINTEXT`, Request Header vs URL Query/Form-Body placement, `oauth_body_hash`, `realm`, read-only Header/Params previews, live-signed **Copy as cURL**, secret-safe `.http` / Saved Examples, Postman v2.1 `oauth1` round-trip import/export, and `pm.request.auth` support. Also added **OAuth 2.0 Device Authorization (RFC 8628)** (`device_code` inline verification code card, 1-click Copy, verification link, countdown, and `slow_down`-aware polling) and **JWT Bearer Assertion (RFC 7523)** (`jwt_bearer` with both **Auto-Sign Assertion** and **Raw / Variable Assertion** modes plus auto-refresh).
+
 > 1.14.0: Added Postman-compatible `pm.sendRequest(...)` (both callback and `await` styles), dynamic per-execution `pm.request.auth` inspection & overrides (`use`, `update`, `clear`, `parameters` across all 8 auth schemes without altering saved items), read-only `pm.cookies` / `pm.response.cookies` inspection, and `pm.variables.replaceIn(...)` across single requests and runners—backed by strict guardrails (`http://`/`https://` allowlist, max 5 sub-requests per script, 15s async / 10s sub-request timeouts, cancellation support) and a sanitized **Scripts** trace summary in the Response Viewer (hiding secret headers and bodies).
 
 > 1.13.0: Fixed Cloud Mode Environment minimum role (`min_role`) controls so only Project `maintainer` and `admin` roles can configure or change Environment access restrictions, preventing `contributor` accounts from triggering background sync authorization errors.
@@ -172,6 +174,8 @@ English
 # 2. Offline Edition (100% Offline & Local-Only)
 
 ### Release Notes
+
+> 1.15.0: Added local **OAuth 1.0** *(Beta)* authorization across Collections, Folders, and Requests (participating in local **Authorization Inheritance**) supporting `HMAC-SHA1`/`HMAC-SHA256`/`HMAC-SHA512`, `RSA-SHA1`/`RSA-SHA256`/`RSA-SHA512`, and `PLAINTEXT`, Request Header vs URL Query/Form-Body placement, `oauth_body_hash`, `realm`, read-only Header/Params previews, live-signed **Copy as cURL**, secret-safe `.http` / Saved Examples, local Postman v2.1 `oauth1` round-trip import/export, and `pm.request.auth` support. Also added local **OAuth 2.0 Device Authorization (RFC 8628)** (`device_code` inline verification code card, 1-click Copy, verification link, countdown, and `slow_down`-aware polling) and **JWT Bearer Assertion (RFC 7523)** (`jwt_bearer` with both **Auto-Sign Assertion** and **Raw / Variable Assertion** modes plus auto-refresh).
 
 > 1.14.0: Added local Postman-compatible `pm.sendRequest(...)` (both callback and `await` styles), dynamic per-execution `pm.request.auth` inspection & overrides (`use`, `update`, `clear`, `parameters` across all 8 auth schemes without altering saved items), read-only `pm.cookies` / `pm.response.cookies` inspection, and `pm.variables.replaceIn(...)` across single requests and local runners—backed by strict guardrails (`http://`/`https://` allowlist, max 5 sub-requests per script, 15s async / 10s sub-request timeouts, cancellation support) and a sanitized **Scripts** trace summary in the Response Viewer (hiding secret headers and bodies).
 

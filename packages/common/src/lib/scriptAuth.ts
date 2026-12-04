@@ -6,6 +6,8 @@ import type {
   DigestQop,
   JwtAlgorithm,
   JwtConfig,
+  OAuth1Config,
+  OAuth1SignatureMethod,
   OAuth2Config,
 } from '../types/api';
 import type {
@@ -33,6 +35,16 @@ const VALID_DIGEST_ALGS = new Set<DigestAlgorithm>([
 ]);
 
 const VALID_DIGEST_QOPS = new Set<DigestQop>(['auth', 'auth-int']);
+
+const VALID_OAUTH1_SIG_METHODS = new Set<OAuth1SignatureMethod>([
+  'HMAC-SHA1',
+  'HMAC-SHA256',
+  'HMAC-SHA512',
+  'RSA-SHA1',
+  'RSA-SHA256',
+  'RSA-SHA512',
+  'PLAINTEXT',
+]);
 
 function parseBoolParam(value: string | undefined): boolean | undefined {
   if (value === undefined) return undefined;
@@ -92,6 +104,28 @@ export function authConfigToScriptAuth(auth?: AuthConfig): ScriptAuth {
       if (cfg.queryParamKey !== undefined) params.queryParamKey = cfg.queryParamKey;
       if (cfg.tokenSource !== undefined) params.tokenSource = cfg.tokenSource;
       return { type: 'oauth2', params };
+    }
+
+    case 'oauth1': {
+      const cfg = auth.oauth1 || {};
+      const params: Record<string, string> = {};
+      if (cfg.signatureMethod !== undefined) params.signatureMethod = cfg.signatureMethod;
+      if (cfg.consumerKey !== undefined) params.consumerKey = cfg.consumerKey;
+      if (cfg.consumerSecret !== undefined) params.consumerSecret = cfg.consumerSecret;
+      if (cfg.token !== undefined) params.token = cfg.token;
+      if (cfg.tokenSecret !== undefined) params.tokenSecret = cfg.tokenSecret;
+      if (cfg.privateKey !== undefined) params.privateKey = cfg.privateKey;
+      if (cfg.callback !== undefined) params.callback = cfg.callback;
+      if (cfg.verifier !== undefined) params.verifier = cfg.verifier;
+      if (cfg.timestamp !== undefined) params.timestamp = cfg.timestamp;
+      if (cfg.nonce !== undefined) params.nonce = cfg.nonce;
+      if (cfg.version !== undefined) params.version = cfg.version;
+      if (cfg.realm !== undefined) params.realm = cfg.realm;
+      if (cfg.addParamsToHeader !== undefined) params.addParamsToHeader = String(cfg.addParamsToHeader);
+      if (cfg.addEmptyParamsToSign !== undefined) params.addEmptyParamsToSign = String(cfg.addEmptyParamsToSign);
+      if (cfg.includeBodyHash !== undefined) params.includeBodyHash = String(cfg.includeBodyHash);
+      if (cfg.encodeSignature !== undefined) params.encodeSignature = String(cfg.encodeSignature);
+      return { type: 'oauth1', params };
     }
 
     case 'awsv4': {
@@ -201,6 +235,34 @@ export function scriptAuthToAuthConfig(scriptAuth: ScriptAuth, baseAuth?: AuthCo
         next.tokenSource = p.tokenSource;
       }
       return { type: 'oauth2', oauth2: next };
+    }
+
+    case 'oauth1': {
+      const base: OAuth1Config = sameType && baseAuth.oauth1 ? { ...baseAuth.oauth1 } : {};
+      const next: OAuth1Config = { ...base };
+      if (p.signatureMethod && VALID_OAUTH1_SIG_METHODS.has(p.signatureMethod.toUpperCase() as OAuth1SignatureMethod)) {
+        next.signatureMethod = p.signatureMethod.toUpperCase() as OAuth1SignatureMethod;
+      }
+      if (p.consumerKey !== undefined) next.consumerKey = p.consumerKey;
+      if (p.consumerSecret !== undefined) next.consumerSecret = p.consumerSecret;
+      if (p.token !== undefined) next.token = p.token;
+      if (p.tokenSecret !== undefined) next.tokenSecret = p.tokenSecret;
+      if (p.privateKey !== undefined) next.privateKey = p.privateKey;
+      if (p.callback !== undefined) next.callback = p.callback;
+      if (p.verifier !== undefined) next.verifier = p.verifier;
+      if (p.timestamp !== undefined) next.timestamp = p.timestamp;
+      if (p.nonce !== undefined) next.nonce = p.nonce;
+      if (p.version !== undefined) next.version = p.version;
+      if (p.realm !== undefined) next.realm = p.realm;
+      const addHeader = parseBoolParam(p.addParamsToHeader);
+      if (addHeader !== undefined) next.addParamsToHeader = addHeader;
+      const addEmpty = parseBoolParam(p.addEmptyParamsToSign);
+      if (addEmpty !== undefined) next.addEmptyParamsToSign = addEmpty;
+      const bodyHash = parseBoolParam(p.includeBodyHash);
+      if (bodyHash !== undefined) next.includeBodyHash = bodyHash;
+      const encSig = parseBoolParam(p.encodeSignature);
+      if (encSig !== undefined) next.encodeSignature = encSig;
+      return { type: 'oauth1', oauth1: next };
     }
 
     case 'awsv4': {

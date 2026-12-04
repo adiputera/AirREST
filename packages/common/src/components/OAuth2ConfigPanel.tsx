@@ -17,11 +17,13 @@ import {
 } from 'lucide-react';
 import type {
   AuthConfig,
+  JwtAlgorithm,
   OAuth2ClientAuthMethod,
   OAuth2Config,
   OAuth2ExtraParam,
   OAuth2ExtraParamTarget,
   OAuth2GrantType,
+  OAuth2JwtAssertionMode,
   OAuth2PkceChallengeMethod,
   OAuth2TokenSource,
   StoredOAuth2Token,
@@ -37,7 +39,10 @@ import {
   generateOAuth2State,
   generatePkceCodeVerifier,
   parseOAuth2CallbackInput,
+  pollDeviceAccessToken,
+  requestDeviceAuthorization,
 } from '../lib/oauth2Client';
+import { JWT_ALGORITHMS, isHmacJwtAlgorithm } from '../lib/jwtSigner';
 import { isOAuth2TokenExpired } from '../lib/oauth2Storage';
 import { interpolateVariables } from '../lib/fetcher';
 import {
@@ -63,6 +68,8 @@ const GRANT_TYPE_OPTIONS: ReadonlyArray<{ value: OAuth2GrantType; label: string 
   { value: 'client_credentials', label: 'Client Credentials' },
   { value: 'password_credentials', label: 'Password Credentials' },
   { value: 'refresh_token', label: 'Refresh Token' },
+  { value: 'device_code', label: 'Device Authorization (RFC 8628)' },
+  { value: 'jwt_bearer', label: 'JWT Bearer (RFC 7523)' },
 ];
 
 const EXTRA_PARAM_TARGETS: ReadonlyArray<{ value: OAuth2ExtraParamTarget; label: string }> = [
@@ -145,6 +152,17 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [copiedCallback, setCopiedCallback] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [devicePrompt, setDevicePrompt] = useState<{
+    userCode: string;
+    verificationUri: string;
+    verificationUriComplete?: string;
+    expiresAt: number;
+    intervalSeconds: number;
+    attempts: number;
+    lastErrorCode?: string;
+  } | null>(null);
+  const [deviceCountdownSec, setDeviceCountdownSec] = useState<number>(0);
+  const [copiedUserCode, setCopiedUserCode] = useState(false);
   const [isManageOpen, setIsManageOpen] = useState(false);
   const [manualModalState, setManualModalState] = useState<{
     isOpen: boolean;
@@ -165,7 +183,21 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
 
   useEffect(() => {
     setStatusMessage(null);
+    setDevicePrompt(null);
   }, [maskResetKey]);
+
+  useEffect(() => {
+    if (!devicePrompt) {
+      setDeviceCountdownSec(0);
+      return;
+    }
+    const updateRemaining = () => {
+      setDeviceCountdownSec(Math.max(0, Math.ceil((devicePrompt.expiresAt - Date.now()) / 1000)));
+    };
+    updateRemaining();
+    const timer = setInterval(updateRemaining, 1000);
+    return () => clearInterval(timer);
+  }, [devicePrompt]);
 
   const updateOAuth2 = (patch: Partial<OAuth2Config>) => {
     if (readOnly) return;
@@ -284,6 +316,61 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
     setIsObtaining(true);
 
     try {
+      if (grantType === 'device_code') {
+        const authRes = await requestDeviceAuthorization({
+          config: oauth2,
+          interpolate,
+          adapter: runtimeAdapter || undefined,
+          signal: abortController.signal,
+        });
+        if (abortController.signal.aborted) return;
+
+        setDevicePrompt({
+          userCode: authRes.userCode,
+          verificationUri: authRes.verificationUri,
+          verificationUriComplete: authRes.verificationUriComplete,
+          expiresAt: authRes.expiresAt,
+          intervalSeconds: authRes.interval,
+          attempts: 0,
+        });
+
+        const tokenRes = await pollDeviceAccessToken({
+          config: oauth2,
+          deviceCode: authRes.deviceCode,
+          intervalSeconds: authRes.interval,
+          expiresAt: authRes.expiresAt,
+          interpolate,
+          adapter: runtimeAdapter || undefined,
+          signal: abortController.signal,
+          onPollTick: (tick) => {
+            setDevicePrompt((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    intervalSeconds: tick.intervalSeconds,
+                    attempts: tick.attempts,
+                    lastErrorCode: tick.lastErrorCode,
+                  }
+                : prev
+            );
+          },
+        });
+        if (abortController.signal.aborted) return;
+
+        setDevicePrompt(null);
+        await saveTokenAndSelect({
+          accessToken: tokenRes.accessToken,
+          tokenType: tokenRes.tokenType,
+          refreshToken: tokenRes.refreshToken,
+          idToken: tokenRes.idToken,
+          scope: tokenRes.scope,
+          expiresIn: tokenRes.expiresIn,
+          expiresAt: tokenRes.expiresAt,
+          targetGrantType: 'device_code',
+        });
+        return;
+      }
+
       // Direct grants (no interactive browser step)
       if (!usesAuthEndpoint) {
         const tokenRes = await exchangeOAuth2Token({
@@ -742,6 +829,17 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           </>
         )}
 
+        {grantType === 'device_code' && (
+          <div className="space-y-1">
+            <label className="text-[11px] font-medium text-tx-secondary">Device Authorization URL</label>
+            <VariableInput
+              value={oauth2.deviceAuthUrl || ''}
+              onChange={(deviceAuthUrl) => updateOAuth2({ deviceAuthUrl })}
+              placeholder="https://auth.example.com/oauth/device/code"
+            />
+          </div>
+        )}
+
         {usesTokenEndpoint && (
           <div className="space-y-1">
             <label className="text-[11px] font-medium text-tx-secondary">Access Token URL</label>
@@ -845,6 +943,147 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               placeholder="{{refresh_token}}"
               showPreview={true}
             />
+          </div>
+        )}
+
+        {grantType === 'jwt_bearer' && (
+          <div className="space-y-3 rounded-lg border border-line bg-card/40 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-tx-secondary">
+                JWT Bearer Assertion (RFC 7523)
+              </span>
+              <div className="flex items-center gap-1.5">
+                {(['sign', 'raw'] as OAuth2JwtAssertionMode[]).map((mode) => {
+                  const active = (oauth2.jwtAssertionMode || 'sign') === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => updateOAuth2({ jwtAssertionMode: mode })}
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
+                        active
+                          ? 'bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30'
+                          : 'border border-line text-tx-muted hover:text-tx-primary'
+                      }`}
+                    >
+                      {mode === 'sign' ? 'Auto-Sign Assertion' : 'Raw / Variable Assertion'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {(oauth2.jwtAssertionMode || 'sign') === 'raw' ? (
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-tx-secondary">Signed JWT Assertion</label>
+                <VariableInput
+                  key={`${maskResetKey}:oauth2:jwt-assertion-raw`}
+                  type="password"
+                  maskResetKey={maskResetKey}
+                  value={oauth2.jwtAssertion || ''}
+                  onChange={(jwtAssertion) => updateOAuth2({ jwtAssertion })}
+                  placeholder="eyJ... or {{jwt_assertion}}"
+                  showPreview={true}
+                />
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-tx-secondary">Algorithm</label>
+                    <select
+                      value={oauth2.jwtAssertionAlgorithm || 'RS256'}
+                      onChange={(e) =>
+                        updateOAuth2({ jwtAssertionAlgorithm: e.target.value as JwtAlgorithm })
+                      }
+                      className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
+                    >
+                      {JWT_ALGORITHMS.map((alg) => (
+                        <option key={alg} value={alg}>
+                          {alg}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-tx-secondary">Assertion TTL (seconds)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={86400}
+                      value={oauth2.jwtAssertionExpiresInSeconds ?? 300}
+                      onChange={(e) => {
+                        const n = Number.parseInt(e.target.value, 10);
+                        updateOAuth2({
+                          jwtAssertionExpiresInSeconds: Number.isFinite(n) && n > 0 ? n : undefined,
+                        });
+                      }}
+                      className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {isHmacJwtAlgorithm(oauth2.jwtAssertionAlgorithm || 'RS256') ? (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-medium text-tx-secondary">Signing Secret</label>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-tx-muted cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(oauth2.jwtAssertionSecretBase64)}
+                          onChange={(e) => updateOAuth2({ jwtAssertionSecretBase64: e.target.checked })}
+                          className="h-3.5 w-3.5 rounded border-line accent-sky-500"
+                        />
+                        <span>Base64 encoded</span>
+                      </label>
+                    </div>
+                    <VariableInput
+                      key={`${maskResetKey}:oauth2:jwt-assertion-secret`}
+                      type="password"
+                      maskResetKey={maskResetKey}
+                      value={oauth2.jwtAssertionSecret || ''}
+                      onChange={(jwtAssertionSecret) => updateOAuth2({ jwtAssertionSecret })}
+                      placeholder="{{jwt_secret}}"
+                      showPreview={true}
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-tx-secondary">Private Key (PEM)</label>
+                    <textarea
+                      rows={3}
+                      value={oauth2.jwtAssertionPrivateKey || ''}
+                      onChange={(e) => updateOAuth2({ jwtAssertionPrivateKey: e.target.value })}
+                      placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----"
+                      className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 font-mono text-[11px] text-tx-primary focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-tx-secondary">Claims Payload (JSON)</label>
+                    <textarea
+                      rows={3}
+                      value={oauth2.jwtAssertionPayload || ''}
+                      onChange={(e) => updateOAuth2({ jwtAssertionPayload: e.target.value })}
+                      placeholder='{"iss":"{{client_id}}","sub":"{{user}}","aud":"https://auth.example.com/token"}'
+                      className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 font-mono text-[11px] text-tx-primary focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-tx-secondary">JOSE Headers (JSON, optional)</label>
+                    <textarea
+                      rows={3}
+                      value={oauth2.jwtAssertionHeaders || ''}
+                      onChange={(e) => updateOAuth2({ jwtAssertionHeaders: e.target.value })}
+                      placeholder='{"kid":"key-1"}'
+                      className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 font-mono text-[11px] text-tx-primary focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -990,13 +1229,24 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
             className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-amber-400 disabled:opacity-50 transition cursor-pointer"
           >
             {isObtaining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
-            <span>{isObtaining ? 'Authorizing...' : 'Get New Access Token'}</span>
+            <span>
+              {isObtaining
+                ? grantType === 'device_code'
+                  ? 'Waiting for Approval...'
+                  : 'Authorizing...'
+                : grantType === 'device_code'
+                  ? 'Start Device Login'
+                  : 'Get New Access Token'}
+            </span>
           </button>
 
           {isObtaining && (
             <button
               type="button"
-              onClick={() => flowAbortRef.current?.abort()}
+              onClick={() => {
+                flowAbortRef.current?.abort();
+                setDevicePrompt(null);
+              }}
               className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition cursor-pointer"
             >
               <XCircle className="h-3.5 w-3.5" />
@@ -1004,6 +1254,58 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
             </button>
           )}
         </div>
+
+        {devicePrompt && (
+          <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3.5 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-sky-700 dark:text-sky-300">
+                Complete Device Verification in Browser
+              </span>
+              <span className="font-mono text-[11px] text-tx-muted">
+                Expires in {deviceCountdownSec}s · polling every {devicePrompt.intervalSeconds}s
+                {devicePrompt.attempts > 0 ? ` (#${devicePrompt.attempts})` : ''}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="rounded-lg border border-line bg-card px-3 py-1.5 font-mono text-sm font-bold tracking-widest text-tx-primary">
+                {devicePrompt.userCode}
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard?.writeText?.(devicePrompt.userCode);
+                    setCopiedUserCode(true);
+                    setTimeout(() => setCopiedUserCode(false), 1800);
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
+              >
+                {copiedUserCode ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                <span>{copiedUserCode ? 'Copied Code' : 'Copy Code'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = devicePrompt.verificationUriComplete || devicePrompt.verificationUri;
+                  if (runtimeAdapter?.openExternalUrl) {
+                    void runtimeAdapter.openExternalUrl(target);
+                  } else if (typeof window !== 'undefined') {
+                    window.open(target, '_blank', 'noopener,noreferrer');
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-sky-500 transition cursor-pointer"
+              >
+                <span>Open Verification Page</span>
+              </button>
+            </div>
+            <div className="text-[11px] font-mono text-tx-muted break-all">
+              {devicePrompt.verificationUri}
+            </div>
+          </div>
+        )}
 
         {statusMessage && (
           <div

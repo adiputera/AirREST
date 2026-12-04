@@ -45,12 +45,15 @@ export type OAuth2GrantType =
   | 'implicit'
   | 'client_credentials'
   | 'password_credentials'
-  | 'refresh_token';
+  | 'refresh_token'
+  | 'device_code'
+  | 'jwt_bearer';
 
 export type OAuth2ClientAuthMethod = 'header' | 'body';
 export type OAuth2PkceChallengeMethod = 'S256' | 'plain';
 export type OAuth2TokenSource = 'access_token' | 'id_token';
 export type OAuth2ExtraParamTarget = 'auth' | 'token' | 'refresh';
+export type OAuth2JwtAssertionMode = 'sign' | 'raw';
 
 export interface OAuth2ExtraParam {
   id: string;
@@ -74,6 +77,8 @@ export interface OAuth2Config {
   tokenSource?: OAuth2TokenSource;
   authUrl?: string;
   accessTokenUrl?: string;
+  /** RFC 8628 Device Authorization Endpoint URL (used by device_code grant). */
+  deviceAuthUrl?: string;
   callbackUrl?: string;
   clientId?: string;
   clientSecret?: string;
@@ -87,6 +92,16 @@ export interface OAuth2Config {
   clientAuthentication?: OAuth2ClientAuthMethod;
   autoRefresh?: boolean;
   extraParams?: OAuth2ExtraParam[];
+  /** RFC 7523 JWT Bearer assertion configuration. */
+  jwtAssertionMode?: OAuth2JwtAssertionMode;
+  jwtAssertion?: string;
+  jwtAssertionAlgorithm?: JwtAlgorithm;
+  jwtAssertionSecret?: string;
+  jwtAssertionSecretBase64?: boolean;
+  jwtAssertionPrivateKey?: string;
+  jwtAssertionPayload?: string;
+  jwtAssertionHeaders?: string;
+  jwtAssertionExpiresInSeconds?: number;
 }
 
 export interface StoredOAuth2Token {
@@ -178,7 +193,46 @@ export interface DigestAuthConfig {
   disableRetryRequest?: boolean;
 }
 
-export type CollectionAuthType = 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4' | 'jwt' | 'digest';
+export type OAuth1SignatureMethod =
+  | 'HMAC-SHA1'
+  | 'HMAC-SHA256'
+  | 'HMAC-SHA512'
+  | 'RSA-SHA1'
+  | 'RSA-SHA256'
+  | 'RSA-SHA512'
+  | 'PLAINTEXT';
+
+export interface OAuth1Config {
+  signatureMethod?: OAuth1SignatureMethod;
+  consumerKey?: string;
+  consumerSecret?: string;
+  token?: string;
+  tokenSecret?: string;
+  /** Unencrypted PKCS#8 or PKCS#1 PEM private key used for RSA-SHA* signature methods. */
+  privateKey?: string;
+  callback?: string;
+  verifier?: string;
+  timestamp?: string;
+  nonce?: string;
+  version?: string;
+  realm?: string;
+  /** When true (default), emits Authorization: OAuth header; when false, appends params to query or form body. */
+  addParamsToHeader?: boolean;
+  addEmptyParamsToSign?: boolean;
+  includeBodyHash?: boolean;
+  encodeSignature?: boolean;
+}
+
+export type CollectionAuthType =
+  | 'none'
+  | 'bearer'
+  | 'basic'
+  | 'apikey'
+  | 'oauth2'
+  | 'oauth1'
+  | 'awsv4'
+  | 'jwt'
+  | 'digest';
 export type ItemAuthType = 'inherit' | CollectionAuthType;
 
 export interface AuthConfig {
@@ -190,6 +244,7 @@ export interface AuthConfig {
   apiKeyValue?: string;
   apiKeyIn?: 'header' | 'query';
   oauth2?: OAuth2Config;
+  oauth1?: OAuth1Config;
   awsv4?: AwsV4Config;
   jwt?: JwtConfig;
   digest?: DigestAuthConfig;
@@ -260,11 +315,12 @@ export interface ApiResponse {
   hasDecodingError?: boolean;
   /** Snapshot of the request definition captured when this response was executed (pre-script). */
   capturedRequest?: ApiRequest;
-  /** Transient runtime metadata captured when dynamic request signing (e.g., AWS SigV4, JWT, Digest) ran. */
+  /** Transient runtime metadata captured when dynamic request signing (e.g., OAuth 1.0, AWS SigV4, JWT, Digest) ran. */
   signedAuthMeta?: {
-    mode: 'header' | 'query';
+    mode: 'header' | 'query' | 'body';
     headers?: Record<string, string>;
     queryParams?: Array<[string, string]>;
+    bodyParams?: Array<[string, string]>;
     signedUrl?: string;
     digest?: {
       realm?: string;

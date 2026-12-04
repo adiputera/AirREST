@@ -1007,6 +1007,11 @@ function serializeRequestBlock(
     const alg = String(cfg.algorithm ?? '').trim() || 'auto';
     const qop = String(cfg.qop ?? '').trim() || 'auto';
     lines.push(`# @auth digest (alg=${alg}, qop=${qop}) - challenge-response computed at runtime`);
+  } else if (request.auth?.type === 'oauth1') {
+    const cfg = request.auth.oauth1 || {};
+    const method = String(cfg.signatureMethod ?? '').trim() || 'HMAC-SHA1';
+    const loc = cfg.addParamsToHeader === false ? 'query/body' : 'header';
+    lines.push(`# @auth oauth1 (method=${method}, in=${loc}) - signature computed at runtime`);
   }
 
   let effectiveUrl = String(request.url || '').trim() || 'https://example.com';

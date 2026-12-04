@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.15.0] - 2026-12-04
+
+### Added
+- **OAuth 1.0 Authorization *(Beta)* (Extension, Desktop, Hub & Backend)**:
+  - Added full RFC 5849 **OAuth 1.0** signing across Collections, Folders, and Requests (participating in **Authorization Inheritance**): supports `HMAC-SHA1`, `HMAC-SHA256`, `HMAC-SHA512`, `RSA-SHA1`, `RSA-SHA256`, `RSA-SHA512` (unencrypted PKCS#8 / PKCS#1 PEM), and `PLAINTEXT`.
+  - Supports both **Request Headers** (`Authorization: OAuth ...` with optional `realm` and signature encoding toggle) and **Request URL / Form Body** (`oauth_*` query parameters or `application/x-www-form-urlencoded` body parameters), plus `oauth_body_hash`, custom `timestamp`/`nonce`/`callback`/`verifier`/`version`, empty-parameter signing toggle, read-only Header/Params previews with override warnings, live-signed **Copy as cURL**, secret-safe `.http` / Saved Examples, Postman v2.1 `oauth1` round-trip import/export, `pm.request.auth` scripting support, Native Rust Performance Runner signing (`HMAC-*` & `PLAINTEXT`), and Cloud Sync validation.
+- **OAuth 2.0 Device Authorization & JWT Bearer Grants (Extension, Desktop, Hub & Backend)**:
+  - Added **Device Authorization Grant (RFC 8628)** (`device_code`) with an inline verification card in the OAuth 2.0 panel showing the `user_code` (with 1-click Copy), **Open Verification Page** shortcut, expiration countdown, automatic polling with `slow_down` backoff, and `AbortSignal` cancellation.
+  - Added **JWT Bearer Assertion Grant (RFC 7523)** (`jwt_bearer`) supporting both **Auto-Sign Assertion** (reusing the JWT signer across `HS*`/`RS*`/`ES*`/`PS*` with automatic pre-flight & `401` token refresh) and **Raw / Variable Assertion** modes, along with Postman v2.1 round-trip import/export and Cloud Sync validation.
+
 ## [1.14.0] - 2026-12-04
 
 ### Added

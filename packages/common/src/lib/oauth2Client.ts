@@ -9,6 +9,7 @@ import type {
 } from '../types/api';
 import type { PlatformAdapter } from '../types/platform';
 import { encodeBasicCredentials } from './authHeaders';
+import { signJwtToken } from './jwtSigner';
 import {
   getOAuth2Token,
   isOAuth2TokenExpired,
@@ -23,6 +24,17 @@ export interface OAuth2TokenResponse {
   expiresIn?: number;
   expiresAt?: number;
   scope?: string;
+  raw?: Record<string, unknown>;
+}
+
+export interface DeviceAuthorizationResponse {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  verificationUriComplete?: string;
+  expiresIn: number;
+  expiresAt: number;
+  interval: number;
   raw?: Record<string, unknown>;
 }
 
@@ -318,8 +330,286 @@ async function performTokenFetch(
   return fetch(url, init);
 }
 
+function validateHttpEndpointUrl(rawUrl: string, label: string): URL {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    throw new Error(`${label} is required.`);
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`${label} must be a valid absolute HTTP/HTTPS URL.`);
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error(`${label} must use http:// or https://.`);
+  }
+  return parsed;
+}
+
+function buildTokenEndpointSuccessResponse(
+  payload: Record<string, unknown>,
+  rawText: string,
+  response: Response
+): OAuth2TokenResponse {
+  if (!response.ok) {
+    const errCode = typeof payload.error === 'string' ? payload.error : `HTTP ${response.status}`;
+    const errDesc =
+      typeof payload.error_description === 'string'
+        ? payload.error_description
+        : typeof payload.message === 'string'
+          ? payload.message
+          : rawText.slice(0, 240).trim();
+    throw new Error(errDesc ? `OAuth 2.0 token error (${errCode}): ${errDesc}` : `OAuth 2.0 token request failed (${errCode})`);
+  }
+
+  if (typeof payload.error === 'string' && payload.error) {
+    const errDesc = typeof payload.error_description === 'string' ? `: ${payload.error_description}` : '';
+    throw new Error(`OAuth 2.0 token error (${payload.error})${errDesc}`);
+  }
+
+  const accessToken = typeof payload.access_token === 'string' ? payload.access_token : '';
+  const idToken = typeof payload.id_token === 'string' ? payload.id_token : undefined;
+  if (!accessToken && !idToken) {
+    throw new Error('Token endpoint response did not include access_token or id_token.');
+  }
+
+  let expiresIn: number | undefined;
+  if (typeof payload.expires_in === 'number' && Number.isFinite(payload.expires_in)) {
+    expiresIn = payload.expires_in;
+  } else if (typeof payload.expires_in === 'string' && payload.expires_in.trim()) {
+    const parsedNum = Number(payload.expires_in.trim());
+    if (Number.isFinite(parsedNum)) expiresIn = parsedNum;
+  }
+
+  const now = Date.now();
+  const expiresAt = expiresIn !== undefined && expiresIn > 0 ? now + expiresIn * 1000 : undefined;
+
+  return {
+    accessToken,
+    tokenType: typeof payload.token_type === 'string' ? payload.token_type : undefined,
+    refreshToken: typeof payload.refresh_token === 'string' ? payload.refresh_token : undefined,
+    idToken,
+    expiresIn,
+    expiresAt,
+    scope: typeof payload.scope === 'string' ? payload.scope : undefined,
+    raw: payload,
+  };
+}
+
+function abortableWait(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new Error('OAuth 2.0 Device Authorization cancelled.'));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('OAuth 2.0 Device Authorization cancelled.'));
+    };
+    const timer = setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, Math.max(0, ms));
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+}
+
 /**
- * Exchanges credentials, an authorization code, or a refresh token at the OAuth 2.0 Token Endpoint.
+ * Initiates RFC 8628 Device Authorization Grant by requesting `device_code` and `user_code`.
+ */
+export async function requestDeviceAuthorization(params: {
+  config: OAuth2Config;
+  interpolate?: VariableInterpolator;
+  adapter?: PlatformAdapter;
+  signal?: AbortSignal;
+}): Promise<DeviceAuthorizationResponse> {
+  const interpolate = params.interpolate || DEFAULT_INTERPOLATOR;
+  const config = params.config || {};
+  const parsedUrl = validateHttpEndpointUrl(
+    interpolate(String(config.deviceAuthUrl ?? '')),
+    'Device Authorization URL'
+  );
+  const clientId = interpolate(String(config.clientId ?? '')).trim();
+  if (!clientId) {
+    throw new Error('Client ID is required for Device Authorization.');
+  }
+
+  const bodyParams = new URLSearchParams();
+  bodyParams.set('client_id', clientId);
+  const scope = interpolate(String(config.scope ?? '')).trim();
+  if (scope) bodyParams.set('scope', scope);
+  for (const [k, v] of collectEnabledExtraParams(config.extraParams, 'auth', interpolate)) {
+    bodyParams.set(k, v);
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/x-www-form-urlencoded',
+    Accept: 'application/json',
+  };
+  const clientSecret = interpolate(String(config.clientSecret ?? ''));
+  if (clientSecret && config.clientAuthentication === 'header') {
+    headers.Authorization = `Basic ${encodeBasicCredentials(clientId, clientSecret)}`;
+  } else if (clientSecret && config.clientAuthentication === 'body') {
+    bodyParams.set('client_secret', clientSecret);
+  }
+
+  const response = await performTokenFetch(
+    parsedUrl.toString(),
+    {
+      method: 'POST',
+      headers,
+      body: bodyParams.toString(),
+      signal: params.signal,
+    },
+    params.adapter
+  );
+
+  const rawText = await response.text();
+  const payload = parseTokenResponsePayload(rawText, response.headers.get('content-type') || '');
+  if (!response.ok || (typeof payload.error === 'string' && payload.error)) {
+    const errCode = typeof payload.error === 'string' ? payload.error : `HTTP ${response.status}`;
+    const errDesc =
+      typeof payload.error_description === 'string'
+        ? payload.error_description
+        : rawText.slice(0, 240).trim();
+    throw new Error(
+      errDesc
+        ? `Device authorization failed (${errCode}): ${errDesc}`
+        : `Device authorization failed (${errCode})`
+    );
+  }
+
+  const deviceCode = typeof payload.device_code === 'string' ? payload.device_code.trim() : '';
+  const userCode = typeof payload.user_code === 'string' ? payload.user_code.trim() : '';
+  const verificationUri =
+    typeof payload.verification_uri === 'string'
+      ? payload.verification_uri.trim()
+      : typeof payload.verification_url === 'string'
+        ? payload.verification_url.trim()
+        : '';
+  if (!deviceCode || !userCode || !verificationUri) {
+    throw new Error('Device authorization response is missing required device_code, user_code, or verification_uri.');
+  }
+
+  const rawExpires = Number(payload.expires_in);
+  const expiresIn = Number.isFinite(rawExpires) && rawExpires > 0 ? Math.trunc(rawExpires) : 600;
+  const rawInterval = Number(payload.interval);
+  const interval = Number.isFinite(rawInterval) && rawInterval > 0 ? Math.trunc(rawInterval) : 5;
+  const verificationUriComplete =
+    typeof payload.verification_uri_complete === 'string' && payload.verification_uri_complete.trim()
+      ? payload.verification_uri_complete.trim()
+      : undefined;
+
+  return {
+    deviceCode,
+    userCode,
+    verificationUri,
+    verificationUriComplete,
+    expiresIn,
+    expiresAt: Date.now() + expiresIn * 1000,
+    interval,
+    raw: payload,
+  };
+}
+
+/**
+ * Polls the OAuth 2.0 Token Endpoint for an RFC 8628 Device Authorization Grant,
+ * respecting `authorization_pending`, `slow_down` (+5s backoff), `expired_token`, and `AbortSignal`.
+ */
+export async function pollDeviceAccessToken(params: {
+  config: OAuth2Config;
+  deviceCode: string;
+  intervalSeconds?: number;
+  expiresAt?: number;
+  interpolate?: VariableInterpolator;
+  adapter?: PlatformAdapter;
+  signal?: AbortSignal;
+  onPollTick?: (status: { intervalSeconds: number; attempts: number; lastErrorCode?: string }) => void;
+}): Promise<OAuth2TokenResponse> {
+  const interpolate = params.interpolate || DEFAULT_INTERPOLATOR;
+  const config = params.config || {};
+  const parsedTokenUrl = validateHttpEndpointUrl(
+    interpolate(String(config.accessTokenUrl ?? '')),
+    'Access Token URL'
+  );
+  const clientId = interpolate(String(config.clientId ?? '')).trim();
+  const clientSecret = interpolate(String(config.clientSecret ?? ''));
+  const clientAuthMethod = config.clientAuthentication === 'header' ? 'header' : 'body';
+
+  let intervalSeconds = Math.max(1, params.intervalSeconds ?? 5);
+  const deadline = params.expiresAt ?? Date.now() + 600_000;
+  let attempts = 0;
+
+  while (true) {
+    if (params.signal?.aborted) {
+      throw new Error('OAuth 2.0 Device Authorization cancelled.');
+    }
+    if (Date.now() >= deadline) {
+      throw new Error('Device authorization code expired before user approval.');
+    }
+
+    await abortableWait(intervalSeconds * 1000, params.signal);
+    if (Date.now() >= deadline) {
+      throw new Error('Device authorization code expired before user approval.');
+    }
+
+    attempts += 1;
+    const bodyParams = new URLSearchParams();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+    };
+    if (clientAuthMethod === 'header' && clientId) {
+      headers.Authorization = `Basic ${encodeBasicCredentials(clientId, clientSecret)}`;
+    } else {
+      if (clientId) bodyParams.set('client_id', clientId);
+      if (clientSecret) bodyParams.set('client_secret', clientSecret);
+    }
+    bodyParams.set('grant_type', 'urn:ietf:params:oauth:grant-type:device_code');
+    bodyParams.set('device_code', params.deviceCode);
+    for (const [k, v] of collectEnabledExtraParams(config.extraParams, 'token', interpolate)) {
+      bodyParams.set(k, v);
+    }
+
+    const response = await performTokenFetch(
+      parsedTokenUrl.toString(),
+      {
+        method: 'POST',
+        headers,
+        body: bodyParams.toString(),
+        signal: params.signal,
+      },
+      params.adapter
+    );
+    const rawText = await response.text();
+    const payload = parseTokenResponsePayload(rawText, response.headers.get('content-type') || '');
+    const errCode = typeof payload.error === 'string' ? payload.error : '';
+
+    if (errCode === 'authorization_pending') {
+      params.onPollTick?.({ intervalSeconds, attempts, lastErrorCode: errCode });
+      continue;
+    }
+    if (errCode === 'slow_down') {
+      intervalSeconds += 5;
+      params.onPollTick?.({ intervalSeconds, attempts, lastErrorCode: errCode });
+      continue;
+    }
+    if (errCode === 'expired_token') {
+      throw new Error('Device authorization code expired (expired_token).');
+    }
+    if (errCode === 'access_denied') {
+      throw new Error('Device authorization request was denied by the user (access_denied).');
+    }
+
+    return buildTokenEndpointSuccessResponse(payload, rawText, response);
+  }
+}
+
+/**
+ * Exchanges credentials, an authorization code, a JWT bearer assertion, or a refresh token
+ * at the OAuth 2.0 Token Endpoint.
  */
 export async function exchangeOAuth2Token(params: {
   config: OAuth2Config;
@@ -328,25 +618,17 @@ export async function exchangeOAuth2Token(params: {
   code?: string;
   codeVerifier?: string;
   callbackUrl?: string;
+  deviceCode?: string;
   refreshTokenOverride?: string;
   adapter?: PlatformAdapter;
   signal?: AbortSignal;
 }): Promise<OAuth2TokenResponse> {
   const interpolate = params.interpolate || DEFAULT_INTERPOLATOR;
   const config = params.config || {};
-  const tokenUrl = interpolate(String(config.accessTokenUrl ?? '')).trim();
-  if (!tokenUrl) {
-    throw new Error('Access Token URL is required.');
-  }
-  let parsedTokenUrl: URL;
-  try {
-    parsedTokenUrl = new URL(tokenUrl);
-  } catch {
-    throw new Error('Access Token URL must be a valid absolute HTTP/HTTPS URL.');
-  }
-  if (parsedTokenUrl.protocol !== 'https:' && parsedTokenUrl.protocol !== 'http:') {
-    throw new Error('Access Token URL must use http:// or https://.');
-  }
+  const parsedTokenUrl = validateHttpEndpointUrl(
+    interpolate(String(config.accessTokenUrl ?? '')),
+    'Access Token URL'
+  );
 
   const effectiveGrant: OAuth2GrantType = params.grantTypeOverride || config.grantType || 'authorization_code';
   if (effectiveGrant === 'implicit') {
@@ -413,6 +695,41 @@ export async function exchangeOAuth2Token(params: {
     bodyParams.set('refresh_token', refreshTok);
     const scope = interpolate(String(config.scope ?? '')).trim();
     if (scope) bodyParams.set('scope', scope);
+  } else if (effectiveGrant === 'device_code') {
+    bodyParams.set('grant_type', 'urn:ietf:params:oauth:grant-type:device_code');
+    const devCode = (params.deviceCode ?? '').trim();
+    if (!devCode) {
+      throw new Error('device_code is required for Device Authorization token exchange.');
+    }
+    bodyParams.set('device_code', devCode);
+  } else if (effectiveGrant === 'jwt_bearer') {
+    bodyParams.set('grant_type', 'urn:ietf:params:oauth:grant-type:jwt-bearer');
+    let assertion = '';
+    if (config.jwtAssertionMode === 'raw') {
+      assertion = interpolate(String(config.jwtAssertion ?? '')).trim();
+      if (!assertion) {
+        throw new Error('JWT assertion string is required when using Raw Assertion mode.');
+      }
+    } else {
+      const signed = await signJwtToken({
+        config: {
+          algorithm: config.jwtAssertionAlgorithm || 'RS256',
+          secret: config.jwtAssertionSecret,
+          isSecretBase64Encoded: config.jwtAssertionSecretBase64,
+          privateKey: config.jwtAssertionPrivateKey,
+          payload: config.jwtAssertionPayload,
+          headers: config.jwtAssertionHeaders,
+          autoIat: true,
+          autoJti: true,
+          expiresInSeconds: config.jwtAssertionExpiresInSeconds ?? 300,
+        },
+        resolveVariable: interpolate,
+      });
+      assertion = signed.token;
+    }
+    bodyParams.set('assertion', assertion);
+    const scope = interpolate(String(config.scope ?? '')).trim();
+    if (scope) bodyParams.set('scope', scope);
   }
 
   for (const [k, v] of collectEnabledExtraParams(config.extraParams, extraTarget, interpolate)) {
@@ -432,50 +749,7 @@ export async function exchangeOAuth2Token(params: {
 
   const rawText = await response.text();
   const payload = parseTokenResponsePayload(rawText, response.headers.get('content-type') || '');
-
-  if (!response.ok) {
-    const errCode = typeof payload.error === 'string' ? payload.error : `HTTP ${response.status}`;
-    const errDesc =
-      typeof payload.error_description === 'string'
-        ? payload.error_description
-        : typeof payload.message === 'string'
-          ? payload.message
-          : rawText.slice(0, 240).trim();
-    throw new Error(errDesc ? `OAuth 2.0 token error (${errCode}): ${errDesc}` : `OAuth 2.0 token request failed (${errCode})`);
-  }
-
-  if (typeof payload.error === 'string' && payload.error) {
-    const errDesc = typeof payload.error_description === 'string' ? `: ${payload.error_description}` : '';
-    throw new Error(`OAuth 2.0 token error (${payload.error})${errDesc}`);
-  }
-
-  const accessToken = typeof payload.access_token === 'string' ? payload.access_token : '';
-  const idToken = typeof payload.id_token === 'string' ? payload.id_token : undefined;
-  if (!accessToken && !idToken) {
-    throw new Error('Token endpoint response did not include access_token or id_token.');
-  }
-
-  let expiresIn: number | undefined;
-  if (typeof payload.expires_in === 'number' && Number.isFinite(payload.expires_in)) {
-    expiresIn = payload.expires_in;
-  } else if (typeof payload.expires_in === 'string' && payload.expires_in.trim()) {
-    const parsedNum = Number(payload.expires_in.trim());
-    if (Number.isFinite(parsedNum)) expiresIn = parsedNum;
-  }
-
-  const now = Date.now();
-  const expiresAt = expiresIn !== undefined && expiresIn > 0 ? now + expiresIn * 1000 : undefined;
-
-  return {
-    accessToken,
-    tokenType: typeof payload.token_type === 'string' ? payload.token_type : undefined,
-    refreshToken: typeof payload.refresh_token === 'string' ? payload.refresh_token : undefined,
-    idToken,
-    expiresIn,
-    expiresAt,
-    scope: typeof payload.scope === 'string' ? payload.scope : undefined,
-    raw: payload,
-  };
+  return buildTokenEndpointSuccessResponse(payload, rawText, response);
 }
 
 /**
@@ -559,6 +833,14 @@ export function canAutoRefreshOAuth2(
   if (config.grantType === 'client_credentials' && config.accessTokenUrl?.trim() && config.clientId?.trim()) {
     return true;
   }
+  if (
+    config.grantType === 'jwt_bearer' &&
+    config.jwtAssertionMode !== 'raw' &&
+    config.accessTokenUrl?.trim() &&
+    (config.jwtAssertionSecret?.trim() || config.jwtAssertionPrivateKey?.trim())
+  ) {
+    return true;
+  }
   if (config.grantType === 'refresh_token' && config.refreshToken?.trim() && config.accessTokenUrl?.trim()) {
     return true;
   }
@@ -601,14 +883,19 @@ export async function ensureFreshOAuth2Auth(params: {
   }
 
   const refreshable = canAutoRefreshOAuth2(config, storedToken);
+  const canAutoObtainStateless =
+    !storedToken &&
+    !String(config.accessToken ?? '').trim() &&
+    config.autoRefresh !== false &&
+    Boolean(config.accessTokenUrl?.trim()) &&
+    ((config.grantType === 'client_credentials' && Boolean(config.clientId?.trim())) ||
+      (config.grantType === 'jwt_bearer' &&
+        config.jwtAssertionMode !== 'raw' &&
+        Boolean(config.jwtAssertionSecret?.trim() || config.jwtAssertionPrivateKey?.trim())));
   const needsRefresh =
     Boolean(params.forceRefresh) ||
     (storedToken ? isOAuth2TokenExpired(storedToken) : false) ||
-    (!storedToken &&
-      !String(config.accessToken ?? '').trim() &&
-      config.autoRefresh !== false &&
-      config.grantType === 'client_credentials' &&
-      Boolean(config.accessTokenUrl?.trim() && config.clientId?.trim()));
+    canAutoObtainStateless;
 
   if (!needsRefresh || !refreshable) {
     return {
@@ -625,11 +912,13 @@ export async function ensureFreshOAuth2Auth(params: {
     refreshPromise = (async (): Promise<StoredOAuth2Token | null> => {
       const refreshTok = storedToken?.refreshToken || interpolate(String(config.refreshToken ?? '')).trim();
       const useRefreshGrant = Boolean(refreshTok);
+      const fallbackGrant: OAuth2GrantType =
+        config.grantType === 'jwt_bearer' ? 'jwt_bearer' : 'client_credentials';
 
       const res = await exchangeOAuth2Token({
         config,
         interpolate,
-        grantTypeOverride: useRefreshGrant ? 'refresh_token' : 'client_credentials',
+        grantTypeOverride: useRefreshGrant ? 'refresh_token' : fallbackGrant,
         refreshTokenOverride: refreshTok || undefined,
         adapter: params.adapter,
         signal: params.signal,

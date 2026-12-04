@@ -371,7 +371,7 @@ func TestValidateCollectionAndItemAuthInheritance(t *testing.T) {
 	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"inherit"}`)); !errors.Is(err, ErrInvalidItemPayload) {
 		t.Fatalf("expected collection auth with type=inherit to fail validation, got: %v", err)
 	}
-	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"oauth1"}`)); !errors.Is(err, ErrInvalidItemPayload) {
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"kerberos"}`)); !errors.Is(err, ErrInvalidItemPayload) {
 		t.Fatalf("expected collection auth with unsupported type to fail validation, got: %v", err)
 	}
 
@@ -528,5 +528,45 @@ func TestValidateCollectionAndItemAuthInheritance(t *testing.T) {
 	}
 	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"digest","digest":{"disableRetryRequest":"yes"}}`)); !errors.Is(err, ErrInvalidItemPayload) {
 		t.Fatalf("expected non-boolean digest disableRetryRequest to fail, got: %v", err)
+	}
+
+	// OAuth 1.0
+	validOAuth1 := `{"type":"oauth1","oauth1":{"signatureMethod":"HMAC-SHA256","consumerKey":"{{ck}}","consumerSecret":"{{cs}}","token":"{{tok}}","tokenSecret":"{{ts}}","version":"1.0","realm":"api","addParamsToHeader":true,"includeBodyHash":true,"encodeSignature":true}}`
+	if err := ValidateCollectionAuthConfig(rawJSON(validOAuth1)); err != nil {
+		t.Fatalf("expected valid collection oauth1 auth to pass, got: %v", err)
+	}
+	itemOAuth1 := &domain.CollectionItem{
+		ID:           uuid.New(),
+		CollectionID: uuid.New(),
+		Type:         domain.ItemTypeRequest,
+		Name:         "OAuth1 Request",
+		Method:       strPtr("POST"),
+		URL:          strPtr("https://example.com/oauth1"),
+		Auth:         rawJSON(`{"type":"oauth1","oauth1":{"signatureMethod":"RSA-SHA256","consumerKey":"ck","privateKey":"{{pem}}","addParamsToHeader":false}}`),
+	}
+	if err := ValidateCollectionItem(itemOAuth1); err != nil {
+		t.Fatalf("expected valid request oauth1 auth to pass, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"oauth1","oauth1":{"signatureMethod":"MD5"}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected unsupported oauth1 signatureMethod to fail, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"oauth1","oauth1":{"addParamsToHeader":"yes"}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected non-boolean oauth1 addParamsToHeader to fail, got: %v", err)
+	}
+
+	// OAuth 2.0 device_code & jwt_bearer
+	validDevice := `{"type":"oauth2","oauth2":{"grantType":"device_code","deviceAuthUrl":"https://auth.example.com/device","accessTokenUrl":"https://auth.example.com/token","clientId":"cli-1"}}`
+	if err := ValidateCollectionAuthConfig(rawJSON(validDevice)); err != nil {
+		t.Fatalf("expected valid oauth2 device_code auth to pass, got: %v", err)
+	}
+	validJwtBearer := `{"type":"oauth2","oauth2":{"grantType":"jwt_bearer","accessTokenUrl":"https://auth.example.com/token","jwtAssertionMode":"sign","jwtAssertionAlgorithm":"RS256","jwtAssertionPrivateKey":"{{pem}}","jwtAssertionExpiresInSeconds":300}}`
+	if err := ValidateCollectionAuthConfig(rawJSON(validJwtBearer)); err != nil {
+		t.Fatalf("expected valid oauth2 jwt_bearer auth to pass, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"oauth2","oauth2":{"grantType":"jwt_bearer","jwtAssertionMode":"invalid"}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected invalid oauth2 jwtAssertionMode to fail, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"oauth2","oauth2":{"grantType":"jwt_bearer","jwtAssertionAlgorithm":"NONE"}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected unsupported oauth2 jwtAssertionAlgorithm to fail, got: %v", err)
 	}
 }

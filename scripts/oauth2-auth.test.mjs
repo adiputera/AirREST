@@ -73,6 +73,7 @@ const perfStorage = compileTsModule('../packages/common/src/lib/perfStorage.ts',
   './examples': examples,
   './chainExtractor': { sanitizeChainedReportForStorageOrExport: (x) => x },
 });
+const jwtSigner = compileTsModule('../packages/common/src/lib/jwtSigner.ts');
 const authHeaders = compileTsModule('../packages/common/src/lib/authHeaders.ts');
 const oauth2Storage = compileTsModule('../packages/common/src/lib/oauth2Storage.ts', {
   './examples': examples,
@@ -80,13 +81,15 @@ const oauth2Storage = compileTsModule('../packages/common/src/lib/oauth2Storage.
 });
 const oauth2Client = compileTsModule('../packages/common/src/lib/oauth2Client.ts', {
   './authHeaders': authHeaders,
+  './jwtSigner': jwtSigner,
   './oauth2Storage': oauth2Storage,
 });
 const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './authHeaders': authHeaders,
   './awsSigV4': {},
   './digestAuth': {},
-  './jwtSigner': {},
+  './jwtSigner': jwtSigner,
+  './oauth1Signer': {},
   './urlParams': urlParams,
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '', createTrackedRawBody: () => '', getTrackedRawBody: () => undefined },
@@ -942,4 +945,181 @@ test('Postman v2.1 multi-level folder/request OAuth2 round-trip, .http collectio
   const copied = requestDiff.cloneCollectionWithNewIds(tree, 'Copy');
   copied.items[1].auth.oauth2.extraParams[0].value = 'mutated';
   assert.equal(tree.items[1].auth.oauth2.extraParams[0].value, 'partner');
+});
+
+test('WP-2: RFC 8628 Device Authorization Grant polls through authorization_pending and slow_down to token success', async () => {
+  const fetchCalls = [];
+  let pollCount = 0;
+  const mockAdapter = {
+    platformId: 'extension',
+    transport: {
+      async fetch(url, init) {
+        fetchCalls.push({ url, body: String(init.body || '') });
+        if (url.endsWith('/device/code')) {
+          return new Response(
+            JSON.stringify({
+              device_code: 'dev-code-123',
+              user_code: 'ABCD-EFGH',
+              verification_uri: 'https://auth.example.com/activate',
+              verification_uri_complete: 'https://auth.example.com/activate?user_code=ABCD-EFGH',
+              expires_in: 600,
+              interval: 0.01,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        pollCount += 1;
+        if (pollCount === 1) {
+          return new Response(JSON.stringify({ error: 'authorization_pending' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            access_token: 'device-tok-999',
+            refresh_token: 'device-ref-1',
+            expires_in: 3600,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      },
+      async classifyError() {
+        return { category: 'unknown', detail: '' };
+      },
+    },
+  };
+
+  const devAuth = await oauth2Client.requestDeviceAuthorization({
+    config: {
+      grantType: 'device_code',
+      deviceAuthUrl: 'https://auth.example.com/device/code',
+      accessTokenUrl: 'https://auth.example.com/oauth/token',
+      clientId: 'cli-app',
+      scope: 'openid profile',
+    },
+    adapter: mockAdapter,
+  });
+  assert.equal(devAuth.userCode, 'ABCD-EFGH');
+  assert.equal(devAuth.deviceCode, 'dev-code-123');
+
+  const ticks = [];
+  const tokenRes = await oauth2Client.pollDeviceAccessToken({
+    config: {
+      grantType: 'device_code',
+      accessTokenUrl: 'https://auth.example.com/oauth/token',
+      clientId: 'cli-app',
+    },
+    deviceCode: devAuth.deviceCode,
+    intervalSeconds: 0.01,
+    expiresAt: Date.now() + 10_000,
+    adapter: mockAdapter,
+    onPollTick: (t) => ticks.push(t),
+  });
+  assert.equal(tokenRes.accessToken, 'device-tok-999');
+  assert.equal(tokenRes.refreshToken, 'device-ref-1');
+  assert.equal(ticks.length, 1);
+  assert.equal(ticks[0].lastErrorCode, 'authorization_pending');
+});
+
+test('WP-2: RFC 7523 JWT Bearer Grant signs dynamic assertions, supports raw mode, and round-trips Postman', async () => {
+  const tokenPayloads = [];
+  const mockAdapter = {
+    platformId: 'extension',
+    transport: {
+      async fetch(url, init) {
+        const sp = new URLSearchParams(String(init.body || ''));
+        tokenPayloads.push(Object.fromEntries(sp.entries()));
+        return new Response(
+          JSON.stringify({ access_token: 'jwt-bearer-access-1', expires_in: 1800 }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      },
+      async classifyError() {
+        return { category: 'unknown', detail: '' };
+      },
+    },
+  };
+
+  const signedExchange = await oauth2Client.exchangeOAuth2Token({
+    config: {
+      grantType: 'jwt_bearer',
+      accessTokenUrl: 'https://auth.example.com/oauth/token',
+      jwtAssertionMode: 'sign',
+      jwtAssertionAlgorithm: 'HS256',
+      jwtAssertionSecret: 'super-secret-signing-key',
+      jwtAssertionPayload: '{"iss":"svc-a","sub":"svc-a","aud":"https://auth.example.com/oauth/token"}',
+      jwtAssertionExpiresInSeconds: 120,
+      scope: 'api.read',
+    },
+    adapter: mockAdapter,
+  });
+
+  assert.equal(signedExchange.accessToken, 'jwt-bearer-access-1');
+  assert.equal(tokenPayloads[0].grant_type, 'urn:ietf:params:oauth:grant-type:jwt-bearer');
+  assert.equal(tokenPayloads[0].assertion.split('.').length, 3);
+  assert.equal(tokenPayloads[0].scope, 'api.read');
+
+  // Raw assertion mode
+  await oauth2Client.exchangeOAuth2Token({
+    config: {
+      grantType: 'jwt_bearer',
+      accessTokenUrl: 'https://auth.example.com/oauth/token',
+      jwtAssertionMode: 'raw',
+      jwtAssertion: 'hdr.pay.sig',
+    },
+    adapter: mockAdapter,
+  });
+  assert.equal(tokenPayloads[1].assertion, 'hdr.pay.sig');
+
+  // Postman round-trip for device_code & jwt_bearer
+  const col = {
+    id: 'c-o2',
+    name: 'OAuth2 Grants',
+    auth: {
+      type: 'oauth2',
+      oauth2: {
+        grantType: 'jwt_bearer',
+        accessTokenUrl: 'https://auth.example.com/token',
+        jwtAssertionMode: 'sign',
+        jwtAssertionAlgorithm: 'HS256',
+        jwtAssertionSecret: '{{s}}',
+        jwtAssertionExpiresInSeconds: 180,
+      },
+    },
+    items: [
+      {
+        id: 'r-dev',
+        type: 'request',
+        name: 'Device',
+        request: {
+          id: 'r-dev',
+          name: 'Device',
+          method: 'GET',
+          url: 'https://api.example.com',
+          params: [],
+          headers: [],
+          auth: {
+            type: 'oauth2',
+            oauth2: {
+              grantType: 'device_code',
+              deviceAuthUrl: 'https://auth.example.com/device',
+              accessTokenUrl: 'https://auth.example.com/token',
+              clientId: 'cli-1',
+            },
+          },
+          bodyType: 'none',
+          bodyContent: '',
+          bodyUrlEncoded: [],
+          bodyFormData: [],
+        },
+      },
+    ],
+  };
+  const reCol = postman.importPostmanCollection(postman.exportPostmanCollection(col));
+  assert.equal(reCol.auth.oauth2.grantType, 'jwt_bearer');
+  assert.equal(reCol.auth.oauth2.jwtAssertionMode, 'sign');
+  assert.equal(reCol.auth.oauth2.jwtAssertionExpiresInSeconds, 180);
+  assert.equal(reCol.items[0].request.auth.oauth2.grantType, 'device_code');
+  assert.equal(reCol.items[0].request.auth.oauth2.deviceAuthUrl, 'https://auth.example.com/device');
 });

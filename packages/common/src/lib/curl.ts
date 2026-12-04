@@ -1164,7 +1164,11 @@ export async function generateCurlCommandAsync(
       ? inheritedAuth
       : request.auth;
 
-  if (effectiveRequestAuth?.type !== 'awsv4' && effectiveRequestAuth?.type !== 'jwt') {
+  if (
+    effectiveRequestAuth?.type !== 'awsv4' &&
+    effectiveRequestAuth?.type !== 'jwt' &&
+    effectiveRequestAuth?.type !== 'oauth1'
+  ) {
     return generateCurlCommand(request, variables, inheritedAuth, localTokensById);
   }
 
@@ -1185,7 +1189,9 @@ export async function generateCurlCommandAsync(
     const note =
       effectiveRequestAuth?.type === 'jwt'
         ? '# Note: JWT Bearer signing failed or credentials are incomplete; generated cURL is unsigned.'
-        : '# Note: AWS Signature v4 credentials are incomplete; generated cURL is unsigned.';
+        : effectiveRequestAuth?.type === 'oauth1'
+          ? '# Note: OAuth 1.0 signing failed or credentials are incomplete; generated cURL is unsigned.'
+          : '# Note: AWS Signature v4 credentials are incomplete; generated cURL is unsigned.';
     return `${note}\n${generateCurlCommand(request, variables, inheritedAuth, localTokensById)}`;
   }
 }

@@ -511,7 +511,7 @@ interface User {
 ### 2. Collection
 ```typescript
 interface OAuth2Config {
-  grantType?: 'authorization_code' | 'authorization_code_with_pkce' | 'implicit' | 'client_credentials' | 'password_credentials' | 'refresh_token';
+  grantType?: 'authorization_code' | 'authorization_code_with_pkce' | 'implicit' | 'client_credentials' | 'password_credentials' | 'refresh_token' | 'device_code' | 'jwt_bearer';
   selectedTokenId?: string;
   tokenName?: string;
   accessToken?: string;
@@ -521,6 +521,7 @@ interface OAuth2Config {
   tokenSource?: 'access_token' | 'id_token';
   authUrl?: string;
   accessTokenUrl?: string;
+  deviceAuthUrl?: string;
   callbackUrl?: string;
   clientId?: string;
   clientSecret?: string;
@@ -533,6 +534,15 @@ interface OAuth2Config {
   codeVerifier?: string;
   clientAuthentication?: 'header' | 'body';
   autoRefresh?: boolean;
+  jwtAssertionMode?: 'sign' | 'raw';
+  jwtAssertion?: string;
+  jwtAssertionAlgorithm?: 'HS256' | 'HS384' | 'HS512' | 'RS256' | 'RS384' | 'RS512' | 'ES256' | 'ES384' | 'ES512' | 'PS256' | 'PS384' | 'PS512';
+  jwtAssertionSecret?: string;
+  jwtAssertionSecretBase64?: boolean;
+  jwtAssertionPrivateKey?: string;
+  jwtAssertionPayload?: string;
+  jwtAssertionHeaders?: string;
+  jwtAssertionExpiresInSeconds?: number;
   extraParams?: Array<{
     id: string;
     key: string;
@@ -540,6 +550,25 @@ interface OAuth2Config {
     enabled: boolean;
     sendIn?: 'auth' | 'token' | 'refresh';
   }>;
+}
+
+interface OAuth1Config {
+  signatureMethod?: 'HMAC-SHA1' | 'HMAC-SHA256' | 'HMAC-SHA512' | 'RSA-SHA1' | 'RSA-SHA256' | 'RSA-SHA512' | 'PLAINTEXT';
+  consumerKey?: string;
+  consumerSecret?: string;
+  token?: string;
+  tokenSecret?: string;
+  privateKey?: string;
+  callback?: string;
+  verifier?: string;
+  timestamp?: string;
+  nonce?: string;
+  version?: string;
+  realm?: string;
+  addParamsToHeader?: boolean;
+  addEmptyParamsToSign?: boolean;
+  includeBodyHash?: boolean;
+  encodeSignature?: boolean;
 }
 
 interface AwsV4Config {
@@ -573,7 +602,7 @@ interface Collection {
   description?: string | null;
   variables?: EnvironmentVariable[];
   auth?: {
-    type: 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4' | 'jwt' | 'digest'; // Root collection auth (cannot use 'inherit'); omitting auth on update preserves existing server auth
+    type: 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'oauth1' | 'awsv4' | 'jwt' | 'digest'; // Root collection auth (cannot use 'inherit'); omitting auth on update preserves existing server auth
     bearerToken?: string;
     basicUsername?: string;
     basicPassword?: string;
@@ -581,6 +610,7 @@ interface Collection {
     apiKeyValue?: string;
     apiKeyIn?: 'header' | 'query';
     oauth2?: OAuth2Config;
+    oauth1?: OAuth1Config;
     awsv4?: AwsV4Config;
     jwt?: JwtConfig;
     digest?: DigestAuthConfig;
@@ -622,7 +652,7 @@ interface CollectionItem {
   path_variables?: Array<{ id: string; key: string; value: string; enabled: boolean; description?: string }>;
   headers?: Array<{ id: string; key: string; value: string; enabled: boolean; description?: string }>;
   auth?: {
-    type: 'inherit' | 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4' | 'jwt' | 'digest'; // Supported on both 'folder' and 'request' items; omitting auth on update preserves existing server auth
+    type: 'inherit' | 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'oauth1' | 'awsv4' | 'jwt' | 'digest'; // Supported on both 'folder' and 'request' items; omitting auth on update preserves existing server auth
     bearerToken?: string;
     basicUsername?: string;
     basicPassword?: string;
@@ -630,6 +660,7 @@ interface CollectionItem {
     apiKeyValue?: string;
     apiKeyIn?: 'header' | 'query';
     oauth2?: OAuth2Config;
+    oauth1?: OAuth1Config;
     awsv4?: AwsV4Config;
     jwt?: JwtConfig;
     digest?: DigestAuthConfig;

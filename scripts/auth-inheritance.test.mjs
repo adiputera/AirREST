@@ -70,6 +70,7 @@ const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './awsSigV4': {},
   './digestAuth': {},
   './jwtSigner': {},
+  './oauth1Signer': {},
   './urlParams': urlParams,
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '' },
@@ -335,11 +336,11 @@ test('Postman v2.1 import/export preserves auth inheritance and reports unsuppor
         name: 'Default Inherit Folder',
         item: [
           {
-            name: 'OAuth1 Unsupported Req',
+            name: 'Hawk Unsupported Req',
             request: {
               method: 'GET',
-              url: 'https://httpbin.org/oauth1',
-              auth: { type: 'oauth1' },
+              url: 'https://httpbin.org/hawk',
+              auth: { type: 'hawk' },
             },
           },
         ],
@@ -371,7 +372,7 @@ test('Postman v2.1 import/export preserves auth inheritance and reports unsuppor
 
   // Unsupported auth summary populated
   assert.equal(authImportSummary.unsupportedCount, 2);
-  assert.deepEqual(plain(authImportSummary.unsupportedTypes), ['ntlm', 'oauth1']);
+  assert.deepEqual(plain(authImportSummary.unsupportedTypes), ['ntlm', 'hawk']);
 
   // Export back to Postman v2.1: preserve root auth, folder auth, omit inherit, emit noauth for none
   const exported = JSON.parse(postman.exportPostmanCollection(collection));

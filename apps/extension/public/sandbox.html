@@ -444,6 +444,7 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             basic: true,
             apikey: true,
             oauth2: true,
+            oauth1: true,
             awsv4: true,
             jwt: true,
             digest: true
@@ -569,7 +570,7 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             }
           });
 
-          const authSchemeNames = ['bearer', 'basic', 'apikey', 'oauth2', 'awsv4', 'jwt', 'digest'];
+          const authSchemeNames = ['bearer', 'basic', 'apikey', 'oauth2', 'oauth1', 'awsv4', 'jwt', 'digest'];
           for (let i = 0; i < authSchemeNames.length; i++) {
             const schemeName = authSchemeNames[i];
             _defineProperty(auth, schemeName, {

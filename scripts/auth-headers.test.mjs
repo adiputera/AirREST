@@ -63,6 +63,7 @@ const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './awsSigV4': {},
   './digestAuth': {},
   './jwtSigner': {},
+  './oauth1Signer': {},
   './urlParams': urlParams,
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '' },

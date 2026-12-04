@@ -5,6 +5,8 @@ mod digest_auth;
 #[cfg(desktop)]
 mod jwt_hs;
 #[cfg(desktop)]
+mod oauth1_auth;
+#[cfg(desktop)]
 mod oauth_loopback;
 #[cfg(desktop)]
 mod perf_histogram;

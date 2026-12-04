@@ -87,9 +87,18 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
     if (id.includes('awsSigV4')) return {};
     if (id.includes('digestAuth')) return {};
     if (id.includes('jwtSigner')) return {};
+    if (id.includes('oauth1Signer')) return {};
     if (id.includes('urlParams')) return urlParams;
     if (id.includes('formatters')) return formatters;
     if (id.includes('blobManager')) return { createTrackedBlobUrl: () => '' };
+    return require(id);
+  });
+
+  const scriptProtocol = transpileRun('../packages/common/src/lib/scriptProtocol.ts', require);
+  const scriptAuth = transpileRun('../packages/common/src/lib/scriptAuth.ts', (id) => {
+    if (id.includes('fetcher')) return fetcher;
+    if (id.includes('scriptProtocol')) return scriptProtocol;
+    if (id.includes('hostPermissions')) return { hasHostPermission: async () => true };
     return require(id);
   });
 
@@ -100,6 +109,8 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
     blobManager: { revokeBlobUrl: noop, revokeBlobUrls: noop },
     fetcher,
     authHeaders,
+    scriptProtocol,
+    scriptAuth,
     postman,
     examples,
     urlParams,

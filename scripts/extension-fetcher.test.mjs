@@ -63,6 +63,9 @@ function loadFetcher(fetchImpl, hostPermissionResult = null, blobs = new Map(), 
       if (id.includes('jwtSigner')) {
         return {};
       }
+      if (id.includes('oauth1Signer')) {
+        return {};
+      }
       if (id.includes('formatters')) {
         return formatters;
       }

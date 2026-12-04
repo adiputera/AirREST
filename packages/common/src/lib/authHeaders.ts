@@ -10,6 +10,8 @@ import {
   JwtAlgorithm,
   JwtConfig,
   KeyValuePair,
+  OAuth1Config,
+  OAuth1SignatureMethod,
   OAuth2Config,
   StoredOAuth2Token,
 } from '../types/api';
@@ -40,7 +42,7 @@ export interface AuthQueryPreview {
   resolvedKey: string;
   value: string;
   valueType: 'text' | 'password';
-  authType: 'apikey' | 'oauth2' | 'awsv4' | 'jwt';
+  authType: 'apikey' | 'oauth2' | 'oauth1' | 'awsv4' | 'jwt';
 }
 
 export interface EditorQueryParamsAnalysis {
@@ -55,7 +57,7 @@ export interface EffectiveAuthHeader {
   key: string;
   normalizedKey: string;
   value: string;
-  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4' | 'jwt' | 'digest';
+  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'oauth1' | 'awsv4' | 'jwt' | 'digest';
   basicCredentials?: {
     username: string;
     password: string;
@@ -65,7 +67,7 @@ export interface EffectiveAuthHeader {
 export interface EffectiveAuthQueryParam {
   key: string;
   value: string;
-  authType: 'apikey' | 'oauth2' | 'awsv4' | 'jwt';
+  authType: 'apikey' | 'oauth2' | 'oauth1' | 'awsv4' | 'jwt';
 }
 
 export interface AuthHeaderPreview {
@@ -75,7 +77,7 @@ export interface AuthHeaderPreview {
   displayKey: string;
   value: string;
   valueType: 'text' | 'password';
-  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'awsv4' | 'jwt' | 'digest';
+  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'oauth1' | 'awsv4' | 'jwt' | 'digest';
 }
 
 export interface BodyContentTypeHeader {
@@ -563,6 +565,28 @@ export function deriveAuthHeaderPreviews(
     }];
   }
 
+  if (auth.type === 'oauth1') {
+    const cfg = auth.oauth1 || {};
+    if (cfg.addParamsToHeader === false) return [];
+    const consumerKey = resolveVariable(String(cfg.consumerKey ?? '')).trim();
+    const sigMethod = resolveVariable(String(cfg.signatureMethod ?? 'HMAC-SHA1')).trim() || 'HMAC-SHA1';
+    const token = resolveVariable(String(cfg.token ?? '')).trim();
+    const parts = [
+      `oauth_consumer_key="${consumerKey || '<consumerKey>'}"`,
+      ...(token ? [`oauth_token="${token}"`] : []),
+      `oauth_signature_method="${sigMethod}"`,
+    ];
+    return [{
+      id: '__auth_derived_header_oauth1__',
+      key: 'Authorization',
+      normalizedKey: 'authorization',
+      displayKey: 'Authorization',
+      value: `OAuth ${parts.join(', ')} (signed on send)`,
+      valueType: 'password',
+      authType: 'oauth1',
+    }];
+  }
+
   return [];
 }
 
@@ -701,8 +725,8 @@ export function analyzeHeadersForEditor(
   };
 }
 
-const CONCRETE_AUTH_TYPES = new Set(['none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4', 'jwt', 'digest']);
-const ITEM_AUTH_TYPES = new Set(['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'awsv4', 'jwt', 'digest']);
+const CONCRETE_AUTH_TYPES = new Set(['none', 'bearer', 'basic', 'apikey', 'oauth2', 'oauth1', 'awsv4', 'jwt', 'digest']);
+const ITEM_AUTH_TYPES = new Set(['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'oauth1', 'awsv4', 'jwt', 'digest']);
 
 /**
  * Formats a human-readable label for an AuthConfig type.
@@ -719,6 +743,8 @@ export function formatAuthTypeLabel(type?: AuthConfig['type']): string {
       return 'API Key';
     case 'oauth2':
       return 'OAuth 2.0';
+    case 'oauth1':
+      return 'OAuth 1.0';
     case 'awsv4':
       return 'AWS Signature';
     case 'jwt':
@@ -729,6 +755,28 @@ export function formatAuthTypeLabel(type?: AuthConfig['type']): string {
     default:
       return 'No Auth';
   }
+}
+
+function cloneOAuth1Config(oauth1?: OAuth1Config): OAuth1Config | undefined {
+  if (!oauth1 || typeof oauth1 !== 'object') return undefined;
+  return {
+    ...(oauth1.signatureMethod !== undefined ? { signatureMethod: String(oauth1.signatureMethod) as OAuth1SignatureMethod } : {}),
+    ...(oauth1.consumerKey !== undefined ? { consumerKey: String(oauth1.consumerKey) } : {}),
+    ...(oauth1.consumerSecret !== undefined ? { consumerSecret: String(oauth1.consumerSecret) } : {}),
+    ...(oauth1.token !== undefined ? { token: String(oauth1.token) } : {}),
+    ...(oauth1.tokenSecret !== undefined ? { tokenSecret: String(oauth1.tokenSecret) } : {}),
+    ...(oauth1.privateKey !== undefined ? { privateKey: String(oauth1.privateKey) } : {}),
+    ...(oauth1.callback !== undefined ? { callback: String(oauth1.callback) } : {}),
+    ...(oauth1.verifier !== undefined ? { verifier: String(oauth1.verifier) } : {}),
+    ...(oauth1.timestamp !== undefined ? { timestamp: String(oauth1.timestamp) } : {}),
+    ...(oauth1.nonce !== undefined ? { nonce: String(oauth1.nonce) } : {}),
+    ...(oauth1.version !== undefined ? { version: String(oauth1.version) } : {}),
+    ...(oauth1.realm !== undefined ? { realm: String(oauth1.realm) } : {}),
+    ...(oauth1.addParamsToHeader !== undefined ? { addParamsToHeader: Boolean(oauth1.addParamsToHeader) } : {}),
+    ...(oauth1.addEmptyParamsToSign !== undefined ? { addEmptyParamsToSign: Boolean(oauth1.addEmptyParamsToSign) } : {}),
+    ...(oauth1.includeBodyHash !== undefined ? { includeBodyHash: Boolean(oauth1.includeBodyHash) } : {}),
+    ...(oauth1.encodeSignature !== undefined ? { encodeSignature: Boolean(oauth1.encodeSignature) } : {}),
+  };
 }
 
 function cloneOAuth2Config(oauth2?: OAuth2Config): OAuth2Config | undefined {
@@ -807,6 +855,7 @@ export function normalizeCollectionAuth(auth?: AuthConfig | null): AuthConfig {
     ...(auth.apiKeyValue !== undefined ? { apiKeyValue: String(auth.apiKeyValue) } : {}),
     ...(auth.apiKeyIn === 'query' || auth.apiKeyIn === 'header' ? { apiKeyIn: auth.apiKeyIn } : {}),
     ...(auth.type === 'oauth2' ? { oauth2: cloneOAuth2Config(auth.oauth2) ?? {} } : {}),
+    ...(auth.type === 'oauth1' ? { oauth1: cloneOAuth1Config(auth.oauth1) ?? {} } : {}),
     ...(auth.type === 'awsv4' ? { awsv4: cloneAwsV4Config(auth.awsv4) ?? {} } : {}),
     ...(auth.type === 'jwt' ? { jwt: cloneJwtConfig(auth.jwt) ?? {} } : {}),
     ...(auth.type === 'digest' ? { digest: cloneDigestConfig(auth.digest) ?? {} } : {}),
@@ -832,6 +881,7 @@ export function normalizeItemAuth(
     ...(auth.apiKeyValue !== undefined ? { apiKeyValue: String(auth.apiKeyValue) } : {}),
     ...(auth.apiKeyIn === 'query' || auth.apiKeyIn === 'header' ? { apiKeyIn: auth.apiKeyIn } : {}),
     ...(auth.type === 'oauth2' ? { oauth2: cloneOAuth2Config(auth.oauth2) ?? {} } : {}),
+    ...(auth.type === 'oauth1' ? { oauth1: cloneOAuth1Config(auth.oauth1) ?? {} } : {}),
     ...(auth.type === 'awsv4' ? { awsv4: cloneAwsV4Config(auth.awsv4) ?? {} } : {}),
     ...(auth.type === 'jwt' ? { jwt: cloneJwtConfig(auth.jwt) ?? {} } : {}),
     ...(auth.type === 'digest' ? { digest: cloneDigestConfig(auth.digest) ?? {} } : {}),
@@ -863,6 +913,28 @@ export function areAuthConfigsEqual(a?: AuthConfig | null, b?: AuthConfig | null
   }
   if (left.type === 'oauth2') {
     return JSON.stringify(left.oauth2 || {}) === JSON.stringify(right.oauth2 || {});
+  }
+  if (left.type === 'oauth1') {
+    const l1 = left.oauth1 || {};
+    const r1 = right.oauth1 || {};
+    return (
+      (l1.signatureMethod || 'HMAC-SHA1') === (r1.signatureMethod || 'HMAC-SHA1') &&
+      (l1.consumerKey ?? '') === (r1.consumerKey ?? '') &&
+      (l1.consumerSecret ?? '') === (r1.consumerSecret ?? '') &&
+      (l1.token ?? '') === (r1.token ?? '') &&
+      (l1.tokenSecret ?? '') === (r1.tokenSecret ?? '') &&
+      (l1.privateKey ?? '') === (r1.privateKey ?? '') &&
+      (l1.callback ?? '') === (r1.callback ?? '') &&
+      (l1.verifier ?? '') === (r1.verifier ?? '') &&
+      (l1.timestamp ?? '') === (r1.timestamp ?? '') &&
+      (l1.nonce ?? '') === (r1.nonce ?? '') &&
+      (l1.version ?? '1.0') === (r1.version ?? '1.0') &&
+      (l1.realm ?? '') === (r1.realm ?? '') &&
+      (l1.addParamsToHeader !== false) === (r1.addParamsToHeader !== false) &&
+      Boolean(l1.addEmptyParamsToSign) === Boolean(r1.addEmptyParamsToSign) &&
+      Boolean(l1.includeBodyHash) === Boolean(r1.includeBodyHash) &&
+      (l1.encodeSignature !== false) === (r1.encodeSignature !== false)
+    );
   }
   if (left.type === 'awsv4') {
     const la = left.awsv4 || {};
@@ -1140,17 +1212,19 @@ export function withEffectiveAuth<T extends ApiRequest>(request: T, effectiveAut
  */
 export function formatOverriddenQueryParamWarning(
   paramKey: string,
-  authType: 'apikey' | 'oauth2' | 'awsv4' | 'jwt' = 'apikey'
+  authType: 'apikey' | 'oauth2' | 'oauth1' | 'awsv4' | 'jwt' = 'apikey'
 ): string {
   const displayKey = String(paramKey ?? '').trim();
   const label =
     authType === 'oauth2'
       ? 'OAuth 2.0 parameter'
-      : authType === 'awsv4'
-        ? 'AWS Signature parameter'
-        : authType === 'jwt'
-          ? 'JWT Bearer parameter'
-          : 'API Key';
+      : authType === 'oauth1'
+        ? 'OAuth 1.0 parameter'
+        : authType === 'awsv4'
+          ? 'AWS Signature parameter'
+          : authType === 'jwt'
+            ? 'JWT Bearer parameter'
+            : 'API Key';
   return `This is a duplicate query parameter and will be overridden by the ${displayKey} ${label} set in Auth tab`;
 }
 
@@ -1285,6 +1359,75 @@ export function deriveAuthQueryPreviews(
       valueType: 'password',
       authType: 'jwt',
     }];
+  }
+
+  if (auth.type === 'oauth1' && auth.oauth1?.addParamsToHeader === false) {
+    const cfg = auth.oauth1;
+    const consumerKey = resolveVariable(String(cfg.consumerKey ?? '')).trim();
+    const sigMethod = resolveVariable(String(cfg.signatureMethod ?? 'HMAC-SHA1')).trim() || 'HMAC-SHA1';
+    const token = resolveVariable(String(cfg.token ?? '')).trim();
+    const version = resolveVariable(String(cfg.version ?? '1.0')).trim() || '1.0';
+    const rows: AuthQueryPreview[] = [
+      {
+        id: '__auth_derived_query_oauth1_ck__',
+        key: 'oauth_consumer_key',
+        resolvedKey: 'oauth_consumer_key',
+        value: consumerKey || '<consumerKey>',
+        valueType: 'text',
+        authType: 'oauth1',
+      },
+      {
+        id: '__auth_derived_query_oauth1_sm__',
+        key: 'oauth_signature_method',
+        resolvedKey: 'oauth_signature_method',
+        value: sigMethod,
+        valueType: 'text',
+        authType: 'oauth1',
+      },
+      {
+        id: '__auth_derived_query_oauth1_ts__',
+        key: 'oauth_timestamp',
+        resolvedKey: 'oauth_timestamp',
+        value: cfg.timestamp ? resolveVariable(cfg.timestamp) : '<computed on send>',
+        valueType: 'text',
+        authType: 'oauth1',
+      },
+      {
+        id: '__auth_derived_query_oauth1_nc__',
+        key: 'oauth_nonce',
+        resolvedKey: 'oauth_nonce',
+        value: cfg.nonce ? resolveVariable(cfg.nonce) : '<computed on send>',
+        valueType: 'text',
+        authType: 'oauth1',
+      },
+      {
+        id: '__auth_derived_query_oauth1_ver__',
+        key: 'oauth_version',
+        resolvedKey: 'oauth_version',
+        value: version,
+        valueType: 'text',
+        authType: 'oauth1',
+      },
+      {
+        id: '__auth_derived_query_oauth1_sig__',
+        key: 'oauth_signature',
+        resolvedKey: 'oauth_signature',
+        value: '<computed on send>',
+        valueType: 'password',
+        authType: 'oauth1',
+      },
+    ];
+    if (token) {
+      rows.splice(1, 0, {
+        id: '__auth_derived_query_oauth1_tok__',
+        key: 'oauth_token',
+        resolvedKey: 'oauth_token',
+        value: token,
+        valueType: 'password',
+        authType: 'oauth1',
+      });
+    }
+    return rows;
   }
 
   return [];

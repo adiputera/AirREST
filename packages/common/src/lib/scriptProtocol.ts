@@ -50,6 +50,7 @@ export const VALID_SCRIPT_AUTH_TYPES: ReadonlySet<ScriptAuthType> = new Set<Scri
   'basic',
   'apikey',
   'oauth2',
+  'oauth1',
   'awsv4',
   'jwt',
   'digest',

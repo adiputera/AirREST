@@ -1092,12 +1092,28 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
     (it) => Boolean(it.request.preRequestScript?.trim() || it.request.postResponseScript?.trim())
   );
   const useInLoopScripts = params.runInLoopScripts && hasLoopScripts;
-  const canUseNativeFastPath = Boolean(adapter?.performanceRunner) && !useInLoopScripts;
+  const hasRsaOAuth1 = loopItems.some((it) => {
+    if (it.request.auth?.type !== 'oauth1') return false;
+    const rawMethod = interpolateVariables(
+      String(it.request.auth.oauth1?.signatureMethod ?? 'HMAC-SHA1'),
+      params.initialVariables
+    )
+      .trim()
+      .toUpperCase();
+    return rawMethod.startsWith('RSA-');
+  });
+  const canUseNativeFastPath = Boolean(adapter?.performanceRunner) && !useInLoopScripts && !hasRsaOAuth1;
   const engineMode: PerformanceEngineMode = canUseNativeFastPath
     ? 'rust_native'
     : platformId === 'desktop'
       ? 'hybrid_pool'
       : 'js_bounded';
+
+  if (hasRsaOAuth1 && adapter?.performanceRunner) {
+    warnings.push(
+      'OAuth 1.0 RSA-SHA* signing is executed via the JS runner rather than Pure Rust fast-path.'
+    );
+  }
 
   if (useInLoopScripts && platformId === 'desktop') {
     warnings.push(
