@@ -54,15 +54,28 @@ func validatePasswordStrength(password string) error {
 	return nil
 }
 
+type authUserStore interface {
+	GetByEmail(ctx context.Context, email string) (*domain.User, error)
+	GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error)
+	TouchLastLogin(ctx context.Context, userID uuid.UUID, at time.Time) error
+	TouchLastTokenRefresh(ctx context.Context, userID uuid.UUID, at time.Time) error
+}
+
 type AuthService struct {
 	userRepo     *postgres.UserRepository
+	authStore    authUserStore
 	tokenManager *token.TokenManager
 	auditRepo    *postgres.AuditLogRepository
 }
 
 func NewAuthService(userRepo *postgres.UserRepository, tokenManager *token.TokenManager) *AuthService {
+	var store authUserStore
+	if userRepo != nil {
+		store = userRepo
+	}
 	return &AuthService{
 		userRepo:     userRepo,
+		authStore:    store,
 		tokenManager: tokenManager,
 	}
 }
@@ -156,7 +169,7 @@ const dummyPasswordHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZd
 func (s *AuthService) Login(ctx context.Context, email, password string) (*domain.User, *TokenPair, error) {
 	email = strings.TrimSpace(strings.ToLower(email))
 
-	user, err := s.userRepo.GetByEmail(ctx, email)
+	user, err := s.authStore.GetByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, postgres.ErrUserNotFound) {
 			_ = hasher.CheckPassword(password, dummyPasswordHash)
@@ -174,6 +187,13 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (*domai
 		return nil, nil, err
 	}
 
+	now := time.Now().UTC()
+	if err := s.authStore.TouchLastLogin(ctx, user.ID, now); err != nil {
+		slog.Warn("failed to record last_login_at", "user_id", user.ID, "error", err)
+	} else {
+		user.LastLoginAt = &now
+	}
+
 	return user, tokens, nil
 }
 
@@ -184,7 +204,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string) 
 		return nil, nil, fmt.Errorf("%w: %v", token.ErrInvalidRefreshToken, err)
 	}
 
-	user, err := s.userRepo.GetByID(ctx, claims.UserID)
+	user, err := s.authStore.GetByID(ctx, claims.UserID)
 	if err != nil {
 		if errors.Is(err, postgres.ErrUserNotFound) {
 			return nil, nil, fmt.Errorf("%w: user not found or deactivated", token.ErrInvalidRefreshToken)
@@ -202,6 +222,13 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string) 
 	tokens, err := s.issueTokenPair(user, user.TokenVersion)
 	if err != nil {
 		return nil, nil, err
+	}
+
+	now := time.Now().UTC()
+	if err := s.authStore.TouchLastTokenRefresh(ctx, user.ID, now); err != nil {
+		slog.Warn("failed to record last_token_refresh_at", "user_id", user.ID, "error", err)
+	} else {
+		user.LastTokenRefreshAt = &now
 	}
 
 	return user, tokens, nil

@@ -62,6 +62,8 @@ export interface User {
   deleted_by?: string | null;
   deleted_by_name?: string | null;
   deleted_by_email?: string | null;
+  last_login_at?: string | null;
+  last_token_refresh_at?: string | null;
 }
 
 export interface Team {

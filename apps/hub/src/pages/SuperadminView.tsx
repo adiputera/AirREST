@@ -462,7 +462,15 @@ export const SuperadminView: React.FC = () => {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortField(field);
-      setSortDir(field === 'created_at' || field === 'deleted_at' || field === 'role' ? 'desc' : 'asc');
+      setSortDir(
+        field === 'created_at' ||
+          field === 'deleted_at' ||
+          field === 'role' ||
+          field === 'last_login_at' ||
+          field === 'last_token_refresh_at'
+          ? 'desc'
+          : 'asc',
+      );
     }
     setCurrentPage(1);
   };
@@ -637,6 +645,10 @@ export const SuperadminView: React.FC = () => {
                   setUserDirectoryTab('inactive');
                   setReactivateErrorMsg(null);
                   setCurrentPage(1);
+                  if (sortField === 'last_login_at' || sortField === 'last_token_refresh_at') {
+                    setSortField('created_at');
+                    setSortDir('desc');
+                  }
                 }}
                 className={`flex items-center gap-2 border-b-2 pb-2.5 transition ${
                   userDirectoryTab === 'inactive'
@@ -706,7 +718,14 @@ export const SuperadminView: React.FC = () => {
                   <option value="email:desc">Email (Z–A)</option>
                   <option value="role:desc">Role (Highest first)</option>
                   <option value="role:asc">Role (Lowest first)</option>
-                  {userDirectoryTab === 'inactive' && (
+                  {userDirectoryTab === 'active' ? (
+                    <>
+                      <option value="last_login_at:desc">Most recent login</option>
+                      <option value="last_login_at:asc">Oldest / never logged in</option>
+                      <option value="last_token_refresh_at:desc">Most recent token refresh</option>
+                      <option value="last_token_refresh_at:asc">Oldest / never refreshed</option>
+                    </>
+                  ) : (
                     <>
                       <option value="deleted_at:desc">Recently deactivated</option>
                       <option value="deleted_at:asc">Oldest deactivated</option>
@@ -848,7 +867,7 @@ export const SuperadminView: React.FC = () => {
         {/* Users Table */}
         <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] sm:min-w-full text-left text-xs">
+            <table className="w-full min-w-[780px] sm:min-w-full text-left text-xs">
               <thead className="border-b border-zinc-800 bg-zinc-950/80 text-zinc-400 uppercase text-[10px] font-semibold">
                 <tr>
                   <th className="px-4 py-3">
@@ -881,7 +900,30 @@ export const SuperadminView: React.FC = () => {
                       {renderSortIcon('role')}
                     </button>
                   </th>
-                  {userDirectoryTab === 'inactive' && (
+                  {userDirectoryTab === 'active' ? (
+                    <>
+                      <th className="px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleColumnSort('last_login_at')}
+                          className="inline-flex items-center gap-1 uppercase hover:text-zinc-200 transition"
+                        >
+                          <span>Last Login</span>
+                          {renderSortIcon('last_login_at')}
+                        </button>
+                      </th>
+                      <th className="px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleColumnSort('last_token_refresh_at')}
+                          className="inline-flex items-center gap-1 uppercase hover:text-zinc-200 transition"
+                        >
+                          <span>Last Token Refresh</span>
+                          {renderSortIcon('last_token_refresh_at')}
+                        </button>
+                      </th>
+                    </>
+                  ) : (
                     <>
                       <th className="px-4 py-3">
                         <button
@@ -902,14 +944,14 @@ export const SuperadminView: React.FC = () => {
               <tbody className="divide-y divide-zinc-800/60 text-zinc-200">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={userDirectoryTab === 'active' ? 4 : 6} className="py-10 text-center text-zinc-500">
+                    <td colSpan={6} className="py-10 text-center text-zinc-500">
                       <Loader2 className="h-4 w-4 animate-spin inline mr-2 text-amber-400" />
                       Loading registered users...
                     </td>
                   </tr>
                 ) : loadError ? (
                   <tr>
-                    <td colSpan={userDirectoryTab === 'active' ? 4 : 6} className="py-10 text-center text-rose-400">
+                    <td colSpan={6} className="py-10 text-center text-rose-400">
                       <div className="flex items-center justify-center gap-2">
                         <AlertCircle className="h-4 w-4 text-rose-400" />
                         <span>{loadError}</span>
@@ -918,7 +960,7 @@ export const SuperadminView: React.FC = () => {
                   </tr>
                 ) : paginated.items.length === 0 ? (
                   <tr>
-                    <td colSpan={userDirectoryTab === 'active' ? 4 : 6} className="py-10 text-center text-zinc-500">
+                    <td colSpan={6} className="py-10 text-center text-zinc-500">
                       {userDirectoryTab === 'active' ? 'No matching active users found.' : 'No inactive users found.'}
                     </td>
                   </tr>
@@ -952,7 +994,16 @@ export const SuperadminView: React.FC = () => {
                           {u.role === 'access_manager' ? 'access manager' : u.role}
                         </span>
                       </td>
-                      {userDirectoryTab === 'inactive' && (
+                      {userDirectoryTab === 'active' ? (
+                        <>
+                          <td className="px-4 py-3 text-zinc-400 text-[11px] whitespace-nowrap">
+                            {u.last_login_at ? formatDateTimeOrFallback(u.last_login_at) : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-zinc-400 text-[11px] whitespace-nowrap">
+                            {u.last_token_refresh_at ? formatDateTimeOrFallback(u.last_token_refresh_at) : '—'}
+                          </td>
+                        </>
+                      ) : (
                         <>
                           <td className="px-4 py-3 text-zinc-400 text-[11px]">
                             {u.deleted_at ? formatDateTimeOrFallback(u.deleted_at) : '—'}

@@ -3898,7 +3898,7 @@ components:
         data:
           type: array
           items:
-            $ref: '#/components/schemas/User'
+            $ref: '#/components/schemas/AdminUser'
 
     UserSearchResult:
       type: object
@@ -4207,6 +4207,22 @@ components:
           type: [string, 'null']
         deleted_by_email:
           type: [string, 'null']
+
+    AdminUser:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          properties:
+            last_login_at:
+              type: [string, 'null']
+              format: date-time
+              description: Timestamp of the user's most recent successful credential login (`POST /api/v1/auth/login`), omitted when never logged in. Exposed only on admin user directory listings.
+              example: '2026-10-20T08:15:00Z'
+            last_token_refresh_at:
+              type: [string, 'null']
+              format: date-time
+              description: Timestamp of the user's most recent successful rolling token refresh (`POST /api/v1/auth/refresh`), omitted when never refreshed. Exposed only on admin user directory listings.
+              example: '2026-10-20T09:15:00Z'
 
     Workspace:
       type: object

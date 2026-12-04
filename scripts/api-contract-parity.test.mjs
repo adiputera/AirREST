@@ -256,3 +256,21 @@ test('collection auth and item auth inheritance schemas stay synchronized across
   assert.match(createColReq?.request?.body?.raw || '', /"auth"/);
   assert.match(updateColReq?.request?.body?.raw || '', /"auth"/);
 });
+
+test('AdminUser directory schema exposes auth activity timestamps while self-service User schema omits them', () => {
+  const openapi = JSON.parse(fs.readFileSync(new URL('../backend/openapi.json', import.meta.url), 'utf8'));
+  const contract = fs.readFileSync(new URL('../backend/API_CONTRACT.md', import.meta.url), 'utf8');
+
+  assert.equal(openapi.components.schemas.User?.properties?.last_login_at, undefined);
+  assert.equal(openapi.components.schemas.User?.properties?.last_token_refresh_at, undefined);
+  assert.equal(openapi.components.schemas.UserListEnvelope?.properties?.data?.items?.$ref, '#/components/schemas/AdminUser');
+
+  const adminUserAllOf = openapi.components.schemas.AdminUser?.allOf || [];
+  const adminProps = adminUserAllOf[1]?.properties || {};
+  assert.ok(adminProps.last_login_at, 'AdminUser.last_login_at missing in OpenAPI');
+  assert.ok(adminProps.last_token_refresh_at, 'AdminUser.last_token_refresh_at missing in OpenAPI');
+
+  assert.match(contract, /interface AdminUser extends User/);
+  assert.match(contract, /last_login_at\?: string \| null/);
+  assert.match(contract, /last_token_refresh_at\?: string \| null/);
+});

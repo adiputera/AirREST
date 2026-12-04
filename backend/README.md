@@ -218,7 +218,7 @@ Database integration suites (security, concurrent migrations, concurrent superad
 - `GET /api/v1/admin/audit-logs?action=...&target_type=...&actor_id=...&target_id=...&team_id=...&project_id=...&before=...&limit=50` — List append-only administrative, membership, team/project CRUD, feature-policy, retention-cleanup, and resource boundary audit logs (*requires `audit:read`: `auditor` or `superadmin`*)
 - `GET /api/v1/admin/feature-policy` — Read global feature controls (*requires `feature_policy:read`: `auditor` or `superadmin`*)
 - `PUT /api/v1/admin/feature-policy` — Update global feature controls (*requires `system:settings`: `superadmin` only*)
-- `GET /api/v1/admin/users?status=active|inactive|all` — List registered users filtered by account status (`active` default; `superadmin`, `access_manager`, and `auditor` see full directory; `admin` scoped to self, `created_by = self`, and active co-team members)
+- `GET /api/v1/admin/users?status=active|inactive|all` — List registered users filtered by account status (`active` default; `superadmin`, `access_manager`, and `auditor` see full directory; `admin` scoped to self, `created_by = self`, and active co-team members), including `last_login_at` and `last_token_refresh_at` activity timestamps
 - `POST /api/v1/admin/users` — Provision new user (`admin` limited to `user`; `access_manager` limited to `user`/`admin`/`access_manager`; `superadmin` unlimited including `auditor` and `superadmin`)
 - `PUT /api/v1/admin/users/{userId}` — Update user display name / avatar URL (`access_manager` non-`superadmin`/non-`auditor`, or `superadmin`)
 - `PUT /api/v1/admin/users/{userId}/password` — Reset / change user password directly (`access_manager` non-`superadmin`/non-`auditor`, or `superadmin`)

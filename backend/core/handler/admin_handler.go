@@ -74,7 +74,12 @@ func (h *AdminHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response.JSON(w, http.StatusOK, users)
+	adminUsers := make([]*domain.AdminUser, 0, len(users))
+	for _, u := range users {
+		adminUsers = append(adminUsers, domain.NewAdminUser(u))
+	}
+
+	response.JSON(w, http.StatusOK, adminUsers)
 }
 
 // ListAuditLogs returns immutable security audit events for audit:read actors.

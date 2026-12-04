@@ -286,7 +286,8 @@ func (r *UserRepository) listUsersWithScope(ctx context.Context, status string, 
 	query := fmt.Sprintf(`
 		SELECT u.id, u.email, u.password_hash, u.name, u.avatar_url, u.role,
 		       u.created_by, u.last_modified_by, u.created_at, u.updated_at, u.token_version,
-		       u.deleted_at, u.deleted_by, du.name, du.email
+		       u.deleted_at, u.deleted_by, du.name, du.email,
+		       u.last_login_at, u.last_token_refresh_at
 		FROM users u
 		LEFT JOIN users du ON du.id = u.deleted_by
 		%s
@@ -318,6 +319,8 @@ func (r *UserRepository) listUsersWithScope(ctx context.Context, status string, 
 			&u.DeletedBy,
 			&u.DeletedByName,
 			&u.DeletedByEmail,
+			&u.LastLoginAt,
+			&u.LastTokenRefreshAt,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan user: %w", err)
@@ -780,4 +783,30 @@ func (r *UserRepository) updateRoleInternal(ctx context.Context, targetUserID, a
 		return nil, "", fmt.Errorf("failed to commit role update: %w", err)
 	}
 	return &u, currentRole, nil
+}
+
+// TouchLastLogin records the user's latest credential login timestamp without modifying updated_at.
+func (r *UserRepository) TouchLastLogin(ctx context.Context, userID uuid.UUID, at time.Time) error {
+	return r.touchAuthTimestamp(ctx, "last_login_at", userID, at)
+}
+
+// TouchLastTokenRefresh records the user's latest token refresh timestamp without modifying updated_at.
+func (r *UserRepository) TouchLastTokenRefresh(ctx context.Context, userID uuid.UUID, at time.Time) error {
+	return r.touchAuthTimestamp(ctx, "last_token_refresh_at", userID, at)
+}
+
+func (r *UserRepository) touchAuthTimestamp(ctx context.Context, column string, userID uuid.UUID, at time.Time) error {
+	var query string
+	switch column {
+	case "last_login_at":
+		query = `UPDATE users SET last_login_at = $1 WHERE id = $2 AND deleted_at IS NULL`
+	case "last_token_refresh_at":
+		query = `UPDATE users SET last_token_refresh_at = $1 WHERE id = $2 AND deleted_at IS NULL`
+	default:
+		return fmt.Errorf("unsupported auth timestamp column: %s", column)
+	}
+	if _, err := r.pool.Exec(ctx, query, at.UTC(), userID); err != nil {
+		return fmt.Errorf("failed to update %s: %w", column, err)
+	}
+	return nil
 }

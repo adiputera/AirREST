@@ -430,7 +430,7 @@ Boot migrations are tracked in `schema_migrations`. Each version is applied insi
 
 ### 10. Admin Management (Capability-Gated)
 - `GET /api/v1/admin/audit-logs?action=...&target_type=...&actor_id=...&target_id=...&team_id=...&project_id=...&before=...&limit=50` *(Auth, `audit:read` — `auditor` or `superadmin`)* — List append-only administrative, membership, team/project CRUD, `system.feature_policy_update`, `system.retention_cleanup`, and collection/environment security boundary audit events newest-first (`limit` `1..200`, default `50`).
-- `GET /api/v1/admin/users?status=active|inactive|all` *(Auth, `users:read`)* — List registered users filtered by status (`active` default, `inactive`, or `all`). `superadmin`, `access_manager` (`users:manage_all`), and `auditor` (`users:read_all`) receive the full directory; `admin` is scoped to self, `created_by = self`, and active co-team members.
+- `GET /api/v1/admin/users?status=active|inactive|all` *(Auth, `users:read`)* — List registered users (`AdminUser[]`) filtered by status (`active` default, `inactive`, or `all`). `superadmin`, `access_manager` (`users:manage_all`), and `auditor` (`users:read_all`) receive the full directory; `admin` is scoped to self, `created_by = self`, and active co-team members. Each entry includes optional `last_login_at` and `last_token_refresh_at` timestamps (omitted from `/auth/me`, `/auth/login`, and `/auth/refresh` responses).
 - `POST /api/v1/admin/users` *(Auth, `users:create`)* — Provision new user with role (`superadmin`, `access_manager`, `admin`, `auditor`, or `user`). `admin` may only create `user` accounts; `access_manager` may create `user`/`admin`/`access_manager` (`403 FORBIDDEN` for `superadmin` and `auditor`); only `superadmin` may create `superadmin` or `auditor`; audit-logged.
   - Payload: `{ "email": string, "password": string, "name": string, "role": SystemRole }`
 - `PUT /api/v1/admin/users/{userId}` *(Auth, `users:update` — `access_manager` or `superadmin`)* — Update user profile details (display name and optional avatar URL). Non-`superadmin` callers cannot target `superadmin` or `auditor` accounts (`403 FORBIDDEN`); audit-logged.
@@ -505,6 +505,11 @@ interface User {
   deleted_by?: string | null;
   deleted_by_name?: string | null;
   deleted_by_email?: string | null;
+}
+
+interface AdminUser extends User {
+  last_login_at?: string | null; // Updated on POST /auth/login (best-effort, does not mutate updated_at)
+  last_token_refresh_at?: string | null; // Updated on POST /auth/refresh (best-effort, does not mutate updated_at)
 }
 ```
 

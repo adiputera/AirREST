@@ -18,7 +18,14 @@ export type UserFilterRule =
       value: string;
     };
 
-export type UserSortField = 'created_at' | 'name' | 'email' | 'role' | 'deleted_at';
+export type UserSortField =
+  | 'created_at'
+  | 'name'
+  | 'email'
+  | 'role'
+  | 'deleted_at'
+  | 'last_login_at'
+  | 'last_token_refresh_at';
 export type SortDirection = 'asc' | 'desc';
 
 export const USER_PAGE_SIZE_OPTIONS = [10, 20, 30, 40, 50] as const;
@@ -116,6 +123,12 @@ export function sortUsers(users: User[], sortField: UserSortField, sortDir: Sort
       }
       case 'deleted_at':
         cmp = parseTimestamp(a.deleted_at) - parseTimestamp(b.deleted_at);
+        break;
+      case 'last_login_at':
+        cmp = parseTimestamp(a.last_login_at) - parseTimestamp(b.last_login_at);
+        break;
+      case 'last_token_refresh_at':
+        cmp = parseTimestamp(a.last_token_refresh_at) - parseTimestamp(b.last_token_refresh_at);
         break;
       case 'created_at':
       default:

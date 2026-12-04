@@ -50,22 +50,74 @@ type UserSearchResult struct {
 }
 
 type User struct {
-	ID             uuid.UUID  `json:"id"`
-	Email          string     `json:"email"`
-	TokenVersion   int64      `json:"-"`
-	PasswordHash   string     `json:"-"`
-	Name           string     `json:"name"`
-	AvatarURL      *string    `json:"avatar_url,omitempty"`
-	Role           SystemRole `json:"role"`
-	Permissions    []string   `json:"permissions"`
-	CreatedBy      *uuid.UUID `json:"created_by,omitempty"`
-	LastModifiedBy *uuid.UUID `json:"last_modified_by,omitempty"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
-	DeletedAt      *time.Time `json:"deleted_at,omitempty"`
-	DeletedBy      *uuid.UUID `json:"deleted_by,omitempty"`
-	DeletedByName  *string    `json:"deleted_by_name,omitempty"`
-	DeletedByEmail *string    `json:"deleted_by_email,omitempty"`
+	ID                 uuid.UUID  `json:"id"`
+	Email              string     `json:"email"`
+	TokenVersion       int64      `json:"-"`
+	PasswordHash       string     `json:"-"`
+	Name               string     `json:"name"`
+	AvatarURL          *string    `json:"avatar_url,omitempty"`
+	Role               SystemRole `json:"role"`
+	Permissions        []string   `json:"permissions"`
+	CreatedBy          *uuid.UUID `json:"created_by,omitempty"`
+	LastModifiedBy     *uuid.UUID `json:"last_modified_by,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+	DeletedAt          *time.Time `json:"deleted_at,omitempty"`
+	DeletedBy          *uuid.UUID `json:"deleted_by,omitempty"`
+	DeletedByName      *string    `json:"deleted_by_name,omitempty"`
+	DeletedByEmail     *string    `json:"deleted_by_email,omitempty"`
+	LastLoginAt        *time.Time `json:"-"`
+	LastTokenRefreshAt *time.Time `json:"-"`
+}
+
+// AdminUser represents a user record returned by admin user directory endpoints,
+// exposing authentication activity timestamps omitted from self-service responses.
+type AdminUser struct {
+	ID                 uuid.UUID  `json:"id"`
+	Email              string     `json:"email"`
+	Name               string     `json:"name"`
+	AvatarURL          *string    `json:"avatar_url,omitempty"`
+	Role               SystemRole `json:"role"`
+	Permissions        []string   `json:"permissions"`
+	CreatedBy          *uuid.UUID `json:"created_by,omitempty"`
+	LastModifiedBy     *uuid.UUID `json:"last_modified_by,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+	DeletedAt          *time.Time `json:"deleted_at,omitempty"`
+	DeletedBy          *uuid.UUID `json:"deleted_by,omitempty"`
+	DeletedByName      *string    `json:"deleted_by_name,omitempty"`
+	DeletedByEmail     *string    `json:"deleted_by_email,omitempty"`
+	LastLoginAt        *time.Time `json:"last_login_at,omitempty"`
+	LastTokenRefreshAt *time.Time `json:"last_token_refresh_at,omitempty"`
+}
+
+// NewAdminUser converts a domain User into an AdminUser directory response item.
+func NewAdminUser(u *User) *AdminUser {
+	if u == nil {
+		return nil
+	}
+	perms := u.Permissions
+	if perms == nil {
+		perms = SystemPermissionsForRole(u.Role)
+	}
+	return &AdminUser{
+		ID:                 u.ID,
+		Email:              u.Email,
+		Name:               u.Name,
+		AvatarURL:          u.AvatarURL,
+		Role:               u.Role,
+		Permissions:        perms,
+		CreatedBy:          u.CreatedBy,
+		LastModifiedBy:     u.LastModifiedBy,
+		CreatedAt:          u.CreatedAt,
+		UpdatedAt:          u.UpdatedAt,
+		DeletedAt:          u.DeletedAt,
+		DeletedBy:          u.DeletedBy,
+		DeletedByName:      u.DeletedByName,
+		DeletedByEmail:     u.DeletedByEmail,
+		LastLoginAt:        u.LastLoginAt,
+		LastTokenRefreshAt: u.LastTokenRefreshAt,
+	}
 }
 
 // MarshalJSON ensures computed system capabilities are always populated on serialized users.

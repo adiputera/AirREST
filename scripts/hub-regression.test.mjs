@@ -1461,6 +1461,8 @@ test('userDirectory helpers filter (AND rules), sort, and paginate users determi
       email: 'alice@example.com',
       role: 'admin',
       created_at: '2026-01-01T10:00:00Z',
+      last_login_at: '2026-01-10T12:00:00Z',
+      last_token_refresh_at: '2026-01-12T12:00:00Z',
     },
     {
       id: 'u-2',
@@ -1468,6 +1470,8 @@ test('userDirectory helpers filter (AND rules), sort, and paginate users determi
       email: 'bob@example.com',
       role: 'user',
       created_at: '2026-01-03T10:00:00Z',
+      last_login_at: '2026-01-15T12:00:00Z',
+      last_token_refresh_at: null,
     },
     {
       id: 'u-3',
@@ -1475,6 +1479,8 @@ test('userDirectory helpers filter (AND rules), sort, and paginate users determi
       email: 'charlie@testing.org',
       role: 'admin',
       created_at: '2026-01-02T10:00:00Z',
+      last_login_at: null,
+      last_token_refresh_at: '2026-01-20T12:00:00Z',
     },
     {
       id: 'u-4',
@@ -1539,6 +1545,8 @@ test('userDirectory helpers filter (AND rules), sort, and paginate users determi
   assert.deepEqual(Array.from(sortUsers(sampleUsers, 'role', 'desc').map((u) => u.id)), ['u-4', 'u-1', 'u-3', 'u-2']);
   assert.deepEqual(Array.from(sortUsers(sampleUsers, 'created_at', 'desc').map((u) => u.id)), ['u-4', 'u-2', 'u-3', 'u-1']);
   assert.equal(sortUsers(sampleUsers, 'deleted_at', 'desc')[0].id, 'u-4');
+  assert.deepEqual(Array.from(sortUsers(sampleUsers, 'last_login_at', 'desc').map((u) => u.id)), ['u-2', 'u-1', 'u-3', 'u-4']);
+  assert.deepEqual(Array.from(sortUsers(sampleUsers, 'last_token_refresh_at', 'desc').map((u) => u.id)), ['u-3', 'u-1', 'u-2', 'u-4']);
 
   // Pagination & bounds clamping
   const fifteen = Array.from({ length: 15 }, (_, idx) => ({ id: `u-${idx + 1}` }));
@@ -1583,6 +1591,10 @@ test('SuperadminView renders client-side pagination (10-50), sort controls, and 
   h.store.user = { id: 'sa-1', name: 'Root Super', email: 'root@example.com', role: 'superadmin' };
 
   const page1Html = renderToStaticMarkup(h.render());
+  assert.match(page1Html, /Last Login/);
+  assert.match(page1Html, /Last Token Refresh/);
+  assert.match(page1Html, /value="last_login_at:desc"/);
+  assert.match(page1Html, /value="last_token_refresh_at:desc"/);
   assert.match(page1Html, /Rows per page:/);
   assert.match(page1Html, /value="10"[^>]*>10<\/option>/);
   assert.match(page1Html, /value="20"[^>]*>20<\/option>/);

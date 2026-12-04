@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -166,6 +167,59 @@ func TestSystemRoleCapabilitiesAndMarshalJSON(t *testing.T) {
 	}
 	if string(rawUser) == "" || !containsSubstring(string(rawUser), `"permissions":[]`) {
 		t.Fatalf("expected empty JSON array for user permissions, got: %s", string(rawUser))
+	}
+}
+
+func TestUserAndAdminUserAuthTimestampSerialization(t *testing.T) {
+	loginAt := time.Date(2026, 12, 4, 8, 30, 0, 0, time.UTC)
+	refreshAt := time.Date(2026, 12, 4, 9, 45, 0, 0, time.UTC)
+
+	u := &User{
+		ID:                 uuid.New(),
+		Email:              "tester@example.com",
+		Name:               "Tester",
+		Role:               RoleUser,
+		LastLoginAt:        &loginAt,
+		LastTokenRefreshAt: &refreshAt,
+	}
+
+	rawSelf, err := json.Marshal(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selfJSON := string(rawSelf)
+	if containsSubstring(selfJSON, "last_login_at") || containsSubstring(selfJSON, "last_token_refresh_at") {
+		t.Fatalf("self-service User JSON must exclude auth timestamps, got: %s", selfJSON)
+	}
+
+	rawAdmin, err := json.Marshal(NewAdminUser(u))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Permissions        []string   `json:"permissions"`
+		LastLoginAt        *time.Time `json:"last_login_at"`
+		LastTokenRefreshAt *time.Time `json:"last_token_refresh_at"`
+	}
+	if err := json.Unmarshal(rawAdmin, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Permissions == nil {
+		t.Fatal("expected non-nil permissions slice on AdminUser")
+	}
+	if decoded.LastLoginAt == nil || !decoded.LastLoginAt.Equal(loginAt) {
+		t.Fatalf("expected last_login_at %v, got %v", loginAt, decoded.LastLoginAt)
+	}
+	if decoded.LastTokenRefreshAt == nil || !decoded.LastTokenRefreshAt.Equal(refreshAt) {
+		t.Fatalf("expected last_token_refresh_at %v, got %v", refreshAt, decoded.LastTokenRefreshAt)
+	}
+
+	rawAdminEmpty, err := json.Marshal(NewAdminUser(&User{ID: uuid.New(), Role: RoleUser}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if containsSubstring(string(rawAdminEmpty), "last_login_at") || containsSubstring(string(rawAdminEmpty), "last_token_refresh_at") {
+		t.Fatalf("expected nil auth timestamps to be omitted, got: %s", string(rawAdminEmpty))
 	}
 }
 

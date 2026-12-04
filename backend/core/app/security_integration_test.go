@@ -1634,5 +1634,130 @@ func TestSecurityIntegration(t *testing.T) {
 		assertStatus(request("PUT", "/api/v1/teams/"+wp2TeamOut.Data.ID.String(), stdTokens.AccessToken, map[string]any{"name": "WP2 Team Updated"}), 200)
 		assertStatus(request("DELETE", "/api/v1/teams/"+wp2TeamOut.Data.ID.String(), stdTokens.AccessToken, nil), 403)
 	})
+
+	t.Run("Auth login and token refresh timestamps are tracked independently and exposed only on admin users", func(t *testing.T) {
+		superAccess, _, err := tm.GenerateToken(admin.ID, admin.Email, string(admin.Role), admin.TokenVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+		createResp := request("POST", "/api/v1/admin/users", superAccess, map[string]any{
+			"email":    "activity-tracked@example.com",
+			"password": "initial-test-password",
+			"name":     "Activity Tracked",
+			"role":     "user",
+		})
+		assertStatus(createResp, 201)
+		var createdOut struct {
+			Data domain.AdminUser `json:"data"`
+		}
+		if err := json.NewDecoder(createResp.Body).Decode(&createdOut); err != nil {
+			t.Fatal(err)
+		}
+		trackedID := createdOut.Data.ID
+		initialUpdatedAt := createdOut.Data.UpdatedAt
+
+		findInDirectory := func() domain.AdminUser {
+			t.Helper()
+			listResp := request("GET", "/api/v1/admin/users?status=active", superAccess, nil)
+			assertStatus(listResp, 200)
+			var listOut struct {
+				Data []domain.AdminUser `json:"data"`
+			}
+			if err := json.NewDecoder(listResp.Body).Decode(&listOut); err != nil {
+				t.Fatal(err)
+			}
+			for _, item := range listOut.Data {
+				if item.ID == trackedID {
+					return item
+				}
+			}
+			t.Fatalf("tracked user %s not found in /api/v1/admin/users", trackedID)
+			return domain.AdminUser{}
+		}
+
+		// Provisioned user starts with nil timestamps
+		beforeLogin := findInDirectory()
+		if beforeLogin.LastLoginAt != nil || beforeLogin.LastTokenRefreshAt != nil {
+			t.Fatalf("expected nil timestamps before first login, got login=%v refresh=%v", beforeLogin.LastLoginAt, beforeLogin.LastTokenRefreshAt)
+		}
+
+		// Login updates last_login_at only, without exposing in /auth/login or mutating updated_at
+		loginResp := request("POST", "/api/v1/auth/login", "", map[string]any{
+			"email":    "activity-tracked@example.com",
+			"password": "initial-test-password",
+		})
+		assertStatus(loginResp, 200)
+		var loginRaw struct {
+			Data struct {
+				User         map[string]any `json:"user"`
+				Token        string         `json:"token"`
+				RefreshToken string         `json:"refresh_token"`
+			} `json:"data"`
+		}
+		if err := json.NewDecoder(loginResp.Body).Decode(&loginRaw); err != nil {
+			t.Fatal(err)
+		}
+		if _, hasLogin := loginRaw.Data.User["last_login_at"]; hasLogin {
+			t.Fatal("/auth/login user payload must not expose last_login_at")
+		}
+		if _, hasRefresh := loginRaw.Data.User["last_token_refresh_at"]; hasRefresh {
+			t.Fatal("/auth/login user payload must not expose last_token_refresh_at")
+		}
+
+		afterLogin := findInDirectory()
+		if afterLogin.LastLoginAt == nil {
+			t.Fatal("expected last_login_at to be populated after /auth/login")
+		}
+		if afterLogin.LastTokenRefreshAt != nil {
+			t.Fatalf("expected last_token_refresh_at to remain nil after login, got %v", afterLogin.LastTokenRefreshAt)
+		}
+		if !afterLogin.UpdatedAt.Equal(initialUpdatedAt) {
+			t.Fatalf("expected updated_at to remain %v after login, got %v", initialUpdatedAt, afterLogin.UpdatedAt)
+		}
+
+		// /auth/me must also exclude last_login_at and last_token_refresh_at
+		meResp := request("GET", "/api/v1/auth/me", loginRaw.Data.Token, nil)
+		assertStatus(meResp, 200)
+		var meRaw struct {
+			Data map[string]any `json:"data"`
+		}
+		if err := json.NewDecoder(meResp.Body).Decode(&meRaw); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := meRaw.Data["last_login_at"]; ok {
+			t.Fatal("/auth/me must not expose last_login_at")
+		}
+		if _, ok := meRaw.Data["last_token_refresh_at"]; ok {
+			t.Fatal("/auth/me must not expose last_token_refresh_at")
+		}
+
+		// /auth/refresh updates last_token_refresh_at only, without mutating last_login_at or updated_at
+		refreshResp := request("POST", "/api/v1/auth/refresh", "", map[string]any{
+			"refresh_token": loginRaw.Data.RefreshToken,
+		})
+		assertStatus(refreshResp, 200)
+		var refreshRaw struct {
+			Data struct {
+				User map[string]any `json:"user"`
+			} `json:"data"`
+		}
+		if err := json.NewDecoder(refreshResp.Body).Decode(&refreshRaw); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := refreshRaw.Data.User["last_token_refresh_at"]; ok {
+			t.Fatal("/auth/refresh user payload must not expose last_token_refresh_at")
+		}
+
+		afterRefresh := findInDirectory()
+		if afterRefresh.LastTokenRefreshAt == nil {
+			t.Fatal("expected last_token_refresh_at to be populated after /auth/refresh")
+		}
+		if afterRefresh.LastLoginAt == nil || !afterRefresh.LastLoginAt.Equal(*afterLogin.LastLoginAt) {
+			t.Fatalf("expected last_login_at to remain %v after refresh, got %v", afterLogin.LastLoginAt, afterRefresh.LastLoginAt)
+		}
+		if !afterRefresh.UpdatedAt.Equal(initialUpdatedAt) {
+			t.Fatalf("expected updated_at to remain %v after refresh, got %v", initialUpdatedAt, afterRefresh.UpdatedAt)
+		}
+	})
 	fmt.Fprintln(os.Stdout, "security integration suite verified with isolated schema and single-connection pool")
 }
