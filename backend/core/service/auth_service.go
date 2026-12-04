@@ -324,15 +324,15 @@ func (s *AuthService) ListUsersByStatusForActor(ctx context.Context, actor *doma
 	if actor == nil || !actor.HasCapability(domain.CapUsersRead) {
 		return nil, ErrForbidden
 	}
-	if actor.HasCapability(domain.CapUsersManageAll) {
+	if actor.HasCapability(domain.CapUsersManageAll) || actor.HasCapability(domain.CapUsersReadAll) {
 		return s.userRepo.ListByStatus(ctx, status)
 	}
 	return s.userRepo.ListScopedForAdmin(ctx, actor.ID, status)
 }
 
-// ListAuditLogs returns immutable security audit events for system:settings actors.
+// ListAuditLogs returns immutable security audit events for audit:read actors.
 func (s *AuthService) ListAuditLogs(ctx context.Context, actor *domain.User, filter postgres.AuditLogFilter) ([]*domain.SecurityAuditLog, error) {
-	if actor == nil || !actor.HasCapability(domain.CapSystemSettings) {
+	if actor == nil || !actor.HasCapability(domain.CapAuditRead) {
 		return nil, ErrForbidden
 	}
 	if s.auditRepo == nil {

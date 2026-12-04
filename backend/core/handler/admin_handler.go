@@ -30,7 +30,7 @@ type AdminCreateUserRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
 	Name     string `json:"name"`
-	Role     string `json:"role"` // 'superadmin', 'access_manager', 'admin', or 'user'
+	Role     string `json:"role"` // 'superadmin', 'access_manager', 'admin', 'auditor', or 'user'
 }
 
 type AdminResetPasswordRequest struct {
@@ -43,7 +43,7 @@ type AdminUpdateUserRequest struct {
 }
 
 type AdminUpdateUserRoleRequest struct {
-	Role string `json:"role"` // 'superadmin', 'admin', or 'user'
+	Role string `json:"role"` // 'superadmin', 'access_manager', 'admin', 'auditor', or 'user'
 }
 
 // ListUsers lists registered users visible to the caller filtered by status ("active", "inactive", or "all").
@@ -77,7 +77,7 @@ func (h *AdminHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 	response.JSON(w, http.StatusOK, users)
 }
 
-// ListAuditLogs returns immutable security audit events for system:settings actors.
+// ListAuditLogs returns immutable security audit events for audit:read actors.
 func (h *AdminHandler) ListAuditLogs(w http.ResponseWriter, r *http.Request) {
 	actor := middleware.GetUserFromContext(r.Context())
 	if actor == nil {
@@ -175,6 +175,8 @@ func (h *AdminHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		systemRole = domain.RoleAccessManager
 	case string(domain.RoleAdmin):
 		systemRole = domain.RoleAdmin
+	case string(domain.RoleAuditor):
+		systemRole = domain.RoleAuditor
 	case string(domain.RoleSuperadmin):
 		systemRole = domain.RoleSuperadmin
 	default:

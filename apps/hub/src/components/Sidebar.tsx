@@ -25,15 +25,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             ? 'System'
             : hasSystemCapability(user, 'users:manage_all')
             ? 'UAM'
+            : hasSystemCapability(user, 'audit:read')
+            ? 'Audit'
             : 'Admin',
         }]
       : []),
-    ...(hasSystemCapability(user, 'system:settings')
+    ...(hasSystemCapability(user, 'audit:read')
       ? [{
           id: 'audit' as HubTab,
           label: 'Audit Logs',
           icon: ScrollText,
-          badge: 'System',
+          badge: hasSystemCapability(user, 'system:settings') ? 'System' : 'Audit',
         }]
       : []),
   ];

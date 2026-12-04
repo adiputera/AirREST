@@ -138,6 +138,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar }) => {
                         Access Manager
                       </span>
                     )}
+                    {user.role === 'auditor' && (
+                      <span className="rounded bg-emerald-500/10 px-1 py-0.2 text-[9px] font-bold text-emerald-400 border border-emerald-500/20">
+                        Auditor
+                      </span>
+                    )}
                     {user.role === 'admin' && (
                       <span className="rounded bg-sky-500/10 px-1 py-0.2 text-[9px] font-bold text-sky-400 border border-sky-500/20">
                         Admin
@@ -174,6 +179,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar }) => {
                               ? 'border-amber-500/30 bg-amber-500/10 text-amber-400'
                               : user.role === 'access_manager'
                               ? 'border-indigo-500/30 bg-indigo-500/10 text-indigo-400'
+                              : user.role === 'auditor'
+                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
                               : user.role === 'admin'
                               ? 'border-sky-500/30 bg-sky-500/10 text-sky-400'
                               : 'border-zinc-700 bg-zinc-800 text-zinc-300'

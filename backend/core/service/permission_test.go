@@ -41,26 +41,38 @@ func TestSuperadminTeamRules(t *testing.T) {
 		t.Fatalf("expected ErrForbidden when regular user creates team, got: %v", err)
 	}
 
-	// 3. Regular user cannot update team
+	// 3. Regular user without team admin membership gets ErrTeamAdminRequired on UpdateTeam (WP-2 allows TeamRoleAdmin regardless of system role)
 	_, err = teamService.UpdateTeam(ctx, regularUser, uuid.New(), "Team A", "desc")
-	if !errors.Is(err, ErrForbidden) {
-		t.Fatalf("expected ErrForbidden when regular user updates team, got: %v", err)
+	if !errors.Is(err, ErrTeamAdminRequired) {
+		t.Fatalf("expected ErrTeamAdminRequired when non-admin user updates team, got: %v", err)
 	}
 
-	// 4. Admin passes the capability check on CreateTeam / UpdateTeam / DeleteTeam (only reaches nil repo)
-	for _, fn := range []func(){
-		func() { _, _ = teamService.CreateTeam(ctx, adminUser, "Team A", "desc") },
-		func() { _, _ = teamService.UpdateTeam(ctx, adminUser, uuid.New(), "Team A", "desc") },
-		func() { _ = teamService.DeleteTeam(ctx, adminUser, uuid.New()) },
-	} {
-		func() {
-			defer func() {
-				if r := recover(); r == nil {
-					t.Fatalf("expected nil-repo call after passing capability check")
-				}
-			}()
-			fn()
+	// 4. Auditor cannot create or delete team, and cannot update team without TeamRoleAdmin
+	auditorUser := &domain.User{ID: uuid.New(), Role: domain.RoleAuditor}
+	if _, err = teamService.CreateTeam(ctx, auditorUser, "Team A", "desc"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when auditor creates team, got: %v", err)
+	}
+	if err = teamService.DeleteTeam(ctx, auditorUser, uuid.New()); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when auditor deletes team, got: %v", err)
+	}
+	if _, err = teamService.UpdateTeam(ctx, auditorUser, uuid.New(), "Team A", "desc"); !errors.Is(err, ErrTeamAdminRequired) {
+		t.Fatalf("expected ErrTeamAdminRequired when non-member auditor updates team, got: %v", err)
+	}
+
+	// 5. Admin passes CreateTeam system capability check (reaches nil repo), while UpdateTeam/DeleteTeam check team admin membership
+	func() {
+		defer func() {
+			if r := recover(); r == nil {
+				t.Fatalf("expected nil-repo call after passing CreateTeam capability check")
+			}
 		}()
+		_, _ = teamService.CreateTeam(ctx, adminUser, "Team A", "desc")
+	}()
+	if _, err = teamService.UpdateTeam(ctx, adminUser, uuid.New(), "Team A", "desc"); !errors.Is(err, ErrTeamAdminRequired) {
+		t.Fatalf("expected ErrTeamAdminRequired for non-member admin on UpdateTeam, got: %v", err)
+	}
+	if err = teamService.DeleteTeam(ctx, adminUser, uuid.New()); !errors.Is(err, ErrTeamAdminRequired) {
+		t.Fatalf("expected ErrTeamAdminRequired for non-member admin on DeleteTeam, got: %v", err)
 	}
 
 	// 5. Superadmin passes the permission check on delete team
@@ -76,7 +88,7 @@ func TestSuperadminTeamRules(t *testing.T) {
 
 func TestAdminLacksWorkspaceBypassInCollections(t *testing.T) {
 	colService := NewCollectionService(nil, nil, nil, nil)
-	for _, role := range []domain.SystemRole{domain.RoleAdmin, domain.RoleAccessManager} {
+	for _, role := range []domain.SystemRole{domain.RoleAdmin, domain.RoleAccessManager, domain.RoleAuditor} {
 		actor := &domain.User{ID: uuid.New(), Role: role}
 		ctx := context.Background()
 		wsID := uuid.New()

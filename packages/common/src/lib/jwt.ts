@@ -204,3 +204,21 @@ export function canModifyEnvironment(
   }
   return true;
 }
+
+/**
+ * Reports whether the current actor may set or change a resource's min_role
+ * within the active scope (mirrors backend CanModifyMinRole: maintainer or admin).
+ */
+export function canModifyMinRole(
+  scope?: { type?: string; role?: string; permissions?: string[] } | null,
+  workspaceMode?: string,
+  userRole?: string
+): boolean {
+  if (workspaceMode === 'offline') return true;
+  if (!scope || scope.type === 'offline_workspace' || scope.type === 'workspace') return true;
+  return (
+    hasScopePermission(scope, '*', workspaceMode, userRole) ||
+    hasScopePermission(scope, 'env:delete', workspaceMode, userRole) ||
+    hasScopePermission(scope, 'collection:delete', workspaceMode, userRole)
+  );
+}

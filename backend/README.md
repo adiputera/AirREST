@@ -10,7 +10,7 @@ The AirREST Go backend provides cloud persistence and synchronization for AirRES
 - **Zero WebSockets Overhead**: Synchronizes through 4 explicit triggers (app launch, item creation, manual save, and sync button).
 - **Optimistic Concurrency Control (OCC)**: Validates `base_version` and returns `409 Conflict` with the latest remote version when concurrent edits occur.
 - **Tombstone Deltas**: Soft deletes (`deleted_at`) ensure deleted requests never reappear as zombie items upon synchronization.
-- **Hierarchical RBAC**: Strict separation between system-wide **Superadmin**, **Team Admin**, **Project Admin**, **Contributor**, and **Reader** roles.
+- **Hierarchical RBAC**: Strict separation between system-wide **Superadmin**, **Access Manager (UAM)**, **Auditor (Read-Only Compliance)**, **Admin**, and **User** roles, **Team Admin** / **Member** roles, and project-level **Project Admin**, **Maintainer**, **Contributor**, and **Reader** roles.
 - **Project Isolation**: Team members only see and access projects to which they are explicitly assigned; unassigned projects remain completely invisible.
 
 ---
@@ -170,31 +170,31 @@ Database integration suites (security, concurrent migrations, concurrent superad
 - `PUT /api/v1/workspaces/{id}` — Update workspace name/description
 - `DELETE /api/v1/workspaces/{id}` — Soft-delete private workspace and cascade tombstones to active collections, items, and environments (default workspace protected)
 
-### Teams (Superadmin & Team Admin)
-- `GET /api/v1/teams` — List accessible teams
-- `POST /api/v1/teams` — Create team (*Superadmin only*)
+### Teams (`teams:create/delete` & Team Admin)
+- `GET /api/v1/teams` — List accessible teams (`scope=management` default; `scope=workspace` for App/Extension)
+- `POST /api/v1/teams` — Create team (*requires `teams:create`: `admin`, `access_manager`, or `superadmin`*)
 - `GET /api/v1/teams/{id}` — Get team details
-- `PUT /api/v1/teams/{id}` — Update team (*Superadmin only*)
-- `DELETE /api/v1/teams/{id}` — Soft delete team and cascade soft-delete child projects (*Superadmin only*)
+- `PUT /api/v1/teams/{id}` — Update team metadata (*requires `teams:manage_all` or Team Admin*)
+- `DELETE /api/v1/teams/{id}` — Soft delete team and cascade soft-delete child projects (*requires `teams:manage_all`, or `teams:delete` + Team Admin*)
 - `GET /api/v1/teams/{id}/members` — List team members
-- `POST /api/v1/teams/{id}/members` — Add/update team member role (*Team Admin or Superadmin*)
-- `DELETE /api/v1/teams/{id}/members/{userId}` — Remove member from team
+- `POST /api/v1/teams/{id}/members` — Add/update team member role (*Team Admin or `teams:manage_all`; demoting last Team Admin returns `400`*)
+- `DELETE /api/v1/teams/{id}/members/{userId}` — Remove member from team (*removing last Team Admin returns `400`*)
 
 ### Projects & Project Isolation
 - `GET /api/v1/teams/{teamId}/projects` — List projects visible to user (unassigned projects are hidden)
-- `POST /api/v1/teams/{teamId}/projects` — Create project in team (*Team Admin or Superadmin*)
+- `POST /api/v1/teams/{teamId}/projects` — Create project in team (*Team Admin or `projects:manage_all`*)
 - `GET /api/v1/projects/{id}` — Get project details
-- `PUT /api/v1/projects/{id}` — Update project
-- `DELETE /api/v1/projects/{id}` — Soft delete project (*Project Admin, Team Admin, or Superadmin*)
+- `PUT /api/v1/projects/{id}` — Update project (*Project Admin, Team Admin, or `projects:manage_all`*)
+- `DELETE /api/v1/projects/{id}` — Soft delete project (*Project Admin, Team Admin, or `projects:manage_all`*)
 - `GET /api/v1/projects/{id}/members` — List assigned project members
-- `POST /api/v1/projects/{id}/members` — Assign user to project with role (`admin`, `contributor`, `reader`)
+- `POST /api/v1/projects/{id}/members` — Assign user to project with role (`admin`, `maintainer`, `contributor`, `reader`)
 - `DELETE /api/v1/projects/{id}/members/{userId}` — Unassign member from project
 
 - `GET /api/v1/collections?workspace_id={id}&project_id={id}&include_items={bool}` — List collections (returns lightweight metadata by default; full collection items fetched 1-by-1 via `/api/v1/collections/{id}` to prevent serverless payload limits)
 - `POST /api/v1/collections` — Create collection (supports `min_role: 'admin' | 'maintainer' | 'contributor' | 'reader'`)
 - `GET /api/v1/collections/{id}` — Get collection and active items (enforces `min_role` RBAC)
 - `PUT /api/v1/collections/{id}` — Update collection (supports `base_version` OCC and `min_role`)
-- `POST /api/v1/collections/{id}/move` — Move collection between projects in the same team or between workspace and project (requires contributor+ role in source & target)
+- `POST /api/v1/collections/{id}/move` — Move collection between projects in the same team or between workspace and project (requires `maintainer+` role and `collection:move` in source & target)
 - `PUT /api/v1/collections/{id}/reorder` — Batch reorder and reparent folders and requests inside a collection
 - `DELETE /api/v1/collections/{id}` — Soft delete collection (tombstone)
 - `POST /api/v1/items` — Create request or folder item
@@ -214,15 +214,17 @@ Database integration suites (security, concurrent migrations, concurrent superad
 - `POST /api/v1/sync/push` — Batch push offline mutations with per-item OCC conflict reporting
 - `POST /api/v1/sync/import-batch` — Claim and import existing offline LocalStorage collections into user's private workspace
 
-### Superadmin & Access Administration
-- `GET /api/v1/admin/audit-logs?action=...&target_type=...&actor_id=...&target_id=...&team_id=...&project_id=...&before=...&limit=50` — List append-only administrative, membership, team/project CRUD, feature-policy, retention-cleanup, and resource boundary audit logs (*Superadmin `system:settings` only*)
-- `GET /api/v1/admin/users?status=active|inactive|all` — List registered users filtered by account status (`active` default; `admin` scoped to self, `created_by = self`, and active co-team members)
-- `POST /api/v1/admin/users` — Provision new user (`admin` limited to `user`; `access_manager` limited to non-`superadmin`; `superadmin` unlimited)
-- `PUT /api/v1/admin/users/{userId}` — Update user display name / avatar URL (`access_manager` non-`superadmin`, or `superadmin`)
-- `PUT /api/v1/admin/users/{userId}/password` — Reset / change user password directly (`access_manager` non-`superadmin`, or `superadmin`)
-- `PUT /api/v1/admin/users/{userId}/role` — Change user system role (`access_manager` non-`superadmin`, or `superadmin`)
-- `DELETE /api/v1/admin/users/{userId}` — Deactivate (soft-delete) user account, revoke active sessions & team/project memberships, and preserve personal workspaces & historical audit metadata (`access_manager` non-`superadmin`, or `superadmin`)
-- `POST /api/v1/admin/users/{userId}/reactivate` — Restore a deactivated user account (`409 Conflict` if an active account already uses the email; `access_manager` non-`superadmin`, or `superadmin`)
+### Superadmin, Compliance & Access Administration
+- `GET /api/v1/admin/audit-logs?action=...&target_type=...&actor_id=...&target_id=...&team_id=...&project_id=...&before=...&limit=50` — List append-only administrative, membership, team/project CRUD, feature-policy, retention-cleanup, and resource boundary audit logs (*requires `audit:read`: `auditor` or `superadmin`*)
+- `GET /api/v1/admin/feature-policy` — Read global feature controls (*requires `feature_policy:read`: `auditor` or `superadmin`*)
+- `PUT /api/v1/admin/feature-policy` — Update global feature controls (*requires `system:settings`: `superadmin` only*)
+- `GET /api/v1/admin/users?status=active|inactive|all` — List registered users filtered by account status (`active` default; `superadmin`, `access_manager`, and `auditor` see full directory; `admin` scoped to self, `created_by = self`, and active co-team members)
+- `POST /api/v1/admin/users` — Provision new user (`admin` limited to `user`; `access_manager` limited to `user`/`admin`/`access_manager`; `superadmin` unlimited including `auditor` and `superadmin`)
+- `PUT /api/v1/admin/users/{userId}` — Update user display name / avatar URL (`access_manager` non-`superadmin`/non-`auditor`, or `superadmin`)
+- `PUT /api/v1/admin/users/{userId}/password` — Reset / change user password directly (`access_manager` non-`superadmin`/non-`auditor`, or `superadmin`)
+- `PUT /api/v1/admin/users/{userId}/role` — Change user system role (`access_manager` non-`superadmin`/non-`auditor`, or `superadmin`)
+- `DELETE /api/v1/admin/users/{userId}` — Deactivate (soft-delete) user account, revoke active sessions & team/project memberships, and preserve personal workspaces & historical audit metadata (`access_manager` non-`superadmin`/non-`auditor`, or `superadmin`)
+- `POST /api/v1/admin/users/{userId}/reactivate` — Restore a deactivated user account (`409 Conflict` if an active account already uses the email; `access_manager` non-`superadmin`/non-`auditor`, or `superadmin`)
 - `POST /api/v1/admin/retention/cleanup` — Purge soft-deleted entities (`teams`, `projects`, non-default `workspaces`, `collections`, `collection_items`, `environments`) older than `RETENTION_DAYS` (`90` default), expired idempotency receipts older than `RECEIPT_RETENTION_DAYS` (`30` default), and aged `security_audit_logs` older than `AUDIT_LOG_RETENTION_DAYS` (`365` default), excluding `users`. Accepts Superadmin Bearer JWT or optional `X-Cron-Secret` header (`CRON_SECRET`), and supports `{ "dry_run": true, "batch_size": 500 }`.
 
 ### Scheduled Retention Cleanup (AKS CronJob Example)

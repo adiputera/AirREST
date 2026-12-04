@@ -22,7 +22,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { useHubStore } from '../store/useHubStore';
-import { hasSystemCapability } from '../lib/permissions';
+import { hasSystemCapability, sortMembersByRoleAndName } from '../lib/permissions';
 import {
   apiListTeams,
   apiListTeamProjects,
@@ -293,10 +293,10 @@ export const ProjectsView: React.FC = () => {
         }
         if (!cancelled && seq === resourcesSeqRef.current) {
           const status = (err as any)?.status;
-          const isUamNonBypass =
-            hasSystemCapability(live.user, 'projects:manage_all') &&
+          const isRestrictedNonBypass =
+            (hasSystemCapability(live.user, 'projects:manage_all') || hasSystemCapability(live.user, 'projects:read_all')) &&
             !hasSystemCapability(live.user, 'workspace:bypass');
-          if (status === 403 && isUamNonBypass) {
+          if (status === 403 && isRestrictedNonBypass) {
             setWorkspaceAccessRestricted(true);
           } else {
             setErrorMsg(err instanceof Error ? err.message : 'Failed to load project resources');
@@ -336,10 +336,10 @@ export const ProjectsView: React.FC = () => {
       setEnvironments(envData);
     } catch (err) {
       const status = (err as any)?.status;
-      const isUamNonBypass =
-        hasSystemCapability(live.user, 'projects:manage_all') &&
+      const isRestrictedNonBypass =
+        (hasSystemCapability(live.user, 'projects:manage_all') || hasSystemCapability(live.user, 'projects:read_all')) &&
         !hasSystemCapability(live.user, 'workspace:bypass');
-      if (status === 403 && isUamNonBypass) {
+      if (status === 403 && isRestrictedNonBypass) {
         setWorkspaceAccessRestricted(true);
       } else {
         setErrorMsg(err instanceof Error ? err.message : 'Failed to load project resources');
@@ -1259,7 +1259,9 @@ export const ProjectsView: React.FC = () => {
                   {workspaceAccessRestricted ? (
                     <div className="flex items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2 text-xs shrink-0 whitespace-nowrap">
                       <Shield className="h-4 w-4 text-indigo-400" />
-                      <span className="font-semibold text-indigo-300">Access Manager (UAM)</span>
+                      <span className="font-semibold text-indigo-300">
+                        {isGlobalProjectAdmin ? 'Access Manager (UAM)' : 'Read-Only Compliance (Auditor)'}
+                      </span>
                     </div>
                   ) : activeProject.user_role ? (
                     <div className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs shrink-0 whitespace-nowrap">
@@ -1402,7 +1404,7 @@ export const ProjectsView: React.FC = () => {
                             </td>
                           </tr>
                         ) : (
-                          projectMembers.map((member) => {
+                          sortMembersByRoleAndName(projectMembers).map((member) => {
                             const mName = member.user?.name || member.name || 'Member';
                             const mEmail = member.user?.email || member.email || '';
                             const isSuper = member.user?.role === 'superadmin';
@@ -1520,9 +1522,19 @@ export const ProjectsView: React.FC = () => {
                 ) : workspaceAccessRestricted ? (
                   <div className="rounded-2xl border border-indigo-500/20 bg-indigo-500/5 p-8 text-center text-xs text-zinc-400">
                     <Shield className="h-8 w-8 mx-auto text-indigo-400 mb-2" />
-                    <div className="font-semibold text-indigo-200 mb-1">Access Management Only</div>
+                    <div className="font-semibold text-indigo-200 mb-1">
+                      {isGlobalProjectAdmin ? 'Access Management Only' : 'Read-Only Compliance View'}
+                    </div>
                     <p className="max-w-md mx-auto text-zinc-400 leading-relaxed">
-                      Your <span className="font-semibold text-indigo-300">Access Manager</span> role manages team and project membership without workspace data access. Assign your account as a Team Admin or Project Member to view or modify collections in this project.
+                      {isGlobalProjectAdmin ? (
+                        <>
+                          Your <span className="font-semibold text-indigo-300">Access Manager</span> role manages team and project membership without workspace data access. Assign your account as a Team Admin or Project Member to view or modify collections in this project.
+                        </>
+                      ) : (
+                        <>
+                          Your <span className="font-semibold text-emerald-300">Auditor</span> role reviews project metadata and audit logs without workspace payload access. Assign your account as a Project Member to view collections in this project.
+                        </>
+                      )}
                     </p>
                   </div>
                 ) : filteredCollections.length === 0 ? (
@@ -1706,9 +1718,19 @@ export const ProjectsView: React.FC = () => {
                 ) : workspaceAccessRestricted ? (
                   <div className="rounded-2xl border border-indigo-500/20 bg-indigo-500/5 p-8 text-center text-xs text-zinc-400">
                     <Shield className="h-8 w-8 mx-auto text-indigo-400 mb-2" />
-                    <div className="font-semibold text-indigo-200 mb-1">Access Management Only</div>
+                    <div className="font-semibold text-indigo-200 mb-1">
+                      {isGlobalProjectAdmin ? 'Access Management Only' : 'Read-Only Compliance View'}
+                    </div>
                     <p className="max-w-md mx-auto text-zinc-400 leading-relaxed">
-                      Your <span className="font-semibold text-indigo-300">Access Manager</span> role manages team and project membership without workspace data access. Assign your account as a Team Admin or Project Member to view or modify environments in this project.
+                      {isGlobalProjectAdmin ? (
+                        <>
+                          Your <span className="font-semibold text-indigo-300">Access Manager</span> role manages team and project membership without workspace data access. Assign your account as a Team Admin or Project Member to view or modify environments in this project.
+                        </>
+                      ) : (
+                        <>
+                          Your <span className="font-semibold text-emerald-300">Auditor</span> role reviews project metadata and audit logs without workspace payload access. Assign your account as a Project Member to view environments in this project.
+                        </>
+                      )}
                     </p>
                   </div>
                 ) : filteredEnvironments.length === 0 ? (
@@ -2031,14 +2053,16 @@ export const ProjectsView: React.FC = () => {
                 const query = memberFilterQuery.trim().toLowerCase();
                 const selfId = user?.id;
                 const selfEmail = user?.email?.toLowerCase();
-                const filteredTeamMembers = teamMembers.filter((tm) => {
-                  const tmEmail = (tm.user?.email || tm.email || '').toLowerCase();
-                  if (selfId && tm.user_id === selfId) return false;
-                  if (selfEmail && tmEmail === selfEmail) return false;
-                  if (!query) return true;
-                  const name = (tm.user?.name || tm.name || '').toLowerCase();
-                  return name.includes(query) || tmEmail.includes(query);
-                });
+                const filteredTeamMembers = sortMembersByRoleAndName(
+                  teamMembers.filter((tm) => {
+                    const tmEmail = (tm.user?.email || tm.email || '').toLowerCase();
+                    if (selfId && tm.user_id === selfId) return false;
+                    if (selfEmail && tmEmail === selfEmail) return false;
+                    if (!query) return true;
+                    const name = (tm.user?.name || tm.name || '').toLowerCase();
+                    return name.includes(query) || tmEmail.includes(query);
+                  })
+                );
 
                 const eligibleList = filteredTeamMembers.filter((tm) => {
                   const isSuper = tm.user?.role === 'superadmin' || (tm as any).user_role === 'superadmin';

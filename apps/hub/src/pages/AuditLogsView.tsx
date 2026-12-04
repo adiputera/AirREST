@@ -25,13 +25,13 @@ export const AuditLogsView: React.FC = () => {
   const [hasMore, setHasMore] = useState(false);
 
   const isAuthenticated = Boolean(token);
-  const canViewAuditLogs = hasSystemCapability(currentUser, 'system:settings');
+  const canViewAuditLogs = hasSystemCapability(currentUser, 'audit:read');
   const loadSeqRef = useRef(0);
 
   const loadAuditLogs = async (append = false) => {
     const seq = ++loadSeqRef.current;
     const live = useHubStore.getState();
-    if (!live.token || !hasSystemCapability(live.user, 'system:settings')) return;
+    if (!live.token || !hasSystemCapability(live.user, 'audit:read')) return;
     setIsLoading(true);
     setErrorMsg(null);
     try {
@@ -72,7 +72,7 @@ export const AuditLogsView: React.FC = () => {
   if (!canViewAuditLogs) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-zinc-400">
-        Access Denied: Superadmin privileges required.
+        Access Denied: Auditor or Superadmin privileges required.
       </div>
     );
   }

@@ -300,9 +300,9 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 
 			r.Group(func(r chi.Router) {
 				r.Use(middleware.AuthenticateWith(authenticator))
-				r.With(middleware.RequireCapability(domain.CapSystemSettings)).Get("/feature-policy", featurePolicyHandler.GetAdmin)
+				r.With(middleware.RequireCapability(domain.CapFeaturePolicyRead)).Get("/feature-policy", featurePolicyHandler.GetAdmin)
 				r.With(middleware.RequireCapability(domain.CapSystemSettings)).Put("/feature-policy", featurePolicyHandler.Update)
-				r.With(middleware.RequireCapability(domain.CapSystemSettings)).Get("/audit-logs", adminHandler.ListAuditLogs)
+				r.With(middleware.RequireCapability(domain.CapAuditRead)).Get("/audit-logs", adminHandler.ListAuditLogs)
 				r.With(middleware.RequireCapability(domain.CapUsersRead)).Get("/users", adminHandler.ListUsers)
 				r.With(middleware.RequireCapability(domain.CapUsersCreate)).Post("/users", adminHandler.CreateUser)
 				r.With(middleware.RequireCapability(domain.CapUsersUpdate)).Put("/users/{userId}", adminHandler.UpdateUser)

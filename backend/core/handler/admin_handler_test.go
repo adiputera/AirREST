@@ -86,8 +86,8 @@ func TestAdminHandler_RoleAndProvisionBoundaries(t *testing.T) {
 	adminActor := &domain.User{ID: uuid.New(), Role: domain.RoleAdmin}
 	superActor := &domain.User{ID: uuid.New(), Role: domain.RoleSuperadmin}
 
-	t.Run("Admin cannot provision admin, access_manager, or superadmin", func(t *testing.T) {
-		for _, role := range []string{"admin", "access_manager", "superadmin"} {
+	t.Run("Admin cannot provision admin, auditor, access_manager, or superadmin", func(t *testing.T) {
+		for _, role := range []string{"admin", "auditor", "access_manager", "superadmin"} {
 			body := `{"email":"new@example.com","password":"StrongPassword123!","name":"New","role":"` + role + `"}`
 			req := withActorContext(httptest.NewRequest(http.MethodPost, "/admin/users", bytes.NewBufferString(body)), adminActor)
 			w := httptest.NewRecorder()
@@ -98,28 +98,30 @@ func TestAdminHandler_RoleAndProvisionBoundaries(t *testing.T) {
 		}
 	})
 
-	t.Run("Access manager cannot provision superadmin or promote another user to superadmin", func(t *testing.T) {
+	t.Run("Access manager cannot provision superadmin/auditor or promote another user to superadmin/auditor", func(t *testing.T) {
 		uamActor := &domain.User{ID: uuid.New(), Role: domain.RoleAccessManager}
-		body := `{"email":"sup@example.com","password":"StrongPassword123!","name":"Sup","role":"superadmin"}`
-		req := withActorContext(httptest.NewRequest(http.MethodPost, "/admin/users", bytes.NewBufferString(body)), uamActor)
-		w := httptest.NewRecorder()
-		adminHandler.CreateUser(w, req)
-		if w.Code != http.StatusForbidden {
-			t.Fatalf("expected 403 when access_manager provisions superadmin, got %d (%s)", w.Code, w.Body.String())
-		}
+		for _, forbiddenRole := range []string{"superadmin", "auditor"} {
+			body := `{"email":"sup@example.com","password":"StrongPassword123!","name":"Sup","role":"` + forbiddenRole + `"}`
+			req := withActorContext(httptest.NewRequest(http.MethodPost, "/admin/users", bytes.NewBufferString(body)), uamActor)
+			w := httptest.NewRecorder()
+			adminHandler.CreateUser(w, req)
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("expected 403 when access_manager provisions %s, got %d (%s)", forbiddenRole, w.Code, w.Body.String())
+			}
 
-		otherID := uuid.New()
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("userId", otherID.String())
-		reqRole := withActorContext(
-			httptest.NewRequest(http.MethodPut, "/admin/users/"+otherID.String()+"/role", bytes.NewBufferString(`{"role":"superadmin"}`)).
-				WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx)),
-			uamActor,
-		)
-		w = httptest.NewRecorder()
-		adminHandler.UpdateUserRole(w, reqRole)
-		if w.Code != http.StatusForbidden {
-			t.Fatalf("expected 403 when access_manager promotes user to superadmin, got %d (%s)", w.Code, w.Body.String())
+			otherID := uuid.New()
+			rctx := chi.NewRouteContext()
+			rctx.URLParams.Add("userId", otherID.String())
+			reqRole := withActorContext(
+				httptest.NewRequest(http.MethodPut, "/admin/users/"+otherID.String()+"/role", bytes.NewBufferString(`{"role":"`+forbiddenRole+`"}`)).
+					WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx)),
+				uamActor,
+			)
+			w = httptest.NewRecorder()
+			adminHandler.UpdateUserRole(w, reqRole)
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("expected 403 when access_manager promotes user to %s, got %d (%s)", forbiddenRole, w.Code, w.Body.String())
+			}
 		}
 	})
 
@@ -254,13 +256,21 @@ func TestAdminHandler_ListAndReactivateValidation(t *testing.T) {
 		}
 	})
 
-	t.Run("ListAuditLogs rejects invalid query params and non-system-settings actors", func(t *testing.T) {
+	t.Run("ListAuditLogs rejects invalid query params and non-audit-read actors, allows auditor", func(t *testing.T) {
 		uamActor := &domain.User{ID: uuid.New(), Role: domain.RoleAccessManager}
 		reqForbidden := withActorContext(httptest.NewRequest(http.MethodGet, "/admin/audit-logs", nil), uamActor)
 		w := httptest.NewRecorder()
 		adminHandler.ListAuditLogs(w, reqForbidden)
 		if w.Code != http.StatusForbidden {
 			t.Fatalf("expected status 403 for access_manager on audit logs, got %d", w.Code)
+		}
+
+		auditorActor := &domain.User{ID: uuid.New(), Role: domain.RoleAuditor}
+		reqAuditor := withActorContext(httptest.NewRequest(http.MethodGet, "/admin/audit-logs", nil), auditorActor)
+		w = httptest.NewRecorder()
+		adminHandler.ListAuditLogs(w, reqAuditor)
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected status 200 for auditor on audit logs (nil repo returns empty list), got %d", w.Code)
 		}
 
 		reqBadActorID := withActorContext(httptest.NewRequest(http.MethodGet, "/admin/audit-logs?actor_id=bad", nil), superadmin)

@@ -60,11 +60,11 @@ info:
       so that distributed clients purge deleted entities locally and never re-upload them as zombies.
 
     ### 5. Hierarchical RBAC & Project Isolation
-    - **System Roles**: `superadmin`, `access_manager`, `admin`, `user`
-    - **System Capabilities (`User.permissions`)**: `users:read`, `users:create`, `users:update`, `users:delete`, `users:manage_all`, `teams:create`, `teams:update`, `teams:delete`, `teams:manage_all`, `projects:create`, `projects:update`, `projects:delete`, `projects:manage_all`, `workspace:bypass`, `system:settings`
-    - **Team & Project Isolation**: Only `superadmin` and `access_manager` (`teams:manage_all` / `projects:manage_all`) see all teams and projects globally in Hub management scope (`scope=management`, default). In workspace scope (`scope=workspace`, used by Extension/Desktop), only `superadmin` (`workspace:bypass`) sees unassigned teams and projects. Standard `user` and `admin` accounts only see teams they belong to and projects they are assigned to (or all projects within a team where they are Team Admin).
-    - **Delegated vs UAM Boundaries**: `admin` holds only `users:read` (scoped to self, `created_by = self`, and active co-team members), `users:create` (`user` role only), and team/project lifecycle capabilities (`teams:create/update/delete`, `projects:create/update/delete`); `admin` does **not** hold `users:update`, `users:delete`, or `users:manage_all`. `access_manager` holds `users:*`, `teams:*`, and `projects:*`, **but cannot create, inspect, modify, reset password, deactivate, reactivate, promote to, or demote `superadmin` accounts (`403`)**, and cannot assign self or peer `access_manager` accounts into teams/projects unless already an explicit Team/Project Admin (`403`). Assigning any user to a project requires active membership in that project's parent team for all callers.
-    - **Workspace Data Isolation**: Only `superadmin` holds `workspace:bypass` for universal app/workspace access; `access_manager` and `admin` accounts follow normal team/project membership rules in workspaces, collections, environments, reports, and delta sync. In Hub, an explicitly assigned `access_manager` exercises data/metadata capabilities strictly matching their explicit `ProjectRole`.
+    - **System Roles**: `superadmin`, `access_manager`, `admin`, `auditor`, `user`
+    - **System Capabilities (`User.permissions`)**: `users:read`, `users:read_all`, `users:create`, `users:update`, `users:delete`, `users:manage_all`, `teams:create`, `teams:update`, `teams:delete`, `teams:read_all`, `teams:manage_all`, `projects:create`, `projects:update`, `projects:delete`, `projects:read_all`, `projects:manage_all`, `audit:read`, `feature_policy:read`, `workspace:bypass`, `system:settings`
+    - **Team & Project Isolation**: `superadmin` and `access_manager` (`teams:manage_all` / `projects:manage_all`) see and manage all teams and projects globally in Hub management scope (`scope=management`, default). `auditor` (`teams:read_all` / `projects:read_all`) sees all teams and projects in read-only compliance scope (`user_role: null` unless explicitly assigned). In workspace scope (`scope=workspace`, used by Extension/Desktop), only `superadmin` (`workspace:bypass`) sees unassigned teams and projects. Standard `user` and `admin` accounts only see teams they belong to and projects they are assigned to (or all projects within a team where they are Team Admin).
+    - **Delegated, Compliance & UAM Boundaries**: `admin` holds only `users:read` (scoped to self, `created_by = self`, and active co-team members), `users:create` (`user` role only), and team/project lifecycle capabilities (`teams:create/update/delete`, `projects:create/update/delete` — note `projects:create/update/delete` are reserved system-level capabilities while project endpoints enforce Team/Project Admin); `admin` does **not** hold `users:update`, `users:delete`, or `users:manage_all`. `auditor` holds `users:read`, `users:read_all`, `teams:read_all`, `projects:read_all`, `audit:read`, and `feature_policy:read` with zero mutation capabilities. `access_manager` holds `users:*` (plus `users:read_all`), `teams:*` (plus `teams:read_all`), and `projects:*` (plus `projects:read_all`), **but cannot create, inspect, modify, reset password, deactivate, reactivate, promote to, or demote `superadmin` or `auditor` accounts (`403`)**, and cannot assign self or peer `access_manager` accounts into teams/projects unless already an explicit Team/Project Admin (`403`). Assigning any user to a project requires active membership in that project's parent team for all callers. Team Admin (`TeamRoleAdmin`, regardless of system role) may update team metadata, while creating or deleting teams requires `teams:create`/`teams:delete`; demoting or removing the last active Team Admin is rejected (`400`) for all callers.
+    - **Workspace Data Isolation**: Only `superadmin` holds `workspace:bypass` for universal app/workspace access; `access_manager`, `auditor`, and `admin` accounts follow normal team/project membership rules in workspaces, collections, environments, reports, and delta sync. In Hub, an explicitly assigned `access_manager` or `auditor` exercises data/metadata capabilities strictly matching their explicit `ProjectRole`.
     - **Granular Permissions**: Collections and Environments support `min_role` (`admin`, `maintainer`, `contributor`, `reader`).
       Users with a project role below `min_role` are prohibited from reading or writing that resource.
 
@@ -590,7 +590,7 @@ paths:
       tags:
         - Teams & Members
       summary: List accessible teams
-      description: Lists teams of which the user is a member, or all teams if `scope=management` (default) and caller holds `teams:manage_all` (`superadmin` or `access_manager`). Pass `scope=workspace` (used by App/Extension) to return only teams with explicit membership unless caller holds `workspace:bypass`.
+      description: "Lists teams of which the user is a member, or all teams if `scope=management` (default) and caller holds `teams:manage_all` (`superadmin` or `access_manager`) or `teams:read_all` (`auditor`, returning `user_role: null` unless explicitly assigned). Pass `scope=workspace` (used by App/Extension) to return only teams with explicit membership unless caller holds `workspace:bypass`."
       security:
         - BearerAuth: []
       parameters:
@@ -703,7 +703,7 @@ paths:
       tags:
         - Teams & Members
       summary: Update team details
-      description: Updates team name and description. Requires `teams:manage_all`, or `teams:update` while holding Team Admin role on the target team.
+      description: Updates team name and description. Requires `teams:manage_all` or Team Admin role (`admin`) on the target team.
       security:
         - BearerAuth: []
       parameters:
@@ -809,7 +809,7 @@ paths:
       tags:
         - Teams & Members
       summary: Add or update team member
-      description: Adds a user to the team or updates their role (`admin` or `member`). Requires Team Admin or `teams:manage_all`. Non-superadmin callers cannot mutate `superadmin` memberships, and unassigned `access_manager` callers cannot assign themselves or another `access_manager` without explicit Team Admin membership (`403 FORBIDDEN`).
+      description: Adds a user to the team or updates their role (`admin` or `member`). Requires Team Admin or `teams:manage_all`. Non-superadmin callers cannot mutate `superadmin` memberships, unassigned `access_manager` callers cannot assign themselves or another `access_manager` without explicit Team Admin membership (`403 FORBIDDEN`), and demoting the last active Team Admin is rejected (`400 BAD_REQUEST`) for all callers.
       security:
         - BearerAuth: []
       parameters:
@@ -832,6 +832,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageEnvelope'
+        '400':
+          description: Invalid payload or attempt to demote the last active Team Admin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
 
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
@@ -850,7 +856,7 @@ paths:
       tags:
         - Teams & Members
       summary: Remove member from team
-      description: Removes user from team and unassigns them from projects inside the team. Requires Team Admin or Superadmin.
+      description: Removes user from team and unassigns them from projects inside the team. Requires Team Admin or `teams:manage_all`. Removing the last active Team Admin is rejected (`400 BAD_REQUEST`) for all callers.
       security:
         - BearerAuth: []
       parameters:
@@ -873,6 +879,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MessageEnvelope'
+        '400':
+          description: Invalid ID or attempt to remove the last active Team Admin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
 
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
@@ -893,7 +905,7 @@ paths:
       summary: List team projects
       description: |
         Lists projects in team that are visible to the authenticated user.
-        **Project Isolation rule**: Unassigned projects are hidden unless the caller is Team Admin, holds `projects:manage_all` in `scope=management` (default), or holds `workspace:bypass` in `scope=workspace`.
+        **Project Isolation rule**: Unassigned projects are hidden unless the caller is Team Admin, holds `projects:manage_all` or `projects:read_all` (`auditor`, returning `user_role: null` unless explicitly assigned) in `scope=management` (default), or holds `workspace:bypass` in `scope=workspace`.
       security:
         - BearerAuth: []
       parameters:
@@ -3040,7 +3052,8 @@ paths:
     get:
       tags:
         - Feature Controls
-      summary: Get global feature policy (Superadmin only)
+      summary: Get global feature policy (`feature_policy:read`)
+      description: Reads the global feature policy for Hub administration or compliance review (`superadmin` or `auditor`).
       security:
         - BearerAuth: []
       responses:
@@ -3053,7 +3066,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: Superadmin access required.
+          description: System permission `feature_policy:read` required.
           content:
             application/json:
               schema:
@@ -3106,8 +3119,8 @@ paths:
     get:
       tags:
         - Admin Management
-      summary: List security audit logs (`system:settings`)
-      description: Returns append-only administrative, membership, feature-policy, retention-cleanup, and resource security-boundary audit events ordered newest-first. Strictly requires `system:settings` (`superadmin` only).
+      summary: List security audit logs (`audit:read`)
+      description: Returns append-only administrative, membership, feature-policy, retention-cleanup, and resource security-boundary audit events ordered newest-first. Requires `audit:read` (`superadmin` or `auditor`).
       security:
         - BearerAuth: []
       parameters:
@@ -3183,7 +3196,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: System permission `system:settings` required (`superadmin` only).
+          description: System permission `audit:read` required (`superadmin` or `auditor`).
           content:
             application/json:
               schema:
@@ -3203,7 +3216,7 @@ paths:
       tags:
         - Admin Management
       summary: List registered users (`users:read`)
-      description: Lists registered users filtered by status (`active` default, `inactive`, or `all`). Requires `users:read`. `access_manager` and `superadmin` (`users:manage_all`) list the platform directory; `admin` is scoped to self, users with `created_by = self`, and active co-team members.
+      description: Lists registered users filtered by status (`active` default, `inactive`, or `all`). Requires `users:read`. `superadmin`, `access_manager` (`users:manage_all`), and `auditor` (`users:read_all`) list the platform directory; `admin` is scoped to self, users with `created_by = self`, and active co-team members.
       security:
         - BearerAuth: []
       parameters:
@@ -3250,7 +3263,7 @@ paths:
       tags:
         - Admin Management
       summary: Provision new user account (`users:create`)
-      description: Creates a user account with a specified system role (`superadmin`, `access_manager`, `admin`, or `user`). `admin` callers may only provision `user` accounts; `access_manager` callers may provision `user`, `admin`, or `access_manager` (`403 FORBIDDEN` for `superadmin`); only `superadmin` may provision `superadmin`.
+      description: Creates a user account with a specified system role (`superadmin`, `access_manager`, `admin`, `auditor`, or `user`). `admin` callers may only provision `user` accounts; `access_manager` callers may provision `user`, `admin`, or `access_manager` (`403 FORBIDDEN` for `superadmin` and `auditor`); only `superadmin` may provision `superadmin` or `auditor`.
       security:
         - BearerAuth: []
       requestBody:
@@ -3296,7 +3309,7 @@ paths:
       tags:
         - Admin Management
       summary: Reset user password (`users:update`)
-      description: "Resets the target user's password and atomically increments their session version, revoking all their access and refresh tokens. Requires `users:update` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`)."
+      description: "Resets the target user's password and atomically increments their session version, revoking all their access and refresh tokens. Requires `users:update` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` or `auditor` accounts (`403 FORBIDDEN`)."
       security:
         - BearerAuth: []
       parameters:
@@ -3342,7 +3355,7 @@ paths:
       tags:
         - Admin Management
       summary: Update user system role (`users:manage_all`)
-      description: Changes another active user's global system role (`superadmin`, `access_manager`, `admin`, or `user`) and atomically increments `token_version` when the role changes, revoking all existing sessions. Blocks changing own role, demoting the last active `superadmin`, or promoting to / demoting `superadmin` by a non-`superadmin` actor (`403 FORBIDDEN`).
+      description: Changes another active user's global system role (`superadmin`, `access_manager`, `admin`, `auditor`, or `user`) and atomically increments `token_version` when the role changes, revoking all existing sessions. Blocks changing own role, demoting the last active `superadmin`, or promoting to / demoting `superadmin` or `auditor` by a non-`superadmin` actor (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:
@@ -3394,7 +3407,7 @@ paths:
       tags:
         - Admin Management
       summary: Update user profile (`users:update`)
-      description: Updates display name and optional avatar URL of a user. Requires `users:update` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`).
+      description: Updates display name and optional avatar URL of a user. Requires `users:update` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` or `auditor` accounts (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:
@@ -3445,7 +3458,7 @@ paths:
       tags:
         - Admin Management
       summary: Deactivate (soft-delete) a user account (`users:delete`)
-      description: Soft-deletes a user account, revokes active sessions and team/project memberships, and preserves personal workspaces and historical audit trail references. Requires `users:delete` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`).
+      description: Soft-deletes a user account, revokes active sessions and team/project memberships, and preserves personal workspaces and historical audit trail references. Requires `users:delete` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` or `auditor` accounts (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:
@@ -3496,7 +3509,7 @@ paths:
       tags:
         - Admin Management
       summary: Reactivate a deactivated user account (`users:delete`)
-      description: Restores a previously soft-deleted user account and provisions a default personal workspace if none exists. Fails with 409 if an active account already uses the same email. Requires `users:delete` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`).
+      description: Restores a previously soft-deleted user account and provisions a default personal workspace if none exists. Fails with 409 if an active account already uses the same email. Requires `users:delete` (`access_manager` or `superadmin`). Non-`superadmin` callers cannot target `superadmin` or `auditor` accounts (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:
@@ -3612,7 +3625,7 @@ components:
     # ------------------ Core Enums ------------------
     SystemRole:
       type: string
-      enum: [superadmin, access_manager, admin, user]
+      enum: [superadmin, access_manager, admin, auditor, user]
       example: user
 
     TeamRole:
@@ -6243,7 +6256,7 @@ components:
           example: 'Alice Developer'
         role:
           type: string
-          enum: [superadmin, access_manager, admin, user]
+          enum: [superadmin, access_manager, admin, auditor, user]
           example: user
 
     AdminUpdateUserRoleRequest:

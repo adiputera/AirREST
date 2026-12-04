@@ -87,7 +87,7 @@ func (r *ProjectRepository) CreateWithAdmin(ctx context.Context, p *domain.Proje
 
 const projectSelectColumnsSQL = `p.id, p.team_id, p.name, p.description, p.created_by, p.last_modified_by, p.created_at, p.updated_at, p.deleted_at, p.deleted_by`
 
-func projectScanDest(p *domain.Project, roleStr *string) []any {
+func projectScanDestNullable(p *domain.Project, roleStr **string) []any {
 	dest := []any{
 		&p.ID, &p.TeamID, &p.Name, &p.Description, &p.CreatedBy, &p.LastModifiedBy, &p.CreatedAt, &p.UpdatedAt, &p.DeletedAt, &p.DeletedBy,
 	}
@@ -105,11 +105,17 @@ func projectScanDest(p *domain.Project, roleStr *string) []any {
 // Superadmins and Team Admins see all projects.
 // Regular members see ONLY projects where they are in project_members.
 func (r *ProjectRepository) ListForUser(ctx context.Context, teamID, userID uuid.UUID, isSuperadmin, isTeamAdmin bool) ([]*domain.Project, error) {
+	return r.ListForUserWithVisibility(ctx, teamID, userID, isSuperadmin, false, isTeamAdmin)
+}
+
+// ListForUserWithVisibility returns projects in a team according to manage-all, read-only global, or explicit membership.
+func (r *ProjectRepository) ListForUserWithVisibility(ctx context.Context, teamID, userID uuid.UUID, manageAll, readAll, isTeamAdmin bool) ([]*domain.Project, error) {
 	var query string
 	var rows pgx.Rows
 	var err error
 
-	if isSuperadmin || isTeamAdmin {
+	switch {
+	case manageAll || isTeamAdmin:
 		query = fmt.Sprintf(`
 			SELECT %s, COALESCE(pm.role, 'admin'), %s
 			FROM projects p
@@ -120,7 +126,18 @@ func (r *ProjectRepository) ListForUser(ctx context.Context, teamID, userID uuid
 			ORDER BY p.name ASC
 		`, projectSelectColumnsSQL, actorJoinSelectSQL, actorUsersJoinSQL("p"))
 		rows, err = r.pool.Query(ctx, query, teamID, userID)
-	} else {
+	case readAll:
+		query = fmt.Sprintf(`
+			SELECT %s, pm.role, %s
+			FROM projects p
+			JOIN teams t ON t.id = p.team_id
+			LEFT JOIN project_members pm ON p.id = pm.project_id AND pm.user_id = $2
+			%s
+			WHERE p.team_id = $1 AND p.deleted_at IS NULL AND t.deleted_at IS NULL
+			ORDER BY p.name ASC
+		`, projectSelectColumnsSQL, actorJoinSelectSQL, actorUsersJoinSQL("p"))
+		rows, err = r.pool.Query(ctx, query, teamID, userID)
+	default:
 		query = fmt.Sprintf(`
 			SELECT %s, pm.role, %s
 			FROM projects p
@@ -141,13 +158,17 @@ func (r *ProjectRepository) ListForUser(ctx context.Context, teamID, userID uuid
 	projects := make([]*domain.Project, 0)
 	for rows.Next() {
 		var p domain.Project
-		var roleStr string
-		if err := rows.Scan(projectScanDest(&p, &roleStr)...); err != nil {
+		var rolePtr *string
+		if err := rows.Scan(projectScanDestNullable(&p, &rolePtr)...); err != nil {
 			return nil, fmt.Errorf("failed to scan project: %w", err)
 		}
-		role := domain.ProjectRole(roleStr)
-		p.UserRole = &role
-		p.Permissions = domain.GetPermissionsForRole(role)
+		if rolePtr != nil {
+			role := domain.ProjectRole(*rolePtr)
+			p.UserRole = &role
+			p.Permissions = domain.GetPermissionsForRole(role)
+		} else {
+			p.Permissions = []string{}
+		}
 		projects = append(projects, &p)
 	}
 	if err := rows.Err(); err != nil {
@@ -165,7 +186,7 @@ func (r *ProjectRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.
 		WHERE p.id = $1 AND p.deleted_at IS NULL AND t.deleted_at IS NULL
 	`, projectSelectColumnsSQL, actorJoinSelectSQL, actorUsersJoinSQL("p"))
 	var p domain.Project
-	err := r.pool.QueryRow(ctx, query, id).Scan(projectScanDest(&p, nil)...)
+	err := r.pool.QueryRow(ctx, query, id).Scan(projectScanDestNullable(&p, nil)...)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrProjectNotFound
@@ -280,7 +301,18 @@ func (r *ProjectRepository) ListMembers(ctx context.Context, projectID uuid.UUID
 		FROM project_members pm
 		JOIN users u ON pm.user_id = u.id
 		WHERE pm.project_id = $1 AND u.deleted_at IS NULL
-		ORDER BY pm.created_at ASC
+		ORDER BY
+			CASE WHEN u.role = 'superadmin' THEN 0 ELSE 1 END ASC,
+			CASE pm.role
+				WHEN 'admin' THEN 1
+				WHEN 'maintainer' THEN 2
+				WHEN 'contributor' THEN 3
+				WHEN 'reader' THEN 4
+				ELSE 5
+			END ASC,
+			LOWER(COALESCE(NULLIF(TRIM(u.name), ''), u.email)) ASC,
+			LOWER(u.email) ASC,
+			pm.created_at ASC
 	`
 	rows, err := r.pool.Query(ctx, query, projectID)
 	if err != nil {

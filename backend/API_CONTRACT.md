@@ -179,20 +179,21 @@ When a user deletes a collection, folder, item, or environment:
 ### 6. Hierarchical RBAC & Project Isolation Matrix
 
 #### System Roles & Capabilities
-- **`superadmin`**: Unrestricted access across all teams, projects, workspaces, feature controls, security audit logs, retention cleanup, and administrative routes. Holds all capabilities including `users:manage_all`, `teams:manage_all`, `projects:manage_all`, `workspace:bypass`, and `system:settings`.
-- **`access_manager`**: Full User & Access Management (UAM) role for non-root accounts. Holds `users:*` (including `users:manage_all` to update profiles, reset passwords, deactivate/reactivate, and change global roles for `user`/`admin`/`access_manager` targets — **strictly blocked from creating, modifying, resetting, deactivating, reactivating, promoting to, or demoting `superadmin` accounts (`403`)**), `teams:*` (including `teams:manage_all`), and `projects:*` (including `projects:manage_all`) across Hub, while holding **`workspace:bypass = false`** and **`system:settings = false`**. Creating teams/projects as `access_manager` leaves `user_role = null` (no auto-membership); unassigned `access_manager` callers cannot self-assign or assign peer `access_manager` accounts without explicit Team/Project Admin membership (`403`); workspace data access in App/Extension (`?scope=workspace`) and assigned Hub projects remains strictly bounded by explicit membership.
-- **`admin`**: Minimalist delegated team & user administrator. Holds `users:read` (directory scoped strictly to self, `created_by = self`, and active co-team members) and `users:create` (`user` role only), plus `teams:create/update/delete` and `projects:create/update/delete` for owned/assigned teams and projects. Does **not** hold `users:update`, `users:delete`, `users:manage_all`, `teams:manage_all`, `projects:manage_all`, `workspace:bypass`, or `system:settings`.
-- **`user`**: Standard authenticated account. Team Admins and Project Admins can still create/update/delete projects within their explicit Team/Project Admin scope.
+- **`superadmin`**: Unrestricted access across all teams, projects, workspaces, feature controls, security audit logs, retention cleanup, and administrative routes. Holds all capabilities including `users:manage_all`, `users:read_all`, `teams:manage_all`, `teams:read_all`, `projects:manage_all`, `projects:read_all`, `audit:read`, `feature_policy:read`, `workspace:bypass`, and `system:settings`.
+- **`access_manager`**: Full User & Access Management (UAM) role for non-root/non-auditor accounts. Holds `users:*` (including `users:read_all` and `users:manage_all` to update profiles, reset passwords, deactivate/reactivate, and change global roles for `user`/`admin`/`access_manager` targets — **strictly blocked from creating, modifying, resetting, deactivating, reactivating, promoting to, or demoting `superadmin` or `auditor` accounts (`403`)**), `teams:*` (`teams:read_all`, `teams:manage_all`), and `projects:*` (`projects:read_all`, `projects:manage_all`) across Hub, while holding **`audit:read = false`**, **`feature_policy:read = false`**, **`workspace:bypass = false`**, and **`system:settings = false`**. Creating teams/projects as `access_manager` leaves `user_role = null` (no auto-membership); unassigned `access_manager` callers cannot self-assign or assign peer `access_manager` accounts without explicit Team/Project Admin membership (`403`); workspace data access in App/Extension (`?scope=workspace`) and assigned Hub projects remains strictly bounded by explicit membership.
+- **`auditor`**: Read-only security & compliance role. Holds `users:read`, `users:read_all`, `teams:read_all`, `projects:read_all`, `audit:read`, and `feature_policy:read` to inspect the system user directory, teams/projects & their member rosters, Global Feature Controls (read-only), and Security Audit Logs without any mutation capability (`403` on writes) and with **`workspace:bypass = false`** and **`system:settings = false`**. Unassigned `auditor` calls return `user_role = null` on teams/projects and `403` on collection/environment/report workspace endpoints unless explicitly assigned as a member. Only `superadmin` may create, modify, reset password, deactivate, reactivate, or assign the `auditor` role.
+- **`admin`**: Minimalist delegated team & user administrator. Holds `users:read` (directory scoped strictly to self, `created_by = self`, and active co-team members) and `users:create` (`user` role only), plus `teams:create/update/delete` and `projects:create/update/delete` for owned/assigned teams and projects (note: `projects:create/update/delete` are reserved system-level capabilities while project endpoints enforce Team/Project Admin). Does **not** hold `users:update`, `users:delete`, `users:manage_all`, `teams:manage_all`, `projects:manage_all`, `audit:read`, `feature_policy:read`, `workspace:bypass`, or `system:settings`.
+- **`user`**: Standard authenticated account. Team Admins (even with system role `user`) may update their team's metadata (`UpdateTeam`) and Team/Project Admins can create/update/delete projects within their explicit Team/Project Admin scope.
 
 Computed `User.permissions` capability array:
-- `users:read`, `users:create`, `users:update`, `users:delete`, `users:manage_all`
-- `teams:create`, `teams:update`, `teams:delete`, `teams:manage_all`
-- `projects:create`, `projects:update`, `projects:delete`, `projects:manage_all`
-- `workspace:bypass`, `system:settings`
+- `users:read`, `users:read_all`, `users:create`, `users:update`, `users:delete`, `users:manage_all`
+- `teams:create`, `teams:update`, `teams:delete`, `teams:read_all`, `teams:manage_all`
+- `projects:create`, `projects:update`, `projects:delete`, `projects:read_all`, `projects:manage_all`
+- `audit:read`, `feature_policy:read`, `workspace:bypass`, `system:settings`
 
 #### Team Roles
-- **`admin`** (Team Admin): Can create projects in the team, manage team members, and delete projects.
-- **`member`**: Can view team projects they are explicitly assigned to.
+- **`admin`** (Team Admin): Can update team metadata (regardless of system role), manage team members, and create/update/delete projects in the team. Demoting or removing the last active Team Admin is rejected (`400 BAD_REQUEST`) for all callers.
+- **`member`**: Can view team & team projects they are explicitly assigned to.
 
 #### Project Roles (Hierarchical)
 Hierarchy: `admin` > `maintainer` > `contributor` > `reader`
@@ -254,7 +255,7 @@ The Frontend UI, store reducers, and routing logic explicitly switch on the foll
 
 | Field Name | Context | Expected Enum Values | Frontend Usage |
 |---|---|---|---|
-| **`role`** | System User (`User`) | `'superadmin'`, `'access_manager'`, `'admin'`, `'user'` | Evaluated via `user.permissions` (`hasSystemCapability`) with role fallback. `users:read` unlocks the Hub Users tab (`admin`, `access_manager`, `superadmin`); `users:manage_all` unlocks full UAM & role changes (`access_manager`, `superadmin`); `system:settings` unlocks Feature Policy (`superadmin` only); `workspace:bypass` grants universal App bypass (`superadmin` only). |
+| **`role`** | System User (`User`) | `'superadmin'`, `'access_manager'`, `'admin'`, `'auditor'`, `'user'` | Evaluated via `user.permissions` (`hasSystemCapability`) with role fallback. `users:read` unlocks the Hub Users tab (`admin`, `auditor`, `access_manager`, `superadmin`); `users:manage_all` unlocks full UAM & role changes (`access_manager`, `superadmin`); `audit:read` unlocks Audit Logs (`auditor`, `superadmin`); `feature_policy:read` unlocks read-only Feature Controls (`auditor`, `superadmin`); `system:settings` unlocks Feature Policy mutations (`superadmin` only); `workspace:bypass` grants universal App bypass (`superadmin` only). |
 | **`user_role`** | Team Member (`Team`, `TeamMember`) | `'admin'`, `'member'` | `team.user_role === 'admin'` unlocks team settings, member invite modal, and project creation. |
 | **`user_role` / `min_role`** | Project & Collection (`Project`, `Collection`, `Environment`) | `'admin'`, `'maintainer'`, `'contributor'`, `'reader'` | Evaluated hierarchically (`admin > maintainer > contributor > reader`). Restricts viewing, executing, editing, and moving collections/environments. |
 | **`type`** | Collection Item (`CollectionItem`) | `'folder'`, `'request'` | Controls sidebar tree rendering (directory folder with toggle chevron vs. clickable HTTP request tab). |
@@ -319,19 +320,19 @@ In addition to enums, the Frontend relies on specific primitive types and relati
 - `DELETE /api/v1/workspaces/{id}` *(Auth)* — Soft delete workspace (tombstone `deleted_at`/`deleted_by`, cascades soft delete to active collections, collection items, and environments while preserving `run_reports` rows behind workspace access checks; fails with `400` if workspace `is_default: true`).
 
 ### 5. Teams & Membership
-- `GET /api/v1/teams?scope=management|workspace` *(Auth)* — List accessible teams (`scope=management` default returns all teams for `teams:manage_all`; `scope=workspace` returns only teams with explicit membership unless `workspace:bypass`).
+- `GET /api/v1/teams?scope=management|workspace` *(Auth)* — List accessible teams (`scope=management` default returns all teams for `teams:manage_all` or read-only for `teams:read_all`; `scope=workspace` returns only teams with explicit membership unless `workspace:bypass`).
 - `POST /api/v1/teams` *(Auth, `teams:create`)* — Create team (`admin`, `access_manager`, or `superadmin`). Creator becomes Team Admin (except `access_manager`, who manages without auto-membership).
   - Payload: `{ "name": string, "description"?: string }`
 - `GET /api/v1/teams/{id}` *(Auth)* — Get team details.
-- `PUT /api/v1/teams/{id}` *(Auth, `teams:manage_all` or `teams:update` + Team Admin)* — Update team.
+- `PUT /api/v1/teams/{id}` *(Auth, `teams:manage_all` or Team Admin)* — Update team metadata.
 - `DELETE /api/v1/teams/{id}` *(Auth, `teams:manage_all` or `teams:delete` + Team Admin)* — Soft delete team (tombstone) and cascade soft-delete active child projects.
 - `GET /api/v1/teams/{id}/members` *(Auth)* — List team members with populated user profiles.
-- `POST /api/v1/teams/{id}/members` *(Auth, Team Admin or `teams:manage_all`)* — Add/update member (non-`superadmin` callers cannot mutate `superadmin` members; unassigned `access_manager` cannot assign self or peer `access_manager` unless already Team Admin; audit-logged).
+- `POST /api/v1/teams/{id}/members` *(Auth, Team Admin or `teams:manage_all`)* — Add/update member (non-`superadmin` callers cannot mutate `superadmin` members; unassigned `access_manager` cannot assign self or peer `access_manager` unless already Team Admin; demoting the last active Team Admin returns `400 BAD_REQUEST`; audit-logged).
   - Payload: `{ "user_id": UUID, "role": "admin" | "member" }`
-- `DELETE /api/v1/teams/{id}/members/{userId}` *(Auth, Team Admin)* — Remove member.
+- `DELETE /api/v1/teams/{id}/members/{userId}` *(Auth, Team Admin or `teams:manage_all`)* — Remove member (removing the last active Team Admin returns `400 BAD_REQUEST`).
 
 ### 6. Projects & Isolation
-- `GET /api/v1/teams/{teamId}/projects?scope=management|workspace` *(Auth)* — List projects (`scope=management` default returns all projects for `projects:manage_all` or Team Admin; `scope=workspace` returns only assigned projects or Team Admin projects unless `workspace:bypass`).
+- `GET /api/v1/teams/{teamId}/projects?scope=management|workspace` *(Auth)* — List projects (`scope=management` default returns all projects for `projects:manage_all`, `projects:read_all` read-only, or Team Admin; `scope=workspace` returns only assigned projects or Team Admin projects unless `workspace:bypass`).
 - `POST /api/v1/teams/{teamId}/projects` *(Auth, Team Admin)* — Create project.
   - Payload: `{ "name": string, "description"?: string }`
 - `GET /api/v1/projects/{id}` *(Auth)* — Get project details and caller's `user_role`.
@@ -428,20 +429,20 @@ Serverless initialization permits one attempt at a time per instance, with a 20-
 Boot migrations are tracked in `schema_migrations`. Each version is applied inside its own transaction that first takes a transaction-scoped advisory lock (`pg_advisory_xact_lock`, safe behind transaction poolers) and re-checks `schema_migrations`, so concurrent cold starts apply each version exactly once. Concurrent superadmin bootstrap is likewise idempotent.
 
 ### 10. Admin Management (Capability-Gated)
-- `GET /api/v1/admin/audit-logs?action=...&target_type=...&actor_id=...&target_id=...&team_id=...&project_id=...&before=...&limit=50` *(Auth, `system:settings` / `superadmin` only)* — List append-only administrative, membership, team/project CRUD, `system.feature_policy_update`, `system.retention_cleanup`, and collection/environment security boundary audit events newest-first (`limit` `1..200`, default `50`).
-- `GET /api/v1/admin/users?status=active|inactive|all` *(Auth, `users:read`)* — List registered users filtered by status (`active` default, `inactive`, or `all`). `access_manager`/`superadmin` receive the full directory; `admin` is scoped to self, `created_by = self`, and active co-team members.
-- `POST /api/v1/admin/users` *(Auth, `users:create`)* — Provision new user with role (`superadmin`, `access_manager`, `admin`, or `user`). `admin` may only create `user` accounts; `access_manager` may create `user`/`admin`/`access_manager` (`403 FORBIDDEN` for `superadmin`); audit-logged.
+- `GET /api/v1/admin/audit-logs?action=...&target_type=...&actor_id=...&target_id=...&team_id=...&project_id=...&before=...&limit=50` *(Auth, `audit:read` — `auditor` or `superadmin`)* — List append-only administrative, membership, team/project CRUD, `system.feature_policy_update`, `system.retention_cleanup`, and collection/environment security boundary audit events newest-first (`limit` `1..200`, default `50`).
+- `GET /api/v1/admin/users?status=active|inactive|all` *(Auth, `users:read`)* — List registered users filtered by status (`active` default, `inactive`, or `all`). `superadmin`, `access_manager` (`users:manage_all`), and `auditor` (`users:read_all`) receive the full directory; `admin` is scoped to self, `created_by = self`, and active co-team members.
+- `POST /api/v1/admin/users` *(Auth, `users:create`)* — Provision new user with role (`superadmin`, `access_manager`, `admin`, `auditor`, or `user`). `admin` may only create `user` accounts; `access_manager` may create `user`/`admin`/`access_manager` (`403 FORBIDDEN` for `superadmin` and `auditor`); only `superadmin` may create `superadmin` or `auditor`; audit-logged.
   - Payload: `{ "email": string, "password": string, "name": string, "role": SystemRole }`
-- `PUT /api/v1/admin/users/{userId}` *(Auth, `users:update` — `access_manager` or `superadmin`)* — Update user profile details (display name and optional avatar URL). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`); audit-logged.
+- `PUT /api/v1/admin/users/{userId}` *(Auth, `users:update` — `access_manager` or `superadmin`)* — Update user profile details (display name and optional avatar URL). Non-`superadmin` callers cannot target `superadmin` or `auditor` accounts (`403 FORBIDDEN`); audit-logged.
   - Payload: `{ "name": string, "avatar_url"?: string }`
   - Response: `User`
-- `PUT /api/v1/admin/users/{userId}/password` *(Auth, `users:update` — `access_manager` or `superadmin`)* — Reset user password directly and revoke target sessions. Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`); audit-logged.
+- `PUT /api/v1/admin/users/{userId}/password` *(Auth, `users:update` — `access_manager` or `superadmin`)* — Reset user password directly and revoke target sessions. Non-`superadmin` callers cannot target `superadmin` or `auditor` accounts (`403 FORBIDDEN`); audit-logged.
   - Payload: `{ "password": string }`
-- `PUT /api/v1/admin/users/{userId}/role` *(Auth, `users:manage_all` — `access_manager` or `superadmin`)* — Change another active user's global system role (`superadmin`, `access_manager`, `admin`, or `user`) and atomically increment `token_version` when the role changes (revoking active sessions). Prevents changing own role, demoting the last active `superadmin`, or promoting/demoting `superadmin` by `access_manager` (`403 FORBIDDEN`); audit-logged.
+- `PUT /api/v1/admin/users/{userId}/role` *(Auth, `users:manage_all` — `access_manager` or `superadmin`)* — Change another active user's global system role (`superadmin`, `access_manager`, `admin`, `auditor`, or `user`) and atomically increment `token_version` when the role changes (revoking active sessions). Prevents changing own role, demoting the last active `superadmin`, or promoting/demoting `superadmin` or `auditor` by `access_manager` (`403 FORBIDDEN`); audit-logged.
   - Payload: `{ "role": SystemRole }`
   - Response: `User`
-- `DELETE /api/v1/admin/users/{userId}` *(Auth, `users:delete` — `access_manager` or `superadmin`)* — Deactivate (soft-delete) user account, revoke active sessions and team/project memberships, and preserve personal workspaces and historical audit trail references. Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`); audit-logged.
-- `POST /api/v1/admin/users/{userId}/reactivate` *(Auth, `users:delete` — `access_manager` or `superadmin`)* — Restore a deactivated user account (returns `409 Conflict` if an active account already uses the same email). Non-`superadmin` callers cannot target `superadmin` accounts (`403 FORBIDDEN`); audit-logged.
+- `DELETE /api/v1/admin/users/{userId}` *(Auth, `users:delete` — `access_manager` or `superadmin`)* — Deactivate (soft-delete) user account, revoke active sessions and team/project memberships, and preserve personal workspaces and historical audit trail references. Non-`superadmin` callers cannot target `superadmin` or `auditor` accounts (`403 FORBIDDEN`); audit-logged.
+- `POST /api/v1/admin/users/{userId}/reactivate` *(Auth, `users:delete` — `access_manager` or `superadmin`)* — Restore a deactivated user account (returns `409 Conflict` if an active account already uses the same email). Non-`superadmin` callers cannot target `superadmin` or `auditor` accounts (`403 FORBIDDEN`); audit-logged.
 - `POST /api/v1/admin/retention/cleanup` *(Auth, Superadmin or `X-Cron-Secret`)* — Permanently purge soft-deleted `teams`, `projects`, non-default `workspaces`, `collections`, `collection_items`, and `environments` older than `retention_days` (default `90`, `1..3650`), expired idempotency receipts (`duplicate_operations`, `item_example_operations`, `collection_replace_operations`) older than `receipt_retention_days` (default `30`, `1..3650`), and aged `security_audit_logs` entries older than `audit_log_retention_days` (default `365`, `1..3650`). Never deletes `users` or active `run_reports`. Non-dry-run execution records a new `system.retention_cleanup` audit event.
   - Optional Payload (empty body allowed; unknown fields rejected with `400`): `{ "retention_days"?: int, "receipt_retention_days"?: int, "audit_log_retention_days"?: int, "batch_size"?: int (1..5000, default 500), "dry_run"?: boolean }`
   - Response: `{ "dry_run": boolean, "retention_days": int, "receipt_retention_days": int, "audit_log_retention_days": int, "batch_size": int, "cutoff_at": string, "receipt_cutoff_at": string, "audit_log_cutoff_at": string, "batches_executed": int, "has_more": boolean, "duration_ms": int64, "counts": RetentionCounts }` (`409 Conflict` if another cleanup batch holds the PostgreSQL advisory lock).
@@ -457,8 +458,8 @@ The backend stores one global policy per installation. It has no team/project/us
 | `collection.export` | Export in supported cloud clients | Client only; it cannot revoke data already received by a client |
 
 - `GET /api/v1/feature-policy` *(Auth)* — Returns `{ revision, flags, updated_at, updated_by? }` with `Cache-Control: private, no-store`. Cloud clients fail closed for controlled UI actions if this snapshot cannot be loaded or is older than 30 minutes.
-- `GET /api/v1/admin/feature-policy` *(Auth, Superadmin)* — Reads the same global policy for Hub administration.
-- `PUT /api/v1/admin/feature-policy` *(Auth, Superadmin)* — Atomically replaces all three boolean flags with `{ "base_revision": int64, "flags": FeatureFlags }`. A stale revision returns `409 CONFLICT`; unknown, omitted, non-boolean, or null flags return `400 BAD_REQUEST`.
+- `GET /api/v1/admin/feature-policy` *(Auth, `feature_policy:read` — `auditor` or `superadmin`)* — Reads the same global policy for Hub administration and compliance review.
+- `PUT /api/v1/admin/feature-policy` *(Auth, `system:settings` — Superadmin only)* — Atomically replaces all three boolean flags with `{ "base_revision": int64, "flags": FeatureFlags }`. A stale revision returns `409 CONFLICT`; unknown, omitted, non-boolean, or null flags return `400 BAD_REQUEST`.
 
 Supported cloud clients fetch on login/session/server change, every cloud scope switch, and manual Sync Online; they also refresh after 30 minutes while active and immediately after `FEATURE_DISABLED`. They must not retry a denied mutation automatically. The backend is authoritative for move/delete on every request; `403 FORBIDDEN` from RBAC does not imply a policy refresh.
 
@@ -494,7 +495,7 @@ interface User {
   email: string;
   name: string;
   avatar_url?: string | null;
-  role: 'superadmin' | 'access_manager' | 'admin' | 'user';
+  role: 'superadmin' | 'access_manager' | 'admin' | 'auditor' | 'user';
   permissions: string[];
   created_by?: string | null;
   last_modified_by?: string | null;

@@ -692,7 +692,7 @@ export async function apiUpdateUserRole(
   apiUrl: string,
   token: string,
   userId: string,
-  role: 'superadmin' | 'access_manager' | 'admin' | 'user',
+  role: 'superadmin' | 'access_manager' | 'admin' | 'auditor' | 'user',
   refreshToken?: string
 ) {
   const res = await fetchWithAuth(`/api/v1/admin/users/${userId}/role`, {

@@ -1,6 +1,6 @@
 import type { AuditActorMetadata, Environment } from '../../types/api';
 import type { ImportTargetBinding } from '../../lib/importBatch';
-import { canModifyEnvironment, hasScopePermission } from '../../lib/jwt';
+import { canModifyEnvironment, canModifyMinRole, hasScopePermission } from '../../lib/jwt';
 import { importPostmanEnvironment } from '../../lib/postman';
 import { alignEnvironmentVariableIds } from '../../lib/requestDiff';
 import { isCloudSessionActive } from '../../workspace/cloudSession';
@@ -357,7 +357,12 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
           console.warn('User lacks permission to create environment in this scope');
           return '';
         }
-        if (effectiveMinRole && !canModifyEnvironment(effectiveMinRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)) {
+        if (
+          effectiveMinRole &&
+          effectiveMinRole !== 'reader' &&
+          (!canModifyMinRole(cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role) ||
+            !canModifyEnvironment(effectiveMinRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role))
+        ) {
           effectiveMinRole = 'reader';
         }
       }
@@ -454,7 +459,12 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
           console.warn(`User lacks permission to update environment "${env.name}"`);
           return;
         }
-        if (updates.minRole && !canModifyEnvironment(updates.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)) {
+        if (
+          updates.minRole &&
+          updates.minRole !== (env.minRole || 'reader') &&
+          (!canModifyMinRole(cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role) ||
+            !canModifyEnvironment(updates.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role))
+        ) {
           console.warn(`User lacks permission to assign minRole "${updates.minRole}" to environment "${env.name}"`);
           return;
         }
@@ -636,10 +646,19 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
       }
 
       const { workspaceMode, cloudConfig } = get();
+      let effectiveIncomingMinRole = env.minRole;
       if (workspaceMode === 'cloud' && cloudConfig.activeScope?.type === 'project') {
         if (!hasScopePermission(cloudConfig.activeScope, 'env:write', workspaceMode, cloudConfig.user?.role)) {
           console.warn('User lacks permission to add environment in this scope');
           throw new Error('Insufficient permission to add environments in this scope (requires env:write).');
+        }
+        if (
+          effectiveIncomingMinRole &&
+          effectiveIncomingMinRole !== 'reader' &&
+          (!canModifyMinRole(cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role) ||
+            !canModifyEnvironment(effectiveIncomingMinRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role))
+        ) {
+          effectiveIncomingMinRole = 'reader';
         }
       }
 
@@ -647,6 +666,7 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
       const now = Date.now();
       const taggedEnv: Environment = {
         ...env,
+        ...(effectiveIncomingMinRole ? { minRole: effectiveIncomingMinRole } : {}),
         createdAt: env.createdAt || now,
         updatedAt: now,
         ...buildCloudEnvCreatePatch(),
@@ -842,7 +862,10 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
 
       let effectiveMinRole = incomingEnv.minRole || existingEnv.minRole;
       if (incomingEnv.minRole && incomingEnv.minRole !== existingEnv.minRole && workspaceMode === 'cloud' && cloudConfig.activeScope?.type === 'project') {
-        if (!canModifyEnvironment(incomingEnv.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)) {
+        if (
+          !canModifyMinRole(cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role) ||
+          !canModifyEnvironment(incomingEnv.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)
+        ) {
           effectiveMinRole = existingEnv.minRole;
         }
       }

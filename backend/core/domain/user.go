@@ -13,27 +13,33 @@ const (
 	RoleSuperadmin    SystemRole = "superadmin"
 	RoleAccessManager SystemRole = "access_manager"
 	RoleAdmin         SystemRole = "admin"
+	RoleAuditor       SystemRole = "auditor"
 	RoleUser          SystemRole = "user"
 )
 
 type SystemCapability string
 
 const (
-	CapUsersRead         SystemCapability = "users:read"
-	CapUsersCreate       SystemCapability = "users:create"
-	CapUsersUpdate       SystemCapability = "users:update"
-	CapUsersDelete       SystemCapability = "users:delete"
-	CapUsersManageAll    SystemCapability = "users:manage_all"
-	CapTeamsCreate       SystemCapability = "teams:create"
-	CapTeamsUpdate       SystemCapability = "teams:update"
-	CapTeamsDelete       SystemCapability = "teams:delete"
-	CapTeamsManageAll    SystemCapability = "teams:manage_all"
-	CapProjectsCreate    SystemCapability = "projects:create"
-	CapProjectsUpdate    SystemCapability = "projects:update"
-	CapProjectsDelete    SystemCapability = "projects:delete"
-	CapProjectsManageAll SystemCapability = "projects:manage_all"
-	CapWorkspaceBypass   SystemCapability = "workspace:bypass"
-	CapSystemSettings    SystemCapability = "system:settings"
+	CapUsersRead          SystemCapability = "users:read"
+	CapUsersReadAll       SystemCapability = "users:read_all"
+	CapUsersCreate        SystemCapability = "users:create"
+	CapUsersUpdate        SystemCapability = "users:update"
+	CapUsersDelete        SystemCapability = "users:delete"
+	CapUsersManageAll     SystemCapability = "users:manage_all"
+	CapTeamsCreate        SystemCapability = "teams:create"
+	CapTeamsUpdate        SystemCapability = "teams:update"
+	CapTeamsDelete        SystemCapability = "teams:delete"
+	CapTeamsReadAll       SystemCapability = "teams:read_all"
+	CapTeamsManageAll     SystemCapability = "teams:manage_all"
+	CapProjectsCreate     SystemCapability = "projects:create"
+	CapProjectsUpdate     SystemCapability = "projects:update"
+	CapProjectsDelete     SystemCapability = "projects:delete"
+	CapProjectsReadAll    SystemCapability = "projects:read_all"
+	CapProjectsManageAll  SystemCapability = "projects:manage_all"
+	CapAuditRead          SystemCapability = "audit:read"
+	CapFeaturePolicyRead  SystemCapability = "feature_policy:read"
+	CapWorkspaceBypass    SystemCapability = "workspace:bypass"
+	CapSystemSettings     SystemCapability = "system:settings"
 )
 
 type UserSearchResult struct {
@@ -75,7 +81,7 @@ func (u User) MarshalJSON() ([]byte, error) {
 // IsValidSystemRole reports whether role is a recognized system role.
 func IsValidSystemRole(role SystemRole) bool {
 	switch role {
-	case RoleSuperadmin, RoleAccessManager, RoleAdmin, RoleUser:
+	case RoleSuperadmin, RoleAccessManager, RoleAdmin, RoleAuditor, RoleUser:
 		return true
 	default:
 		return false
@@ -88,6 +94,7 @@ func SystemPermissionsForRole(role SystemRole) []string {
 	case RoleSuperadmin:
 		return []string{
 			string(CapUsersRead),
+			string(CapUsersReadAll),
 			string(CapUsersCreate),
 			string(CapUsersUpdate),
 			string(CapUsersDelete),
@@ -95,17 +102,22 @@ func SystemPermissionsForRole(role SystemRole) []string {
 			string(CapTeamsCreate),
 			string(CapTeamsUpdate),
 			string(CapTeamsDelete),
+			string(CapTeamsReadAll),
 			string(CapTeamsManageAll),
 			string(CapProjectsCreate),
 			string(CapProjectsUpdate),
 			string(CapProjectsDelete),
+			string(CapProjectsReadAll),
 			string(CapProjectsManageAll),
+			string(CapAuditRead),
+			string(CapFeaturePolicyRead),
 			string(CapWorkspaceBypass),
 			string(CapSystemSettings),
 		}
 	case RoleAccessManager:
 		return []string{
 			string(CapUsersRead),
+			string(CapUsersReadAll),
 			string(CapUsersCreate),
 			string(CapUsersUpdate),
 			string(CapUsersDelete),
@@ -113,10 +125,12 @@ func SystemPermissionsForRole(role SystemRole) []string {
 			string(CapTeamsCreate),
 			string(CapTeamsUpdate),
 			string(CapTeamsDelete),
+			string(CapTeamsReadAll),
 			string(CapTeamsManageAll),
 			string(CapProjectsCreate),
 			string(CapProjectsUpdate),
 			string(CapProjectsDelete),
+			string(CapProjectsReadAll),
 			string(CapProjectsManageAll),
 		}
 	case RoleAdmin:
@@ -130,6 +144,15 @@ func SystemPermissionsForRole(role SystemRole) []string {
 			string(CapProjectsUpdate),
 			string(CapProjectsDelete),
 		}
+	case RoleAuditor:
+		return []string{
+			string(CapUsersRead),
+			string(CapUsersReadAll),
+			string(CapTeamsReadAll),
+			string(CapProjectsReadAll),
+			string(CapAuditRead),
+			string(CapFeaturePolicyRead),
+		}
 	default:
 		return []string{}
 	}
@@ -140,7 +163,7 @@ func (u *User) IsSuperadmin() bool {
 }
 
 // CanManageTargetRole reports whether the actor may manage or assign targetRole.
-// Only superadmin may create, modify, promote to, or demote superadmin accounts.
+// Only superadmin may create, modify, promote to, or demote superadmin or auditor accounts.
 func CanActorManageTargetRole(actor *User, targetRole SystemRole) bool {
 	if actor == nil || !IsValidSystemRole(targetRole) {
 		return false
@@ -149,7 +172,7 @@ func CanActorManageTargetRole(actor *User, targetRole SystemRole) bool {
 		return true
 	}
 	if actor.HasCapability(CapUsersManageAll) {
-		return targetRole != RoleSuperadmin
+		return targetRole != RoleSuperadmin && targetRole != RoleAuditor
 	}
 	if actor.HasCapability(CapUsersCreate) {
 		return targetRole == RoleUser

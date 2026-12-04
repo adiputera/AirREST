@@ -3,6 +3,7 @@ import { SystemCapability, SystemRole, Team, User } from '../types';
 export const DEFAULT_SYSTEM_PERMISSIONS: Record<SystemRole, SystemCapability[]> = {
   superadmin: [
     'users:read',
+    'users:read_all',
     'users:create',
     'users:update',
     'users:delete',
@@ -10,16 +11,21 @@ export const DEFAULT_SYSTEM_PERMISSIONS: Record<SystemRole, SystemCapability[]> 
     'teams:create',
     'teams:update',
     'teams:delete',
+    'teams:read_all',
     'teams:manage_all',
     'projects:create',
     'projects:update',
     'projects:delete',
+    'projects:read_all',
     'projects:manage_all',
+    'audit:read',
+    'feature_policy:read',
     'workspace:bypass',
     'system:settings',
   ],
   access_manager: [
     'users:read',
+    'users:read_all',
     'users:create',
     'users:update',
     'users:delete',
@@ -27,10 +33,12 @@ export const DEFAULT_SYSTEM_PERMISSIONS: Record<SystemRole, SystemCapability[]> 
     'teams:create',
     'teams:update',
     'teams:delete',
+    'teams:read_all',
     'teams:manage_all',
     'projects:create',
     'projects:update',
     'projects:delete',
+    'projects:read_all',
     'projects:manage_all',
   ],
   admin: [
@@ -42,6 +50,14 @@ export const DEFAULT_SYSTEM_PERMISSIONS: Record<SystemRole, SystemCapability[]> 
     'projects:create',
     'projects:update',
     'projects:delete',
+  ],
+  auditor: [
+    'users:read',
+    'users:read_all',
+    'teams:read_all',
+    'projects:read_all',
+    'audit:read',
+    'feature_policy:read',
   ],
   user: [],
 };
@@ -74,7 +90,7 @@ export function canManageTargetUser(
 ): boolean {
   if (!actor || !target) return false;
   if (!hasSystemCapability(actor, 'users:manage_all')) return false;
-  if (target.role === 'superadmin') {
+  if (target.role === 'superadmin' || target.role === 'auditor') {
     return actor.role === 'superadmin' || hasSystemCapability(actor, 'system:settings');
   }
   return true;
@@ -89,7 +105,7 @@ export function canEditTeam(
 ): boolean {
   if (!user || !team) return false;
   if (hasSystemCapability(user, 'teams:manage_all')) return true;
-  return hasSystemCapability(user, 'teams:update') && team.user_role === 'admin';
+  return team.user_role === 'admin';
 }
 
 /**
@@ -102,4 +118,67 @@ export function canDeleteTeam(
   if (!user || !team) return false;
   if (hasSystemCapability(user, 'teams:manage_all')) return true;
   return hasSystemCapability(user, 'teams:delete') && team.user_role === 'admin';
+}
+
+/**
+ * Minimal member shape supported by {@link sortMembersByRoleAndName}.
+ */
+export interface SortableMember {
+  user_id?: string;
+  role?: string;
+  name?: string;
+  email?: string;
+  user_role?: string;
+  user?: {
+    role?: string;
+    name?: string;
+    email?: string;
+  };
+}
+
+const MEMBER_ROLE_PRIORITY: Record<string, number> = {
+  superadmin: 0,
+  admin: 1,
+  maintainer: 2,
+  contributor: 3,
+  reader: 4,
+  member: 5,
+};
+
+/**
+ * Returns the ascending sort rank for a team or project member's effective badge role.
+ * Superadmins always sort above team/project admins, followed by maintainer/contributor/reader/member.
+ */
+export function getMemberSortRank(member: SortableMember): number {
+  const systemRole = String(member.user?.role || member.user_role || '').toLowerCase();
+  if (systemRole === 'superadmin') {
+    return MEMBER_ROLE_PRIORITY.superadmin;
+  }
+  const role = String(member.role || '').toLowerCase();
+  return Object.prototype.hasOwnProperty.call(MEMBER_ROLE_PRIORITY, role)
+    ? MEMBER_ROLE_PRIORITY[role]
+    : 99;
+}
+
+/**
+ * Sorts team or project members by role rank (superadmin, admin, then lower roles)
+ * and alphabetically by display name (with email and user_id tie-breakers).
+ */
+export function sortMembersByRoleAndName<T extends SortableMember>(members: readonly T[]): T[] {
+  return [...members].sort((a, b) => {
+    const rankDiff = getMemberSortRank(a) - getMemberSortRank(b);
+    if (rankDiff !== 0) return rankDiff;
+
+    const nameA = (a.user?.name || a.name || a.user?.email || a.email || 'Member').trim();
+    const nameB = (b.user?.name || b.name || b.user?.email || b.email || 'Member').trim();
+    const nameDiff = nameA.localeCompare(nameB, undefined, { sensitivity: 'base' });
+    if (nameDiff !== 0) return nameDiff;
+
+    const emailA = (a.user?.email || a.email || '').trim();
+    const emailB = (b.user?.email || b.email || '').trim();
+    const emailDiff = emailA.localeCompare(emailB, undefined, { sensitivity: 'base' });
+    if (emailDiff !== 0) return emailDiff;
+
+    return String(a.user_id || '').localeCompare(String(b.user_id || ''));
+  });
 }

@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 import test from 'node:test';
+import ts from 'typescript';
+
+function loadJwtModule() {
+  const source = fs.readFileSync(new URL('../packages/common/src/lib/jwt.ts', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  vm.runInNewContext(
+    compiled,
+    { exports, atob, btoa, console, JSON },
+    { filename: 'packages/common/src/lib/jwt.ts' }
+  );
+  return exports;
+}
 
 test('Collection Permission: Modal exists and renders expected role options', () => {
   for (const filePath of [
@@ -100,7 +116,38 @@ test('Environment Permission: Modal exists and replaces plain dropdown in Enviro
 
     // Verify button opens permission modal instead of native select dropdown
     assert.match(content, /onClick=\{\(\)\s*=>\s*setIsPermModalOpen\(true\)\}/);
-    assert.match(content, /onClick=\{\(\)\s*=>\s*setIsNewEnvPermModalOpen\(true\)\}/);
     assert.doesNotMatch(content, /<select[^>]*value=\{currentEnv\.minRole/);
+
+    // Verify Environment min_role gate matches backend CanModifyMinRole (maintainer/admin only)
+    assert.match(content, /canManageEnvPermission\s*=\s*isProjectScope\s*&&\s*canModifyMinRole\(/);
+    assert.match(content, /disabled=\{isEnvReadOnly\s*\|\|\s*!canManageEnvPermission\}/);
+    assert.match(content, /\{canManageEnvPermission\s*&&\s*\(/);
   }
+});
+
+test('Environment Permission: store slice and jwt helper enforce maintainer+ for min_role changes', () => {
+  const jwt = loadJwtModule();
+  assert.equal(typeof jwt.canModifyMinRole, 'function');
+
+  const contributorScope = { type: 'project', role: 'contributor', permissions: ['env:read', 'env:write', 'collection:read', 'collection:write'] };
+  const maintainerScope = { type: 'project', role: 'maintainer', permissions: ['env:read', 'env:write', 'env:delete', 'collection:read', 'collection:write', 'collection:delete', 'collection:move'] };
+  const adminScope = { type: 'project', role: 'admin', permissions: ['*'] };
+  const readerScope = { type: 'project', role: 'reader', permissions: ['env:read', 'collection:read'] };
+
+  assert.equal(jwt.canModifyMinRole(readerScope, 'cloud', 'user'), false);
+  assert.equal(jwt.canModifyMinRole(contributorScope, 'cloud', 'user'), false);
+  assert.equal(jwt.canModifyMinRole(maintainerScope, 'cloud', 'user'), true);
+  assert.equal(jwt.canModifyMinRole(adminScope, 'cloud', 'user'), true);
+  // Superadmin always bypasses project restrictions
+  assert.equal(jwt.canModifyMinRole(contributorScope, 'cloud', 'superadmin'), true);
+  // Non-project scopes are unrestricted
+  assert.equal(jwt.canModifyMinRole({ type: 'workspace' }, 'cloud', 'user'), true);
+  assert.equal(jwt.canModifyMinRole(contributorScope, 'offline', 'user'), true);
+
+  const sliceContent = fs.readFileSync(
+    new URL('../packages/common/src/store/slices/environmentSlice.ts', import.meta.url),
+    'utf8'
+  );
+  assert.match(sliceContent, /canModifyMinRole\(cloudConfig\.activeScope,\s*workspaceMode,\s*cloudConfig\.user\?\.role\)/);
+  assert.match(sliceContent, /updates\.minRole\s*!==\s*\(env\.minRole\s*\|\|\s*'reader'\)/);
 });

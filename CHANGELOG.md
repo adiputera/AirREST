@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.13.0] - 2026-12-04
+
+### Added
+- **`auditor` System Role (Read-Only Security & Compliance) (Hub & Backend)**:
+  - Introduced the **`auditor`** system role with dedicated read-only capabilities (`audit:read`, `feature_policy:read`, `users:read_all`, `teams:read_all`, `projects:read_all`) to inspect **Security Audit Logs**, **Global Feature Controls** (read-only), and the **Users**, **Teams**, and **Projects** directories in AirREST Hub without any mutation privileges or universal workspace data access.
+  - Enforced strict audit independence by restricting `auditor` account provisioning, profile updates, password resets, role changes, and deactivation/reactivation exclusively to `superadmin`, while displaying a clean read-only compliance view for unassigned project collections and environments.
+- **Last Team Admin Protection (Backend & Hub)**:
+  - Prevented demoting or removing the last active Team Admin in a team across all callers (requiring a replacement Team Admin to be promoted first) so teams cannot become orphaned without an administrator.
+- **1-Step Team & Project Member Assignment (Hub)**:
+  - Streamlined team onboarding in AirREST Hub so Team Admins can optionally assign new Team Members directly to one or more team projects during the **Add Team Members** flow, choosing between **Per Project** role selection (default) and a **Same Role** toggle.
+  - Added an inline **Assign Projects** workflow for existing Team Members (with **Per Project** and **Same Role** modes) and an **All Projects** badge for Team Admins, while keeping backend team-and-project permission boundaries intact.
+
+### Changed
+- **Team Admin Metadata Editing Policy (Backend & Hub)**: Allowed any Team Admin (including standard `user` accounts promoted to Team Admin) to edit their team's name and description while keeping team creation and deletion restricted to accounts holding the corresponding system permissions.
+- **Delegated `admin` Separation-of-Duties Clarity (Hub)**: Clarified in the User Administration Console that profile edits and password resets for provisioned accounts remain managed by Access Managers or Superadmins.
+- **Default Member List Ordering (Hub & Backend)**: Sorted Team Members and Project Members lists by role hierarchy (`superadmin` and `admin` first, followed by `maintainer`, `contributor`, `reader`, or `member`) and alphabetically by display name.
+
+### Fixed
+- **Environment Minimum Role Gate (Extension & Desktop)**: Restricted setting and changing Environment minimum role restrictions (`min_role`) in Cloud Mode strictly to Project `maintainer` and `admin` roles, preventing `contributor` accounts from making local access-level changes that fail server-side authorization during background sync.
+
 ## [1.12.1] - 2026-12-03
 
 ### Changed

@@ -26,8 +26,9 @@ export const USER_PAGE_SIZE_OPTIONS = [10, 20, 30, 40, 50] as const;
 const SYSTEM_ROLE_RANK: Record<string, number> = {
   user: 1,
   admin: 2,
-  access_manager: 3,
-  superadmin: 4,
+  auditor: 3,
+  access_manager: 4,
+  superadmin: 5,
 };
 
 /**

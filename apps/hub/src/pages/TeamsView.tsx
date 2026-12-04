@@ -15,7 +15,7 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import { useHubStore } from '../store/useHubStore';
-import { hasSystemCapability, canEditTeam, canDeleteTeam } from '../lib/permissions';
+import { hasSystemCapability, canEditTeam, canDeleteTeam, sortMembersByRoleAndName } from '../lib/permissions';
 import {
   apiListTeams,
   apiCreateTeam,
@@ -24,11 +24,243 @@ import {
   apiListTeamMembers,
   apiAddTeamMember,
   apiRemoveTeamMember,
+  apiListTeamProjects,
+  apiListProjectMembers,
+  apiAddProjectMember,
+  apiRemoveProjectMember,
   apiSearchUsers,
 } from '../lib/api';
-import { Team, TeamMember, User } from '../types';
+import { Project, ProjectRole, Team, TeamMember, User } from '../types';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { AuditMetadataBanner } from '../components/AuditMetadataBanner';
+
+const PROJECT_ROLE_OPTIONS: Array<{ value: ProjectRole; label: string }> = [
+  { value: 'reader', label: 'Reader' },
+  { value: 'contributor', label: 'Contributor' },
+  { value: 'maintainer', label: 'Maintainer' },
+  { value: 'admin', label: 'Admin' },
+];
+
+async function mapConcurrent<T, R>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results: R[] = new Array(items.length);
+  let nextIndex = 0;
+  const runWorker = async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++;
+      results[idx] = await worker(items[idx]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, runWorker));
+  return results;
+}
+
+interface ProjectRoleChecklistProps {
+  projects: Project[];
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
+  roleMode: 'individual' | 'same';
+  onRoleModeChange: (mode: 'individual' | 'same') => void;
+  sharedRole: ProjectRole;
+  onSharedRoleChange: (role: ProjectRole) => void;
+  selectedRoles: Record<string, ProjectRole>;
+  onToggleProject: (projectId: string) => void;
+  onProjectRoleChange: (projectId: string, role: ProjectRole) => void;
+  onSelectAll: (filteredProjects: Project[]) => void;
+  onClearAll: () => void;
+  isLoading?: boolean;
+  emptyMessage?: string;
+  disabled?: boolean;
+}
+
+const ProjectRoleChecklist: React.FC<ProjectRoleChecklistProps> = ({
+  projects,
+  searchQuery,
+  onSearchChange,
+  roleMode,
+  onRoleModeChange,
+  sharedRole,
+  onSharedRoleChange,
+  selectedRoles,
+  onToggleProject,
+  onProjectRoleChange,
+  onSelectAll,
+  onClearAll,
+  isLoading = false,
+  emptyMessage = 'No projects in this team yet.',
+  disabled = false,
+}) => {
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredProjects = normalizedQuery
+    ? projects.filter((p) => p.name.toLowerCase().includes(normalizedQuery))
+    : projects;
+  const selectedCount = Object.keys(selectedRoles).length;
+  const allFilteredSelected =
+    filteredProjects.length > 0 &&
+    filteredProjects.every((p) => Object.prototype.hasOwnProperty.call(selectedRoles, p.id));
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-medium text-zinc-400">
+          {selectedCount} project{selectedCount === 1 ? '' : 's'} selected
+        </span>
+        <div className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-900 p-0.5 text-[11px]">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onRoleModeChange('individual')}
+            className={`rounded-md px-2 py-0.5 font-semibold transition ${
+              roleMode === 'individual'
+                ? 'bg-sky-600 text-white shadow-sm'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            Per Project
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onRoleModeChange('same')}
+            className={`rounded-md px-2 py-0.5 font-semibold transition ${
+              roleMode === 'same'
+                ? 'bg-sky-600 text-white shadow-sm'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            Same Role
+          </button>
+        </div>
+      </div>
+
+      {roleMode === 'same' && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900/80 px-3 py-2">
+          <label className="text-[11px] font-semibold text-zinc-300">
+            Shared Project Role
+          </label>
+          <select
+            aria-label="Shared Project Role"
+            disabled={disabled}
+            value={sharedRole}
+            onChange={(e) => onSharedRoleChange(e.target.value as ProjectRole)}
+            className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+          >
+            {PROJECT_ROLE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {projects.length > 3 && (
+        <div className="relative">
+          <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+          <input
+            type="text"
+            disabled={disabled}
+            placeholder="Filter projects..."
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-sky-500 focus:outline-none"
+          />
+        </div>
+      )}
+
+      <div className="flex flex-col max-h-48 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/60">
+        {isLoading ? (
+          <div className="p-4 text-center text-xs text-zinc-400">
+            <Loader2 className="h-3.5 w-3.5 animate-spin inline mr-1.5 text-sky-400" />
+            Loading projects...
+          </div>
+        ) : projects.length === 0 ? (
+          <div className="p-4 text-center text-xs text-zinc-500">{emptyMessage}</div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between px-3 py-1.5 border-b border-zinc-800 bg-zinc-900/90 text-[11px] text-zinc-400">
+              <button
+                type="button"
+                disabled={disabled || filteredProjects.length === 0}
+                onClick={() => onSelectAll(filteredProjects)}
+                className="font-medium text-sky-400 hover:text-sky-300 transition disabled:opacity-40"
+              >
+                {allFilteredSelected ? 'Uncheck All' : 'Select All'}
+              </button>
+              {selectedCount > 0 && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={onClearAll}
+                  className="text-zinc-400 hover:text-rose-400 transition disabled:opacity-40"
+                >
+                  Clear ({selectedCount})
+                </button>
+              )}
+            </div>
+            <div className="overflow-y-auto divide-y divide-zinc-800/60 p-1">
+              {filteredProjects.length === 0 ? (
+                <div className="p-3 text-center text-xs text-zinc-500">
+                  No projects match "{searchQuery}"
+                </div>
+              ) : (
+                filteredProjects.map((proj) => {
+                  const isChecked = Object.prototype.hasOwnProperty.call(selectedRoles, proj.id);
+                  const rowRole = selectedRoles[proj.id] || sharedRole;
+                  return (
+                    <div
+                      key={proj.id}
+                      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md transition ${
+                        isChecked ? 'bg-sky-500/10' : 'hover:bg-zinc-800/60'
+                      }`}
+                    >
+                      <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          disabled={disabled}
+                          checked={isChecked}
+                          onChange={() => onToggleProject(proj.id)}
+                          className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-800 text-sky-500 focus:ring-sky-500 focus:ring-offset-zinc-950 cursor-pointer shrink-0"
+                        />
+                        <span className="text-xs font-medium text-zinc-200 truncate">{proj.name}</span>
+                      </label>
+
+                      {isChecked && (
+                        roleMode === 'individual' ? (
+                          <select
+                            aria-label={`Role for ${proj.name}`}
+                            disabled={disabled}
+                            value={rowRole}
+                            onChange={(e) => onProjectRoleChange(proj.id, e.target.value as ProjectRole)}
+                            className="rounded-md border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-100 focus:border-sky-500 focus:outline-none shrink-0"
+                          >
+                            {PROJECT_ROLE_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="rounded bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-300 shrink-0">
+                            {sharedRole}
+                          </span>
+                        )
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
 
 export const TeamsView: React.FC = () => {
   const apiUrl = useHubStore((state) => state.apiUrl);
@@ -66,6 +298,25 @@ export const TeamsView: React.FC = () => {
   const [isAddingMember, setIsAddingMember] = useState(false);
   const [addMemberError, setAddMemberError] = useState<string | null>(null);
 
+  // Team projects & 1-step project assignment state
+  const [teamProjects, setTeamProjects] = useState<Project[]>([]);
+  const [isLoadingTeamProjects, setIsLoadingTeamProjects] = useState(false);
+  const [addMemberProjectMode, setAddMemberProjectMode] = useState<'individual' | 'same'>('individual');
+  const [addMemberSharedProjectRole, setAddMemberSharedProjectRole] = useState<ProjectRole>('contributor');
+  const [addMemberProjectRoles, setAddMemberProjectRoles] = useState<Record<string, ProjectRole>>({});
+  const [addMemberProjectSearch, setAddMemberProjectSearch] = useState('');
+
+  // Per-member "Assign Projects" modal state
+  const [assignProjectsMember, setAssignProjectsMember] = useState<TeamMember | null>(null);
+  const [assignProjectsMode, setAssignProjectsMode] = useState<'individual' | 'same'>('individual');
+  const [assignProjectsSharedRole, setAssignProjectsSharedRole] = useState<ProjectRole>('contributor');
+  const [initialMemberProjectRoles, setInitialMemberProjectRoles] = useState<Record<string, ProjectRole>>({});
+  const [memberProjectRoles, setMemberProjectRoles] = useState<Record<string, ProjectRole>>({});
+  const [assignProjectsSearch, setAssignProjectsSearch] = useState('');
+  const [isLoadingMemberProjects, setIsLoadingMemberProjects] = useState(false);
+  const [isSavingMemberProjects, setIsSavingMemberProjects] = useState(false);
+  const [assignProjectsError, setAssignProjectsError] = useState<string | null>(null);
+
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
   const [editRole, setEditRole] = useState<'admin' | 'member'>('member');
   const [isUpdatingRole, setIsUpdatingRole] = useState(false);
@@ -76,6 +327,8 @@ export const TeamsView: React.FC = () => {
   const isAuthenticated = Boolean(token);
   const teamsSeqRef = useRef(0);
   const membersSeqRef = useRef(0);
+  const projectsSeqRef = useRef(0);
+  const assignProjectsSeqRef = useRef(0);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -137,6 +390,30 @@ export const TeamsView: React.FC = () => {
     !hasSystemCapability(user, 'workspace:bypass') &&
     !isExplicitTeamAdmin;
   const isTeamAdmin = hasSystemCapability(user, 'teams:manage_all') || isExplicitTeamAdmin;
+
+  useEffect(() => {
+    const seq = ++projectsSeqRef.current;
+    setTeamProjects([]);
+    setIsLoadingTeamProjects(false);
+    if (!selectedTeamId || !isAuthenticated || !isTeamAdmin) return;
+    let cancelled = false;
+    const loadTeamProjects = async () => {
+      const live = useHubStore.getState();
+      if (!live.token) return;
+      setIsLoadingTeamProjects(true);
+      try {
+        const data = await apiListTeamProjects(apiUrl, live.token, selectedTeamId, live.refreshToken || undefined);
+        if (cancelled || seq !== projectsSeqRef.current || useHubStore.getState().selectedTeamId !== selectedTeamId) return;
+        setTeamProjects(data);
+      } catch {
+        if (!cancelled && seq === projectsSeqRef.current) setTeamProjects([]);
+      } finally {
+        if (!cancelled && seq === projectsSeqRef.current) setIsLoadingTeamProjects(false);
+      }
+    };
+    loadTeamProjects();
+    return () => { cancelled = true; };
+  }, [selectedTeamId, apiUrl, isAuthenticated, user?.id, isTeamAdmin]);
 
   // Handle Create Team
   const resetCreateTeamForm = () => {
@@ -295,8 +572,52 @@ export const TeamsView: React.FC = () => {
     setSearchResults([]);
     setSelectedUsersToInvite([]);
     setNewMemberRole('member');
+    setAddMemberProjectMode('individual');
+    setAddMemberSharedProjectRole('contributor');
+    setAddMemberProjectRoles({});
+    setAddMemberProjectSearch('');
     setAddMemberError(null);
     setErrorMsg(null);
+  };
+
+  const toggleProjectRoleInMap = (
+    setter: React.Dispatch<React.SetStateAction<Record<string, ProjectRole>>>,
+    projectId: string,
+    defaultRole: ProjectRole
+  ) => {
+    setter((prev) => {
+      if (Object.prototype.hasOwnProperty.call(prev, projectId)) {
+        const next = { ...prev };
+        delete next[projectId];
+        return next;
+      }
+      return { ...prev, [projectId]: defaultRole };
+    });
+  };
+
+  const selectAllProjectsInMap = (
+    setter: React.Dispatch<React.SetStateAction<Record<string, ProjectRole>>>,
+    filteredProjects: Project[],
+    defaultRole: ProjectRole
+  ) => {
+    setter((prev) => {
+      const allSelected =
+        filteredProjects.length > 0 &&
+        filteredProjects.every((p) => Object.prototype.hasOwnProperty.call(prev, p.id));
+      const next = { ...prev };
+      if (allSelected) {
+        filteredProjects.forEach((p) => {
+          delete next[p.id];
+        });
+      } else {
+        filteredProjects.forEach((p) => {
+          if (!Object.prototype.hasOwnProperty.call(next, p.id)) {
+            next[p.id] = defaultRole;
+          }
+        });
+      }
+      return next;
+    });
   };
 
   const handleOpenAddMember = () => {
@@ -328,6 +649,7 @@ export const TeamsView: React.FC = () => {
         )
       );
 
+      const successfulUsers: User[] = [];
       const successfulIds = new Set<string>();
       const failedUsers: { user: User; error: string }[] = [];
 
@@ -335,6 +657,7 @@ export const TeamsView: React.FC = () => {
         const u = selectedUsersToInvite[index];
         if (res.status === 'fulfilled') {
           successfulIds.add(u.id);
+          successfulUsers.push(u);
         } else {
           failedUsers.push({
             user: u,
@@ -343,6 +666,43 @@ export const TeamsView: React.FC = () => {
         }
       });
 
+      const failedProjectAssignments: string[] = [];
+      const selectedProjectEntries = newMemberRole === 'member' ? Object.entries(addMemberProjectRoles) : [];
+      if (successfulUsers.length > 0 && selectedProjectEntries.length > 0) {
+        const projectLookup = new Map(teamProjects.map((p) => [p.id, p.name]));
+        const assignments = successfulUsers.flatMap((u) =>
+          selectedProjectEntries.map(([projectId, individualRole]) => ({
+            user: u,
+            projectId,
+            projectName: projectLookup.get(projectId) || projectId,
+            role: addMemberProjectMode === 'same' ? addMemberSharedProjectRole : individualRole,
+          }))
+        );
+        const projectResults = await mapConcurrent(assignments, 4, async (item) => {
+          try {
+            await apiAddProjectMember(
+              apiUrl,
+              token,
+              item.projectId,
+              item.user.id,
+              item.role,
+              refreshToken || undefined
+            );
+            return { ok: true as const };
+          } catch (err: any) {
+            return {
+              ok: false as const,
+              label: `${item.user.name || item.user.email} → ${item.projectName}: ${err?.message || 'Failed to assign'}`,
+            };
+          }
+        });
+        for (const res of projectResults) {
+          if (!res.ok) {
+            failedProjectAssignments.push(res.label);
+          }
+        }
+      }
+
       if (useHubStore.getState().selectedTeamId === selectedTeamId) {
         const updatedMembers = await apiListTeamMembers(apiUrl, token, selectedTeamId, refreshToken || undefined);
         if (useHubStore.getState().selectedTeamId === selectedTeamId) {
@@ -350,19 +710,187 @@ export const TeamsView: React.FC = () => {
         }
       }
 
-      if (failedUsers.length === 0) {
+      if (failedUsers.length === 0 && failedProjectAssignments.length === 0) {
         handleCloseAddMember();
       } else {
-        // Keep failed users in selected state for retry
         setSelectedUsersToInvite((prev) => prev.filter((u) => !successfulIds.has(u.id)));
-        const errorList = failedUsers.map((f) => `${f.user.name || f.user.email}: ${f.error}`).join('\n');
-        const prefix = successfulIds.size > 0 ? `Added ${successfulIds.size} member(s). ` : '';
-        setAddMemberError(`${prefix}Failed to add ${failedUsers.length} member(s):\n${errorList}`);
+        const lines: string[] = [];
+        if (failedUsers.length > 0) {
+          const prefix = successfulIds.size > 0 ? `Added ${successfulIds.size} member(s) to team. ` : '';
+          lines.push(
+            `${prefix}Failed to add ${failedUsers.length} member(s):\n${failedUsers
+              .map((f) => `${f.user.name || f.user.email}: ${f.error}`)
+              .join('\n')}`
+          );
+        }
+        if (failedProjectAssignments.length > 0) {
+          lines.push(
+            `Team membership saved, but ${failedProjectAssignments.length} project assignment(s) failed:\n${failedProjectAssignments.join('\n')}`
+          );
+        }
+        setAddMemberError(lines.join('\n\n'));
       }
     } catch (err: any) {
       setAddMemberError(err.message || 'Failed to add team members');
     } finally {
       setIsAddingMember(false);
+    }
+  };
+
+  // Per-member Assign Projects modal handlers
+  const handleCloseAssignProjects = () => {
+    assignProjectsSeqRef.current++;
+    setAssignProjectsMember(null);
+    setAssignProjectsMode('individual');
+    setAssignProjectsSharedRole('contributor');
+    setInitialMemberProjectRoles({});
+    setMemberProjectRoles({});
+    setAssignProjectsSearch('');
+    setIsLoadingMemberProjects(false);
+    setAssignProjectsError(null);
+  };
+
+  const handleOpenAssignProjects = async (member: TeamMember) => {
+    if (!selectedTeamId || !token) return;
+    const seq = ++assignProjectsSeqRef.current;
+    const targetTeamId = selectedTeamId;
+    setAssignProjectsMember(member);
+    setAssignProjectsMode('individual');
+    setAssignProjectsSharedRole('contributor');
+    setInitialMemberProjectRoles({});
+    setMemberProjectRoles({});
+    setAssignProjectsSearch('');
+    setAssignProjectsError(null);
+    setIsLoadingMemberProjects(true);
+
+    try {
+      const live = useHubStore.getState();
+      const activeToken = live.token || token;
+      const activeRefresh = live.refreshToken || refreshToken || undefined;
+      const projectsList = await apiListTeamProjects(apiUrl, activeToken, targetTeamId, activeRefresh);
+      if (seq !== assignProjectsSeqRef.current || useHubStore.getState().selectedTeamId !== targetTeamId) return;
+      setTeamProjects(projectsList);
+
+      const perProjectAssignments = await mapConcurrent(projectsList, 4, async (proj) => {
+        const latest = useHubStore.getState();
+        const pmList = await apiListProjectMembers(
+          apiUrl,
+          latest.token || activeToken,
+          proj.id,
+          latest.refreshToken || activeRefresh
+        );
+        const match = pmList.find((pm) => pm.user_id === member.user_id);
+        return match ? ([proj.id, match.role] as const) : null;
+      });
+      if (seq !== assignProjectsSeqRef.current || useHubStore.getState().selectedTeamId !== targetTeamId) return;
+
+      const initialMap: Record<string, ProjectRole> = {};
+      for (const entry of perProjectAssignments) {
+        if (entry) {
+          initialMap[entry[0]] = entry[1];
+        }
+      }
+      setInitialMemberProjectRoles(initialMap);
+      setMemberProjectRoles(initialMap);
+    } catch (err: any) {
+      if (seq === assignProjectsSeqRef.current) {
+        setAssignProjectsError(err?.message || 'Failed to load current project assignments');
+      }
+    } finally {
+      if (seq === assignProjectsSeqRef.current) {
+        setIsLoadingMemberProjects(false);
+      }
+    }
+  };
+
+  const handleSaveAssignProjects = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !assignProjectsMember) return;
+
+    const toUpsert: Array<{ projectId: string; role: ProjectRole }> = [];
+    const toRemove: string[] = [];
+
+    for (const [projectId, individualRole] of Object.entries(memberProjectRoles)) {
+      const effectiveRole = assignProjectsMode === 'same' ? assignProjectsSharedRole : individualRole;
+      if (!Object.prototype.hasOwnProperty.call(initialMemberProjectRoles, projectId) || initialMemberProjectRoles[projectId] !== effectiveRole) {
+        toUpsert.push({ projectId, role: effectiveRole });
+      }
+    }
+    for (const projectId of Object.keys(initialMemberProjectRoles)) {
+      if (!Object.prototype.hasOwnProperty.call(memberProjectRoles, projectId)) {
+        toRemove.push(projectId);
+      }
+    }
+
+    if (toUpsert.length === 0 && toRemove.length === 0) {
+      handleCloseAssignProjects();
+      return;
+    }
+
+    setIsSavingMemberProjects(true);
+    setAssignProjectsError(null);
+    const projectLookup = new Map(teamProjects.map((p) => [p.id, p.name]));
+
+    try {
+      const operations = [
+        ...toUpsert.map((item) => ({ type: 'upsert' as const, projectId: item.projectId, role: item.role })),
+        ...toRemove.map((projectId) => ({ type: 'remove' as const, projectId })),
+      ];
+
+      const results = await mapConcurrent(operations, 4, async (op) => {
+        try {
+          if (op.type === 'upsert') {
+            await apiAddProjectMember(
+              apiUrl,
+              token,
+              op.projectId,
+              assignProjectsMember.user_id,
+              op.role,
+              refreshToken || undefined
+            );
+          } else {
+            await apiRemoveProjectMember(
+              apiUrl,
+              token,
+              op.projectId,
+              assignProjectsMember.user_id,
+              refreshToken || undefined
+            );
+          }
+          return { op, ok: true as const };
+        } catch (err: any) {
+          return {
+            op,
+            ok: false as const,
+            error: `${projectLookup.get(op.projectId) || op.projectId}: ${err?.message || 'Operation failed'}`,
+          };
+        }
+      });
+
+      const nextInitial = { ...initialMemberProjectRoles };
+      const errors: string[] = [];
+      for (const r of results) {
+        if (r.ok) {
+          if (r.op.type === 'upsert') {
+            nextInitial[r.op.projectId] = r.op.role;
+          } else {
+            delete nextInitial[r.op.projectId];
+          }
+        } else {
+          errors.push(r.error);
+        }
+      }
+      setInitialMemberProjectRoles(nextInitial);
+
+      if (errors.length === 0) {
+        handleCloseAssignProjects();
+      } else {
+        setAssignProjectsError(`Failed to update ${errors.length} project(s):\n${errors.join('\n')}`);
+      }
+    } catch (err: any) {
+      setAssignProjectsError(err?.message || 'Failed to update project assignments');
+    } finally {
+      setIsSavingMemberProjects(false);
     }
   };
 
@@ -599,6 +1127,11 @@ export const TeamsView: React.FC = () => {
                       <Users className="h-3 w-3" />
                       Team Organization
                     </span>
+                    {!activeTeam.user_role && hasSystemCapability(user, 'teams:read_all') && !hasSystemCapability(user, 'teams:manage_all') && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400 shrink-0">
+                        Read-Only Compliance
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed max-w-2xl">
                     {activeTeam.description || 'No description provided for this team.'}
@@ -708,7 +1241,7 @@ export const TeamsView: React.FC = () => {
                           </td>
                         </tr>
                       ) : (
-                        members.map((member) => {
+                        sortMembersByRoleAndName(members).map((member) => {
                           const mName = member.user?.name || member.name || 'Member';
                           const mEmail = member.user?.email || member.email || '';
                           const isSuper = member.user?.role === 'superadmin';
@@ -747,6 +1280,34 @@ export const TeamsView: React.FC = () => {
                                     </span>
                                   ) : (
                                     <div className="flex items-center justify-end gap-1">
+                                      {member.role === 'member' ? (() => {
+                                        const isUamAssignBlocked =
+                                          isNonBypassUam &&
+                                          (member.user_id === user?.id || member.user?.role === 'access_manager');
+                                        return (
+                                          <button
+                                            type="button"
+                                            disabled={isUamAssignBlocked}
+                                            onClick={() => void handleOpenAssignProjects(member)}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] font-semibold text-zinc-300 hover:bg-sky-500/10 hover:border-sky-500/40 hover:text-sky-300 transition disabled:opacity-40 disabled:cursor-not-allowed mr-1"
+                                            title={
+                                              isUamAssignBlocked
+                                                ? 'Access Managers cannot assign themselves or peer Access Managers to projects without explicit Team Admin access'
+                                                : 'Assign or manage project access for this member'
+                                            }
+                                          >
+                                            <FolderGit2 className="h-3 w-3 text-sky-400" />
+                                            <span>Assign Projects</span>
+                                          </button>
+                                        );
+                                      })() : (
+                                        <span
+                                          className="text-[10px] text-amber-400/80 bg-amber-500/10 border border-amber-500/20 rounded px-1.5 py-0.5 mr-1"
+                                          title="Team Admins automatically have Admin access to all projects in this team"
+                                        >
+                                          All Projects
+                                        </span>
+                                      )}
                                       <button
                                         onClick={() => handleOpenEditMember(member)}
                                         className="rounded p-1 text-zinc-500 hover:bg-sky-500/10 hover:text-sky-400 transition"
@@ -887,7 +1448,7 @@ export const TeamsView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleAddMember} className="space-y-4 flex flex-col flex-1 overflow-hidden">
+            <form onSubmit={handleAddMember} className="space-y-4 flex flex-col flex-1 overflow-y-auto pr-0.5">
               {addMemberError && (
                 <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300 shrink-0">
                   <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
@@ -1086,6 +1647,43 @@ export const TeamsView: React.FC = () => {
                 </select>
               </div>
 
+              {newMemberRole === 'admin' ? (
+                <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-300/90">
+                  Team Admins automatically receive <strong className="font-semibold">Admin</strong> access to all projects in this team.
+                </div>
+              ) : (
+                <div className="space-y-2 border-t border-zinc-800/80 pt-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-zinc-300">
+                      Also Assign to Projects <span className="text-zinc-500 font-normal">(Optional)</span>
+                    </label>
+                  </div>
+                  <ProjectRoleChecklist
+                    projects={teamProjects}
+                    searchQuery={addMemberProjectSearch}
+                    onSearchChange={setAddMemberProjectSearch}
+                    roleMode={addMemberProjectMode}
+                    onRoleModeChange={setAddMemberProjectMode}
+                    sharedRole={addMemberSharedProjectRole}
+                    onSharedRoleChange={setAddMemberSharedProjectRole}
+                    selectedRoles={addMemberProjectRoles}
+                    onToggleProject={(projectId) =>
+                      toggleProjectRoleInMap(setAddMemberProjectRoles, projectId, addMemberSharedProjectRole)
+                    }
+                    onProjectRoleChange={(projectId, role) =>
+                      setAddMemberProjectRoles((prev) => ({ ...prev, [projectId]: role }))
+                    }
+                    onSelectAll={(filtered) =>
+                      selectAllProjectsInMap(setAddMemberProjectRoles, filtered, addMemberSharedProjectRole)
+                    }
+                    onClearAll={() => setAddMemberProjectRoles({})}
+                    isLoading={isLoadingTeamProjects}
+                    emptyMessage="No projects in this team yet. You can still add members to the team now."
+                    disabled={isAddingMember}
+                  />
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
                 <button
                   type="button"
@@ -1279,6 +1877,110 @@ export const TeamsView: React.FC = () => {
                   className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
                 >
                   {isUpdatingTeam ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Assign Projects to Team Member */}
+      {assignProjectsMember && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSavingMemberProjects) {
+              handleCloseAssignProjects();
+            }
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-zinc-950 p-4 sm:p-6 shadow-2xl flex flex-col max-h-[90dvh]">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
+                <FolderGit2 className="h-5 w-5 text-sky-400" />
+                <span>Assign Projects</span>
+              </h3>
+              <button
+                type="button"
+                disabled={isSavingMemberProjects}
+                onClick={handleCloseAssignProjects}
+                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mb-4 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-xs">
+              <div className="font-semibold text-zinc-200">
+                {assignProjectsMember.user?.name || assignProjectsMember.name || 'Member'}
+              </div>
+              <div className="text-[11px] text-zinc-400 truncate">
+                {assignProjectsMember.user?.email || assignProjectsMember.email}
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveAssignProjects} className="space-y-4 flex flex-col flex-1 overflow-y-auto pr-0.5">
+              {assignProjectsError && (
+                <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300 shrink-0">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+                  <span className="flex-1 whitespace-pre-line">{assignProjectsError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAssignProjectsError(null)}
+                    className="text-rose-400 hover:text-rose-200"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <ProjectRoleChecklist
+                projects={teamProjects}
+                searchQuery={assignProjectsSearch}
+                onSearchChange={setAssignProjectsSearch}
+                roleMode={assignProjectsMode}
+                onRoleModeChange={setAssignProjectsMode}
+                sharedRole={assignProjectsSharedRole}
+                onSharedRoleChange={setAssignProjectsSharedRole}
+                selectedRoles={memberProjectRoles}
+                onToggleProject={(projectId) =>
+                  toggleProjectRoleInMap(setMemberProjectRoles, projectId, assignProjectsSharedRole)
+                }
+                onProjectRoleChange={(projectId, role) =>
+                  setMemberProjectRoles((prev) => ({ ...prev, [projectId]: role }))
+                }
+                onSelectAll={(filtered) =>
+                  selectAllProjectsInMap(setMemberProjectRoles, filtered, assignProjectsSharedRole)
+                }
+                onClearAll={() => setMemberProjectRoles({})}
+                isLoading={isLoadingMemberProjects}
+                emptyMessage="No projects exist in this team yet."
+                disabled={isLoadingMemberProjects || isSavingMemberProjects}
+              />
+
+              <p className="text-[11px] text-zinc-500">
+                Checked projects grant access with the selected role. Unchecking a currently assigned project removes access from it.
+              </p>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+                <button
+                  type="button"
+                  disabled={isSavingMemberProjects}
+                  onClick={handleCloseAssignProjects}
+                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isLoadingMemberProjects || isSavingMemberProjects}
+                  className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
+                >
+                  {isSavingMemberProjects ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    'Save Project Access'
+                  )}
                 </button>
               </div>
             </form>

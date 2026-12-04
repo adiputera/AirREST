@@ -21,7 +21,7 @@ export const App: React.FC = () => {
   const activeTab =
     selectedTab === 'superadmin' && !hasSystemCapability(currentUser, 'users:read')
       ? 'teams'
-      : selectedTab === 'audit' && !hasSystemCapability(currentUser, 'system:settings')
+      : selectedTab === 'audit' && !hasSystemCapability(currentUser, 'audit:read')
       ? 'teams'
       : selectedTab;
 

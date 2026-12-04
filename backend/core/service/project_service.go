@@ -91,7 +91,8 @@ func (s *ProjectService) CreateProject(ctx context.Context, user *domain.User, t
 }
 
 // ListProjects lists projects visible to the user in a team.
-// If the user has projects:manage_all or is Team Admin: returns all projects in the team.
+// If the user has projects:manage_all or is Team Admin: returns all projects in the team with admin management access.
+// If the user has projects:read_all: returns all projects in the team with explicit membership role (nil if not assigned).
 // If regular member: returns ONLY projects explicitly assigned in project_members.
 func (s *ProjectService) ListProjects(ctx context.Context, user *domain.User, teamID uuid.UUID) ([]*domain.Project, error) {
 	if s.teamRepo != nil {
@@ -100,13 +101,14 @@ func (s *ProjectService) ListProjects(ctx context.Context, user *domain.User, te
 		}
 	}
 	isGlobalManager := user.HasCapability(domain.CapProjectsManageAll)
-	if !isGlobalManager {
+	isGlobalReader := user.HasCapability(domain.CapProjectsReadAll)
+	if !isGlobalManager && !isGlobalReader {
 		if _, err := s.teamRepo.GetMember(ctx, teamID, user.ID); err != nil {
 			return nil, ErrForbidden
 		}
 	}
 	isTeamAdmin, _ := s.teamService.CheckIfTeamAdmin(ctx, user, teamID)
-	projects, err := s.projectRepo.ListForUser(ctx, teamID, user.ID, isGlobalManager, isTeamAdmin)
+	projects, err := s.projectRepo.ListForUserWithVisibility(ctx, teamID, user.ID, isGlobalManager, isGlobalReader, isTeamAdmin)
 	if err != nil {
 		return nil, err
 	}
@@ -145,13 +147,30 @@ func (s *ProjectService) ListProjectsForWorkspace(ctx context.Context, user *dom
 
 // GetProject returns project details if the user has visibility
 func (s *ProjectService) GetProject(ctx context.Context, user *domain.User, projectID uuid.UUID) (*domain.Project, error) {
-	project, role, err := s.getProjectForManagement(ctx, user, projectID)
-	if err != nil {
-		return nil, err
+	if user.HasCapability(domain.CapProjectsManageAll) {
+		project, role, err := s.getProjectForManagement(ctx, user, projectID)
+		if err != nil {
+			return nil, err
+		}
+		project.UserRole = &role
+		project.Permissions = domain.GetPermissionsForRole(role)
+		return project, nil
 	}
-	project.UserRole = &role
-	project.Permissions = domain.GetPermissionsForRole(role)
-	return project, nil
+	project, role, err := s.resolveProjectAccess(ctx, user, projectID, false)
+	if err == nil {
+		project.UserRole = &role
+		project.Permissions = domain.GetPermissionsForRole(role)
+		return project, nil
+	}
+	if errors.Is(err, ErrForbidden) && user.HasCapability(domain.CapProjectsReadAll) {
+		p, getErr := s.projectRepo.GetByID(ctx, projectID)
+		if getErr != nil {
+			return nil, getErr
+		}
+		p.Permissions = []string{}
+		return p, nil
+	}
+	return nil, err
 }
 
 // UpdateProject updates project (allowed by projects:manage_all, Team Admin, or Project Admin)
@@ -303,7 +322,12 @@ func (s *ProjectService) RemoveProjectMember(ctx context.Context, user *domain.U
 
 // ListProjectMembers lists members assigned to project
 func (s *ProjectService) ListProjectMembers(ctx context.Context, user *domain.User, projectID uuid.UUID) ([]*domain.ProjectMember, error) {
-	project, _, err := s.getProjectForManagement(ctx, user, projectID)
+	project, _, err := s.resolveProjectAccess(
+		ctx,
+		user,
+		projectID,
+		user.HasCapability(domain.CapProjectsManageAll) || user.HasCapability(domain.CapProjectsReadAll),
+	)
 	if err != nil {
 		return nil, err
 	}

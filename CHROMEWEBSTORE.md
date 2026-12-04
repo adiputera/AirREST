@@ -1,9 +1,11 @@
 # Chrome Web Store Listings — AirREST
 
-> Last Updated: 2026-12-03
+> Last Updated: 2026-12-04
 > Store URL: https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld
 
 > Chrome Web Store release notes describe browser-extension changes only. Do not include backend, Hub, or desktop release notes here.
+
+> 1.13.0: Fixed Cloud Mode Environment minimum role (`min_role`) controls so only Project `maintainer` and `admin` roles can configure or change Environment access restrictions, preventing `contributor` accounts from triggering background sync authorization errors.
 
 > 1.12.1: Added proactive access token refresh before authenticated cloud requests (`< 2 minutes` remaining) while preserving cached cloud sessions during temporary backend outages as long as the refresh token remains valid; enforced automatic startup, focus, and network-failure sign-out when the 7-day refresh session expires (archiving local cloud caches and opening sign-in with an explicit session-expired banner); and updated Cloud Mode feature-policy enforcement to clear stale policy snapshots on verification errors and distinguish server-unavailable locks from administrator-disabled controls.
 

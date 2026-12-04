@@ -1952,7 +1952,7 @@
                 }
               ]
             },
-            "description": "Lists append-only administrative and membership security audit events newest-first (superadmin system:settings only)."
+            "description": "Lists append-only administrative and membership security audit events newest-first (requires audit:read: superadmin or auditor)."
           }
         },
         {
@@ -2126,7 +2126,7 @@
                 "role"
               ]
             },
-            "description": "Updates another active user's global system role (superadmin, admin, or user) as a users:manage_all administrator and revokes their existing sessions."
+            "description": "Updates another active user's global system role (superadmin, access_manager, admin, auditor, or user) as a users:manage_all administrator and revokes their existing sessions. Only superadmin can modify superadmin or auditor accounts."
           }
         },
         {
@@ -2178,7 +2178,7 @@
                 "reactivate"
               ]
             },
-            "description": "Restores a previously deactivated user account as superadmin."
+            "description": "Restores a previously deactivated user account (access_manager for non-superadmin/non-auditor, or superadmin)."
           }
         },
         {
@@ -2355,7 +2355,7 @@
           }
         },
         {
-          "name": "Get feature policy (superadmin)",
+          "name": "Get feature policy (auditor / superadmin)",
           "request": {
             "method": "GET",
             "header": [

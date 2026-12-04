@@ -1561,5 +1561,78 @@ func TestSecurityIntegration(t *testing.T) {
 			t.Fatalf("expected 1 environment.min_role_change log for project %s, got len=%d err=%v", tmpProj1Out.Data.ID, len(projAuditOut.Data), err)
 		}
 	})
+
+	t.Run("auditor read-only compliance isolation & WP-2 team admin / last team admin guard", func(t *testing.T) {
+		superAccess, _, err := tm.GenerateToken(admin.ID, admin.Email, string(admin.Role), admin.TokenVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// 1. Access Manager cannot provision or manage auditor accounts; Superadmin can
+		assertStatus(request("POST", "/api/v1/admin/users", superAccess, map[string]any{
+			"email":    "auditor-compliance@example.com",
+			"password": "initial-test-password",
+			"name":     "Compliance Auditor",
+			"role":     "auditor",
+		}), 201)
+		auditorUser, err := users.GetByEmail(ctx, "auditor-compliance@example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, auditorTokens, err := auth.Login(ctx, auditorUser.Email, "initial-test-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		uamUser, err := users.GetByEmail(ctx, "uam-manager@example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, uamTokens, err := auth.Login(ctx, uamUser.Email, "initial-test-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertStatus(request("PUT", "/api/v1/admin/users/"+auditorUser.ID.String(), uamTokens.AccessToken, map[string]any{"name": "Tampered Auditor"}), 403)
+		assertStatus(request("PUT", "/api/v1/admin/users/"+auditorUser.ID.String()+"/role", uamTokens.AccessToken, map[string]any{"role": "user"}), 403)
+		assertStatus(request("DELETE", "/api/v1/admin/users/"+auditorUser.ID.String(), uamTokens.AccessToken, nil), 403)
+
+		// 2. Auditor has read-only access to Audit Logs, Feature Policy (GET only), Users, Teams, and Projects
+		assertStatus(request("GET", "/api/v1/admin/audit-logs?limit=10", auditorTokens.AccessToken, nil), 200)
+		assertStatus(request("GET", "/api/v1/admin/feature-policy", auditorTokens.AccessToken, nil), 200)
+		assertStatus(request("PUT", "/api/v1/admin/feature-policy", auditorTokens.AccessToken, map[string]any{"base_revision": 1, "flags": map[string]bool{"collection.move": true, "collection.delete": true, "collection.export": true}}), 403)
+		assertStatus(request("GET", "/api/v1/admin/users?status=all", auditorTokens.AccessToken, nil), 200)
+		assertStatus(request("POST", "/api/v1/admin/users", auditorTokens.AccessToken, map[string]any{"email": "blocked@example.com", "password": "initial-test-password", "name": "Blocked", "role": "user"}), 403)
+		assertStatus(request("GET", "/api/v1/teams", auditorTokens.AccessToken, nil), 200)
+		assertStatus(request("GET", "/api/v1/teams?scope=workspace", auditorTokens.AccessToken, nil), 200)
+		assertStatus(request("GET", "/api/v1/teams/"+teamID.String()+"/projects", auditorTokens.AccessToken, nil), 200)
+		assertStatus(request("GET", "/api/v1/collections?project_id="+projectID.String(), auditorTokens.AccessToken, nil), 403)
+		assertStatus(request("GET", "/api/v1/environments?project_id="+projectID.String(), auditorTokens.AccessToken, nil), 403)
+
+		// 3. WP-2: Standard user promoted to Team Admin can UpdateTeam (but not DeleteTeam), and Last Team Admin is protected
+		stdUser, stdTokens := newUser("wp2-team-admin")
+		wp2TeamResp := request("POST", "/api/v1/teams", superAccess, map[string]any{"name": "WP2 Team"})
+		assertStatus(wp2TeamResp, 201)
+		var wp2TeamOut struct {
+			Data domain.Team `json:"data"`
+		}
+		if err := json.NewDecoder(wp2TeamResp.Body).Decode(&wp2TeamOut); err != nil {
+			t.Fatal(err)
+		}
+		assertStatus(request("POST", "/api/v1/teams/"+wp2TeamOut.Data.ID.String()+"/members", superAccess, map[string]any{
+			"user_id": stdUser.ID.String(),
+			"role":    "admin",
+		}), 200)
+		// Demote/remove superadmin so stdUser becomes the sole Team Admin
+		assertStatus(request("DELETE", "/api/v1/teams/"+wp2TeamOut.Data.ID.String()+"/members/"+admin.ID.String(), superAccess, nil), 200)
+		// Now stdUser is the LAST Team Admin -> even superadmin cannot demote or remove stdUser
+		assertStatus(request("POST", "/api/v1/teams/"+wp2TeamOut.Data.ID.String()+"/members", superAccess, map[string]any{
+			"user_id": stdUser.ID.String(),
+			"role":    "member",
+		}), 400)
+		assertStatus(request("DELETE", "/api/v1/teams/"+wp2TeamOut.Data.ID.String()+"/members/"+stdUser.ID.String(), superAccess, nil), 400)
+		// stdUser (system role user, team admin) CAN UpdateTeam, CANNOT DeleteTeam
+		assertStatus(request("PUT", "/api/v1/teams/"+wp2TeamOut.Data.ID.String(), stdTokens.AccessToken, map[string]any{"name": "WP2 Team Updated"}), 200)
+		assertStatus(request("DELETE", "/api/v1/teams/"+wp2TeamOut.Data.ID.String(), stdTokens.AccessToken, nil), 403)
+	})
 	fmt.Fprintln(os.Stdout, "security integration suite verified with isolated schema and single-connection pool")
 }

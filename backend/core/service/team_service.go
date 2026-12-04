@@ -81,12 +81,9 @@ func (s *TeamService) CreateTeam(ctx context.Context, user *domain.User, name, d
 	return team, nil
 }
 
-// UpdateTeam updates team name and description (allowed for teams:manage_all or teams:update + Team Admin).
+// UpdateTeam updates team name and description (allowed for teams:manage_all or Team Admin).
 func (s *TeamService) UpdateTeam(ctx context.Context, user *domain.User, id uuid.UUID, name, description string) (*domain.Team, error) {
 	if !user.HasCapability(domain.CapTeamsManageAll) {
-		if !user.HasCapability(domain.CapTeamsUpdate) {
-			return nil, fmt.Errorf("%w: system permission teams:update required", ErrForbidden)
-		}
 		isAdmin, err := s.CheckIfTeamAdmin(ctx, user, id)
 		if err != nil {
 			return nil, err
@@ -153,9 +150,14 @@ func (s *TeamService) DeleteTeam(ctx context.Context, user *domain.User, id uuid
 	return nil
 }
 
-// ListTeams returns teams accessible to user in management scope.
+// ListTeams returns teams accessible to user in management or read-only compliance scope.
 func (s *TeamService) ListTeams(ctx context.Context, user *domain.User) ([]*domain.Team, error) {
-	teams, err := s.teamRepo.ListForUser(ctx, user.ID, user.HasCapability(domain.CapTeamsManageAll))
+	teams, err := s.teamRepo.ListForUserWithVisibility(
+		ctx,
+		user.ID,
+		user.HasCapability(domain.CapTeamsManageAll),
+		user.HasCapability(domain.CapTeamsReadAll),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +185,7 @@ func (s *TeamService) GetTeam(ctx context.Context, user *domain.User, id uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	if !user.HasCapability(domain.CapTeamsManageAll) {
+	if !user.HasCapability(domain.CapTeamsManageAll) && !user.HasCapability(domain.CapTeamsReadAll) {
 		// Check membership
 		if _, err := s.teamRepo.GetMember(ctx, id, user.ID); err != nil {
 			return nil, ErrForbidden
@@ -194,10 +196,14 @@ func (s *TeamService) GetTeam(ctx context.Context, user *domain.User, id uuid.UU
 
 // CheckIfTeamAdmin returns true if user has global team management capability or is team admin
 func (s *TeamService) CheckIfTeamAdmin(ctx context.Context, user *domain.User, teamID uuid.UUID) (bool, error) {
-	if s.teamRepo != nil {
-		if _, err := s.teamRepo.GetByID(ctx, teamID); err != nil {
-			return false, err
+	if s.teamRepo == nil {
+		if user.HasCapability(domain.CapTeamsManageAll) {
+			return true, nil
 		}
+		return false, nil
+	}
+	if _, err := s.teamRepo.GetByID(ctx, teamID); err != nil {
+		return false, err
 	}
 	if user.HasCapability(domain.CapTeamsManageAll) {
 		return true, nil
@@ -308,7 +314,7 @@ func (s *TeamService) ListMembers(ctx context.Context, user *domain.User, teamID
 			return nil, err
 		}
 	}
-	if !user.HasCapability(domain.CapTeamsManageAll) {
+	if !user.HasCapability(domain.CapTeamsManageAll) && !user.HasCapability(domain.CapTeamsReadAll) {
 		_, err := s.teamRepo.GetMember(ctx, teamID, user.ID)
 		if err != nil {
 			return nil, ErrForbidden

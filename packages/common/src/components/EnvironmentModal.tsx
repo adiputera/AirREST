@@ -32,7 +32,7 @@ import {
   EnvironmentDiffSummary,
 } from '../lib/requestDiff';
 import { DuplicateActionResult, Environment } from '../types/api';
-import { hasScopePermission, canModifyEnvironment, getRoleFromJwt } from '../lib/jwt';
+import { hasScopePermission, canModifyEnvironment, canModifyMinRole, getRoleFromJwt } from '../lib/jwt';
 import { ConfirmModal } from './ConfirmModal';
 import { DuplicateEnvironmentModal } from './DuplicateEnvironmentModal';
 import { EnvironmentConflictModal } from './EnvironmentConflictModal';
@@ -74,6 +74,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
   // Dynamic capability permissions
   const canWriteEnv = hasScopePermission(activeScope, 'env:write', workspaceMode, effectiveUserRole);
   const canDeleteEnv = hasScopePermission(activeScope, 'env:delete', workspaceMode, effectiveUserRole);
+  const canManageEnvPermission = isProjectScope && canModifyMinRole(activeScope, workspaceMode, effectiveUserRole);
   const isCreateDisabled = isProjectScope && !canWriteEnv;
 
   const [selectedEnvId, setSelectedEnvId] = useState<string>(
@@ -656,7 +657,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 autoFocus
                 className="w-full rounded-lg border border-line bg-element px-2 py-1 text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none"
               />
-              {isProjectScope && (
+              {canManageEnvPermission && (
                 <div className="flex items-center gap-1.5 text-[10px] text-tx-muted">
                   <Shield className="h-3 w-3 text-tx-muted shrink-0" />
                   <button
@@ -813,12 +814,12 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 {isProjectScope && (
                   <button
                     type="button"
-                    disabled={isEnvReadOnly || !canWriteEnv}
+                    disabled={isEnvReadOnly || !canManageEnvPermission}
                     onClick={() => setIsPermModalOpen(true)}
                     className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-[11px] sm:text-xs hover:border-line-strong hover:bg-hover transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shrink-0"
                     title={
-                      !canWriteEnv
-                        ? 'Contributor, Maintainer, or Admin access required to change access restrictions'
+                      !canManageEnvPermission
+                        ? 'Maintainer or Admin access required to change access restrictions'
                         : isEnvReadOnly
                           ? 'Higher permission required to edit this restricted environment'
                           : 'Change minimum required role'

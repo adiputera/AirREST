@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	ErrTeamNotFound       = errors.New("team not found")
-	ErrTeamMemberNotFound = errors.New("team member not found")
+	ErrTeamNotFound           = errors.New("team not found")
+	ErrTeamMemberNotFound     = errors.New("team member not found")
+	ErrLastTeamAdminProtected = errors.New("cannot remove or demote the last team admin")
 )
 
 type TeamRepository struct {
@@ -87,7 +88,7 @@ func (r *TeamRepository) CreateWithAdmin(ctx context.Context, t *domain.Team, ad
 
 const teamSelectColumnsSQL = `t.id, t.name, t.description, t.created_by, t.last_modified_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by`
 
-func teamScanDest(t *domain.Team, roleStr *string) []any {
+func teamScanDestNullable(t *domain.Team, roleStr **string) []any {
 	dest := []any{
 		&t.ID, &t.Name, &t.Description, &t.CreatedBy, &t.LastModifiedBy, &t.CreatedAt, &t.UpdatedAt, &t.DeletedAt, &t.DeletedBy,
 	}
@@ -102,11 +103,17 @@ func teamScanDest(t *domain.Team, roleStr *string) []any {
 }
 
 func (r *TeamRepository) ListForUser(ctx context.Context, userID uuid.UUID, isSuperadmin bool) ([]*domain.Team, error) {
+	return r.ListForUserWithVisibility(ctx, userID, isSuperadmin, false)
+}
+
+// ListForUserWithVisibility returns teams visible to user according to global manage, global read-only, or explicit membership.
+func (r *TeamRepository) ListForUserWithVisibility(ctx context.Context, userID uuid.UUID, manageAll, readAll bool) ([]*domain.Team, error) {
 	var query string
 	var rows pgx.Rows
 	var err error
 
-	if isSuperadmin {
+	switch {
+	case manageAll:
 		query = fmt.Sprintf(`
 			SELECT %s, COALESCE(tm.role, 'admin'), %s
 			FROM teams t
@@ -116,7 +123,17 @@ func (r *TeamRepository) ListForUser(ctx context.Context, userID uuid.UUID, isSu
 			ORDER BY t.name ASC
 		`, teamSelectColumnsSQL, actorJoinSelectSQL, actorUsersJoinSQL("t"))
 		rows, err = r.pool.Query(ctx, query, userID)
-	} else {
+	case readAll:
+		query = fmt.Sprintf(`
+			SELECT %s, tm.role, %s
+			FROM teams t
+			LEFT JOIN team_members tm ON t.id = tm.team_id AND tm.user_id = $1
+			%s
+			WHERE t.deleted_at IS NULL
+			ORDER BY t.name ASC
+		`, teamSelectColumnsSQL, actorJoinSelectSQL, actorUsersJoinSQL("t"))
+		rows, err = r.pool.Query(ctx, query, userID)
+	default:
 		query = fmt.Sprintf(`
 			SELECT %s, tm.role, %s
 			FROM teams t
@@ -135,12 +152,14 @@ func (r *TeamRepository) ListForUser(ctx context.Context, userID uuid.UUID, isSu
 	teams := make([]*domain.Team, 0)
 	for rows.Next() {
 		var t domain.Team
-		var roleStr string
-		if err := rows.Scan(teamScanDest(&t, &roleStr)...); err != nil {
+		var rolePtr *string
+		if err := rows.Scan(teamScanDestNullable(&t, &rolePtr)...); err != nil {
 			return nil, fmt.Errorf("failed to scan team: %w", err)
 		}
-		role := domain.TeamRole(roleStr)
-		t.UserRole = &role
+		if rolePtr != nil {
+			role := domain.TeamRole(*rolePtr)
+			t.UserRole = &role
+		}
 		teams = append(teams, &t)
 	}
 	if err := rows.Err(); err != nil {
@@ -157,7 +176,7 @@ func (r *TeamRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Tea
 		WHERE t.id = $1 AND t.deleted_at IS NULL
 	`, teamSelectColumnsSQL, actorJoinSelectSQL, actorUsersJoinSQL("t"))
 	var t domain.Team
-	err := r.pool.QueryRow(ctx, query, id).Scan(teamScanDest(&t, nil)...)
+	err := r.pool.QueryRow(ctx, query, id).Scan(teamScanDestNullable(&t, nil)...)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrTeamNotFound
@@ -216,7 +235,55 @@ func (r *TeamRepository) Delete(ctx context.Context, id, actorID uuid.UUID) erro
 	return tx.Commit(ctx)
 }
 
+func lockTeamAdminsTx(ctx context.Context, tx pgx.Tx, teamID, targetUserID uuid.UUID) (adminCount int, targetIsAdmin bool, err error) {
+	rows, err := tx.Query(ctx, `
+		SELECT tm.user_id, tm.role
+		FROM team_members tm
+		JOIN users u ON u.id = tm.user_id
+		WHERE tm.team_id = $1 AND u.deleted_at IS NULL
+		FOR UPDATE OF tm
+	`, teamID)
+	if err != nil {
+		return 0, false, fmt.Errorf("failed to inspect team admins: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var uid uuid.UUID
+		var roleStr string
+		if err := rows.Scan(&uid, &roleStr); err != nil {
+			return 0, false, fmt.Errorf("failed to scan team member: %w", err)
+		}
+		if roleStr == string(domain.TeamRoleAdmin) {
+			adminCount++
+			if uid == targetUserID {
+				targetIsAdmin = true
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, false, fmt.Errorf("failed to iterate team members: %w", err)
+	}
+	return adminCount, targetIsAdmin, nil
+}
+
 func (r *TeamRepository) AddMember(ctx context.Context, m *domain.TeamMember) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to begin team member update transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	if m.Role != domain.TeamRoleAdmin {
+		adminCount, targetIsAdmin, err := lockTeamAdminsTx(ctx, tx, m.TeamID, m.UserID)
+		if err != nil {
+			return err
+		}
+		if targetIsAdmin && adminCount <= 1 {
+			return ErrLastTeamAdminProtected
+		}
+	}
+
 	query := `
 		INSERT INTO team_members (id, team_id, user_id, role, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
@@ -229,11 +296,10 @@ func (r *TeamRepository) AddMember(ctx context.Context, m *domain.TeamMember) er
 	m.CreatedAt = now
 	m.UpdatedAt = now
 
-	_, err := r.pool.Exec(ctx, query, m.ID, m.TeamID, m.UserID, string(m.Role), m.CreatedAt, m.UpdatedAt)
-	if err != nil {
+	if _, err := tx.Exec(ctx, query, m.ID, m.TeamID, m.UserID, string(m.Role), m.CreatedAt, m.UpdatedAt); err != nil {
 		return fmt.Errorf("failed to add team member: %w", err)
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 func (r *TeamRepository) UpdateMemberRole(ctx context.Context, teamID, userID uuid.UUID, role domain.TeamRole) error {
@@ -254,6 +320,14 @@ func (r *TeamRepository) RemoveMember(ctx context.Context, teamID, userID uuid.U
 		return fmt.Errorf("failed to begin team member removal transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
+
+	adminCount, targetIsAdmin, err := lockTeamAdminsTx(ctx, tx, teamID, userID)
+	if err != nil {
+		return err
+	}
+	if targetIsAdmin && adminCount <= 1 {
+		return ErrLastTeamAdminProtected
+	}
 
 	// Clean up any project assignments under this team for the user atomically
 	cleanupProjectsQuery := `
@@ -302,7 +376,15 @@ func (r *TeamRepository) ListMembers(ctx context.Context, teamID uuid.UUID) ([]*
 		FROM team_members tm
 		JOIN users u ON tm.user_id = u.id
 		WHERE tm.team_id = $1 AND u.deleted_at IS NULL
-		ORDER BY tm.created_at ASC
+		ORDER BY
+			CASE WHEN u.role = 'superadmin' THEN 0 ELSE 1 END ASC,
+			CASE tm.role
+				WHEN 'admin' THEN 1
+				ELSE 2
+			END ASC,
+			LOWER(COALESCE(NULLIF(TRIM(u.name), ''), u.email)) ASC,
+			LOWER(u.email) ASC,
+			tm.created_at ASC
 	`
 	rows, err := r.pool.Query(ctx, query, teamID)
 	if err != nil {

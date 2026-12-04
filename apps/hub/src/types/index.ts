@@ -1,7 +1,8 @@
-export type SystemRole = 'superadmin' | 'access_manager' | 'admin' | 'user';
+export type SystemRole = 'superadmin' | 'access_manager' | 'admin' | 'auditor' | 'user';
 
 export type SystemCapability =
   | 'users:read'
+  | 'users:read_all'
   | 'users:create'
   | 'users:update'
   | 'users:delete'
@@ -9,11 +10,15 @@ export type SystemCapability =
   | 'teams:create'
   | 'teams:update'
   | 'teams:delete'
+  | 'teams:read_all'
   | 'teams:manage_all'
   | 'projects:create'
   | 'projects:update'
   | 'projects:delete'
+  | 'projects:read_all'
   | 'projects:manage_all'
+  | 'audit:read'
+  | 'feature_policy:read'
   | 'workspace:bypass'
   | 'system:settings';
 

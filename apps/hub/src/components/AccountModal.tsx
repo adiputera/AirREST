@@ -27,6 +27,7 @@ export interface AccountModalProps {
 const ROLE_BADGE_CLASS: Record<SystemRole, string> = {
   superadmin: 'bg-amber-500/10 text-amber-400 border border-amber-500/20',
   access_manager: 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20',
+  auditor: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
   admin: 'bg-sky-500/10 text-sky-400 border border-sky-500/20',
   user: 'bg-zinc-800 text-zinc-300 border border-zinc-700/60',
 };

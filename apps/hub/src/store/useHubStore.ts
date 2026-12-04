@@ -16,7 +16,7 @@ export type HubTab = 'teams' | 'projects' | 'superadmin' | 'audit';
 
 function normalizeTabForUser(tab: HubTab, user: User | null): HubTab {
   if (tab === 'superadmin' && !hasSystemCapability(user, 'users:read')) return 'teams';
-  if (tab === 'audit' && !hasSystemCapability(user, 'system:settings')) return 'teams';
+  if (tab === 'audit' && !hasSystemCapability(user, 'audit:read')) return 'teams';
   return tab;
 }
 
