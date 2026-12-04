@@ -1048,15 +1048,29 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                     />
                   </div>
                 ) : (
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Private Key (PEM)</label>
-                    <textarea
-                      rows={3}
-                      value={oauth2.jwtAssertionPrivateKey || ''}
-                      onChange={(e) => updateOAuth2({ jwtAssertionPrivateKey: e.target.value })}
-                      placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----"
-                      className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 font-mono text-[11px] text-tx-primary focus:border-sky-500 focus:outline-none"
-                    />
+                  <div className="space-y-2">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-tx-secondary">Private Key (PEM / Encrypted PEM)</label>
+                      <textarea
+                        rows={3}
+                        value={oauth2.jwtAssertionPrivateKey || ''}
+                        onChange={(e) => updateOAuth2({ jwtAssertionPrivateKey: e.target.value })}
+                        placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----"
+                        className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 font-mono text-[11px] text-tx-primary focus:border-sky-500 focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-tx-secondary">Private Key Passphrase (Optional)</label>
+                      <VariableInput
+                        key={`${maskResetKey}:oauth2:jwt-assertion-passphrase`}
+                        type="password"
+                        maskResetKey={maskResetKey}
+                        value={oauth2.jwtAssertionPrivateKeyPassphrase || ''}
+                        onChange={(jwtAssertionPrivateKeyPassphrase) => updateOAuth2({ jwtAssertionPrivateKeyPassphrase })}
+                        placeholder="Optional passphrase for encrypted PEM"
+                        showPreview={true}
+                      />
+                    </div>
                   </div>
                 )}
 

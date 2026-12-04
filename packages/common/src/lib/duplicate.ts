@@ -334,6 +334,10 @@ function cloneAuthConfig(auth?: AuthConfig, sanitizeForCloud = false): AuthConfi
     ...(auth.type === 'awsv4' && auth.awsv4 ? { awsv4: { ...auth.awsv4 } } : {}),
     ...(auth.type === 'jwt' && auth.jwt ? { jwt: { ...auth.jwt } } : {}),
     ...(auth.type === 'digest' && auth.digest ? { digest: { ...auth.digest } } : {}),
+    ...(auth.type === 'hawk' && auth.hawk ? { hawk: { ...auth.hawk } } : {}),
+    ...(auth.type === 'edgegrid' && auth.edgegrid ? { edgegrid: { ...auth.edgegrid } } : {}),
+    ...(auth.type === 'asap' && auth.asap ? { asap: { ...auth.asap } } : {}),
+    ...(auth.type === 'ntlm' && auth.ntlm ? { ntlm: { ...auth.ntlm } } : {}),
   };
 }
 

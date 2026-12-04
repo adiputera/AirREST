@@ -1,6 +1,6 @@
 {
   "name": "airrest",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -103,6 +103,7 @@
     "test:cookie-jar": "node --test scripts/wp3-cookie-jar.test.mjs",
     "test:awsv4": "node --test scripts/awsv4-auth.test.mjs",
     "test:jwt": "node --test scripts/jwt-auth.test.mjs",
+    "test:wp4-auth": "node --test scripts/wp4-auth-schemes.test.mjs",
     "test:digest": "node --test scripts/digest-auth.test.mjs",
     "test:saved-examples": "node --test scripts/saved-examples.test.mjs",
     "test:performance": "node --test scripts/performance-testing.test.mjs",

@@ -70,6 +70,9 @@ const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './digestAuth': {},
   './jwtSigner': {},
   './oauth1Signer': {},
+  './hawkAuth': {},
+  './edgeGridAuth': {},
+  './asapAuth': {},
   './cookieJar': {},
   './urlParams': urlParams,
   './formatters': formatters,
@@ -412,7 +415,7 @@ test('UI contract: AuthConfigFields displays Beta badge notice for OAuth 2.0 and
     new URL('../packages/common/src/components/AuthConfigFields.tsx', import.meta.url),
     'utf8'
   );
-  assert.match(src, /activeType === 'oauth2' \|\| activeType === 'awsv4'/);
+  assert.match(src, /activeType === 'awsv4'/);
   assert.match(src, /Beta/);
   assert.match(src, /AwsV4ConfigPanel/);
 });

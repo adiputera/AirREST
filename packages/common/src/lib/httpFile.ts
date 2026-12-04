@@ -1012,6 +1012,18 @@ function serializeRequestBlock(
     const method = String(cfg.signatureMethod ?? '').trim() || 'HMAC-SHA1';
     const loc = cfg.addParamsToHeader === false ? 'query/body' : 'header';
     lines.push(`# @auth oauth1 (method=${method}, in=${loc}) - signature computed at runtime`);
+  } else if (request.auth?.type === 'hawk') {
+    const cfg = request.auth.hawk || {};
+    const alg = String(cfg.algorithm ?? '').trim() || 'sha256';
+    lines.push(`# @auth hawk (alg=${alg}) - MAC computed at runtime`);
+  } else if (request.auth?.type === 'edgegrid') {
+    lines.push('# @auth edgegrid (EG1-HMAC-SHA256) - signature computed at runtime');
+  } else if (request.auth?.type === 'asap') {
+    const cfg = request.auth.asap || {};
+    const alg = String(cfg.algorithm ?? '').trim() || 'RS256';
+    lines.push(`# @auth asap (alg=${alg}) - JWT assertion signed at runtime`);
+  } else if (request.auth?.type === 'ntlm') {
+    lines.push('# @auth ntlm - NTLMSSP handshake handled by Desktop runtime');
   }
 
   let effectiveUrl = String(request.url || '').trim() || 'https://example.com';

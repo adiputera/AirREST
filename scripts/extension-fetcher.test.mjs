@@ -66,6 +66,9 @@ function loadFetcher(fetchImpl, hostPermissionResult = null, blobs = new Map(), 
       if (id.includes('oauth1Signer')) {
         return {};
       }
+      if (id.includes('hawkAuth') || id.includes('edgeGridAuth') || id.includes('asapAuth')) {
+        return {};
+      }
       if (id.includes('cookieJar')) {
         return {};
       }

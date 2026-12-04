@@ -58,7 +58,15 @@ function compileTsModule(relPath, mocks = {}, globals = {}) {
   return module.exports;
 }
 
-const jwtSigner = compileTsModule('../packages/common/src/lib/jwtSigner.ts');
+const digestAuth = compileTsModule('../packages/common/src/lib/digestAuth.ts');
+const ed25519 = compileTsModule('../packages/common/src/lib/ed25519.ts');
+const pemDecrypt = compileTsModule('../packages/common/src/lib/pemDecrypt.ts', {
+  './digestAuth': digestAuth,
+});
+const jwtSigner = compileTsModule('../packages/common/src/lib/jwtSigner.ts', {
+  './ed25519': ed25519,
+  './pemDecrypt': pemDecrypt,
+});
 const awsSigV4 = compileTsModule('../packages/common/src/lib/awsSigV4.ts');
 const authHeaders = compileTsModule('../packages/common/src/lib/authHeaders.ts');
 const urlParams = compileTsModule('../packages/common/src/lib/urlParams.ts');
@@ -73,9 +81,12 @@ const requestDiff = compileTsModule('../packages/common/src/lib/requestDiff.ts',
 const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './authHeaders': authHeaders,
   './awsSigV4': awsSigV4,
-  './digestAuth': {},
+  './digestAuth': digestAuth,
   './jwtSigner': jwtSigner,
   './oauth1Signer': {},
+  './hawkAuth': {},
+  './edgeGridAuth': {},
+  './asapAuth': {},
   './cookieJar': {},
   './urlParams': urlParams,
   './formatters': formatters,
@@ -264,7 +275,7 @@ test('signJwtToken fails fast on missing credentials, invalid JSON, or encrypted
           privateKey: '-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----',
         },
       }),
-    /Encrypted PEM private keys are not supported/
+    /Encrypted PEM private key requires a Private Key Passphrase/
   );
 });
 
@@ -436,7 +447,148 @@ test('UI contract: AuthConfigFields displays Beta badge notice for JWT Bearer al
     new URL('../packages/common/src/components/AuthConfigFields.tsx', import.meta.url),
     'utf8'
   );
-  assert.match(src, /activeType === 'oauth2' \|\| activeType === 'awsv4' \|\| activeType === 'jwt'/);
+  assert.match(src, /activeType === 'jwt'/);
   assert.match(src, /JWT Bearer signing is currently in beta/);
   assert.match(src, /JwtConfigPanel/);
+});
+
+test('WP-4.1: signs EdDSA (Ed25519) via Web Crypto and pure-TS RFC 8032 fallback and verifies with public key', async () => {
+  const { privateKey, publicKey } = nodeCrypto.generateKeyPairSync('ed25519', {
+    privateKeyEncoding: { format: 'pem', type: 'pkcs8' },
+    publicKeyEncoding: { format: 'pem', type: 'spki' },
+  });
+
+  // 1. Standard signJwtToken path
+  const { token } = await jwtSigner.signJwtToken({
+    config: {
+      algorithm: 'EdDSA',
+      privateKey,
+      payload: JSON.stringify({ sub: 'ed-user' }),
+    },
+  });
+  const [hdrB64, payB64, sigB64] = token.split('.');
+  assert.equal(decodeB64UrlJson(hdrB64).alg, 'EdDSA');
+  assert.equal(decodeB64UrlJson(payB64).sub, 'ed-user');
+  const verified1 = nodeCrypto.verify(
+    null,
+    Buffer.from(`${hdrB64}.${payB64}`),
+    publicKey,
+    b64UrlToBuffer(sigB64)
+  );
+  assert.equal(verified1, true);
+
+  // 2. Direct pure-TS RFC 8032 fallback path (used on WebKitGTK / WebViews without WebCrypto Ed25519)
+  const der = jwtSigner.pemToPkcs8Der(privateKey, 'EdDSA');
+  const pureSig = await ed25519.signEd25519Pkcs8PureTs(der, Buffer.from(`${hdrB64}.${payB64}`));
+  const verifiedPure = nodeCrypto.verify(
+    null,
+    Buffer.from(`${hdrB64}.${payB64}`),
+    publicKey,
+    Buffer.from(pureSig)
+  );
+  assert.equal(verifiedPure, true);
+});
+
+test('WP-4.1: decrypts PKCS#8 encrypted PEM and legacy OpenSSL encrypted PEM with passphrase and rejects wrong passphrase', async () => {
+  const rsaEncPkcs8 = nodeCrypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: {
+      format: 'pem',
+      type: 'pkcs8',
+      cipher: 'aes-256-cbc',
+      passphrase: 'correct-horse-battery',
+    },
+    publicKeyEncoding: { format: 'pem', type: 'spki' },
+  });
+
+  const { token } = await jwtSigner.signJwtToken({
+    config: {
+      algorithm: 'RS256',
+      privateKey: rsaEncPkcs8.privateKey,
+      privateKeyPassphrase: 'correct-horse-battery',
+      payload: JSON.stringify({ sub: 'enc-pkcs8' }),
+    },
+  });
+  const [h1, p1, s1] = token.split('.');
+  assert.equal(
+    nodeCrypto.createVerify('RSA-SHA256').update(`${h1}.${p1}`).verify(rsaEncPkcs8.publicKey, b64UrlToBuffer(s1)),
+    true
+  );
+
+  // Legacy PKCS#1 AES-128-CBC Proc-Type: 4,ENCRYPTED
+  const rsaEncPkcs1 = nodeCrypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: {
+      format: 'pem',
+      type: 'pkcs1',
+      cipher: 'aes-128-cbc',
+      passphrase: 'legacy-passphrase',
+    },
+    publicKeyEncoding: { format: 'pem', type: 'spki' },
+  });
+  const { token: legacyTok } = await jwtSigner.signJwtToken({
+    config: {
+      algorithm: 'RS256',
+      privateKey: rsaEncPkcs1.privateKey,
+      privateKeyPassphrase: 'legacy-passphrase',
+      payload: JSON.stringify({ sub: 'enc-pkcs1' }),
+    },
+  });
+  const [h2, p2, s2] = legacyTok.split('.');
+  assert.equal(
+    nodeCrypto.createVerify('RSA-SHA256').update(`${h2}.${p2}`).verify(rsaEncPkcs1.publicKey, b64UrlToBuffer(s2)),
+    true
+  );
+
+  // Missing or wrong passphrase rejects cleanly
+  await assert.rejects(
+    () =>
+      jwtSigner.signJwtToken({
+        config: { algorithm: 'RS256', privateKey: rsaEncPkcs8.privateKey, payload: '{}' },
+      }),
+    /Passphrase/i
+  );
+  await assert.rejects(
+    () =>
+      jwtSigner.signJwtToken({
+        config: {
+          algorithm: 'RS256',
+          privateKey: rsaEncPkcs8.privateKey,
+          privateKeyPassphrase: 'wrong-passphrase',
+          payload: '{}',
+        },
+      }),
+    /Incorrect PEM passphrase/i
+  );
+});
+
+test('WP-4.1: Postman v2.1 round-trip preserves EdDSA, privateKeyPassphrase, autoIat, autoJti, and expiresInSeconds', () => {
+  const col = {
+    id: 'col-jwt-parity',
+    name: 'JWT Parity',
+    auth: {
+      type: 'jwt',
+      jwt: {
+        algorithm: 'EdDSA',
+        privateKey: '{{ed_key}}',
+        privateKeyPassphrase: '{{ed_pass}}',
+        payload: '{"sub":"alice"}',
+        addTokenTo: 'header',
+        autoIat: true,
+        autoJti: true,
+        expiresInSeconds: 1800,
+      },
+    },
+    items: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const exported = postman.exportPostmanCollection(col);
+  const reimported = postman.importPostmanCollection(exported);
+  assert.equal(reimported.auth.type, 'jwt');
+  assert.equal(reimported.auth.jwt.algorithm, 'EdDSA');
+  assert.equal(reimported.auth.jwt.privateKeyPassphrase, '{{ed_pass}}');
+  assert.equal(reimported.auth.jwt.autoIat, true);
+  assert.equal(reimported.auth.jwt.autoJti, true);
+  assert.equal(reimported.auth.jwt.expiresInSeconds, 1800);
 });

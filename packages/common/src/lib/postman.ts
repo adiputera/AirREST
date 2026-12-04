@@ -6,13 +6,19 @@ import {
   KeyValuePair,
   Environment,
   EnvironmentVariable,
+  AsapAlgorithm,
+  AsapConfig,
   AuthConfig,
   AwsV4Config,
   DigestAlgorithm,
   DigestAuthConfig,
   DigestQop,
+  EdgeGridConfig,
+  HawkAlgorithm,
+  HawkConfig,
   JwtAlgorithm,
   JwtConfig,
+  NtlmConfig,
   OAuth1Config,
   OAuth1SignatureMethod,
   OAuth2Config,
@@ -121,6 +127,10 @@ export interface PostmanAuth {
   awsv4?: PostmanAuthAttribute[] | Record<string, unknown>;
   jwt?: PostmanAuthAttribute[] | Record<string, unknown>;
   digest?: PostmanAuthAttribute[] | Record<string, unknown>;
+  hawk?: PostmanAuthAttribute[] | Record<string, unknown>;
+  edgegrid?: PostmanAuthAttribute[] | Record<string, unknown>;
+  asap?: PostmanAuthAttribute[] | Record<string, unknown>;
+  ntlm?: PostmanAuthAttribute[] | Record<string, unknown>;
   basic?: PostmanAuthAttribute[] | Record<string, unknown>;
   apikey?: PostmanAuthAttribute[] | Record<string, unknown>;
   token?: string;
@@ -501,9 +511,10 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
     const jwtAssertionMode: OAuth2JwtAssertionMode | undefined =
       rawJwtMode === 'raw' ? 'raw' : rawJwtMode === 'sign' ? 'sign' : undefined;
     const rawJwtAlg = readStr('jwtassertionalgorithm');
+    const normalizedJwtAlg = rawJwtAlg ? (rawJwtAlg.toUpperCase() === 'EDDSA' ? 'EdDSA' : rawJwtAlg.toUpperCase()) : '';
     const jwtAssertionAlgorithm =
-      rawJwtAlg && ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512', 'PS256', 'PS384', 'PS512'].includes(rawJwtAlg.toUpperCase())
-        ? (rawJwtAlg.toUpperCase() as JwtAlgorithm)
+      normalizedJwtAlg && ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512', 'PS256', 'PS384', 'PS512', 'EdDSA'].includes(normalizedJwtAlg)
+        ? (normalizedJwtAlg as JwtAlgorithm)
         : undefined;
     const rawJwtExp = readStr('jwtassertionexpiresinseconds');
     const parsedJwtExp = rawJwtExp ? Number.parseInt(rawJwtExp, 10) : NaN;
@@ -549,6 +560,9 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
       ...(rawJwtSecretB64 === true || rawJwtSecretB64 === 'true' ? { jwtAssertionSecretBase64: true } : {}),
       ...(readStr('jwtassertionprivatekey') !== undefined
         ? { jwtAssertionPrivateKey: readStr('jwtassertionprivatekey') }
+        : {}),
+      ...(readStr('jwtassertionprivatekeypassphrase') !== undefined
+        ? { jwtAssertionPrivateKeyPassphrase: readStr('jwtassertionprivatekeypassphrase') }
         : {}),
       ...(readStr('jwtassertionpayload') !== undefined ? { jwtAssertionPayload: readStr('jwtassertionpayload') } : {}),
       ...(readStr('jwtassertionheaders') !== undefined ? { jwtAssertionHeaders: readStr('jwtassertionheaders') } : {}),
@@ -712,17 +726,20 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
       return undefined;
     };
 
-    const rawAlg = (readStrOrJson('algorithm', 'alg') ?? 'HS256').trim().toUpperCase();
+    const rawAlg = (readStrOrJson('algorithm', 'alg') ?? 'HS256').trim();
+    const rawAlgNorm = rawAlg.toUpperCase() === 'EDDSA' ? 'EdDSA' : rawAlg.toUpperCase();
     const validAlgs = new Set([
       'HS256', 'HS384', 'HS512',
       'RS256', 'RS384', 'RS512',
       'ES256', 'ES384', 'ES512',
       'PS256', 'PS384', 'PS512',
+      'EdDSA',
     ]);
-    const algorithm = (validAlgs.has(rawAlg) ? rawAlg : 'HS256') as JwtAlgorithm;
+    const algorithm = (validAlgs.has(rawAlgNorm) ? rawAlgNorm : 'HS256') as JwtAlgorithm;
 
     const secret = readStrOrJson('secret');
     const privateKey = readStrOrJson('privatekey', 'private_key');
+    const privateKeyPassphrase = readStrOrJson('privatekeypassphrase', 'private_key_passphrase');
     const rawB64 = rawMap.issecretbase64encoded ?? rawMap.is_secret_base64_encoded;
     const isSecretBase64Encoded = rawB64 === true || rawB64 === 'true';
     const payload = readStrOrJson('payload');
@@ -733,18 +750,28 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
     const headerName = readStrOrJson('headername', 'header_name');
     const headerPrefix = readStrOrJson('headerprefix', 'header_prefix');
     const queryParamKey = readStrOrJson('queryparamkey', 'query_param_key');
+    const rawAutoIat = rawMap.autoiat ?? rawMap.auto_iat;
+    const autoIat = rawAutoIat === true || rawAutoIat === 'true';
+    const rawAutoJti = rawMap.autojti ?? rawMap.auto_jti;
+    const autoJti = rawAutoJti === true || rawAutoJti === 'true';
+    const rawExpSec = readStrOrJson('expiresinseconds', 'expires_in_seconds');
+    const parsedExpSec = rawExpSec && /^\d+$/.test(rawExpSec.trim()) ? Number(rawExpSec.trim()) : undefined;
 
     const jwt: JwtConfig = {
       algorithm,
       ...(secret !== undefined ? { secret } : {}),
       ...(isSecretBase64Encoded ? { isSecretBase64Encoded: true } : {}),
       ...(privateKey !== undefined ? { privateKey } : {}),
+      ...(privateKeyPassphrase !== undefined ? { privateKeyPassphrase } : {}),
       ...(payload !== undefined ? { payload } : {}),
       ...(headers !== undefined ? { headers } : {}),
       addTokenTo,
       ...(headerName !== undefined ? { headerName } : {}),
       ...(headerPrefix !== undefined ? { headerPrefix } : {}),
       ...(queryParamKey !== undefined ? { queryParamKey } : {}),
+      ...(autoIat ? { autoIat: true } : {}),
+      ...(autoJti ? { autoJti: true } : {}),
+      ...(parsedExpSec !== undefined && parsedExpSec > 0 ? { expiresInSeconds: parsedExpSec } : {}),
     };
 
     return {
@@ -894,6 +921,165 @@ export function parsePostmanAuth(rawAuth: PostmanAuth | Record<string, unknown> 
       type: 'oauth1',
       oauth1,
     };
+  }
+
+  // 7c. Hawk Authentication
+  if (authType === 'hawk') {
+    const rawMap: Record<string, unknown> = {};
+    if (Array.isArray(rawAuth.hawk)) {
+      for (const item of rawAuth.hawk as PostmanAuthAttribute[]) {
+        if (!item || !item.key) continue;
+        rawMap[String(item.key).toLowerCase()] = item.value;
+      }
+    } else if (rawAuth.hawk && typeof rawAuth.hawk === 'object') {
+      for (const [k, v] of Object.entries(rawAuth.hawk as Record<string, unknown>)) {
+        rawMap[String(k).toLowerCase()] = v;
+      }
+    }
+    const readStr = (...keys: string[]): string | undefined => {
+      for (const k of keys) {
+        const val = rawMap[k];
+        if (typeof val === 'string') return val;
+        if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+      }
+      return undefined;
+    };
+    const rawAlg = (readStr('algorithm', 'alg') ?? 'sha256').trim().toLowerCase();
+    const algorithm: HawkAlgorithm = rawAlg === 'sha1' ? 'sha1' : 'sha256';
+    const rawHash = rawMap.includepayloadhash ?? rawMap.include_payload_hash;
+    const includePayloadHash = rawHash === true || rawHash === 'true';
+
+    const hawk: HawkConfig = {
+      ...(readStr('authid', 'auth_id', 'id') !== undefined ? { authId: readStr('authid', 'auth_id', 'id') } : {}),
+      ...(readStr('authkey', 'auth_key', 'key') !== undefined ? { authKey: readStr('authkey', 'auth_key', 'key') } : {}),
+      algorithm,
+      ...(readStr('user') !== undefined ? { user: readStr('user') } : {}),
+      ...(readStr('nonce') !== undefined ? { nonce: readStr('nonce') } : {}),
+      ...(readStr('timestamp', 'ts') !== undefined ? { timestamp: readStr('timestamp', 'ts') } : {}),
+      ...(readStr('ext', 'extraData', 'extradata') !== undefined ? { ext: readStr('ext', 'extraData', 'extradata') } : {}),
+      ...(readStr('app') !== undefined ? { app: readStr('app') } : {}),
+      ...(readStr('dlg', 'delegation') !== undefined ? { dlg: readStr('dlg', 'delegation') } : {}),
+      ...(includePayloadHash ? { includePayloadHash: true } : {}),
+    };
+    return { type: 'hawk', hawk };
+  }
+
+  // 7d. Akamai EdgeGrid
+  if (authType === 'edgegrid') {
+    const rawMap: Record<string, unknown> = {};
+    if (Array.isArray(rawAuth.edgegrid)) {
+      for (const item of rawAuth.edgegrid as PostmanAuthAttribute[]) {
+        if (!item || !item.key) continue;
+        rawMap[String(item.key).toLowerCase()] = item.value;
+      }
+    } else if (rawAuth.edgegrid && typeof rawAuth.edgegrid === 'object') {
+      for (const [k, v] of Object.entries(rawAuth.edgegrid as Record<string, unknown>)) {
+        rawMap[String(k).toLowerCase()] = v;
+      }
+    }
+    const readStr = (...keys: string[]): string | undefined => {
+      for (const k of keys) {
+        const val = rawMap[k];
+        if (typeof val === 'string') return val;
+        if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+      }
+      return undefined;
+    };
+    const rawMaxBody = readStr('maxbody', 'max_body');
+    const parsedMaxBody = rawMaxBody && /^\d+$/.test(rawMaxBody.trim()) ? Number(rawMaxBody.trim()) : undefined;
+
+    const edgegrid: EdgeGridConfig = {
+      ...(readStr('accesstoken', 'access_token') !== undefined ? { accessToken: readStr('accesstoken', 'access_token') } : {}),
+      ...(readStr('clienttoken', 'client_token') !== undefined ? { clientToken: readStr('clienttoken', 'client_token') } : {}),
+      ...(readStr('clientsecret', 'client_secret') !== undefined ? { clientSecret: readStr('clientsecret', 'client_secret') } : {}),
+      ...(readStr('nonce') !== undefined ? { nonce: readStr('nonce') } : {}),
+      ...(readStr('timestamp') !== undefined ? { timestamp: readStr('timestamp') } : {}),
+      ...(readStr('baseurl', 'base_url') !== undefined ? { baseURL: readStr('baseurl', 'base_url') } : {}),
+      ...(readStr('headerstosign', 'headers_to_sign') !== undefined ? { headersToSign: readStr('headerstosign', 'headers_to_sign') } : {}),
+      ...(parsedMaxBody !== undefined && parsedMaxBody > 0 ? { maxBody: parsedMaxBody } : {}),
+    };
+    return { type: 'edgegrid', edgegrid };
+  }
+
+  // 7e. Atlassian ASAP
+  if (authType === 'asap') {
+    const rawMap: Record<string, unknown> = {};
+    if (Array.isArray(rawAuth.asap)) {
+      for (const item of rawAuth.asap as PostmanAuthAttribute[]) {
+        if (!item || !item.key) continue;
+        rawMap[String(item.key).toLowerCase()] = item.value;
+      }
+    } else if (rawAuth.asap && typeof rawAuth.asap === 'object') {
+      for (const [k, v] of Object.entries(rawAuth.asap as Record<string, unknown>)) {
+        rawMap[String(k).toLowerCase()] = v;
+      }
+    }
+    const readStrOrJson = (...keys: string[]): string | undefined => {
+      for (const k of keys) {
+        const val = rawMap[k];
+        if (typeof val === 'string') return val;
+        if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+        if (val && typeof val === 'object') {
+          try {
+            return JSON.stringify(val, null, 2);
+          } catch {
+            return undefined;
+          }
+        }
+      }
+      return undefined;
+    };
+    const rawAlg = (readStrOrJson('alg', 'algorithm') ?? 'RS256').trim();
+    const normAlg = rawAlg.toUpperCase() === 'EDDSA' ? 'EdDSA' : rawAlg.toUpperCase();
+    const validAsapAlgs = new Set(['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512', 'PS256', 'PS384', 'PS512', 'EdDSA']);
+    const algorithm = (validAsapAlgs.has(normAlg) ? normAlg : 'RS256') as AsapAlgorithm;
+    const rawExp = readStrOrJson('expiry', 'expiresinseconds', 'expires_in_seconds');
+    const parsedExp = rawExp && /^\d+$/.test(rawExp.trim()) ? Number(rawExp.trim()) : undefined;
+
+    const asap: AsapConfig = {
+      algorithm,
+      ...(readStrOrJson('iss', 'issuer') !== undefined ? { issuer: readStrOrJson('iss', 'issuer') } : {}),
+      ...(readStrOrJson('aud', 'audience') !== undefined ? { audience: readStrOrJson('aud', 'audience') } : {}),
+      ...(readStrOrJson('sub', 'subject') !== undefined ? { subject: readStrOrJson('sub', 'subject') } : {}),
+      ...(readStrOrJson('kid') !== undefined ? { kid: readStrOrJson('kid') } : {}),
+      ...(readStrOrJson('privatekey', 'private_key') !== undefined ? { privateKey: readStrOrJson('privatekey', 'private_key') } : {}),
+      ...(readStrOrJson('privatekeypassphrase', 'private_key_passphrase') !== undefined
+        ? { privateKeyPassphrase: readStrOrJson('privatekeypassphrase', 'private_key_passphrase') }
+        : {}),
+      ...(readStrOrJson('claims') !== undefined ? { claims: readStrOrJson('claims') } : {}),
+      ...(parsedExp !== undefined && parsedExp > 0 ? { expiresInSeconds: parsedExp } : {}),
+    };
+    return { type: 'asap', asap };
+  }
+
+  // 7f. NTLM Authentication
+  if (authType === 'ntlm') {
+    const rawMap: Record<string, unknown> = {};
+    if (Array.isArray(rawAuth.ntlm)) {
+      for (const item of rawAuth.ntlm as PostmanAuthAttribute[]) {
+        if (!item || !item.key) continue;
+        rawMap[String(item.key).toLowerCase()] = item.value;
+      }
+    } else if (rawAuth.ntlm && typeof rawAuth.ntlm === 'object') {
+      for (const [k, v] of Object.entries(rawAuth.ntlm as Record<string, unknown>)) {
+        rawMap[String(k).toLowerCase()] = v;
+      }
+    }
+    const readStr = (...keys: string[]): string | undefined => {
+      for (const k of keys) {
+        const val = rawMap[k];
+        if (typeof val === 'string') return val;
+        if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+      }
+      return undefined;
+    };
+    const ntlm: NtlmConfig = {
+      ...(readStr('username', 'user') !== undefined ? { username: readStr('username', 'user') } : {}),
+      ...(readStr('password', 'pass') !== undefined ? { password: readStr('password', 'pass') } : {}),
+      ...(readStr('domain') !== undefined ? { domain: readStr('domain') } : {}),
+      ...(readStr('workstation') !== undefined ? { workstation: readStr('workstation') } : {}),
+    };
+    return { type: 'ntlm', ntlm };
   }
 
   // 8. Explicitly No Auth
@@ -1607,6 +1793,7 @@ function authConfigToPostmanAuth(
         attrs.push({ key: 'jwtAssertionSecretBase64', value: true, type: 'boolean' });
       }
       pushStr('jwtAssertionPrivateKey', o.jwtAssertionPrivateKey);
+      pushStr('jwtAssertionPrivateKeyPassphrase', o.jwtAssertionPrivateKeyPassphrase);
       pushStr('jwtAssertionPayload', o.jwtAssertionPayload);
       pushStr('jwtAssertionHeaders', o.jwtAssertionHeaders);
       if (o.jwtAssertionExpiresInSeconds) {
@@ -1706,6 +1893,7 @@ function authConfigToPostmanAuth(
       attrs.push({ key: 'isSecretBase64Encoded', value: true, type: 'boolean' });
     }
     pushStr('privateKey', j.privateKey);
+    pushStr('privateKeyPassphrase', j.privateKeyPassphrase);
     pushStr('payload', j.payload);
     pushStr('headers', j.headers);
     attrs.push({
@@ -1721,6 +1909,15 @@ function authConfigToPostmanAuth(
     }
     if (j.queryParamKey !== undefined && j.queryParamKey !== '') {
       pushStr('queryParamKey', j.queryParamKey);
+    }
+    if (j.autoIat) {
+      attrs.push({ key: 'autoIat', value: true, type: 'boolean' });
+    }
+    if (j.autoJti) {
+      attrs.push({ key: 'autoJti', value: true, type: 'boolean' });
+    }
+    if (typeof j.expiresInSeconds === 'number' && Number.isFinite(j.expiresInSeconds) && j.expiresInSeconds > 0) {
+      attrs.push({ key: 'expiresInSeconds', value: Math.trunc(j.expiresInSeconds), type: 'number' });
     }
     return {
       type: 'jwt',
@@ -1784,6 +1981,75 @@ function authConfigToPostmanAuth(
       type: 'oauth1',
       oauth1: attrs,
     };
+  }
+  if (auth.type === 'hawk') {
+    const h = auth.hawk || {};
+    const attrs: PostmanAuthAttribute[] = [];
+    const pushStr = (key: string, val: string | undefined) => {
+      if (val !== undefined && val !== '') attrs.push({ key, value: val, type: 'string' });
+    };
+    pushStr('authId', h.authId);
+    pushStr('authKey', h.authKey);
+    pushStr('algorithm', h.algorithm || 'sha256');
+    pushStr('user', h.user);
+    pushStr('nonce', h.nonce);
+    pushStr('timestamp', h.timestamp);
+    pushStr('extraData', h.ext);
+    pushStr('app', h.app);
+    pushStr('delegation', h.dlg);
+    if (h.includePayloadHash) {
+      attrs.push({ key: 'includePayloadHash', value: true, type: 'boolean' });
+    }
+    return { type: 'hawk', hawk: attrs };
+  }
+  if (auth.type === 'edgegrid') {
+    const e = auth.edgegrid || {};
+    const attrs: PostmanAuthAttribute[] = [];
+    const pushStr = (key: string, val: string | undefined) => {
+      if (val !== undefined && val !== '') attrs.push({ key, value: val, type: 'string' });
+    };
+    pushStr('accessToken', e.accessToken);
+    pushStr('clientToken', e.clientToken);
+    pushStr('clientSecret', e.clientSecret);
+    pushStr('nonce', e.nonce);
+    pushStr('timestamp', e.timestamp);
+    pushStr('baseURL', e.baseURL);
+    pushStr('headersToSign', e.headersToSign);
+    if (typeof e.maxBody === 'number' && Number.isFinite(e.maxBody) && e.maxBody > 0) {
+      attrs.push({ key: 'maxBody', value: Math.trunc(e.maxBody), type: 'number' });
+    }
+    return { type: 'edgegrid', edgegrid: attrs };
+  }
+  if (auth.type === 'asap') {
+    const a = auth.asap || {};
+    const attrs: PostmanAuthAttribute[] = [];
+    const pushStr = (key: string, val: string | undefined) => {
+      if (val !== undefined && val !== '') attrs.push({ key, value: val, type: 'string' });
+    };
+    pushStr('alg', a.algorithm || 'RS256');
+    pushStr('iss', a.issuer);
+    pushStr('aud', a.audience);
+    pushStr('sub', a.subject);
+    pushStr('kid', a.kid);
+    pushStr('privateKey', a.privateKey);
+    pushStr('privateKeyPassphrase', a.privateKeyPassphrase);
+    pushStr('claims', a.claims);
+    if (typeof a.expiresInSeconds === 'number' && Number.isFinite(a.expiresInSeconds) && a.expiresInSeconds > 0) {
+      attrs.push({ key: 'expiry', value: Math.trunc(a.expiresInSeconds), type: 'number' });
+    }
+    return { type: 'asap', asap: attrs };
+  }
+  if (auth.type === 'ntlm') {
+    const n = auth.ntlm || {};
+    const attrs: PostmanAuthAttribute[] = [];
+    const pushStr = (key: string, val: string | undefined) => {
+      if (val !== undefined && val !== '') attrs.push({ key, value: val, type: 'string' });
+    };
+    pushStr('username', n.username);
+    pushStr('password', n.password);
+    pushStr('domain', n.domain);
+    pushStr('workstation', n.workstation);
+    return { type: 'ntlm', ntlm: attrs };
   }
   return undefined;
 }
@@ -2276,7 +2542,7 @@ export function exportPostmanEnvironment(env: Environment): string {
       })),
     _postman_variable_scope: 'environment',
     _postman_exported_at: new Date().toISOString(),
-    _postman_exported_using: 'AirREST/1.16.0',
+    _postman_exported_using: 'AirREST/1.17.0',
   };
 
   return JSON.stringify(postmanFormat, null, 2);

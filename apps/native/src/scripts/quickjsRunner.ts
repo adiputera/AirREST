@@ -741,7 +741,11 @@ export async function runQuickJsGuest(
             oauth1: true,
             awsv4: true,
             jwt: true,
-            digest: true
+            digest: true,
+            hawk: true,
+            edgegrid: true,
+            asap: true,
+            ntlm: true
           };
 
           function normalizeAuthType(t) {
@@ -877,7 +881,10 @@ export async function runQuickJsGuest(
             }
           });
 
-          const authSchemeNames = ['bearer', 'basic', 'apikey', 'oauth2', 'oauth1', 'awsv4', 'jwt', 'digest'];
+          const authSchemeNames = [
+            'bearer', 'basic', 'apikey', 'oauth2', 'oauth1', 'awsv4', 'jwt', 'digest',
+            'hawk', 'edgegrid', 'asap', 'ntlm'
+          ];
           for (let i = 0; i < authSchemeNames.length; i++) {
             const schemeName = authSchemeNames[i];
             _Object_defineProperty(auth, schemeName, {

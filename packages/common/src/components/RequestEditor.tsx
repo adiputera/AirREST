@@ -1521,7 +1521,10 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             {activeTab === 'auth' && (
               <AuthConfigFields
                 auth={currentTab?.auth || { type: 'none' }}
-                allowedTypes={['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'oauth1', 'awsv4', 'jwt', 'digest']}
+                allowedTypes={[
+                  'inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'oauth1',
+                  'awsv4', 'jwt', 'digest', 'hawk', 'edgegrid', 'asap', 'ntlm',
+                ]}
                 disabledTypes={!savedRequestInfo ? ['inherit'] : []}
                 disabledTypeReason="Save this request to a collection first to inherit authorization from its parent folder or collection."
                 onChange={(updates) => updateAuth(updates)}

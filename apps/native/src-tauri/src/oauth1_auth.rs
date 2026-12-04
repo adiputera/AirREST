@@ -33,7 +33,7 @@ pub struct OAuth1ConfigInput {
 }
 
 /// Minimal pure-Rust RFC 3174 SHA-1 implementation for OAuth 1.0 HMAC-SHA1 & oauth_body_hash.
-fn sha1_digest(data: &[u8]) -> [u8; 20] {
+pub(crate) fn sha1_digest(data: &[u8]) -> [u8; 20] {
     let mut h0: u32 = 0x67452301;
     let mut h1: u32 = 0xEFCDAB89;
     let mut h2: u32 = 0x98BADCFE;

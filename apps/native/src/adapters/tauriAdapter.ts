@@ -242,7 +242,8 @@ async function invokeDesktopNativeHttpFetch(params: {
   signal: AbortSignal;
   ignoreSslErrors: boolean;
   proxy?: ResolvedProxyConfig;
-  clientCert: ClientCertificateRule;
+  clientCert?: ClientCertificateRule;
+  ntlm?: TestRequestOptions['ntlmAuth'];
 }): Promise<Response> {
   if (params.signal?.aborted) {
     throw new Error('Request aborted.');
@@ -273,15 +274,20 @@ async function invokeDesktopNativeHttpFetch(params: {
         ...(bodyBase64 !== undefined ? { bodyBase64 } : {}),
         ignoreSslErrors: params.ignoreSslErrors,
         ...(params.proxy ? { proxy: params.proxy } : {}),
-        clientCert: {
-          id: params.clientCert.id,
-          host: params.clientCert.host,
-          ...(params.clientCert.port ? { port: params.clientCert.port } : {}),
-          enabled: params.clientCert.enabled,
-          certPath: params.clientCert.certPath,
-          keyPath: params.clientCert.keyPath,
-          ...(params.clientCert.caCertPath ? { caCertPath: params.clientCert.caCertPath } : {}),
-        },
+        ...(params.clientCert
+          ? {
+              clientCert: {
+                id: params.clientCert.id,
+                host: params.clientCert.host,
+                ...(params.clientCert.port ? { port: params.clientCert.port } : {}),
+                enabled: params.clientCert.enabled,
+                certPath: params.clientCert.certPath,
+                keyPath: params.clientCert.keyPath,
+                ...(params.clientCert.caCertPath ? { caCertPath: params.clientCert.caCertPath } : {}),
+              },
+            }
+          : {}),
+        ...(params.ntlm ? { ntlm: params.ntlm } : {}),
       },
     });
     const nullBody = [101, 103, 204, 205, 304].includes(out.status);
@@ -319,7 +325,8 @@ export const tauriTestTransport: TestTransport = {
         typeof findMatchingClientCertificate === 'function'
           ? findMatchingClientCertificate(certRules, hopUrl)
           : null;
-      if (matchedCert) {
+      const ntlmCfg = !isAndroid ? options?.ntlmAuth : undefined;
+      if (matchedCert || ntlmCfg) {
         const effectiveProxy =
           resolvedProxy && !(typeof matchesProxyBypass === 'function' && matchesProxyBypass(hopUrl, resolvedProxy.bypassList))
             ? resolvedProxy
@@ -332,7 +339,8 @@ export const tauriTestTransport: TestTransport = {
           signal: init.signal,
           ignoreSslErrors: Boolean(options?.ignoreSslErrors),
           proxy: effectiveProxy,
-          clientCert: matchedCert,
+          ...(matchedCert ? { clientCert: matchedCert } : {}),
+          ...(ntlmCfg ? { ntlm: ntlmCfg } : {}),
         });
       }
       const proxyOpt = toTauriProxyOption(hopUrl, resolvedProxy);
@@ -1188,6 +1196,7 @@ export const tauriAdapter: PlatformAdapter = {
     supportsClientCertificates: !(typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__),
     supportsCustomProxy: !(typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__),
     supportsRawCookies: true,
+    supportsNtlm: !(typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__),
   },
   transport: tauriTestTransport,
   cloudTransport: tauriCloudTransport,

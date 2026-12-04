@@ -536,10 +536,11 @@ interface OAuth2Config {
   autoRefresh?: boolean;
   jwtAssertionMode?: 'sign' | 'raw';
   jwtAssertion?: string;
-  jwtAssertionAlgorithm?: 'HS256' | 'HS384' | 'HS512' | 'RS256' | 'RS384' | 'RS512' | 'ES256' | 'ES384' | 'ES512' | 'PS256' | 'PS384' | 'PS512';
+  jwtAssertionAlgorithm?: 'HS256' | 'HS384' | 'HS512' | 'RS256' | 'RS384' | 'RS512' | 'ES256' | 'ES384' | 'ES512' | 'PS256' | 'PS384' | 'PS512' | 'EdDSA';
   jwtAssertionSecret?: string;
   jwtAssertionSecretBase64?: boolean;
   jwtAssertionPrivateKey?: string;
+  jwtAssertionPrivateKeyPassphrase?: string;
   jwtAssertionPayload?: string;
   jwtAssertionHeaders?: string;
   jwtAssertionExpiresInSeconds?: number;
@@ -594,6 +595,49 @@ interface DigestAuthConfig {
   disableRetryRequest?: boolean;
 }
 
+interface HawkConfig {
+  authId?: string;
+  authKey?: string;
+  algorithm?: 'sha256' | 'sha1';
+  user?: string;
+  nonce?: string;
+  timestamp?: string;
+  ext?: string;
+  app?: string;
+  dlg?: string;
+  includePayloadHash?: boolean;
+}
+
+interface EdgeGridConfig {
+  accessToken?: string;
+  clientToken?: string;
+  clientSecret?: string;
+  nonce?: string;
+  timestamp?: string;
+  baseURL?: string;
+  headersToSign?: string;
+  maxBody?: number; // integer 1..10485760
+}
+
+interface AsapConfig {
+  algorithm?: 'RS256' | 'RS384' | 'RS512' | 'ES256' | 'ES384' | 'ES512' | 'PS256' | 'PS384' | 'PS512' | 'EdDSA';
+  issuer?: string;
+  audience?: string;
+  subject?: string;
+  kid?: string;
+  privateKey?: string;
+  privateKeyPassphrase?: string;
+  claims?: string;
+  expiresInSeconds?: number; // integer 1..3600
+}
+
+interface NtlmConfig {
+  username?: string;
+  password?: string;
+  domain?: string;
+  workstation?: string;
+}
+
 interface Collection {
   id: string; // UUID
   workspace_id?: string | null;
@@ -602,7 +646,7 @@ interface Collection {
   description?: string | null;
   variables?: EnvironmentVariable[];
   auth?: {
-    type: 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'oauth1' | 'awsv4' | 'jwt' | 'digest'; // Root collection auth (cannot use 'inherit'); omitting auth on update preserves existing server auth
+    type: 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'oauth1' | 'awsv4' | 'jwt' | 'digest' | 'hawk' | 'edgegrid' | 'asap' | 'ntlm'; // Root collection auth (cannot use 'inherit'); omitting auth on update preserves existing server auth
     bearerToken?: string;
     basicUsername?: string;
     basicPassword?: string;
@@ -614,6 +658,10 @@ interface Collection {
     awsv4?: AwsV4Config;
     jwt?: JwtConfig;
     digest?: DigestAuthConfig;
+    hawk?: HawkConfig;
+    edgegrid?: EdgeGridConfig;
+    asap?: AsapConfig;
+    ntlm?: NtlmConfig;
   };
   min_role: 'admin' | 'maintainer' | 'contributor' | 'reader';
   version: number; // int64 OCC counter
@@ -652,7 +700,7 @@ interface CollectionItem {
   path_variables?: Array<{ id: string; key: string; value: string; enabled: boolean; description?: string }>;
   headers?: Array<{ id: string; key: string; value: string; enabled: boolean; description?: string }>;
   auth?: {
-    type: 'inherit' | 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'oauth1' | 'awsv4' | 'jwt' | 'digest'; // Supported on both 'folder' and 'request' items; omitting auth on update preserves existing server auth
+    type: 'inherit' | 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'oauth1' | 'awsv4' | 'jwt' | 'digest' | 'hawk' | 'edgegrid' | 'asap' | 'ntlm'; // Supported on both 'folder' and 'request' items; omitting auth on update preserves existing server auth
     bearerToken?: string;
     basicUsername?: string;
     basicPassword?: string;
@@ -664,6 +712,10 @@ interface CollectionItem {
     awsv4?: AwsV4Config;
     jwt?: JwtConfig;
     digest?: DigestAuthConfig;
+    hawk?: HawkConfig;
+    edgegrid?: EdgeGridConfig;
+    asap?: AsapConfig;
+    ntlm?: NtlmConfig;
   };
   body_type?: 'none' | 'json' | 'xml' | 'raw' | 'x-www-form-urlencoded' | 'form-data' | 'binary' | 'graphql';
   raw_type?: 'text' | 'json' | 'xml' | 'html';

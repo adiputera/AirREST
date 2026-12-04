@@ -1,11 +1,17 @@
 import type {
+  AsapAlgorithm,
+  AsapConfig,
   AuthConfig,
   AwsV4Config,
   DigestAlgorithm,
   DigestAuthConfig,
   DigestQop,
+  EdgeGridConfig,
+  HawkAlgorithm,
+  HawkConfig,
   JwtAlgorithm,
   JwtConfig,
+  NtlmConfig,
   OAuth1Config,
   OAuth1SignatureMethod,
   OAuth2Config,
@@ -28,6 +34,14 @@ const VALID_JWT_ALGS = new Set<JwtAlgorithm>([
   'RS256', 'RS384', 'RS512',
   'ES256', 'ES384', 'ES512',
   'PS256', 'PS384', 'PS512',
+  'EdDSA',
+]);
+
+const VALID_ASAP_ALGS = new Set<AsapAlgorithm>([
+  'RS256', 'RS384', 'RS512',
+  'ES256', 'ES384', 'ES512',
+  'PS256', 'PS384', 'PS512',
+  'EdDSA',
 ]);
 
 const VALID_DIGEST_ALGS = new Set<DigestAlgorithm>([
@@ -148,6 +162,7 @@ export function authConfigToScriptAuth(auth?: AuthConfig): ScriptAuth {
       if (cfg.secret !== undefined) params.secret = cfg.secret;
       if (cfg.isSecretBase64Encoded !== undefined) params.isSecretBase64Encoded = String(cfg.isSecretBase64Encoded);
       if (cfg.privateKey !== undefined) params.privateKey = cfg.privateKey;
+      if (cfg.privateKeyPassphrase !== undefined) params.privateKeyPassphrase = cfg.privateKeyPassphrase;
       if (cfg.payload !== undefined) params.payload = cfg.payload;
       if (cfg.headers !== undefined) params.headers = cfg.headers;
       if (cfg.addTokenTo !== undefined) params.addTokenTo = cfg.addTokenTo;
@@ -174,6 +189,61 @@ export function authConfigToScriptAuth(auth?: AuthConfig): ScriptAuth {
       if (cfg.opaque !== undefined) params.opaque = cfg.opaque;
       if (cfg.disableRetryRequest !== undefined) params.disableRetryRequest = String(cfg.disableRetryRequest);
       return { type: 'digest', params };
+    }
+
+    case 'hawk': {
+      const cfg = auth.hawk || {};
+      const params: Record<string, string> = {};
+      if (cfg.authId !== undefined) params.authId = cfg.authId;
+      if (cfg.authKey !== undefined) params.authKey = cfg.authKey;
+      if (cfg.algorithm !== undefined) params.algorithm = cfg.algorithm;
+      if (cfg.user !== undefined) params.user = cfg.user;
+      if (cfg.nonce !== undefined) params.nonce = cfg.nonce;
+      if (cfg.timestamp !== undefined) params.timestamp = cfg.timestamp;
+      if (cfg.ext !== undefined) params.ext = cfg.ext;
+      if (cfg.app !== undefined) params.app = cfg.app;
+      if (cfg.dlg !== undefined) params.dlg = cfg.dlg;
+      if (cfg.includePayloadHash !== undefined) params.includePayloadHash = String(cfg.includePayloadHash);
+      return { type: 'hawk', params };
+    }
+
+    case 'edgegrid': {
+      const cfg = auth.edgegrid || {};
+      const params: Record<string, string> = {};
+      if (cfg.accessToken !== undefined) params.accessToken = cfg.accessToken;
+      if (cfg.clientToken !== undefined) params.clientToken = cfg.clientToken;
+      if (cfg.clientSecret !== undefined) params.clientSecret = cfg.clientSecret;
+      if (cfg.nonce !== undefined) params.nonce = cfg.nonce;
+      if (cfg.timestamp !== undefined) params.timestamp = cfg.timestamp;
+      if (cfg.baseURL !== undefined) params.baseURL = cfg.baseURL;
+      if (cfg.headersToSign !== undefined) params.headersToSign = cfg.headersToSign;
+      if (cfg.maxBody !== undefined) params.maxBody = String(cfg.maxBody);
+      return { type: 'edgegrid', params };
+    }
+
+    case 'asap': {
+      const cfg = auth.asap || {};
+      const params: Record<string, string> = {};
+      if (cfg.algorithm !== undefined) params.algorithm = cfg.algorithm;
+      if (cfg.issuer !== undefined) params.issuer = cfg.issuer;
+      if (cfg.audience !== undefined) params.audience = cfg.audience;
+      if (cfg.subject !== undefined) params.subject = cfg.subject;
+      if (cfg.kid !== undefined) params.kid = cfg.kid;
+      if (cfg.privateKey !== undefined) params.privateKey = cfg.privateKey;
+      if (cfg.privateKeyPassphrase !== undefined) params.privateKeyPassphrase = cfg.privateKeyPassphrase;
+      if (cfg.claims !== undefined) params.claims = cfg.claims;
+      if (cfg.expiresInSeconds !== undefined) params.expiresInSeconds = String(cfg.expiresInSeconds);
+      return { type: 'asap', params };
+    }
+
+    case 'ntlm': {
+      const cfg = auth.ntlm || {};
+      const params: Record<string, string> = {};
+      if (cfg.username !== undefined) params.username = cfg.username;
+      if (cfg.password !== undefined) params.password = cfg.password;
+      if (cfg.domain !== undefined) params.domain = cfg.domain;
+      if (cfg.workstation !== undefined) params.workstation = cfg.workstation;
+      return { type: 'ntlm', params };
     }
 
     default:
@@ -283,13 +353,17 @@ export function scriptAuthToAuthConfig(scriptAuth: ScriptAuth, baseAuth?: AuthCo
     case 'jwt': {
       const base: JwtConfig = sameType && baseAuth.jwt ? { ...baseAuth.jwt } : {};
       const next: JwtConfig = { ...base };
-      if (p.algorithm && VALID_JWT_ALGS.has(p.algorithm as JwtAlgorithm)) {
-        next.algorithm = p.algorithm as JwtAlgorithm;
+      if (p.algorithm) {
+        const algNorm = p.algorithm.trim().toUpperCase() === 'EDDSA' ? 'EdDSA' : p.algorithm.trim().toUpperCase();
+        if (VALID_JWT_ALGS.has(algNorm as JwtAlgorithm)) {
+          next.algorithm = algNorm as JwtAlgorithm;
+        }
       }
       if (p.secret !== undefined) next.secret = p.secret;
       const isB64 = parseBoolParam(p.isSecretBase64Encoded);
       if (isB64 !== undefined) next.isSecretBase64Encoded = isB64;
       if (p.privateKey !== undefined) next.privateKey = p.privateKey;
+      if (p.privateKeyPassphrase !== undefined) next.privateKeyPassphrase = p.privateKeyPassphrase;
       if (p.payload !== undefined) next.payload = p.payload;
       if (p.headers !== undefined || p.header !== undefined) next.headers = p.headers ?? p.header;
       if (p.addTokenTo !== undefined) {
@@ -326,6 +400,73 @@ export function scriptAuthToAuthConfig(scriptAuth: ScriptAuth, baseAuth?: AuthCo
       const disableRetry = parseBoolParam(p.disableRetryRequest);
       if (disableRetry !== undefined) next.disableRetryRequest = disableRetry;
       return { type: 'digest', digest: next };
+    }
+
+    case 'hawk': {
+      const base: HawkConfig = sameType && baseAuth.hawk ? { ...baseAuth.hawk } : {};
+      const next: HawkConfig = { ...base };
+      if (p.authId !== undefined || p.id !== undefined) next.authId = p.authId ?? p.id;
+      if (p.authKey !== undefined || p.key !== undefined) next.authKey = p.authKey ?? p.key;
+      if (p.algorithm) {
+        const lower = p.algorithm.trim().toLowerCase();
+        if (lower === 'sha1' || lower === 'sha256') next.algorithm = lower as HawkAlgorithm;
+      }
+      if (p.user !== undefined) next.user = p.user;
+      if (p.nonce !== undefined) next.nonce = p.nonce;
+      if (p.timestamp !== undefined) next.timestamp = p.timestamp;
+      if (p.ext !== undefined || p.extraData !== undefined) next.ext = p.ext ?? p.extraData;
+      if (p.app !== undefined) next.app = p.app;
+      if (p.dlg !== undefined || p.delegation !== undefined) next.dlg = p.dlg ?? p.delegation;
+      const incHash = parseBoolParam(p.includePayloadHash);
+      if (incHash !== undefined) next.includePayloadHash = incHash;
+      return { type: 'hawk', hawk: next };
+    }
+
+    case 'edgegrid': {
+      const base: EdgeGridConfig = sameType && baseAuth.edgegrid ? { ...baseAuth.edgegrid } : {};
+      const next: EdgeGridConfig = { ...base };
+      if (p.accessToken !== undefined) next.accessToken = p.accessToken;
+      if (p.clientToken !== undefined) next.clientToken = p.clientToken;
+      if (p.clientSecret !== undefined) next.clientSecret = p.clientSecret;
+      if (p.nonce !== undefined) next.nonce = p.nonce;
+      if (p.timestamp !== undefined) next.timestamp = p.timestamp;
+      if (p.baseURL !== undefined) next.baseURL = p.baseURL;
+      if (p.headersToSign !== undefined) next.headersToSign = p.headersToSign;
+      const maxB = parseIntParam(p.maxBody);
+      if (maxB !== undefined && maxB > 0) next.maxBody = maxB;
+      return { type: 'edgegrid', edgegrid: next };
+    }
+
+    case 'asap': {
+      const base: AsapConfig = sameType && baseAuth.asap ? { ...baseAuth.asap } : {};
+      const next: AsapConfig = { ...base };
+      if (p.algorithm || p.alg) {
+        const rawAlg = (p.algorithm ?? p.alg ?? '').trim();
+        const normAlg = rawAlg.toUpperCase() === 'EDDSA' ? 'EdDSA' : rawAlg.toUpperCase();
+        if (VALID_ASAP_ALGS.has(normAlg as AsapAlgorithm)) {
+          next.algorithm = normAlg as AsapAlgorithm;
+        }
+      }
+      if (p.issuer !== undefined || p.iss !== undefined) next.issuer = p.issuer ?? p.iss;
+      if (p.audience !== undefined || p.aud !== undefined) next.audience = p.audience ?? p.aud;
+      if (p.subject !== undefined || p.sub !== undefined) next.subject = p.subject ?? p.sub;
+      if (p.kid !== undefined) next.kid = p.kid;
+      if (p.privateKey !== undefined) next.privateKey = p.privateKey;
+      if (p.privateKeyPassphrase !== undefined) next.privateKeyPassphrase = p.privateKeyPassphrase;
+      if (p.claims !== undefined) next.claims = p.claims;
+      const expSec = parseIntParam(p.expiresInSeconds ?? p.expiry);
+      if (expSec !== undefined) next.expiresInSeconds = expSec;
+      return { type: 'asap', asap: next };
+    }
+
+    case 'ntlm': {
+      const base: NtlmConfig = sameType && baseAuth.ntlm ? { ...baseAuth.ntlm } : {};
+      const next: NtlmConfig = { ...base };
+      if (p.username !== undefined) next.username = p.username;
+      if (p.password !== undefined) next.password = p.password;
+      if (p.domain !== undefined) next.domain = p.domain;
+      if (p.workstation !== undefined) next.workstation = p.workstation;
+      return { type: 'ntlm', ntlm: next };
     }
 
     default:

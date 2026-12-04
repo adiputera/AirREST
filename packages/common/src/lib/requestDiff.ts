@@ -140,6 +140,7 @@ function normalizeAuth(auth?: AuthConfig) {
         secret: String(j.secret ?? ''),
         isSecretBase64Encoded: j.isSecretBase64Encoded === true,
         privateKey: String(j.privateKey ?? ''),
+        privateKeyPassphrase: String(j.privateKeyPassphrase ?? ''),
         payload: String(j.payload ?? ''),
         headers: String(j.headers ?? ''),
         addTokenTo: j.addTokenTo === 'query' ? 'query' : 'header',
@@ -194,6 +195,75 @@ function normalizeAuth(auth?: AuthConfig) {
         addEmptyParamsToSign: o.addEmptyParamsToSign === true,
         includeBodyHash: o.includeBodyHash === true,
         encodeSignature: o.encodeSignature !== false,
+      },
+    };
+  }
+  if (auth.type === 'hawk') {
+    const h = auth.hawk || {};
+    return {
+      type: 'hawk',
+      hawk: {
+        authId: String(h.authId ?? ''),
+        authKey: String(h.authKey ?? ''),
+        algorithm: h.algorithm || 'sha256',
+        user: String(h.user ?? ''),
+        nonce: String(h.nonce ?? '').trim(),
+        timestamp: String(h.timestamp ?? '').trim(),
+        ext: String(h.ext ?? ''),
+        app: String(h.app ?? '').trim(),
+        dlg: String(h.dlg ?? '').trim(),
+        includePayloadHash: h.includePayloadHash === true,
+      },
+    };
+  }
+  if (auth.type === 'edgegrid') {
+    const e = auth.edgegrid || {};
+    return {
+      type: 'edgegrid',
+      edgegrid: {
+        accessToken: String(e.accessToken ?? ''),
+        clientToken: String(e.clientToken ?? ''),
+        clientSecret: String(e.clientSecret ?? ''),
+        nonce: String(e.nonce ?? '').trim(),
+        timestamp: String(e.timestamp ?? '').trim(),
+        baseURL: String(e.baseURL ?? '').trim(),
+        headersToSign: String(e.headersToSign ?? '').trim(),
+        maxBody:
+          typeof e.maxBody === 'number' && Number.isFinite(e.maxBody)
+            ? Math.trunc(e.maxBody)
+            : undefined,
+      },
+    };
+  }
+  if (auth.type === 'asap') {
+    const a = auth.asap || {};
+    return {
+      type: 'asap',
+      asap: {
+        algorithm: a.algorithm || 'RS256',
+        issuer: String(a.issuer ?? '').trim(),
+        audience: String(a.audience ?? '').trim(),
+        subject: String(a.subject ?? '').trim(),
+        kid: String(a.kid ?? '').trim(),
+        privateKey: String(a.privateKey ?? ''),
+        privateKeyPassphrase: String(a.privateKeyPassphrase ?? ''),
+        claims: String(a.claims ?? ''),
+        expiresInSeconds:
+          typeof a.expiresInSeconds === 'number' && Number.isFinite(a.expiresInSeconds)
+            ? Math.trunc(a.expiresInSeconds)
+            : undefined,
+      },
+    };
+  }
+  if (auth.type === 'ntlm') {
+    const n = auth.ntlm || {};
+    return {
+      type: 'ntlm',
+      ntlm: {
+        username: String(n.username ?? ''),
+        password: String(n.password ?? ''),
+        domain: String(n.domain ?? '').trim(),
+        workstation: String(n.workstation ?? '').trim(),
       },
     };
   }
@@ -643,6 +713,30 @@ function cloneAuthShallowOrDeep(auth?: AuthConfig): AuthConfig | undefined {
     return {
       ...auth,
       oauth1: { ...auth.oauth1 },
+    };
+  }
+  if (auth.type === 'hawk' && auth.hawk) {
+    return {
+      ...auth,
+      hawk: { ...auth.hawk },
+    };
+  }
+  if (auth.type === 'edgegrid' && auth.edgegrid) {
+    return {
+      ...auth,
+      edgegrid: { ...auth.edgegrid },
+    };
+  }
+  if (auth.type === 'asap' && auth.asap) {
+    return {
+      ...auth,
+      asap: { ...auth.asap },
+    };
+  }
+  if (auth.type === 'ntlm' && auth.ntlm) {
+    return {
+      ...auth,
+      ntlm: { ...auth.ntlm },
     };
   }
   if (auth.type !== 'oauth2' || !auth.oauth2) {

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.17.0] - 2026-12-04
+
+### Added
+- **JWT Bearer Parity (`EdDSA` & Encrypted PEM, Extension, Desktop, Hub & Backend)**: Added `EdDSA` (Ed25519) signing, password-protected PEM private key decryption (`PKCS#8 PBES2` and legacy AES-CBC passphrases across JWT Bearer, Atlassian ASAP, and OAuth 2.0 JWT Bearer assertions), and full Postman v2.1 round-trip support for auto-claims (`iat`, `jti`, expiration) and passphrases.
+- **Hawk & Akamai EdgeGrid Authorization *(Beta)* (Extension, Desktop, Hub & Backend)**: Added pure client-side **Hawk** (`sha256`/`sha1`, optional payload hash, `ext`, `app`, `dlg`) and **Akamai EdgeGrid** (`EG1-HMAC-SHA256`, custom headers, max-body hashing) authentication with Header previews, live-signed **Copy as cURL**, secret-safe `.http` export, `pm.request.auth` scripting, Postman v2.1 round-trip, native Rust Performance Runner signing, and Cloud Sync validation.
+- **Atlassian ASAP Authorization *(Beta)* (Extension, Desktop, Hub & Backend)**: Added first-class **Atlassian ASAP** (`iss`, `aud`, `sub`, `kid`, custom JSON claims, expiry, encrypted PEM passphrase, and `RS*`/`ES*`/`PS*`/`EdDSA` signing) with lossless Postman `asap` round-trip, live-signed cURL export, `pm.request.auth` scripting, Performance Runner pre-signing, and Cloud Sync validation.
+- **NTLM Authentication *(Beta)* (Desktop Native & Cross-Platform Import)**: Added pure-Rust NTLMv2 (`Type 1 -> Type 2 -> Type 3` HTTP/1.1 keep-alive handshake supporting username, password, domain, and workstation) in the Desktop native transport, `--ntlm` cURL import/export, Postman v2.1 round-trip, Desktop hybrid Performance Runner fallback, and an explicit Browser/Extension limitation notice.
+
 ## [1.16.0] - 2026-12-04
 
 ### Added

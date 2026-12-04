@@ -1951,7 +1951,10 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           (effectiveDispatchAuth.type === 'awsv4' ||
             effectiveDispatchAuth.type === 'jwt' ||
             effectiveDispatchAuth.type === 'digest' ||
-            effectiveDispatchAuth.type === 'oauth1') &&
+            effectiveDispatchAuth.type === 'oauth1' ||
+            effectiveDispatchAuth.type === 'hawk' ||
+            effectiveDispatchAuth.type === 'edgegrid' ||
+            effectiveDispatchAuth.type === 'asap') &&
           response.signedAuthMeta
         ) {
           const snapBase = cloneRequestPreservingAttachments(capturedRequest);
@@ -2104,7 +2107,10 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           request: cloneRequestPreservingAttachments(
             effectiveDispatchAuth.type === 'awsv4' ||
               effectiveDispatchAuth.type === 'jwt' ||
-              effectiveDispatchAuth.type === 'oauth1'
+              effectiveDispatchAuth.type === 'oauth1' ||
+              effectiveDispatchAuth.type === 'hawk' ||
+              effectiveDispatchAuth.type === 'edgegrid' ||
+              effectiveDispatchAuth.type === 'asap'
               ? capturedRequest
               : effectiveCapturedRequest
           ),

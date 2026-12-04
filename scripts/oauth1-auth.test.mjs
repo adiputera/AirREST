@@ -58,7 +58,14 @@ function compileTsModule(relPath, mocks = {}, globals = {}) {
   return module.exports;
 }
 
-const jwtSigner = compileTsModule('../packages/common/src/lib/jwtSigner.ts');
+const ed25519 = compileTsModule('../packages/common/src/lib/ed25519.ts');
+const pemDecrypt = compileTsModule('../packages/common/src/lib/pemDecrypt.ts', {
+  './digestAuth': { md5Hex: () => '' },
+});
+const jwtSigner = compileTsModule('../packages/common/src/lib/jwtSigner.ts', {
+  './ed25519': ed25519,
+  './pemDecrypt': pemDecrypt,
+});
 const oauth1Signer = compileTsModule('../packages/common/src/lib/oauth1Signer.ts', {
   './jwtSigner': jwtSigner,
 });
@@ -79,6 +86,9 @@ const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './digestAuth': {},
   './jwtSigner': jwtSigner,
   './oauth1Signer': oauth1Signer,
+  './hawkAuth': {},
+  './edgeGridAuth': {},
+  './asapAuth': {},
   './cookieJar': {},
   './urlParams': urlParams,
   './formatters': formatters,

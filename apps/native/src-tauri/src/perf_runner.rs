@@ -6,6 +6,7 @@ use crate::digest_auth::{
     resolve_digest_config_with_vars, select_best_digest_challenge, DigestConfigInput,
     DigestNonceCache, ResolvedDigestConfig,
 };
+use crate::hawk_edgegrid::{self, EdgeGridConfigInput, HawkConfigInput};
 use crate::jwt_hs::{self, JwtConfigInput};
 use crate::oauth1_auth::{self, OAuth1ConfigInput};
 use crate::perf_histogram::PerfHistogram;
@@ -93,6 +94,8 @@ pub struct AuthConfigInput {
     pub oauth1: Option<OAuth1ConfigInput>,
     pub jwt: Option<JwtConfigInput>,
     pub digest: Option<DigestConfigInput>,
+    pub hawk: Option<HawkConfigInput>,
+    pub edgegrid: Option<EdgeGridConfigInput>,
 }
 
 #[allow(dead_code)]
@@ -1251,6 +1254,16 @@ fn prepare_reqwest(
     let is_awsv4 = req.auth.auth_type == "awsv4";
     let is_digest = req.auth.auth_type == "digest";
     let is_oauth1 = req.auth.auth_type == "oauth1";
+    let is_hawk = req.auth.auth_type == "hawk";
+    let is_edgegrid = req.auth.auth_type == "edgegrid";
+    let is_hawk_with_body = is_hawk
+        && req
+            .auth
+            .hawk
+            .as_ref()
+            .and_then(|h| h.include_payload_hash)
+            .unwrap_or(false);
+    let need_raw_body_bytes = is_awsv4 || is_digest || is_edgegrid || is_hawk_with_body;
     let oauth1_header_mode = is_oauth1
         && req
             .auth
@@ -1277,7 +1290,7 @@ fn prepare_reqwest(
         if auth_key_lower.as_deref() == Some(k_lower.as_str()) {
             continue;
         }
-        if is_digest && k_lower == "authorization" {
+        if (is_digest || is_hawk || is_edgegrid) && k_lower == "authorization" {
             continue;
         }
         if oauth1_header_mode && k_lower == "authorization" {
@@ -1406,7 +1419,7 @@ fn prepare_reqwest(
                 })
                 .collect();
             if !active.is_empty() {
-                if is_awsv4 || is_digest {
+                if need_raw_body_bytes {
                     let mut ser = url::form_urlencoded::Serializer::new(String::new());
                     for (k, v) in &active {
                         ser.append_pair(k, v);
@@ -1419,7 +1432,7 @@ fn prepare_reqwest(
                 raw_body_bytes = Some(interpolate_variables(&req.body_content, vars).into_bytes());
             }
         } else if body_type == "form-data" {
-            if is_awsv4 || is_digest {
+            if need_raw_body_bytes {
                 let mut text_storage: Vec<(String, String)> = Vec::new();
                 let mut file_indices: Vec<(String, String, String, &Vec<u8>)> = Vec::new();
                 for f in &req.body_form_data {
@@ -1519,6 +1532,36 @@ fn prepare_reqwest(
             &pseudo_uuid_v4,
         )?;
         final_url = parsed_url.to_string();
+    }
+
+    if is_hawk {
+        hawk_edgegrid::sign_hawk_in_place(
+            &req.method,
+            &parsed_url,
+            &mut headers,
+            raw_body_bytes.as_deref(),
+            req.auth.hawk.as_ref(),
+            vars,
+            interpolate_variables,
+            &pseudo_uuid_v4,
+            None,
+            None,
+        )?;
+    }
+
+    if is_edgegrid {
+        hawk_edgegrid::sign_edgegrid_in_place(
+            &req.method,
+            &parsed_url,
+            &mut headers,
+            raw_body_bytes.as_deref(),
+            req.auth.edgegrid.as_ref(),
+            vars,
+            interpolate_variables,
+            &pseudo_uuid_v4,
+            None,
+            None,
+        )?;
     }
 
     let mut digest_retry_state: Option<DigestRetryState> = None;

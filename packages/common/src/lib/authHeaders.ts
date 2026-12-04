@@ -1,5 +1,7 @@
 import {
   ApiRequest,
+  AsapAlgorithm,
+  AsapConfig,
   AuthConfig,
   AwsV4Config,
   Collection,
@@ -7,9 +9,13 @@ import {
   DigestAlgorithm,
   DigestAuthConfig,
   DigestQop,
+  EdgeGridConfig,
+  HawkAlgorithm,
+  HawkConfig,
   JwtAlgorithm,
   JwtConfig,
   KeyValuePair,
+  NtlmConfig,
   OAuth1Config,
   OAuth1SignatureMethod,
   OAuth2Config,
@@ -57,7 +63,19 @@ export interface EffectiveAuthHeader {
   key: string;
   normalizedKey: string;
   value: string;
-  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'oauth1' | 'awsv4' | 'jwt' | 'digest';
+  authType:
+    | 'bearer'
+    | 'basic'
+    | 'apikey'
+    | 'oauth2'
+    | 'oauth1'
+    | 'awsv4'
+    | 'jwt'
+    | 'digest'
+    | 'hawk'
+    | 'edgegrid'
+    | 'asap'
+    | 'ntlm';
   basicCredentials?: {
     username: string;
     password: string;
@@ -77,7 +95,19 @@ export interface AuthHeaderPreview {
   displayKey: string;
   value: string;
   valueType: 'text' | 'password';
-  authType: 'bearer' | 'basic' | 'apikey' | 'oauth2' | 'oauth1' | 'awsv4' | 'jwt' | 'digest';
+  authType:
+    | 'bearer'
+    | 'basic'
+    | 'apikey'
+    | 'oauth2'
+    | 'oauth1'
+    | 'awsv4'
+    | 'jwt'
+    | 'digest'
+    | 'hawk'
+    | 'edgegrid'
+    | 'asap'
+    | 'ntlm';
 }
 
 export interface BodyContentTypeHeader {
@@ -587,6 +617,68 @@ export function deriveAuthHeaderPreviews(
     }];
   }
 
+  if (auth.type === 'hawk') {
+    const cfg = auth.hawk || {};
+    const id = resolveVariable(String(cfg.authId ?? '')).trim();
+    const alg = resolveVariable(String(cfg.algorithm ?? 'sha256')).trim() || 'sha256';
+    return [{
+      id: '__auth_derived_header_hawk__',
+      key: 'Authorization',
+      normalizedKey: 'authorization',
+      displayKey: 'Authorization',
+      value: `Hawk id="${id || '<authId>'}", alg=${alg} (MAC computed on send)`,
+      valueType: 'password',
+      authType: 'hawk',
+    }];
+  }
+
+  if (auth.type === 'edgegrid') {
+    const cfg = auth.edgegrid || {};
+    const clientToken = resolveVariable(String(cfg.clientToken ?? '')).trim();
+    const accessToken = resolveVariable(String(cfg.accessToken ?? '')).trim();
+    return [{
+      id: '__auth_derived_header_edgegrid__',
+      key: 'Authorization',
+      normalizedKey: 'authorization',
+      displayKey: 'Authorization',
+      value: `EG1-HMAC-SHA256 client_token=${clientToken || '<clientToken>'};access_token=${accessToken || '<accessToken>'} (signed on send)`,
+      valueType: 'password',
+      authType: 'edgegrid',
+    }];
+  }
+
+  if (auth.type === 'asap') {
+    const cfg = auth.asap || {};
+    const issuer = resolveVariable(String(cfg.issuer ?? '')).trim();
+    const kid = resolveVariable(String(cfg.kid ?? '')).trim();
+    const alg = resolveVariable(String(cfg.algorithm ?? 'RS256')).trim() || 'RS256';
+    return [{
+      id: '__auth_derived_header_asap__',
+      key: 'Authorization',
+      normalizedKey: 'authorization',
+      displayKey: 'Authorization',
+      value: `Bearer <ASAP JWT (${alg}, iss=${issuer || '<issuer>'}, kid=${kid || '<kid>'}) computed on send>`,
+      valueType: 'password',
+      authType: 'asap',
+    }];
+  }
+
+  if (auth.type === 'ntlm') {
+    const cfg = auth.ntlm || {};
+    const username = resolveVariable(String(cfg.username ?? '')).trim();
+    const domain = resolveVariable(String(cfg.domain ?? '')).trim();
+    const acct = domain ? `${domain}\\${username || '<username>'}` : username || '<username>';
+    return [{
+      id: '__auth_derived_header_ntlm__',
+      key: 'Authorization',
+      normalizedKey: 'authorization',
+      displayKey: 'Authorization',
+      value: `NTLM <NTLMSSP Type 1->2->3 handshake for ${acct}>`,
+      valueType: 'password',
+      authType: 'ntlm',
+    }];
+  }
+
   return [];
 }
 
@@ -725,8 +817,12 @@ export function analyzeHeadersForEditor(
   };
 }
 
-const CONCRETE_AUTH_TYPES = new Set(['none', 'bearer', 'basic', 'apikey', 'oauth2', 'oauth1', 'awsv4', 'jwt', 'digest']);
-const ITEM_AUTH_TYPES = new Set(['inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'oauth1', 'awsv4', 'jwt', 'digest']);
+const CONCRETE_AUTH_TYPES = new Set([
+  'none', 'bearer', 'basic', 'apikey', 'oauth2', 'oauth1', 'awsv4', 'jwt', 'digest', 'hawk', 'edgegrid', 'asap', 'ntlm',
+]);
+const ITEM_AUTH_TYPES = new Set([
+  'inherit', 'none', 'bearer', 'basic', 'apikey', 'oauth2', 'oauth1', 'awsv4', 'jwt', 'digest', 'hawk', 'edgegrid', 'asap', 'ntlm',
+]);
 
 /**
  * Formats a human-readable label for an AuthConfig type.
@@ -751,6 +847,14 @@ export function formatAuthTypeLabel(type?: AuthConfig['type']): string {
       return 'JWT Bearer';
     case 'digest':
       return 'Digest Auth';
+    case 'hawk':
+      return 'Hawk Auth';
+    case 'edgegrid':
+      return 'Akamai EdgeGrid';
+    case 'asap':
+      return 'Atlassian ASAP';
+    case 'ntlm':
+      return 'NTLM Auth';
     case 'none':
     default:
       return 'No Auth';
@@ -809,6 +913,7 @@ function cloneJwtConfig(jwt?: JwtConfig): JwtConfig | undefined {
     ...(jwt.secret !== undefined ? { secret: String(jwt.secret) } : {}),
     ...(jwt.isSecretBase64Encoded !== undefined ? { isSecretBase64Encoded: Boolean(jwt.isSecretBase64Encoded) } : {}),
     ...(jwt.privateKey !== undefined ? { privateKey: String(jwt.privateKey) } : {}),
+    ...(jwt.privateKeyPassphrase !== undefined ? { privateKeyPassphrase: String(jwt.privateKeyPassphrase) } : {}),
     ...(jwt.payload !== undefined ? { payload: String(jwt.payload) } : {}),
     ...(jwt.headers !== undefined ? { headers: String(jwt.headers) } : {}),
     ...(jwt.addTokenTo === 'header' || jwt.addTokenTo === 'query' ? { addTokenTo: jwt.addTokenTo } : {}),
@@ -839,6 +944,65 @@ function cloneDigestConfig(digest?: DigestAuthConfig): DigestAuthConfig | undefi
   };
 }
 
+function cloneHawkConfig(hawk?: HawkConfig): HawkConfig | undefined {
+  if (!hawk || typeof hawk !== 'object') return undefined;
+  return {
+    ...(hawk.authId !== undefined ? { authId: String(hawk.authId) } : {}),
+    ...(hawk.authKey !== undefined ? { authKey: String(hawk.authKey) } : {}),
+    ...(hawk.algorithm !== undefined ? { algorithm: String(hawk.algorithm) as HawkAlgorithm } : {}),
+    ...(hawk.user !== undefined ? { user: String(hawk.user) } : {}),
+    ...(hawk.nonce !== undefined ? { nonce: String(hawk.nonce) } : {}),
+    ...(hawk.timestamp !== undefined ? { timestamp: String(hawk.timestamp) } : {}),
+    ...(hawk.ext !== undefined ? { ext: String(hawk.ext) } : {}),
+    ...(hawk.app !== undefined ? { app: String(hawk.app) } : {}),
+    ...(hawk.dlg !== undefined ? { dlg: String(hawk.dlg) } : {}),
+    ...(hawk.includePayloadHash !== undefined ? { includePayloadHash: Boolean(hawk.includePayloadHash) } : {}),
+  };
+}
+
+function cloneEdgeGridConfig(edgegrid?: EdgeGridConfig): EdgeGridConfig | undefined {
+  if (!edgegrid || typeof edgegrid !== 'object') return undefined;
+  return {
+    ...(edgegrid.accessToken !== undefined ? { accessToken: String(edgegrid.accessToken) } : {}),
+    ...(edgegrid.clientToken !== undefined ? { clientToken: String(edgegrid.clientToken) } : {}),
+    ...(edgegrid.clientSecret !== undefined ? { clientSecret: String(edgegrid.clientSecret) } : {}),
+    ...(edgegrid.nonce !== undefined ? { nonce: String(edgegrid.nonce) } : {}),
+    ...(edgegrid.timestamp !== undefined ? { timestamp: String(edgegrid.timestamp) } : {}),
+    ...(edgegrid.baseURL !== undefined ? { baseURL: String(edgegrid.baseURL) } : {}),
+    ...(edgegrid.headersToSign !== undefined ? { headersToSign: String(edgegrid.headersToSign) } : {}),
+    ...(typeof edgegrid.maxBody === 'number' && Number.isFinite(edgegrid.maxBody)
+      ? { maxBody: Math.trunc(edgegrid.maxBody) }
+      : {}),
+  };
+}
+
+function cloneAsapConfig(asap?: AsapConfig): AsapConfig | undefined {
+  if (!asap || typeof asap !== 'object') return undefined;
+  return {
+    ...(asap.algorithm !== undefined ? { algorithm: String(asap.algorithm) as AsapAlgorithm } : {}),
+    ...(asap.issuer !== undefined ? { issuer: String(asap.issuer) } : {}),
+    ...(asap.audience !== undefined ? { audience: String(asap.audience) } : {}),
+    ...(asap.subject !== undefined ? { subject: String(asap.subject) } : {}),
+    ...(asap.kid !== undefined ? { kid: String(asap.kid) } : {}),
+    ...(asap.privateKey !== undefined ? { privateKey: String(asap.privateKey) } : {}),
+    ...(asap.privateKeyPassphrase !== undefined ? { privateKeyPassphrase: String(asap.privateKeyPassphrase) } : {}),
+    ...(asap.claims !== undefined ? { claims: String(asap.claims) } : {}),
+    ...(typeof asap.expiresInSeconds === 'number' && Number.isFinite(asap.expiresInSeconds)
+      ? { expiresInSeconds: Math.trunc(asap.expiresInSeconds) }
+      : {}),
+  };
+}
+
+function cloneNtlmConfig(ntlm?: NtlmConfig): NtlmConfig | undefined {
+  if (!ntlm || typeof ntlm !== 'object') return undefined;
+  return {
+    ...(ntlm.username !== undefined ? { username: String(ntlm.username) } : {}),
+    ...(ntlm.password !== undefined ? { password: String(ntlm.password) } : {}),
+    ...(ntlm.domain !== undefined ? { domain: String(ntlm.domain) } : {}),
+    ...(ntlm.workstation !== undefined ? { workstation: String(ntlm.workstation) } : {}),
+  };
+}
+
 /**
  * Normalizes a collection-level AuthConfig (root container; never 'inherit').
  */
@@ -859,6 +1023,10 @@ export function normalizeCollectionAuth(auth?: AuthConfig | null): AuthConfig {
     ...(auth.type === 'awsv4' ? { awsv4: cloneAwsV4Config(auth.awsv4) ?? {} } : {}),
     ...(auth.type === 'jwt' ? { jwt: cloneJwtConfig(auth.jwt) ?? {} } : {}),
     ...(auth.type === 'digest' ? { digest: cloneDigestConfig(auth.digest) ?? {} } : {}),
+    ...(auth.type === 'hawk' ? { hawk: cloneHawkConfig(auth.hawk) ?? {} } : {}),
+    ...(auth.type === 'edgegrid' ? { edgegrid: cloneEdgeGridConfig(auth.edgegrid) ?? {} } : {}),
+    ...(auth.type === 'asap' ? { asap: cloneAsapConfig(auth.asap) ?? {} } : {}),
+    ...(auth.type === 'ntlm' ? { ntlm: cloneNtlmConfig(auth.ntlm) ?? {} } : {}),
   };
 }
 
@@ -885,6 +1053,10 @@ export function normalizeItemAuth(
     ...(auth.type === 'awsv4' ? { awsv4: cloneAwsV4Config(auth.awsv4) ?? {} } : {}),
     ...(auth.type === 'jwt' ? { jwt: cloneJwtConfig(auth.jwt) ?? {} } : {}),
     ...(auth.type === 'digest' ? { digest: cloneDigestConfig(auth.digest) ?? {} } : {}),
+    ...(auth.type === 'hawk' ? { hawk: cloneHawkConfig(auth.hawk) ?? {} } : {}),
+    ...(auth.type === 'edgegrid' ? { edgegrid: cloneEdgeGridConfig(auth.edgegrid) ?? {} } : {}),
+    ...(auth.type === 'asap' ? { asap: cloneAsapConfig(auth.asap) ?? {} } : {}),
+    ...(auth.type === 'ntlm' ? { ntlm: cloneNtlmConfig(auth.ntlm) ?? {} } : {}),
   };
 }
 
@@ -957,6 +1129,7 @@ export function areAuthConfigsEqual(a?: AuthConfig | null, b?: AuthConfig | null
       (lj.secret ?? '') === (rj.secret ?? '') &&
       Boolean(lj.isSecretBase64Encoded) === Boolean(rj.isSecretBase64Encoded) &&
       (lj.privateKey ?? '') === (rj.privateKey ?? '') &&
+      (lj.privateKeyPassphrase ?? '') === (rj.privateKeyPassphrase ?? '') &&
       (lj.payload ?? '') === (rj.payload ?? '') &&
       (lj.headers ?? '') === (rj.headers ?? '') &&
       (lj.addTokenTo || 'header') === (rj.addTokenTo || 'header') &&
@@ -982,6 +1155,61 @@ export function areAuthConfigsEqual(a?: AuthConfig | null, b?: AuthConfig | null
       (ld.clientNonce ?? '') === (rd.clientNonce ?? '') &&
       (ld.opaque ?? '') === (rd.opaque ?? '') &&
       Boolean(ld.disableRetryRequest) === Boolean(rd.disableRetryRequest)
+    );
+  }
+  if (left.type === 'hawk') {
+    const lh = left.hawk || {};
+    const rh = right.hawk || {};
+    return (
+      (lh.authId ?? '') === (rh.authId ?? '') &&
+      (lh.authKey ?? '') === (rh.authKey ?? '') &&
+      (lh.algorithm || 'sha256') === (rh.algorithm || 'sha256') &&
+      (lh.user ?? '') === (rh.user ?? '') &&
+      (lh.nonce ?? '') === (rh.nonce ?? '') &&
+      (lh.timestamp ?? '') === (rh.timestamp ?? '') &&
+      (lh.ext ?? '') === (rh.ext ?? '') &&
+      (lh.app ?? '') === (rh.app ?? '') &&
+      (lh.dlg ?? '') === (rh.dlg ?? '') &&
+      Boolean(lh.includePayloadHash) === Boolean(rh.includePayloadHash)
+    );
+  }
+  if (left.type === 'edgegrid') {
+    const le = left.edgegrid || {};
+    const re = right.edgegrid || {};
+    return (
+      (le.accessToken ?? '') === (re.accessToken ?? '') &&
+      (le.clientToken ?? '') === (re.clientToken ?? '') &&
+      (le.clientSecret ?? '') === (re.clientSecret ?? '') &&
+      (le.nonce ?? '') === (re.nonce ?? '') &&
+      (le.timestamp ?? '') === (re.timestamp ?? '') &&
+      (le.baseURL ?? '') === (re.baseURL ?? '') &&
+      (le.headersToSign ?? '') === (re.headersToSign ?? '') &&
+      (le.maxBody ?? undefined) === (re.maxBody ?? undefined)
+    );
+  }
+  if (left.type === 'asap') {
+    const ls = left.asap || {};
+    const rs = right.asap || {};
+    return (
+      (ls.algorithm || 'RS256') === (rs.algorithm || 'RS256') &&
+      (ls.issuer ?? '') === (rs.issuer ?? '') &&
+      (ls.audience ?? '') === (rs.audience ?? '') &&
+      (ls.subject ?? '') === (rs.subject ?? '') &&
+      (ls.kid ?? '') === (rs.kid ?? '') &&
+      (ls.privateKey ?? '') === (rs.privateKey ?? '') &&
+      (ls.privateKeyPassphrase ?? '') === (rs.privateKeyPassphrase ?? '') &&
+      (ls.claims ?? '') === (rs.claims ?? '') &&
+      (ls.expiresInSeconds ?? undefined) === (rs.expiresInSeconds ?? undefined)
+    );
+  }
+  if (left.type === 'ntlm') {
+    const ln = left.ntlm || {};
+    const rn = right.ntlm || {};
+    return (
+      (ln.username ?? '') === (rn.username ?? '') &&
+      (ln.password ?? '') === (rn.password ?? '') &&
+      (ln.domain ?? '') === (rn.domain ?? '') &&
+      (ln.workstation ?? '') === (rn.workstation ?? '')
     );
   }
   return true;

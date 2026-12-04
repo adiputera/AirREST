@@ -3,9 +3,13 @@ mod aws_sigv4;
 #[cfg(desktop)]
 mod digest_auth;
 #[cfg(desktop)]
+mod hawk_edgegrid;
+#[cfg(desktop)]
 mod jwt_hs;
 #[cfg(desktop)]
 mod native_http;
+#[cfg(desktop)]
+mod ntlm_auth;
 #[cfg(desktop)]
 mod oauth1_auth;
 #[cfg(desktop)]

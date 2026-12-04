@@ -4,9 +4,13 @@ import React from 'react';
 import { ArrowUpRight, Folder, KeyRound, Layers, ShieldOff } from 'lucide-react';
 import type { AuthConfig, ItemAuthType } from '../types/api';
 import { formatAuthTypeLabel, type ResolvedInheritedAuth } from '../lib/authHeaders';
+import { AsapConfigPanel } from './AsapConfigPanel';
 import { AwsV4ConfigPanel } from './AwsV4ConfigPanel';
 import { DigestConfigPanel } from './DigestConfigPanel';
+import { EdgeGridConfigPanel } from './EdgeGridConfigPanel';
+import { HawkConfigPanel } from './HawkConfigPanel';
 import { JwtConfigPanel } from './JwtConfigPanel';
+import { NtlmConfigPanel } from './NtlmConfigPanel';
 import { OAuth1ConfigPanel } from './OAuth1ConfigPanel';
 import { OAuth2ConfigPanel } from './OAuth2ConfigPanel';
 import { VariableInput } from './VariableInput';
@@ -47,6 +51,14 @@ function authButtonLabel(type: ItemAuthType): string {
       return 'JWT Bearer';
     case 'digest':
       return 'Digest Auth';
+    case 'hawk':
+      return 'Hawk Auth';
+    case 'edgegrid':
+      return 'EdgeGrid';
+    case 'asap':
+      return 'Atlassian ASAP';
+    case 'ntlm':
+      return 'NTLM';
   }
 }
 
@@ -169,7 +181,15 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
         </div>
       </div>
 
-      {(activeType === 'oauth2' || activeType === 'awsv4' || activeType === 'jwt' || activeType === 'digest' || activeType === 'oauth1') && (
+      {(activeType === 'oauth2' ||
+        activeType === 'awsv4' ||
+        activeType === 'jwt' ||
+        activeType === 'digest' ||
+        activeType === 'oauth1' ||
+        activeType === 'hawk' ||
+        activeType === 'edgegrid' ||
+        activeType === 'asap' ||
+        activeType === 'ntlm') && (
         <div className="flex items-center gap-1.5 text-[11px] text-amber-600/90 dark:text-amber-400/90">
           <span className="inline-flex items-center rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.2 text-[10px] font-semibold uppercase tracking-wide shrink-0">
             Beta
@@ -183,7 +203,15 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
                   ? 'AWS Signature v4 support is currently in beta — verify signed headers or query parameters against your AWS endpoint.'
                   : activeType === 'jwt'
                     ? 'JWT Bearer signing is currently in beta — verify algorithm, claims, and key encoding against your auth server.'
-                    : 'Digest Auth is currently in beta — verify challenge negotiation, algorithm, and qop compatibility against your target server.'}
+                    : activeType === 'hawk'
+                      ? 'Hawk authentication is currently in beta — verify timestamp skew, nonce, and optional payload hash with your server.'
+                      : activeType === 'edgegrid'
+                        ? 'Akamai EdgeGrid authentication is currently in beta — verify tokens, max body size, and headersToSign against your API.'
+                        : activeType === 'asap'
+                          ? 'Atlassian ASAP authentication is currently in beta — verify issuer, audience, key ID, and private key.'
+                          : activeType === 'ntlm'
+                            ? 'NTLM authentication is currently in beta — native NTLMv2 Type 1->2->3 handshakes run on AirREST Desktop.'
+                            : 'Digest Auth is currently in beta — verify challenge negotiation, algorithm, and qop compatibility against your target server.'}
           </span>
         </div>
       )}
@@ -356,6 +384,42 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
 
       {activeType === 'digest' && (
         <DigestConfigPanel
+          auth={auth}
+          onChange={onChange}
+          maskResetKey={maskResetKey}
+          readOnly={readOnly}
+        />
+      )}
+
+      {activeType === 'hawk' && (
+        <HawkConfigPanel
+          auth={auth}
+          onChange={onChange}
+          maskResetKey={maskResetKey}
+          readOnly={readOnly}
+        />
+      )}
+
+      {activeType === 'edgegrid' && (
+        <EdgeGridConfigPanel
+          auth={auth}
+          onChange={onChange}
+          maskResetKey={maskResetKey}
+          readOnly={readOnly}
+        />
+      )}
+
+      {activeType === 'asap' && (
+        <AsapConfigPanel
+          auth={auth}
+          onChange={onChange}
+          maskResetKey={maskResetKey}
+          readOnly={readOnly}
+        />
+      )}
+
+      {activeType === 'ntlm' && (
+        <NtlmConfigPanel
           auth={auth}
           onChange={onChange}
           maskResetKey={maskResetKey}

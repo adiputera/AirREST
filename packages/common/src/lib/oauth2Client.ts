@@ -717,6 +717,9 @@ export async function exchangeOAuth2Token(params: {
           secret: config.jwtAssertionSecret,
           isSecretBase64Encoded: config.jwtAssertionSecretBase64,
           privateKey: config.jwtAssertionPrivateKey,
+          ...(config.jwtAssertionPrivateKeyPassphrase
+            ? { privateKeyPassphrase: config.jwtAssertionPrivateKeyPassphrase }
+            : {}),
           payload: config.jwtAssertionPayload,
           headers: config.jwtAssertionHeaders,
           autoIat: true,

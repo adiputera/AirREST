@@ -38,6 +38,7 @@ export type {
   OAuthBrowserFlowResult,
   ProxyProtocol,
   ProxySettings,
+  ResolvedNtlmConfig,
   ResolvedProxyConfig,
   ScriptAuth,
   ScriptAuthType,

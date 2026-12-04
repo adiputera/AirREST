@@ -73,7 +73,14 @@ const perfStorage = compileTsModule('../packages/common/src/lib/perfStorage.ts',
   './examples': examples,
   './chainExtractor': { sanitizeChainedReportForStorageOrExport: (x) => x },
 });
-const jwtSigner = compileTsModule('../packages/common/src/lib/jwtSigner.ts');
+const ed25519 = compileTsModule('../packages/common/src/lib/ed25519.ts');
+const pemDecrypt = compileTsModule('../packages/common/src/lib/pemDecrypt.ts', {
+  './digestAuth': { md5Hex: () => '' },
+});
+const jwtSigner = compileTsModule('../packages/common/src/lib/jwtSigner.ts', {
+  './ed25519': ed25519,
+  './pemDecrypt': pemDecrypt,
+});
 const authHeaders = compileTsModule('../packages/common/src/lib/authHeaders.ts');
 const oauth2Storage = compileTsModule('../packages/common/src/lib/oauth2Storage.ts', {
   './examples': examples,
@@ -90,6 +97,9 @@ const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './digestAuth': {},
   './jwtSigner': jwtSigner,
   './oauth1Signer': {},
+  './hawkAuth': {},
+  './edgeGridAuth': {},
+  './asapAuth': {},
   './cookieJar': {},
   './urlParams': urlParams,
   './formatters': formatters,

@@ -569,4 +569,47 @@ func TestValidateCollectionAndItemAuthInheritance(t *testing.T) {
 	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"oauth2","oauth2":{"grantType":"jwt_bearer","jwtAssertionAlgorithm":"NONE"}}`)); !errors.Is(err, ErrInvalidItemPayload) {
 		t.Fatalf("expected unsupported oauth2 jwtAssertionAlgorithm to fail, got: %v", err)
 	}
+
+	// JWT EdDSA & passphrase
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"jwt","jwt":{"algorithm":"EdDSA","privateKey":"{{ed_pem}}","privateKeyPassphrase":"{{pass}}","autoIat":true,"autoJti":true,"expiresInSeconds":900}}`)); err != nil {
+		t.Fatalf("expected valid jwt EdDSA auth to pass, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"oauth2","oauth2":{"grantType":"jwt_bearer","jwtAssertionMode":"sign","jwtAssertionAlgorithm":"EdDSA","jwtAssertionPrivateKey":"{{ed_pem}}","jwtAssertionPrivateKeyPassphrase":"{{pass}}"}}`)); err != nil {
+		t.Fatalf("expected valid oauth2 EdDSA assertion auth to pass, got: %v", err)
+	}
+
+	// Hawk Auth
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"hawk","hawk":{"authId":"dh37fgj492je","authKey":"{{hawk_key}}","algorithm":"sha256","includePayloadHash":true}}`)); err != nil {
+		t.Fatalf("expected valid hawk auth to pass, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"hawk","hawk":{"algorithm":"md5"}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected invalid hawk algorithm to fail, got: %v", err)
+	}
+
+	// Akamai EdgeGrid
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"edgegrid","edgegrid":{"accessToken":"{{at}}","clientToken":"{{ct}}","clientSecret":"{{cs}}","headersToSign":"x-custom","maxBody":131072}}`)); err != nil {
+		t.Fatalf("expected valid edgegrid auth to pass, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"edgegrid","edgegrid":{"maxBody":0}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected out-of-range edgegrid maxBody to fail, got: %v", err)
+	}
+
+	// Atlassian ASAP
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"asap","asap":{"algorithm":"RS256","issuer":"svc-a","audience":"svc-b","kid":"svc-a/key1","privateKey":"{{pem}}","privateKeyPassphrase":"{{pass}}","expiresInSeconds":300}}`)); err != nil {
+		t.Fatalf("expected valid asap auth to pass, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"asap","asap":{"algorithm":"HS256"}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected HMAC algorithm in asap to fail, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"asap","asap":{"expiresInSeconds":7200}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected out-of-range asap expiresInSeconds to fail, got: %v", err)
+	}
+
+	// NTLM
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"ntlm","ntlm":{"username":"jdoe","password":"{{ntlm_pass}}","domain":"CORP","workstation":"DEV-PC"}}`)); err != nil {
+		t.Fatalf("expected valid ntlm auth to pass, got: %v", err)
+	}
+	if err := ValidateCollectionAuthConfig(rawJSON(`{"type":"ntlm","ntlm":{"domain":123}}`)); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected non-string ntlm domain to fail, got: %v", err)
+	}
 }

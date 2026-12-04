@@ -1,6 +1,9 @@
 import { ApiRequest, ApiResponse, DigestAuthConfig, NetworkErrorCategory, StoredOAuth2Token } from '../types/api';
-import { CookieEntry, PlatformAdapter, TestRequestOptions } from '../types/platform';
+import { CookieEntry, PlatformAdapter, ResolvedNtlmConfig, TestRequestOptions } from '../types/platform';
+import { signAsapRequest } from './asapAuth';
 import { buildCookieHeaderForUrl, extractSetCookieHeaders } from './cookieJar';
+import { signEdgeGridRequest } from './edgeGridAuth';
+import { signHawkRequest } from './hawkAuth';
 import {
   resolveBodyContentTypeHeader,
   resolveEffectiveAuthHeader,
@@ -600,9 +603,26 @@ export async function attemptDigest401Retry(params: {
   };
 }
 
+export function resolveNtlmRequestOptions(
+  auth: ApiRequest['auth'] | undefined,
+  variables: Record<string, string> = {}
+): ResolvedNtlmConfig | undefined {
+  if (auth?.type !== 'ntlm') return undefined;
+  const resolveVar = (input: string) => interpolateVariables(input, variables);
+  const cfg = auth.ntlm || {};
+  const domain = resolveVar(String(cfg.domain ?? '')).trim();
+  const workstation = resolveVar(String(cfg.workstation ?? '')).trim();
+  return {
+    username: resolveVar(String(cfg.username ?? '')),
+    password: resolveVar(String(cfg.password ?? '')),
+    ...(domain ? { domain } : {}),
+    ...(workstation ? { workstation } : {}),
+  };
+}
+
 /**
  * Asynchronous counterpart to `prepareRequest` that computes deterministic multipart/form-data
- * wire bytes and applies dynamic AWS Signature v4, JWT Bearer, or Digest Auth signing.
+ * wire bytes and applies dynamic AWS Signature v4, JWT Bearer, OAuth 1.0, Digest, Hawk, EdgeGrid, or ASAP signing.
  */
 export async function prepareRequestAsync(
   request: ApiRequest,
@@ -630,6 +650,86 @@ export async function prepareRequestAsync(
       finalUrl: signed.finalUrl,
       finalHeaders: signed.finalHeaders,
       finalBody: base.finalBody,
+      signedAuthMeta: signed.signedAuthMeta,
+    };
+  }
+
+  if (request.auth?.type === 'asap') {
+    const signed = await signAsapRequest({
+      url: base.finalUrl,
+      headers: base.finalHeaders,
+      config: request.auth.asap,
+      resolveVariable: resolveVar,
+      now: options?.now,
+    });
+    return {
+      finalUrl: base.finalUrl,
+      finalHeaders: signed.finalHeaders,
+      finalBody: base.finalBody,
+      signedAuthMeta: signed.signedAuthMeta,
+    };
+  }
+
+  if (request.auth?.type === 'hawk') {
+    const method = String(request.method || 'GET').toUpperCase();
+    let finalBody: BodyInit | undefined = base.finalBody;
+    let bodyBytes: Uint8Array | undefined;
+    const nextHeaders = { ...base.finalHeaders };
+    if (request.auth.hawk?.includePayloadHash && method !== 'GET' && method !== 'HEAD') {
+      if (request.bodyType === 'form-data') {
+        const mp = await buildDeterministicMultipartBody(request.bodyFormData || [], resolveVar);
+        bodyBytes = mp.bytes;
+        finalBody = mp.bytes as unknown as BodyInit;
+        nextHeaders['Content-Type'] = mp.contentType;
+      } else {
+        bodyBytes = await bodyPayloadToUint8Array(base.finalBody);
+      }
+    }
+    const signed = await signHawkRequest({
+      method,
+      url: base.finalUrl,
+      headers: nextHeaders,
+      bodyBytes,
+      config: request.auth.hawk,
+      resolveVariable: resolveVar,
+      now: options?.now,
+    });
+    return {
+      finalUrl: base.finalUrl,
+      finalHeaders: signed.finalHeaders,
+      finalBody,
+      signedAuthMeta: signed.signedAuthMeta,
+    };
+  }
+
+  if (request.auth?.type === 'edgegrid') {
+    const method = String(request.method || 'GET').toUpperCase();
+    let finalBody: BodyInit | undefined = base.finalBody;
+    let bodyBytes: Uint8Array | undefined;
+    const nextHeaders = { ...base.finalHeaders };
+    if (method !== 'GET' && method !== 'HEAD') {
+      if (request.bodyType === 'form-data') {
+        const mp = await buildDeterministicMultipartBody(request.bodyFormData || [], resolveVar);
+        bodyBytes = mp.bytes;
+        finalBody = mp.bytes as unknown as BodyInit;
+        nextHeaders['Content-Type'] = mp.contentType;
+      } else {
+        bodyBytes = await bodyPayloadToUint8Array(base.finalBody);
+      }
+    }
+    const signed = await signEdgeGridRequest({
+      method,
+      url: base.finalUrl,
+      headers: nextHeaders,
+      bodyBytes,
+      config: request.auth.edgegrid,
+      resolveVariable: resolveVar,
+      now: options?.now,
+    });
+    return {
+      finalUrl: base.finalUrl,
+      finalHeaders: signed.finalHeaders,
+      finalBody,
       signedAuthMeta: signed.signedAuthMeta,
     };
   }
@@ -1096,6 +1196,31 @@ export async function executeApiRequest(
       }
     }
 
+    const ntlmAuth =
+      options?.ntlmAuth ??
+      (request.auth?.type === 'ntlm' ? resolveNtlmRequestOptions(request.auth, variables) : undefined);
+
+    if (ntlmAuth && resolvedAdapter?.capabilities?.supportsNtlm) {
+      for (const key of Object.keys(finalHeaders)) {
+        if (key.toLowerCase() === 'authorization') {
+          delete finalHeaders[key];
+        }
+      }
+      signedAuthMeta = {
+        mode: 'header',
+        ntlm: {
+          ...(ntlmAuth.domain ? { domain: ntlmAuth.domain } : {}),
+          ...(ntlmAuth.workstation ? { workstation: ntlmAuth.workstation } : {}),
+          nativeHandled: true,
+        },
+      };
+    }
+
+    const transportOptions: TestRequestOptions = {
+      ...(options || {}),
+      ...(ntlmAuth ? { ntlmAuth } : {}),
+    };
+
     const transportInit = {
       method: request.method,
       headers: finalHeaders,
@@ -1104,12 +1229,28 @@ export async function executeApiRequest(
     };
 
     let response = resolvedAdapter
-      ? await resolvedAdapter.transport.fetch(finalUrl, transportInit, options)
+      ? await resolvedAdapter.transport.fetch(finalUrl, transportInit, transportOptions)
       : await fetch(finalUrl, {
           ...transportInit,
           redirect: options?.followRedirects === false ? 'manual' : 'follow',
           cache: 'no-store',
         });
+
+    if (response.status === 401 && request.auth?.type === 'ntlm' && !resolvedAdapter?.capabilities?.supportsNtlm) {
+      const wwwAuth = response.headers.get('www-authenticate') || '';
+      const hasNtlmChallenge = /\b(ntlm|negotiate)\b/i.test(wwwAuth) || !wwwAuth;
+      if (hasNtlmChallenge) {
+        signedAuthMeta = {
+          mode: 'header',
+          ntlm: {
+            ...(ntlmAuth?.domain ? { domain: ntlmAuth.domain } : {}),
+            ...(ntlmAuth?.workstation ? { workstation: ntlmAuth.workstation } : {}),
+            nativeHandled: false,
+            browserUnsupported: true,
+          },
+        };
+      }
+    }
 
     if (response.status === 401 && request.auth?.type === 'digest') {
       const digestRetry = await attemptDigest401Retry({

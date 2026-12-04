@@ -99,6 +99,7 @@ export interface OAuth2Config {
   jwtAssertionSecret?: string;
   jwtAssertionSecretBase64?: boolean;
   jwtAssertionPrivateKey?: string;
+  jwtAssertionPrivateKeyPassphrase?: string;
   jwtAssertionPayload?: string;
   jwtAssertionHeaders?: string;
   jwtAssertionExpiresInSeconds?: number;
@@ -146,13 +147,15 @@ export type JwtAlgorithm =
   | 'ES512'
   | 'PS256'
   | 'PS384'
-  | 'PS512';
+  | 'PS512'
+  | 'EdDSA';
 
 export interface JwtConfig {
   algorithm?: JwtAlgorithm;
   secret?: string;
   isSecretBase64Encoded?: boolean;
   privateKey?: string;
+  privateKeyPassphrase?: string;
   /** JSON string for JWT claims payload (supports {{variables}}). */
   payload?: string;
   /** Optional JSON string for extra JWT JOSE header fields (e.g. kid, typ). */
@@ -223,6 +226,65 @@ export interface OAuth1Config {
   encodeSignature?: boolean;
 }
 
+export type HawkAlgorithm = 'sha256' | 'sha1';
+
+export interface HawkConfig {
+  authId?: string;
+  authKey?: string;
+  algorithm?: HawkAlgorithm;
+  user?: string;
+  nonce?: string;
+  timestamp?: string;
+  ext?: string;
+  app?: string;
+  dlg?: string;
+  includePayloadHash?: boolean;
+}
+
+export interface EdgeGridConfig {
+  accessToken?: string;
+  clientToken?: string;
+  clientSecret?: string;
+  nonce?: string;
+  timestamp?: string;
+  baseURL?: string;
+  headersToSign?: string;
+  maxBody?: number;
+}
+
+export type AsapAlgorithm =
+  | 'RS256'
+  | 'RS384'
+  | 'RS512'
+  | 'ES256'
+  | 'ES384'
+  | 'ES512'
+  | 'PS256'
+  | 'PS384'
+  | 'PS512'
+  | 'EdDSA';
+
+export interface AsapConfig {
+  algorithm?: AsapAlgorithm;
+  issuer?: string;
+  audience?: string;
+  subject?: string;
+  kid?: string;
+  privateKey?: string;
+  privateKeyPassphrase?: string;
+  /** Optional JSON object string of extra custom ASAP claims (supports {{variables}}). */
+  claims?: string;
+  /** Expiration lifetime in seconds (default 300, max 3600). */
+  expiresInSeconds?: number;
+}
+
+export interface NtlmConfig {
+  username?: string;
+  password?: string;
+  domain?: string;
+  workstation?: string;
+}
+
 export type CollectionAuthType =
   | 'none'
   | 'bearer'
@@ -232,7 +294,11 @@ export type CollectionAuthType =
   | 'oauth1'
   | 'awsv4'
   | 'jwt'
-  | 'digest';
+  | 'digest'
+  | 'hawk'
+  | 'edgegrid'
+  | 'asap'
+  | 'ntlm';
 export type ItemAuthType = 'inherit' | CollectionAuthType;
 
 export interface AuthConfig {
@@ -248,6 +314,10 @@ export interface AuthConfig {
   awsv4?: AwsV4Config;
   jwt?: JwtConfig;
   digest?: DigestAuthConfig;
+  hawk?: HawkConfig;
+  edgegrid?: EdgeGridConfig;
+  asap?: AsapConfig;
+  ntlm?: NtlmConfig;
 }
 
 export interface AuditActorMetadata {
@@ -330,6 +400,12 @@ export interface ApiResponse {
       retriedOn401: boolean;
       stale?: boolean;
       corsChallengeBlocked?: boolean;
+    };
+    ntlm?: {
+      domain?: string;
+      workstation?: string;
+      nativeHandled: boolean;
+      browserUnsupported?: boolean;
     };
   };
   isBinary?: boolean;

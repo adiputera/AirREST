@@ -45,6 +45,7 @@ const ALGORITHM_LABELS: Record<JwtAlgorithm, string> = {
   PS256: 'PS256 — RSA-PSS SHA-256',
   PS384: 'PS384 — RSA-PSS SHA-384',
   PS512: 'PS512 — RSA-PSS SHA-512',
+  EdDSA: 'EdDSA — Ed25519 Curve',
 };
 
 function inspectJsonObjectInput(raw: string | undefined): {
@@ -211,40 +212,57 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
             </label>
           </div>
         ) : (
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <label className="text-[11px] font-medium text-tx-secondary">
-                Private Key (PEM — PKCS#8 / PKCS#1 / SEC1)
-              </label>
-              <button
-                type="button"
-                onClick={() => setShowPrivateKey((v) => !v)}
-                className="inline-flex items-center gap-1 text-[11px] text-tx-muted hover:text-tx-primary cursor-pointer"
-                title={showPrivateKey ? 'Mask private key' : 'Reveal private key'}
-              >
-                {showPrivateKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                <span>{showPrivateKey ? 'Hide' : 'Show'}</span>
-              </button>
+          <div className="space-y-2">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-medium text-tx-secondary">
+                  Private Key (PEM — PKCS#8 / PKCS#1 / SEC1 / Encrypted)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowPrivateKey((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] text-tx-muted hover:text-tx-primary cursor-pointer"
+                  title={showPrivateKey ? 'Mask private key' : 'Reveal private key'}
+                >
+                  {showPrivateKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                  <span>{showPrivateKey ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
+              {showPrivateKey ? (
+                <textarea
+                  rows={4}
+                  value={jwt.privateKey || ''}
+                  onChange={(e) => updateJwt({ privateKey: e.target.value })}
+                  placeholder={'-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\nor {{jwt_private_key}}'}
+                  className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 font-mono text-[11px] text-tx-primary focus:border-sky-500 focus:outline-none resize-y"
+                />
+              ) : (
+                <VariableInput
+                  key={`${maskResetKey}:jwt:private-key-masked`}
+                  type="password"
+                  maskResetKey={maskResetKey}
+                  value={jwt.privateKey || ''}
+                  onChange={(privateKey) => updateJwt({ privateKey })}
+                  placeholder="Paste PEM private key or {{jwt_private_key}}"
+                  showPreview={true}
+                />
+              )}
             </div>
-            {showPrivateKey ? (
-              <textarea
-                rows={4}
-                value={jwt.privateKey || ''}
-                onChange={(e) => updateJwt({ privateKey: e.target.value })}
-                placeholder={'-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\nor {{jwt_private_key}}'}
-                className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 font-mono text-[11px] text-tx-primary focus:border-sky-500 focus:outline-none resize-y"
-              />
-            ) : (
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-tx-secondary">
+                Private Key Passphrase (Optional, for Encrypted PEM)
+              </label>
               <VariableInput
-                key={`${maskResetKey}:jwt:private-key-masked`}
+                key={`${maskResetKey}:jwt:private-key-passphrase`}
                 type="password"
                 maskResetKey={maskResetKey}
-                value={jwt.privateKey || ''}
-                onChange={(privateKey) => updateJwt({ privateKey })}
-                placeholder="Paste PEM private key or {{jwt_private_key}}"
+                value={jwt.privateKeyPassphrase || ''}
+                onChange={(privateKeyPassphrase) => updateJwt({ privateKeyPassphrase })}
+                placeholder="Passphrase if PEM is encrypted ({{jwt_key_passphrase}})"
                 showPreview={true}
               />
-            )}
+            </div>
           </div>
         )}
       </div>

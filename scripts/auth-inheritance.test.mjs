@@ -71,6 +71,9 @@ const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './digestAuth': {},
   './jwtSigner': {},
   './oauth1Signer': {},
+  './hawkAuth': {},
+  './edgeGridAuth': {},
+  './asapAuth': {},
   './cookieJar': {},
   './urlParams': urlParams,
   './formatters': formatters,
@@ -309,11 +312,11 @@ test('Postman v2.1 import/export preserves auth inheritance and reports unsuppor
         },
       },
       {
-        name: 'Unsupported NTLM Req',
+        name: 'Unsupported Kerberos Req',
         request: {
           method: 'GET',
           url: 'https://httpbin.org/get',
-          auth: { type: 'ntlm', ntlm: [{ key: 'username', value: 'u1' }] },
+          auth: { type: 'kerberos', kerberos: [{ key: 'username', value: 'u1' }] },
         },
       },
       {
@@ -337,11 +340,11 @@ test('Postman v2.1 import/export preserves auth inheritance and reports unsuppor
         name: 'Default Inherit Folder',
         item: [
           {
-            name: 'Hawk Unsupported Req',
+            name: 'SPNEGO Unsupported Req',
             request: {
               method: 'GET',
-              url: 'https://httpbin.org/hawk',
-              auth: { type: 'hawk' },
+              url: 'https://httpbin.org/spnego',
+              auth: { type: 'spnego' },
             },
           },
         ],
@@ -373,7 +376,7 @@ test('Postman v2.1 import/export preserves auth inheritance and reports unsuppor
 
   // Unsupported auth summary populated
   assert.equal(authImportSummary.unsupportedCount, 2);
-  assert.deepEqual(plain(authImportSummary.unsupportedTypes), ['ntlm', 'hawk']);
+  assert.deepEqual(plain(authImportSummary.unsupportedTypes), ['kerberos', 'spnego']);
 
   // Export back to Postman v2.1: preserve root auth, folder auth, omit inherit, emit noauth for none
   const exported = JSON.parse(postman.exportPostmanCollection(collection));

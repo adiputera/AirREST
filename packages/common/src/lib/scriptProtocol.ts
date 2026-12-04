@@ -56,6 +56,10 @@ export const VALID_SCRIPT_AUTH_TYPES: ReadonlySet<ScriptAuthType> = new Set<Scri
   'awsv4',
   'jwt',
   'digest',
+  'hawk',
+  'edgegrid',
+  'asap',
+  'ntlm',
 ]);
 
 export type ScriptWorkerRequest =

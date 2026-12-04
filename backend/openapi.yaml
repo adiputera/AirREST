@@ -4647,12 +4647,14 @@ components:
           type: string
         jwtAssertionAlgorithm:
           type: string
-          enum: [HS256, HS384, HS512, RS256, RS384, RS512, ES256, ES384, ES512, PS256, PS384, PS512]
+          enum: [HS256, HS384, HS512, RS256, RS384, RS512, ES256, ES384, ES512, PS256, PS384, PS512, EdDSA]
         jwtAssertionSecret:
           type: string
         jwtAssertionSecretBase64:
           type: boolean
         jwtAssertionPrivateKey:
+          type: string
+        jwtAssertionPrivateKeyPassphrase:
           type: string
         jwtAssertionPayload:
           type: string
@@ -4737,13 +4739,15 @@ components:
       properties:
         algorithm:
           type: string
-          enum: [HS256, HS384, HS512, RS256, RS384, RS512, ES256, ES384, ES512, PS256, PS384, PS512]
+          enum: [HS256, HS384, HS512, RS256, RS384, RS512, ES256, ES384, ES512, PS256, PS384, PS512, EdDSA]
           example: HS256
         secret:
           type: string
         isSecretBase64Encoded:
           type: boolean
         privateKey:
+          type: string
+        privateKeyPassphrase:
           type: string
         payload:
           type: string
@@ -4801,6 +4805,98 @@ components:
         disableRetryRequest:
           type: boolean
 
+    HawkConfig:
+      type: object
+      description: Hawk MAC authorization configuration.
+      properties:
+        authId:
+          type: string
+        authKey:
+          type: string
+        algorithm:
+          type: string
+          enum: [sha256, sha1]
+          example: sha256
+        user:
+          type: string
+        nonce:
+          type: string
+        timestamp:
+          type: string
+        ext:
+          type: string
+        app:
+          type: string
+        dlg:
+          type: string
+        includePayloadHash:
+          type: boolean
+
+    EdgeGridConfig:
+      type: object
+      description: Akamai EdgeGrid authorization configuration.
+      properties:
+        accessToken:
+          type: string
+        clientToken:
+          type: string
+        clientSecret:
+          type: string
+        nonce:
+          type: string
+        timestamp:
+          type: string
+        baseURL:
+          type: string
+        headersToSign:
+          type: string
+        maxBody:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+          example: 131072
+
+    AsapConfig:
+      type: object
+      description: Atlassian ASAP authorization configuration.
+      properties:
+        algorithm:
+          type: string
+          enum: [RS256, RS384, RS512, ES256, ES384, ES512, PS256, PS384, PS512, EdDSA]
+          example: RS256
+        issuer:
+          type: string
+        audience:
+          type: string
+        subject:
+          type: string
+        kid:
+          type: string
+        privateKey:
+          type: string
+        privateKeyPassphrase:
+          type: string
+        claims:
+          type: string
+        expiresInSeconds:
+          type: integer
+          minimum: 1
+          maximum: 3600
+          example: 300
+
+    NtlmConfig:
+      type: object
+      description: NTLM HTTP authentication configuration (Desktop native transport).
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+        domain:
+          type: string
+        workstation:
+          type: string
+
     CollectionAuthConfig:
       type: object
       description: Collection-level authorization configuration (root container; cannot use 'inherit').
@@ -4809,7 +4905,7 @@ components:
       properties:
         type:
           type: string
-          enum: [none, bearer, basic, apikey, oauth2, oauth1, awsv4, jwt, digest]
+          enum: [none, bearer, basic, apikey, oauth2, oauth1, awsv4, jwt, digest, hawk, edgegrid, asap, ntlm]
           example: bearer
         bearerToken:
           type: string
@@ -4835,6 +4931,14 @@ components:
           $ref: '#/components/schemas/JwtConfig'
         digest:
           $ref: '#/components/schemas/DigestAuthConfig'
+        hawk:
+          $ref: '#/components/schemas/HawkConfig'
+        edgegrid:
+          $ref: '#/components/schemas/EdgeGridConfig'
+        asap:
+          $ref: '#/components/schemas/AsapConfig'
+        ntlm:
+          $ref: '#/components/schemas/NtlmConfig'
 
     AuthConfig:
       type: object
@@ -4844,7 +4948,7 @@ components:
       properties:
         type:
           type: string
-          enum: [inherit, none, bearer, basic, apikey, oauth2, oauth1, awsv4, jwt, digest]
+          enum: [inherit, none, bearer, basic, apikey, oauth2, oauth1, awsv4, jwt, digest, hawk, edgegrid, asap, ntlm]
           example: bearer
         bearerToken:
           type: string
@@ -4870,6 +4974,14 @@ components:
           $ref: '#/components/schemas/JwtConfig'
         digest:
           $ref: '#/components/schemas/DigestAuthConfig'
+        hawk:
+          $ref: '#/components/schemas/HawkConfig'
+        edgegrid:
+          $ref: '#/components/schemas/EdgeGridConfig'
+        asap:
+          $ref: '#/components/schemas/AsapConfig'
+        ntlm:
+          $ref: '#/components/schemas/NtlmConfig'
 
     CollectionItem:
       type: object

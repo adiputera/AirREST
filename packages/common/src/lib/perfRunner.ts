@@ -29,6 +29,7 @@ import type {
   ScriptRequest,
 } from '../types/platform';
 import { materializeAuthForTransport, withEffectiveAuth } from './authHeaders';
+import { signAsapRequest } from './asapAuth';
 import { buildCookieHeaderForUrl, extractSetCookieHeaders } from './cookieJar';
 import { buildResolvedProxyConfig, getRuntimeNetworkSettings } from './networkSettings';
 import { isHmacJwtAlgorithm, normalizeJwtAlgorithm, signJwtToken } from './jwtSigner';
@@ -47,6 +48,7 @@ import {
   getDefaultPlatformAdapter,
   interpolateVariables,
   prepareRequestAsync,
+  resolveNtlmRequestOptions,
   RESPONSE_SIZE_LIMIT_BYTES,
   ResponseTooLargeError,
 } from './fetcher';
@@ -343,10 +345,23 @@ export async function executePerfHttpStep(
       signal: controller.signal,
     };
 
+    const ntlmAuth =
+      request.auth?.type === 'ntlm' && typeof resolveNtlmRequestOptions === 'function'
+        ? resolveNtlmRequestOptions(request.auth, variables)
+        : undefined;
+    if (ntlmAuth && adapter?.capabilities?.supportsNtlm) {
+      for (const k of Object.keys(prepared.finalHeaders)) {
+        if (k.toLowerCase() === 'authorization') {
+          delete prepared.finalHeaders[k];
+        }
+      }
+    }
+
     const transportOptions = {
       followRedirects: network.followRedirects,
       ignoreSslErrors: network.ignoreSslErrors,
       ...(cookieOptions?.sendCookies !== undefined ? { sendCookies: cookieOptions.sendCookies } : {}),
+      ...(ntlmAuth ? { ntlmAuth } : {}),
     };
 
     let response = adapter
@@ -1132,7 +1147,8 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
       .toUpperCase();
     return rawMethod.startsWith('RSA-');
   });
-  const canUseNativeFastPath = Boolean(adapter?.performanceRunner) && !useInLoopScripts && !hasRsaOAuth1;
+  const hasNtlmAuth = loopItems.some((it) => it.request.auth?.type === 'ntlm');
+  const canUseNativeFastPath = Boolean(adapter?.performanceRunner) && !useInLoopScripts && !hasRsaOAuth1 && !hasNtlmAuth;
   const engineMode: PerformanceEngineMode = canUseNativeFastPath
     ? 'rust_native'
     : platformId === 'desktop'
@@ -1142,6 +1158,11 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
   if (hasRsaOAuth1 && adapter?.performanceRunner) {
     warnings.push(
       'OAuth 1.0 RSA-SHA* signing is executed via the JS runner rather than Pure Rust fast-path.'
+    );
+  }
+  if (hasNtlmAuth && adapter?.performanceRunner) {
+    warnings.push(
+      'NTLM authentication requires per-socket Type 1->2->3 handshakes and executes via the Desktop hybrid JS runner rather than Pure Rust fast-path.'
     );
   }
 
@@ -1529,6 +1550,28 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
               });
               continue;
             }
+          }
+          if (item.request.auth?.type === 'asap' && canUseNativeFastPath && adapter?.performanceRunner) {
+            const signedAsap = await signAsapRequest({
+              url: interpolateFn(item.request.url || 'https://example.com'),
+              headers: {},
+              config: item.request.auth.asap,
+              resolveVariable: interpolateFn,
+            });
+            if (!warnedAsymmetricNativeJwt) {
+              warnedAsymmetricNativeJwt = true;
+              warnings.push(
+                'Atlassian ASAP assertions are pre-signed once at run start in Native High-Concurrency mode.'
+              );
+            }
+            out.push({
+              ...item,
+              request: withEffectiveAuth(item.request, {
+                type: 'bearer',
+                bearerToken: signedAsap.token,
+              }),
+            });
+            continue;
           }
           if (item.request.auth?.type !== 'oauth2') {
             out.push(item);

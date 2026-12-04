@@ -267,7 +267,7 @@ func validateAuthConfigWithMode(raw *json.RawMessage, allowInherit bool) error {
 	}
 
 	switch typeStr {
-	case "none", "bearer", "basic", "apikey", "oauth2", "oauth1", "awsv4", "jwt", "digest":
+	case "none", "bearer", "basic", "apikey", "oauth2", "oauth1", "awsv4", "jwt", "digest", "hawk", "edgegrid", "asap", "ntlm":
 		// valid
 	case "inherit":
 		if !allowInherit {
@@ -318,6 +318,30 @@ func validateAuthConfigWithMode(raw *json.RawMessage, allowInherit bool) error {
 
 	if digestVal, exists := authMap["digest"]; exists && digestVal != nil {
 		if err := validateDigestConfig(digestVal); err != nil {
+			return err
+		}
+	}
+
+	if hawkVal, exists := authMap["hawk"]; exists && hawkVal != nil {
+		if err := validateHawkConfig(hawkVal); err != nil {
+			return err
+		}
+	}
+
+	if edgeGridVal, exists := authMap["edgegrid"]; exists && edgeGridVal != nil {
+		if err := validateEdgeGridConfig(edgeGridVal); err != nil {
+			return err
+		}
+	}
+
+	if asapVal, exists := authMap["asap"]; exists && asapVal != nil {
+		if err := validateAsapConfig(asapVal); err != nil {
+			return err
+		}
+	}
+
+	if ntlmVal, exists := authMap["ntlm"]; exists && ntlmVal != nil {
+		if err := validateNtlmConfig(ntlmVal); err != nil {
 			return err
 		}
 	}
@@ -449,7 +473,7 @@ func validateJwtConfig(raw any) error {
 		}
 		if strings.TrimSpace(algStr) != "" {
 			switch algStr {
-			case "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512":
+			case "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "EdDSA":
 			default:
 				return newValidationError("auth.jwt.algorithm", "unsupported JWT algorithm")
 			}
@@ -466,6 +490,7 @@ func validateJwtConfig(raw any) error {
 	for _, strField := range []string{
 		"secret",
 		"privateKey",
+		"privateKeyPassphrase",
 		"payload",
 		"headers",
 		"headerName",
@@ -569,7 +594,7 @@ func validateOAuth2Config(raw any) error {
 		}
 		if strings.TrimSpace(algStr) != "" {
 			switch algStr {
-			case "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512":
+			case "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "EdDSA":
 			default:
 				return newValidationError("auth.oauth2.jwtAssertionAlgorithm", "unsupported JWT assertion algorithm")
 			}
@@ -644,6 +669,7 @@ func validateOAuth2Config(raw any) error {
 		"jwtAssertion",
 		"jwtAssertionSecret",
 		"jwtAssertionPrivateKey",
+		"jwtAssertionPrivateKeyPassphrase",
 		"jwtAssertionPayload",
 		"jwtAssertionHeaders",
 	} {
@@ -691,6 +717,105 @@ func validateOAuth2Config(raw any) error {
 // ValidateCollectionAuthConfig validates collection-level auth (disallowing 'inherit').
 func ValidateCollectionAuthConfig(raw *json.RawMessage) error {
 	return validateAuthConfigWithMode(raw, false)
+}
+
+func validateHawkConfig(raw any) error {
+	hawkMap, ok := raw.(map[string]any)
+	if !ok {
+		return newValidationError("auth.hawk", "must be a JSON object")
+	}
+	if algVal, exists := hawkMap["algorithm"]; exists && algVal != nil {
+		algStr, ok := algVal.(string)
+		if !ok {
+			return newValidationError("auth.hawk.algorithm", "must be a string")
+		}
+		if strings.TrimSpace(algStr) != "" && algStr != "sha256" && algStr != "sha1" {
+			return newValidationError("auth.hawk.algorithm", "must be 'sha256' or 'sha1'")
+		}
+	}
+	if incVal, exists := hawkMap["includePayloadHash"]; exists && incVal != nil {
+		if _, ok := incVal.(bool); !ok {
+			return newValidationError("auth.hawk.includePayloadHash", "must be a boolean")
+		}
+	}
+	for _, strField := range []string{"authId", "authKey", "user", "nonce", "timestamp", "ext", "app", "dlg"} {
+		if val, exists := hawkMap[strField]; exists && val != nil {
+			if _, ok := val.(string); !ok {
+				return newValidationError("auth.hawk."+strField, "must be a string")
+			}
+		}
+	}
+	return nil
+}
+
+func validateEdgeGridConfig(raw any) error {
+	egMap, ok := raw.(map[string]any)
+	if !ok {
+		return newValidationError("auth.edgegrid", "must be a JSON object")
+	}
+	for _, strField := range []string{"accessToken", "clientToken", "clientSecret", "nonce", "timestamp", "baseURL", "headersToSign"} {
+		if val, exists := egMap[strField]; exists && val != nil {
+			if _, ok := val.(string); !ok {
+				return newValidationError("auth.edgegrid."+strField, "must be a string")
+			}
+		}
+	}
+	if maxVal, exists := egMap["maxBody"]; exists && maxVal != nil {
+		maxNum, ok := maxVal.(float64)
+		if !ok || math.IsNaN(maxNum) || math.IsInf(maxNum, 0) || maxNum < 1 || maxNum > 10485760 || math.Trunc(maxNum) != maxNum {
+			return newValidationError("auth.edgegrid.maxBody", "must be an integer between 1 and 10485760")
+		}
+	}
+	return nil
+}
+
+func validateAsapConfig(raw any) error {
+	asapMap, ok := raw.(map[string]any)
+	if !ok {
+		return newValidationError("auth.asap", "must be a JSON object")
+	}
+	if algVal, exists := asapMap["algorithm"]; exists && algVal != nil {
+		algStr, ok := algVal.(string)
+		if !ok {
+			return newValidationError("auth.asap.algorithm", "must be a string")
+		}
+		if strings.TrimSpace(algStr) != "" {
+			switch algStr {
+			case "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "EdDSA":
+			default:
+				return newValidationError("auth.asap.algorithm", "unsupported ASAP algorithm")
+			}
+		}
+	}
+	for _, strField := range []string{"issuer", "audience", "subject", "kid", "privateKey", "privateKeyPassphrase", "claims"} {
+		if val, exists := asapMap[strField]; exists && val != nil {
+			if _, ok := val.(string); !ok {
+				return newValidationError("auth.asap."+strField, "must be a string")
+			}
+		}
+	}
+	if expVal, exists := asapMap["expiresInSeconds"]; exists && expVal != nil {
+		expNum, ok := expVal.(float64)
+		if !ok || math.IsNaN(expNum) || math.IsInf(expNum, 0) || expNum < 1 || expNum > 3600 || math.Trunc(expNum) != expNum {
+			return newValidationError("auth.asap.expiresInSeconds", "must be an integer between 1 and 3600")
+		}
+	}
+	return nil
+}
+
+func validateNtlmConfig(raw any) error {
+	ntlmMap, ok := raw.(map[string]any)
+	if !ok {
+		return newValidationError("auth.ntlm", "must be a JSON object")
+	}
+	for _, strField := range []string{"username", "password", "domain", "workstation"} {
+		if val, exists := ntlmMap[strField]; exists && val != nil {
+			if _, ok := val.(string); !ok {
+				return newValidationError("auth.ntlm."+strField, "must be a string")
+			}
+		}
+	}
+	return nil
 }
 
 func validateAuthConfig(raw *json.RawMessage) error {

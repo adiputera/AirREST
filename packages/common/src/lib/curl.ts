@@ -458,6 +458,7 @@ export function parseCurlCommand(rawCurl: string): Partial<ApiRequest> {
   const tokens = tokenizeCurlCommand(cleaned);
   let auth: AuthConfig = { type: 'none' };
   let isDigestFlag = false;
+  let isNtlmFlag = false;
   let afterDoubleDash = false;
   let hasJsonFlag = false;
   const cookieCrumbs: string[] = [];
@@ -504,6 +505,23 @@ export function parseCurlCommand(rawCurl: string): Partial<ApiRequest> {
       } else if (auth.type === 'none') {
         auth = { type: 'digest', digest: {} };
       }
+    } else if (!afterDoubleDash && flag === '--ntlm') {
+      isNtlmFlag = true;
+      if (auth.type === 'basic') {
+        const rawUser = auth.basicUsername || '';
+        const slashIdx = rawUser.indexOf('\\');
+        auth = {
+          type: 'ntlm',
+          ntlm: {
+            ...(slashIdx > 0
+              ? { domain: rawUser.slice(0, slashIdx), username: rawUser.slice(slashIdx + 1) }
+              : { username: rawUser }),
+            password: auth.basicPassword || '',
+          },
+        };
+      } else if (auth.type === 'none') {
+        auth = { type: 'ntlm', ntlm: {} };
+      }
     } else if (!afterDoubleDash && (flag === '-u' || flag === '--user')) {
       const userPass = consumeValue() || '';
       const colonIndex = userPass.indexOf(':');
@@ -514,6 +532,17 @@ export function parseCurlCommand(rawCurl: string): Partial<ApiRequest> {
           type: 'digest',
           digest: {
             username: parsedUser,
+            password: parsedPass,
+          },
+        };
+      } else if (isNtlmFlag) {
+        const slashIdx = parsedUser.indexOf('\\');
+        auth = {
+          type: 'ntlm',
+          ntlm: {
+            ...(slashIdx > 0
+              ? { domain: parsedUser.slice(0, slashIdx), username: parsedUser.slice(slashIdx + 1) }
+              : { username: parsedUser }),
             password: parsedPass,
           },
         };
@@ -1013,11 +1042,19 @@ export function generateCurlCommand(
           password: resolveVar(String(effectiveRequestAuth.digest?.password ?? '')),
         }
       : undefined;
+  const ntlmCredentials =
+    effectiveRequestAuth?.type === 'ntlm'
+      ? {
+          username: resolveVar(String(effectiveRequestAuth.ntlm?.username ?? '')),
+          password: resolveVar(String(effectiveRequestAuth.ntlm?.password ?? '')),
+          domain: resolveVar(String(effectiveRequestAuth.ntlm?.domain ?? '')).trim(),
+        }
+      : undefined;
   const bodyContentType = resolveBodyContentTypeHeader(request);
   const resolvedManualHeaders = resolveManualHeaders(
     request.headers || [],
     [
-      effectiveAuth?.normalizedKey ?? (digestCredentials ? 'authorization' : null),
+      effectiveAuth?.normalizedKey ?? (digestCredentials || ntlmCredentials ? 'authorization' : null),
       bodyContentType?.isManagedByRuntime ? 'content-type' : null,
     ],
     resolveVar
@@ -1035,6 +1072,7 @@ export function generateCurlCommand(
     bodyContentType: bodyContentType && !bodyContentType.isManagedByRuntime && !hasContentType ? bodyContentType.value : undefined,
     effectiveAuth,
     digestCredentials,
+    ntlmCredentials,
     request,
     variables,
   });
@@ -1047,10 +1085,11 @@ function serializeCurlCommandParts(input: {
   bodyContentType?: string;
   effectiveAuth?: ReturnType<typeof resolveEffectiveAuthHeader>;
   digestCredentials?: { username: string; password: string };
+  ntlmCredentials?: { username: string; password: string; domain?: string };
   request: ApiRequest;
   variables: Record<string, string>;
 }): string {
-  const { method, url, manualHeaders, bodyContentType, effectiveAuth, digestCredentials, request, variables } = input;
+  const { method, url, manualHeaders, bodyContentType, effectiveAuth, digestCredentials, ntlmCredentials, request, variables } = input;
   const safeMethod = /^[A-Z]+$/i.test(String(method || '').trim())
     ? String(method).trim().toUpperCase()
     : quoteCurlShellArg(String(method || 'GET'));
@@ -1067,6 +1106,12 @@ function serializeCurlCommandParts(input: {
   if (digestCredentials) {
     parts.push('--digest');
     parts.push(`-u ${quoteCurlShellArg(`${digestCredentials.username}:${digestCredentials.password}`)}`);
+  } else if (ntlmCredentials) {
+    parts.push('--ntlm');
+    const userPart = ntlmCredentials.domain
+      ? `${ntlmCredentials.domain}\\${ntlmCredentials.username}`
+      : ntlmCredentials.username;
+    parts.push(`-u ${quoteCurlShellArg(`${userPart}:${ntlmCredentials.password}`)}`);
   } else if (effectiveAuth) {
     if (effectiveAuth.authType === 'basic' && effectiveAuth.basicCredentials) {
       parts.push(
@@ -1167,7 +1212,10 @@ export async function generateCurlCommandAsync(
   if (
     effectiveRequestAuth?.type !== 'awsv4' &&
     effectiveRequestAuth?.type !== 'jwt' &&
-    effectiveRequestAuth?.type !== 'oauth1'
+    effectiveRequestAuth?.type !== 'oauth1' &&
+    effectiveRequestAuth?.type !== 'hawk' &&
+    effectiveRequestAuth?.type !== 'edgegrid' &&
+    effectiveRequestAuth?.type !== 'asap'
   ) {
     return generateCurlCommand(request, variables, inheritedAuth, localTokensById);
   }
@@ -1191,7 +1239,13 @@ export async function generateCurlCommandAsync(
         ? '# Note: JWT Bearer signing failed or credentials are incomplete; generated cURL is unsigned.'
         : effectiveRequestAuth?.type === 'oauth1'
           ? '# Note: OAuth 1.0 signing failed or credentials are incomplete; generated cURL is unsigned.'
-          : '# Note: AWS Signature v4 credentials are incomplete; generated cURL is unsigned.';
+          : effectiveRequestAuth?.type === 'hawk'
+            ? '# Note: Hawk signing failed or credentials are incomplete; generated cURL is unsigned.'
+            : effectiveRequestAuth?.type === 'edgegrid'
+              ? '# Note: Akamai EdgeGrid signing failed or credentials are incomplete; generated cURL is unsigned.'
+              : effectiveRequestAuth?.type === 'asap'
+                ? '# Note: Atlassian ASAP signing failed or credentials are incomplete; generated cURL is unsigned.'
+                : '# Note: AWS Signature v4 credentials are incomplete; generated cURL is unsigned.';
     return `${note}\n${generateCurlCommand(request, variables, inheritedAuth, localTokensById)}`;
   }
 }

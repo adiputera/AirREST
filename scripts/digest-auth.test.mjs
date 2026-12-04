@@ -70,8 +70,15 @@ function compileTsModule(relPath, mocks = {}, globals = {}) {
 }
 
 const digestAuth = compileTsModule('../packages/common/src/lib/digestAuth.ts');
+const ed25519 = compileTsModule('../packages/common/src/lib/ed25519.ts');
+const pemDecrypt = compileTsModule('../packages/common/src/lib/pemDecrypt.ts', {
+  './digestAuth': digestAuth,
+});
 const awsSigV4 = compileTsModule('../packages/common/src/lib/awsSigV4.ts');
-const jwtSigner = compileTsModule('../packages/common/src/lib/jwtSigner.ts');
+const jwtSigner = compileTsModule('../packages/common/src/lib/jwtSigner.ts', {
+  './ed25519': ed25519,
+  './pemDecrypt': pemDecrypt,
+});
 const authHeaders = compileTsModule('../packages/common/src/lib/authHeaders.ts');
 const urlParams = compileTsModule('../packages/common/src/lib/urlParams.ts');
 const formatters = compileTsModule('../packages/common/src/lib/formatters.ts');
@@ -88,6 +95,9 @@ const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './digestAuth': digestAuth,
   './jwtSigner': jwtSigner,
   './oauth1Signer': {},
+  './hawkAuth': {},
+  './edgeGridAuth': {},
+  './asapAuth': {},
   './cookieJar': {},
   './urlParams': urlParams,
   './formatters': formatters,
@@ -439,7 +449,7 @@ test('UI contract: AuthConfigFields displays Beta badge notice for Digest Auth a
     new URL('../packages/common/src/components/AuthConfigFields.tsx', import.meta.url),
     'utf8'
   );
-  assert.match(authFieldsSrc, /activeType === 'oauth2' \|\| activeType === 'awsv4' \|\| activeType === 'jwt' \|\| activeType === 'digest'/);
+  assert.match(authFieldsSrc, /activeType === 'digest'/);
   assert.match(authFieldsSrc, /Digest Auth is currently in beta/);
   assert.match(authFieldsSrc, /DigestConfigPanel/);
 

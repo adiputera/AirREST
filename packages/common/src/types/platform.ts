@@ -91,11 +91,19 @@ export interface RunnerCookieJarBridge {
   captureSetCookies(url: string, headers: Headers | Record<string, string> | string[] | undefined | null): Promise<void>;
 }
 
+export interface ResolvedNtlmConfig {
+  username: string;
+  password: string;
+  domain?: string;
+  workstation?: string;
+}
+
 export interface TestRequestOptions {
   ignoreSslErrors?: boolean; // Default false
   followRedirects?: boolean; // Default true
   sendCookies?: boolean; // Default true
   saveCookies?: boolean; // Default true
+  ntlmAuth?: ResolvedNtlmConfig;
 }
 
 export interface TestTransport {
@@ -123,6 +131,7 @@ export interface PlatformCapabilities {
   supportsClientCertificates?: boolean;
   supportsCustomProxy?: boolean;
   supportsRawCookies?: boolean;
+  supportsNtlm?: boolean;
 }
 
 export type ScriptResponse = Pick<ApiResponse,
@@ -138,7 +147,11 @@ export type ScriptAuthType =
   | 'oauth1'
   | 'awsv4'
   | 'jwt'
-  | 'digest';
+  | 'digest'
+  | 'hawk'
+  | 'edgegrid'
+  | 'asap'
+  | 'ntlm';
 
 export interface ScriptAuth {
   type: ScriptAuthType;

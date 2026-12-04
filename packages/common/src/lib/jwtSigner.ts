@@ -1,3 +1,5 @@
+import { signEd25519Pkcs8PureTs } from './ed25519';
+import { decryptEncryptedPemBlock } from './pemDecrypt';
 import type { JwtAlgorithm, JwtConfig } from '../types/api';
 
 const UTF8_ENCODER = new TextEncoder();
@@ -15,6 +17,7 @@ export const JWT_ALGORITHMS: readonly JwtAlgorithm[] = [
   'PS256',
   'PS384',
   'PS512',
+  'EdDSA',
 ] as const;
 
 const JWT_ALGORITHM_SET = new Set<string>(JWT_ALGORITHMS);
@@ -36,6 +39,7 @@ export interface ResolvedJwtSettings {
   secret: string;
   isSecretBase64Encoded: boolean;
   privateKey: string;
+  privateKeyPassphrase: string;
   payloadRaw: string;
   headersRaw: string;
   addTokenTo: 'header' | 'query';
@@ -52,7 +56,11 @@ export function isHmacJwtAlgorithm(alg: JwtAlgorithm): boolean {
 }
 
 export function normalizeJwtAlgorithm(raw?: string): JwtAlgorithm {
-  const upper = String(raw ?? '').trim().toUpperCase();
+  const trimmed = String(raw ?? '').trim();
+  const upper = trimmed.toUpperCase();
+  if (upper === 'EDDSA') {
+    return 'EdDSA';
+  }
   if (JWT_ALGORITHM_SET.has(upper)) {
     return upper as JwtAlgorithm;
   }
@@ -224,6 +232,28 @@ function wrapSec1EcToPkcs8(sec1Der: Uint8Array, alg: JwtAlgorithm): Uint8Array {
 }
 
 /**
+ * Wraps an already-decoded raw PKCS#8, PKCS#1 RSA, or SEC1 EC DER private key buffer into PKCS#8 DER.
+ */
+function normalizeDecodedDerToPkcs8(kind: 'pkcs8' | 'rsa' | 'ec', der: Uint8Array, alg: JwtAlgorithm): Uint8Array {
+  if (der.length === 0) {
+    throw new Error('Private key DER buffer is empty.');
+  }
+  if (kind === 'pkcs8') {
+    return der;
+  }
+  if (kind === 'rsa') {
+    if (!alg.startsWith('RS') && !alg.startsWith('PS')) {
+      throw new Error(`RSA private key (PKCS#1) cannot be used with ${alg}.`);
+    }
+    return wrapPkcs1RsaToPkcs8(der);
+  }
+  if (!alg.startsWith('ES')) {
+    throw new Error(`EC private key (SEC1) cannot be used with ${alg}.`);
+  }
+  return wrapSec1EcToPkcs8(der, alg);
+}
+
+/**
  * Extracts PKCS#8 DER bytes from an unencrypted PKCS#8, PKCS#1 RSA, or SEC1 EC PEM private key.
  */
 export function pemToPkcs8Der(pemInput: string, alg: JwtAlgorithm): Uint8Array {
@@ -232,37 +262,51 @@ export function pemToPkcs8Der(pemInput: string, alg: JwtAlgorithm): Uint8Array {
     throw new Error(`JWT algorithm ${alg} requires a PEM private key.`);
   }
   if (/BEGIN ENCRYPTED PRIVATE KEY/i.test(pem) || /Proc-Type:\s*4,\s*ENCRYPTED/i.test(pem)) {
-    throw new Error('Encrypted PEM private keys are not supported. Provide an unencrypted PKCS#8, PKCS#1, or SEC1 PEM.');
+    throw new Error('Encrypted PEM private keys require a passphrase via async signing (pemToPkcs8DerAsync).');
   }
 
   const pkcs8Match = pem.match(/-----BEGIN PRIVATE KEY-----([\s\S]*?)-----END PRIVATE KEY-----/i);
   if (pkcs8Match) {
     const der = decodeBase64FlexibleToBytes(pkcs8Match[1]);
     if (der.length === 0) throw new Error('PKCS#8 private key PEM is empty.');
-    return der;
+    return normalizeDecodedDerToPkcs8('pkcs8', der, alg);
   }
 
   const pkcs1Match = pem.match(/-----BEGIN RSA PRIVATE KEY-----([\s\S]*?)-----END RSA PRIVATE KEY-----/i);
   if (pkcs1Match) {
-    if (!alg.startsWith('RS') && !alg.startsWith('PS')) {
-      throw new Error(`RSA private key (PKCS#1) cannot be used with ${alg}.`);
-    }
     const der = decodeBase64FlexibleToBytes(pkcs1Match[1]);
     if (der.length === 0) throw new Error('PKCS#1 RSA private key PEM is empty.');
-    return wrapPkcs1RsaToPkcs8(der);
+    return normalizeDecodedDerToPkcs8('rsa', der, alg);
   }
 
   const sec1Match = pem.match(/-----BEGIN EC PRIVATE KEY-----([\s\S]*?)-----END EC PRIVATE KEY-----/i);
   if (sec1Match) {
-    if (!alg.startsWith('ES')) {
-      throw new Error(`EC private key (SEC1) cannot be used with ${alg}.`);
-    }
     const der = decodeBase64FlexibleToBytes(sec1Match[1]);
     if (der.length === 0) throw new Error('SEC1 EC private key PEM is empty.');
-    return wrapSec1EcToPkcs8(der, alg);
+    return normalizeDecodedDerToPkcs8('ec', der, alg);
   }
 
   throw new Error('Invalid private key PEM. Expected -----BEGIN PRIVATE KEY-----, -----BEGIN RSA PRIVATE KEY-----, or -----BEGIN EC PRIVATE KEY-----.');
+}
+
+/**
+ * Asynchronous counterpart to `pemToPkcs8Der` that also decrypts password-protected
+ * PKCS#8 (`BEGIN ENCRYPTED PRIVATE KEY`) and legacy (`Proc-Type: 4,ENCRYPTED`) PEM private keys.
+ */
+export async function pemToPkcs8DerAsync(
+  pemInput: string,
+  alg: JwtAlgorithm,
+  passphrase?: string
+): Promise<Uint8Array> {
+  const pem = pemInput.replace(/\\n/g, '\n').trim();
+  if (!pem) {
+    throw new Error(`JWT algorithm ${alg} requires a PEM private key.`);
+  }
+  if (/BEGIN ENCRYPTED PRIVATE KEY/i.test(pem) || /Proc-Type:\s*4,\s*ENCRYPTED/i.test(pem)) {
+    const decrypted = await decryptEncryptedPemBlock(pem, passphrase);
+    return normalizeDecodedDerToPkcs8(decrypted.kind, decrypted.der, alg);
+  }
+  return pemToPkcs8Der(pem, alg);
 }
 
 function parseJsonObject(raw: string, label: string): Record<string, unknown> {
@@ -286,11 +330,13 @@ export function resolveJwtSettings(
   resolveVariable: (input: string) => string = (s) => s
 ): ResolvedJwtSettings {
   const cfg = config || {};
-  const rawAlg = resolveVariable(String(cfg.algorithm ?? 'HS256')).trim().toUpperCase();
-  if (!JWT_ALGORITHM_SET.has(rawAlg)) {
-    throw new Error(`Unsupported JWT algorithm "${rawAlg || cfg.algorithm}".`);
+  const rawAlgInput = resolveVariable(String(cfg.algorithm ?? 'HS256')).trim();
+  const upperAlg = rawAlgInput.toUpperCase();
+  const normalizedAlgKey = upperAlg === 'EDDSA' ? 'EdDSA' : upperAlg;
+  if (!JWT_ALGORITHM_SET.has(normalizedAlgKey)) {
+    throw new Error(`Unsupported JWT algorithm "${rawAlgInput || cfg.algorithm}".`);
   }
-  const algorithm = rawAlg as JwtAlgorithm;
+  const algorithm = normalizedAlgKey as JwtAlgorithm;
 
   const addTokenTo = cfg.addTokenTo === 'query' ? 'query' : 'header';
   const headerName = resolveVariable(String(cfg.headerName ?? '')).trim() || 'Authorization';
@@ -309,6 +355,7 @@ export function resolveJwtSettings(
     secret: resolveVariable(String(cfg.secret ?? '')),
     isSecretBase64Encoded: Boolean(cfg.isSecretBase64Encoded),
     privateKey: resolveVariable(String(cfg.privateKey ?? '')),
+    privateKeyPassphrase: resolveVariable(String(cfg.privateKeyPassphrase ?? '')),
     payloadRaw: resolveVariable(String(cfg.payload ?? '')),
     headersRaw: resolveVariable(String(cfg.headers ?? '')),
     addTokenTo,
@@ -425,8 +472,31 @@ export async function signJwtToken(params: {
     );
     signatureBytes = await subtle.sign('HMAC', cryptoKey, signingBytes as unknown as BufferSource);
   } else {
-    const pkcs8Der = pemToPkcs8Der(settings.privateKey, settings.algorithm);
-    if (settings.algorithm.startsWith('RS')) {
+    const pkcs8Der = await pemToPkcs8DerAsync(
+      settings.privateKey,
+      settings.algorithm,
+      settings.privateKeyPassphrase
+    );
+    if (settings.algorithm === 'EdDSA') {
+      try {
+        const cryptoKey = await subtle.importKey(
+          'pkcs8',
+          pkcs8Der as unknown as BufferSource,
+          { name: 'Ed25519' },
+          false,
+          ['sign']
+        );
+        signatureBytes = await subtle.sign('Ed25519', cryptoKey, signingBytes as unknown as BufferSource);
+      } catch (webCryptoErr) {
+        // Fallback to pure-TS RFC 8032 Ed25519 when Web Crypto rejects Ed25519 (e.g. WebKitGTK);
+        // invalid key structure errors still propagate deterministically from pure-TS parser.
+        if (webCryptoErr instanceof Error && /not valid|bad|invalid pkcs#8/i.test(webCryptoErr.message)) {
+          throw webCryptoErr;
+        }
+        const rawSig = await signEd25519Pkcs8PureTs(pkcs8Der, signingBytes);
+        signatureBytes = rawSig.buffer.slice(rawSig.byteOffset, rawSig.byteOffset + rawSig.byteLength) as ArrayBuffer;
+      }
+    } else if (settings.algorithm.startsWith('RS')) {
       const cryptoKey = await subtle.importKey(
         'pkcs8',
         pkcs8Der as unknown as BufferSource,
