@@ -149,6 +149,10 @@ export const PerformanceTabView: React.FC = () => {
   const applyEnvironmentVariableUpdates = activeStore((s) => s.applyEnvironmentVariableUpdates);
   const applyCollectionVariableMutations = activeStore((s) => s.applyCollectionVariableMutations);
   const oauth2Tokens = activeStore((s) => s.oauth2Tokens);
+  const cookieSettings = activeStore((s) => s.cookieSettings);
+  const getCookiesForRequestUrl = activeStore((s) => s.getCookiesForRequestUrl);
+  const applyCookieMutations = activeStore((s) => s.applyCookieMutations);
+  const captureResponseSetCookies = activeStore((s) => s.captureResponseSetCookies);
 
   const tab: OpenPerformanceTab | undefined = useMemo(
     () => (openPerformanceTabs || []).find((p) => p.id === selectedPerformanceTabId),
@@ -804,6 +808,13 @@ export const PerformanceTabView: React.FC = () => {
       oauth2Tokens: { ...(oauth2Tokens || {}) },
       onOAuth2TokenRefreshed: handleOAuth2TokenRefreshed,
       adapter: adapter || undefined,
+      cookieJar: {
+        sendCookies: cookieSettings?.sendCookies !== false,
+        saveCookies: cookieSettings?.saveCookies !== false,
+        getCookiesForUrl: getCookiesForRequestUrl,
+        applyMutations: applyCookieMutations,
+        captureSetCookies: captureResponseSetCookies,
+      },
       onCommitEnvironmentUpdates: (updates, unsetKeys) => {
         if (!capturedEnvId || !isRunStillBound()) return [];
         return applyEnvironmentVariableUpdates(updates, unsetKeys, capturedEnvId);
@@ -909,6 +920,13 @@ export const PerformanceTabView: React.FC = () => {
       oauth2Tokens: { ...(oauth2Tokens || {}) },
       onOAuth2TokenRefreshed: handleOAuth2TokenRefreshed,
       adapter: adapter || undefined,
+      cookieJar: {
+        sendCookies: cookieSettings?.sendCookies !== false,
+        saveCookies: cookieSettings?.saveCookies !== false,
+        getCookiesForUrl: getCookiesForRequestUrl,
+        applyMutations: applyCookieMutations,
+        captureSetCookies: captureResponseSetCookies,
+      },
       onCommitEnvironmentUpdates: (updates, unsetKeys) => {
         if (!capturedEnvId || !isRunStillBound()) return [];
         return applyEnvironmentVariableUpdates(updates, unsetKeys, capturedEnvId);

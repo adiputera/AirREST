@@ -1,6 +1,6 @@
 {
   "name": "airrest",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -100,6 +100,7 @@
     "test:auth-headers": "node --test scripts/auth-headers.test.mjs scripts/auth-header-curl.test.mjs scripts/auth-header-state.test.mjs scripts/auth-inheritance.test.mjs",
     "test:oauth2": "node --test scripts/oauth2-auth.test.mjs",
     "test:oauth1": "node --test scripts/oauth1-auth.test.mjs",
+    "test:cookie-jar": "node --test scripts/wp3-cookie-jar.test.mjs",
     "test:awsv4": "node --test scripts/awsv4-auth.test.mjs",
     "test:jwt": "node --test scripts/jwt-auth.test.mjs",
     "test:digest": "node --test scripts/digest-auth.test.mjs",

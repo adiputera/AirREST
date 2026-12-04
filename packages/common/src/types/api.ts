@@ -346,6 +346,8 @@ export interface ApiResponse {
   scriptSubRequests?: ScriptSubRequestTrace[];
   /** True when the pre-request script overrode pm.request.auth for this execution. */
   scriptAuthOverridden?: boolean;
+  /** Individual raw Set-Cookie response headers preserved before comma-joining (transient). */
+  setCookieHeaders?: string[];
 }
 
 export interface SavedExampleHeader {

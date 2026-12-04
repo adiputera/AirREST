@@ -29,6 +29,7 @@ import {
   Undo2,
   Redo2,
   Flame,
+  Cookie,
 } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';
 import { useStoreContext } from '../store/storeContext';
@@ -38,6 +39,7 @@ import { HttpMethod, BodyType, RawType, KeyValuePair } from '../types/api';
 import { KeyValueEditor, ReadonlyKeyValueRow } from './KeyValueEditor';
 import { METHOD_COLORS } from './MethodBadge';
 import { SaveToCollectionModal } from './SaveToCollectionModal';
+import { CookieManagerModal } from './CookieManagerModal';
 import { useBackHandler } from '../lib/backNavigation';
 import { generateCurlCommandAsync, tryParseCurlCommand } from '../lib/curl';
 import { exportRequestAsHttp } from '../lib/httpFile';
@@ -133,6 +135,8 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   const canUndoActiveRequest = useApiStore((state) => state.canUndoActiveRequest);
   const canRedoActiveRequest = useApiStore((state) => state.canRedoActiveRequest);
   const openPerformanceTestTab = useApiStore((state) => state.openPerformanceTestTab);
+  const localCookies = activeStore((state) => state.localCookies);
+  const [isCookieModalOpen, setIsCookieModalOpen] = useState(false);
   const oauth2Tokens = useApiStore((state) => state.oauth2Tokens);
   const runtimeAdapter = usePlatformAdapter();
 
@@ -1300,22 +1304,39 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             </button>
           </div>
 
-          {/* Collapse / Expand Toggle Button */}
-          <button
-            type="button"
-            onClick={toggleCollapse}
-            className="flex items-center gap-1.5 pb-1.5 px-2 text-xs text-tx-muted hover:text-tx-primary transition shrink-0 select-none group focus:outline-none"
-            title={isConfigCollapsed ? "Expand request configuration (Params, Body, Headers...)" : "Collapse request configuration"}
-          >
-            <span className="text-[11px] font-medium text-tx-muted group-hover:text-tx-primary">
-              {isConfigCollapsed ? 'Expand' : 'Collapse'}
-            </span>
-            {isConfigCollapsed ? (
-              <ChevronDown className="h-3.5 w-3.5 text-tx-muted group-hover:text-tx-primary" />
-            ) : (
-              <ChevronUp className="h-3.5 w-3.5 text-tx-muted group-hover:text-tx-primary" />
-            )}
-          </button>
+          {/* Right controls: Cookies + Collapse / Expand */}
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsCookieModalOpen(true)}
+              className="flex items-center gap-1 pb-1.5 px-2 text-xs text-tx-muted hover:text-tx-primary transition shrink-0 select-none cursor-pointer"
+              title="Manage cookies for this domain"
+            >
+              <Cookie className="h-3.5 w-3.5 text-amber-500" />
+              <span className="text-[11px] font-medium">Cookies</span>
+              {(localCookies?.length || 0) > 0 && (
+                <span className="rounded-full bg-amber-500/15 px-1.5 py-0.2 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                  {localCookies.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleCollapse}
+              className="flex items-center gap-1.5 pb-1.5 px-2 text-xs text-tx-muted hover:text-tx-primary transition shrink-0 select-none group focus:outline-none"
+              title={isConfigCollapsed ? "Expand request configuration (Params, Body, Headers...)" : "Collapse request configuration"}
+            >
+              <span className="text-[11px] font-medium text-tx-muted group-hover:text-tx-primary">
+                {isConfigCollapsed ? 'Expand' : 'Collapse'}
+              </span>
+              {isConfigCollapsed ? (
+                <ChevronDown className="h-3.5 w-3.5 text-tx-muted group-hover:text-tx-primary" />
+              ) : (
+                <ChevronUp className="h-3.5 w-3.5 text-tx-muted group-hover:text-tx-primary" />
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Subtab Panels */}
@@ -2215,6 +2236,11 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             migrateRequestEditorSection(sections, sourceRequestId, savedRequestId)
           ));
         }}
+      />
+      <CookieManagerModal
+        isOpen={isCookieModalOpen}
+        initialUrl={staticVarResolver(currentTab.url || '')}
+        onClose={() => setIsCookieModalOpen(false)}
       />
     </>
   );

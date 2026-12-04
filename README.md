@@ -8,7 +8,7 @@
 
 [![GitHub Repository](https://img.shields.io/badge/GitHub-adiputera%2FAirREST-181717?logo=github)](https://github.com/adiputera/AirREST)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld)
-[![Version](https://img.shields.io/badge/Version-1.15.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.16.0-blue.svg)](CHANGELOG.md)
 [![Manifest V3](https://img.shields.io/badge/Chrome%20Extension-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -29,6 +29,7 @@ AirREST is a complete API testing studio that runs directly inside Google Chrome
 - 💾 **Dual Storage Modes**: Works in 100% Offline Mode with local storage, or connects to Cloud Sync Mode for multi-device backup and team collaboration.
 - 🗂️ **Multi Workspaces & Cloud Scopes**: Create, rename, clone, and switch between multiple isolated Offline Workspaces as well as multiple Online Personal Workspaces and Team Projects with per-scope tab/history isolation.
 - 📁 **Postman v2.1 Native Compatibility**: Full import and export support for Postman Collections and Environments with duplicate resolution and diff inspector.
+- 🔐 **Local Transport & Cookie Controls**: Desktop Settings modal for domain-scoped **mTLS Client Certificates** (local PEM files) and **Custom HTTP/HTTPS Proxy** (with `NO_PROXY` bypass and OS Keyring password storage), plus a cross-platform interactive **Cookie Manager** (`chrome.cookies` in Extension, RFC 6265 local jar on Desktop/Web).
 - 📜 **Sandboxed Scripting Engine**: Pre-request automation and post-response test scripting (`pm.*` & legacy `postman.*`) running inside an isolated sandbox with automated token chaining.
 - 🏢 **AirREST Hub**: Dedicated web portal for managing teams, project permissions, and user administration.
 
@@ -165,7 +166,7 @@ AirREST provides a complete JavaScript scripting engine designed for **Pre-Reque
 
 #### 🛡️ Architecture & Security
 Scripts are executed in a sandboxed, isolated environment tailored to each runtime:
-- **Chrome Extension Sandbox (`sandbox.html`)**: Uses a dedicated Manifest V3 sandbox iframe communicating strictly through asynchronous `window.postMessage` with zero access to the extension's DOM, cookies, or privileged Chrome APIs.
+- **Chrome Extension Sandbox (`sandbox.html`)**: Uses a dedicated Manifest V3 sandbox iframe communicating strictly through asynchronous `window.postMessage` with zero direct DOM or `chrome.*` API access (script-level `pm.cookies` / `pm.cookies.jar()` mutations flow through validated host bridge messages backed by the extension's `"cookies"` permission).
 - **Native Desktop & Android Sandbox (`quickjs-emscripten`)**: Executes scripts inside a fresh, isolated QuickJS WebAssembly runtime bounded to a `64 MiB` heap and `512 KiB` stack, with on-demand `CryptoJS` loading.
 - **Timeout & Bounds Protection**: Script execution is bounded by a strict **2000ms timeout guard** along with payload size limits (`256 KiB` script source, `1 MiB` serialized env/vars, `2 MiB` response data) to prevent infinite loops or frozen tabs.
 
@@ -239,7 +240,7 @@ Scripts are executed in a sandboxed, isolated environment tailored to each runti
 | `pm.request.body` | Exposes `mode`, `raw`, `urlencoded.all()`, and `formdata.all()`. |
 | `pm.request.auth` | Inspects effective auth (`type`, `parameters()`, `toObject()`, scheme getters) and applies ephemeral per-run overrides via `.use(type, params)`, `.update(params)`, and `.clear()` across all 8 auth schemes. |
 | `pm.sendRequest(req, cb)` | Executes guarded async HTTP sub-requests (callback or `await`, max 5/script, `http`/`https` only, 15s async / 10s sub-request timeout) with sanitized trace summaries in the Response Viewer. |
-| `pm.cookies` / `pm.response.cookies` | Read-only inspection (`has`, `get`, `one`, `all`, `toObject`, `each`) of response `Set-Cookie` and request `Cookie` headers. |
+| `pm.cookies` / `pm.cookies.jar()` / `pm.response.cookies` | Inspects request/response cookies (`has`, `get`, `one`, `all`, `toObject`, `each`) and mutates the local Cookie Jar (`set`, `unset`, `clear`, `pm.cookies.jar().get/getAll/set/unset/clear`). |
 | `CryptoJS` | Built-in `CryptoJS` library supporting AES (CBC/ECB), DES, TripleDES, SHA256, SHA512, MD5, HMAC, and encoders (`Utf8`, `Hex`, `Base64`, `Latin1`). |
 
 ##### Postman Legacy API Compatibility

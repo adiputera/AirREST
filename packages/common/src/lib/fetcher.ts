@@ -1,5 +1,6 @@
 import { ApiRequest, ApiResponse, DigestAuthConfig, NetworkErrorCategory, StoredOAuth2Token } from '../types/api';
-import { PlatformAdapter, TestRequestOptions } from '../types/platform';
+import { CookieEntry, PlatformAdapter, TestRequestOptions } from '../types/platform';
+import { buildCookieHeaderForUrl, extractSetCookieHeaders } from './cookieJar';
 import {
   resolveBodyContentTypeHeader,
   resolveEffectiveAuthHeader,
@@ -1008,7 +1009,7 @@ export async function executeApiRequest(
   variables: Record<string, string> = {},
   signal?: AbortSignal,
   adapter?: PlatformAdapter,
-  options?: TestRequestOptions & { localTokensById?: Record<string, StoredOAuth2Token> }
+  options?: TestRequestOptions & { localTokensById?: Record<string, StoredOAuth2Token>; jarCookies?: CookieEntry[] }
 ): Promise<ApiResponse> {
   const resolvedAdapter = adapter || defaultPlatformAdapter || undefined;
   const startTime = performance.now();
@@ -1083,6 +1084,18 @@ export async function executeApiRequest(
       };
     }
 
+    if (options?.sendCookies !== false && resolvedAdapter?.platformId !== 'extension' && Array.isArray(options?.jarCookies) && options.jarCookies.length > 0 && typeof buildCookieHeaderForUrl === 'function') {
+      const existingCookieKey = Object.keys(finalHeaders).find((k) => k.toLowerCase() === 'cookie');
+      const mergedCookie = buildCookieHeaderForUrl(
+        options.jarCookies,
+        finalUrl,
+        existingCookieKey ? finalHeaders[existingCookieKey] : undefined
+      );
+      if (mergedCookie) {
+        finalHeaders[existingCookieKey || 'Cookie'] = mergedCookie;
+      }
+    }
+
     const transportInit = {
       method: request.method,
       headers: finalHeaders,
@@ -1135,6 +1148,8 @@ export async function executeApiRequest(
     response.headers.forEach((val, key) => {
       responseHeaders[key] = val;
     });
+    const setCookieHeaders =
+      typeof extractSetCookieHeaders === 'function' ? extractSetCookieHeaders(response.headers) : [];
 
     const rawContentType = response.headers.get('content-type') || '';
     const uint8 = await readResponseBody(response, controller, { method: request.method });
@@ -1195,6 +1210,7 @@ export async function executeApiRequest(
       rawBodyId,
       requestUrl: finalUrl,
       ...(signedAuthMeta ? { signedAuthMeta } : {}),
+      ...(setCookieHeaders.length > 0 ? { setCookieHeaders } : {}),
     };
   } catch (err: unknown) {
     const timeMs = Math.round(performance.now() - startTime);

@@ -5,6 +5,8 @@ mod digest_auth;
 #[cfg(desktop)]
 mod jwt_hs;
 #[cfg(desktop)]
+mod native_http;
+#[cfg(desktop)]
 mod oauth1_auth;
 #[cfg(desktop)]
 mod oauth_loopback;
@@ -12,6 +14,8 @@ mod oauth_loopback;
 mod perf_histogram;
 #[cfg(desktop)]
 mod perf_runner;
+#[cfg(desktop)]
+mod tls_proxy;
 
 #[cfg(desktop)]
 const CREDENTIAL_SERVICE: &str = "airrest.native.credentials.v1";
@@ -187,6 +191,9 @@ fn register_app_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Bu
         oauth_loopback::prepare_oauth_loopback,
         oauth_loopback::wait_oauth_loopback,
         oauth_loopback::cancel_oauth_loopback,
+        native_http::native_http_fetch,
+        native_http::native_http_cancel,
+        tls_proxy::validate_client_certificate_files,
     ])
 }
 
@@ -250,6 +257,7 @@ pub fn run() {
         builder
             .manage(perf_runner::PerfRunnerManager::default())
             .manage(oauth_loopback::OAuthLoopbackManager::default())
+            .manage(native_http::NativeHttpManager::default())
             .on_window_event(|window, event| {
                 if matches!(
                     event,
@@ -257,11 +265,13 @@ pub fn run() {
                 ) {
                     window.state::<perf_runner::PerfRunnerManager>().stop_all();
                     window.state::<oauth_loopback::OAuthLoopbackManager>().cancel_all();
+                    window.state::<native_http::NativeHttpManager>().cancel_all();
                 }
             })
             .on_page_load(|webview, _payload| {
                 webview.state::<perf_runner::PerfRunnerManager>().stop_all();
                 webview.state::<oauth_loopback::OAuthLoopbackManager>().cancel_all();
+                webview.state::<native_http::NativeHttpManager>().cancel_all();
             })
             .plugin(
                 tauri::plugin::Builder::<tauri::Wry>::new("native-credential")

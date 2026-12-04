@@ -41,7 +41,14 @@ import type {
   ThemeMode,
   WorkspaceMode,
 } from '../types/api';
-import type { PlatformAdapter } from '../types/platform';
+import type {
+  ClientCertificateRule,
+  CookieEntry,
+  CookieMutation,
+  CookieSettings,
+  PlatformAdapter,
+  ProxySettings,
+} from '../types/platform';
 import type {
   NativeCredentialScope,
   NativeCredentialState,
@@ -467,6 +474,41 @@ export interface ApiStoreState {
   createCloudWorkspace: (name: string, description?: string) => Promise<{ success: boolean; workspace?: CloudWorkspace; error?: string }>;
   renameCloudWorkspace: (id: string, name: string) => Promise<{ success: boolean; error?: string }>;
   deleteCloudWorkspace: (id: string) => Promise<{ success: boolean; error?: string }>;
+
+  // Local-only Network Settings (Proxy + mTLS) & Cookie Jar (WP-3)
+  proxySettings: ProxySettings;
+  hasProxyPassword: boolean;
+  clientCertificates: ClientCertificateRule[];
+  cookieSettings: CookieSettings;
+  localCookies: CookieEntry[];
+  networkSettingsHydrated: boolean;
+  hydrateNetworkCookieSettings: () => Promise<void>;
+  updateProxySettings: (
+    updates: Partial<ProxySettings>,
+    passwordUpdate?: { password?: string; clearPassword?: boolean }
+  ) => Promise<{ success: boolean; error?: string }>;
+  addClientCertificate: (
+    rule: Omit<ClientCertificateRule, 'id' | 'updatedAt'>
+  ) => Promise<{ success: boolean; id?: string; error?: string }>;
+  updateClientCertificate: (
+    id: string,
+    updates: Partial<ClientCertificateRule>
+  ) => Promise<{ success: boolean; error?: string }>;
+  removeClientCertificate: (id: string) => Promise<void>;
+  updateCookieSettings: (updates: Partial<CookieSettings>) => Promise<void>;
+  refreshCookies: (urlOrDomain?: string) => Promise<CookieEntry[]>;
+  upsertCookie: (
+    cookie: Partial<CookieEntry> & { name: string; value: string },
+    requestUrl?: string
+  ) => Promise<CookieEntry | null>;
+  deleteCookie: (selector: { id?: string; name: string; domain?: string; path?: string; url?: string }) => Promise<void>;
+  clearCookies: (domain?: string) => Promise<void>;
+  captureResponseSetCookies: (
+    requestUrl: string,
+    headers: Headers | Record<string, string> | string[] | undefined | null
+  ) => Promise<void>;
+  applyCookieMutations: (mutations: CookieMutation[] | undefined) => Promise<void>;
+  getCookiesForRequestUrl: (urlStr: string) => Promise<CookieEntry[]>;
 }
 
 export interface CreateApiStoreOptions {

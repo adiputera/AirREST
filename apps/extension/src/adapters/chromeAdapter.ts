@@ -2,6 +2,8 @@ import {
   PlatformAdapter,
   TestTransport,
   CloudTransport,
+  CookieEntry,
+  CookieJarAdapter,
   ScriptExecutor,
   ApiResponse,
   FileOptions,
@@ -56,6 +58,7 @@ export const chromeTransport: TestTransport = {
   fetch: async (url, init, options) => {
     return fetch(url, {
       ...init,
+      credentials: options?.sendCookies === false ? 'omit' : 'include',
       redirect: options?.followRedirects === false ? 'manual' : 'follow',
       cache: 'no-store',
     });
@@ -106,6 +109,118 @@ export const chromeScriptExecutor: ScriptExecutor = {
   },
 };
 
+function mapChromeSameSite(raw?: string): CookieEntry['sameSite'] {
+  if (raw === 'strict') return 'Strict';
+  if (raw === 'lax') return 'Lax';
+  if (raw === 'no_restriction') return 'None';
+  return '';
+}
+
+function toChromeSameSite(val?: CookieEntry['sameSite']): string | undefined {
+  if (val === 'Strict') return 'strict';
+  if (val === 'Lax') return 'lax';
+  if (val === 'None') return 'no_restriction';
+  return undefined;
+}
+
+function mapChromeCookieToEntry(raw: any): CookieEntry {
+  const now = Date.now();
+  return {
+    id: `ext_${raw.domain || ''}_${raw.path || '/'}_${raw.name || ''}`,
+    name: String(raw.name || ''),
+    value: String(raw.value || ''),
+    domain: String(raw.domain || '').replace(/^\.+/, '').toLowerCase(),
+    path: String(raw.path || '/'),
+    expires: typeof raw.expirationDate === 'number' ? Math.round(raw.expirationDate * 1000) : null,
+    httpOnly: Boolean(raw.httpOnly),
+    secure: Boolean(raw.secure),
+    sameSite: mapChromeSameSite(raw.sameSite),
+    hostOnly: Boolean(raw.hostOnly),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function resolveCookieSetUrl(cookie: Partial<CookieEntry>, requestUrl?: string): string {
+  if (requestUrl) {
+    try {
+      const parsed = new URL(requestUrl);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.toString();
+      }
+    } catch {
+      // fall through
+    }
+  }
+  const cleanDomain = String(cookie.domain || 'localhost').replace(/^\.+/, '').trim() || 'localhost';
+  const proto = cookie.secure ? 'https' : 'http';
+  const cleanPath = cookie.path && cookie.path.startsWith('/') ? cookie.path : '/';
+  return `${proto}://${cleanDomain}${cleanPath}`;
+}
+
+export function createChromeCookieJarAdapter(): CookieJarAdapter | undefined {
+  const cookiesApi = (globalThis as any).chrome?.cookies;
+  if (!cookiesApi) return undefined;
+
+  return {
+    list: async (urlOrDomain?: string) => {
+      const details: Record<string, string> = {};
+      if (urlOrDomain) {
+        if (urlOrDomain.includes('://')) {
+          details.url = urlOrDomain;
+        } else {
+          details.domain = urlOrDomain.replace(/^\.+/, '').toLowerCase();
+        }
+      }
+      const rawList = await cookiesApi.getAll(details);
+      return Array.isArray(rawList) ? rawList.map(mapChromeCookieToEntry) : [];
+    },
+    upsert: async (cookie, requestUrl) => {
+      const url = resolveCookieSetUrl(cookie, requestUrl);
+      const sameSite = toChromeSameSite(cookie.sameSite);
+      const setPayload: Record<string, any> = {
+        url,
+        name: cookie.name,
+        value: cookie.value,
+        path: cookie.path || '/',
+        secure: Boolean(cookie.secure),
+        httpOnly: Boolean(cookie.httpOnly),
+        ...(sameSite ? { sameSite } : {}),
+        ...(typeof cookie.expires === 'number' && cookie.expires > 0
+          ? { expirationDate: Math.floor(cookie.expires / 1000) }
+          : {}),
+      };
+      if (cookie.domain && !cookie.hostOnly) {
+        setPayload.domain = cookie.domain.replace(/^\.+/, '').toLowerCase();
+      }
+      const updated = await cookiesApi.set(setPayload);
+      return updated ? mapChromeCookieToEntry(updated) : null;
+    },
+    remove: async (selector) => {
+      const url = selector.url || resolveCookieSetUrl({ domain: selector.domain, path: selector.path });
+      const res = await cookiesApi.remove({ url, name: selector.name });
+      return Boolean(res);
+    },
+    clear: async (domain) => {
+      const targetList = await cookiesApi.getAll(
+        domain ? { domain: domain.replace(/^\.+/, '').toLowerCase() } : {}
+      );
+      if (!Array.isArray(targetList) || targetList.length === 0) return 0;
+      let removed = 0;
+      for (const c of targetList) {
+        const proto = c.secure ? 'https' : 'http';
+        const host = String(c.domain || '').replace(/^\.+/, '');
+        if (!host) continue;
+        const ok = await cookiesApi
+          .remove({ url: `${proto}://${host}${c.path || '/'}`, name: c.name })
+          .catch(() => null);
+        if (ok) removed += 1;
+      }
+      return removed;
+    },
+  };
+}
+
 export const chromeAdapter: PlatformAdapter = {
   platformId: 'extension',
   capabilities: {
@@ -113,7 +228,11 @@ export const chromeAdapter: PlatformAdapter = {
     supportsIgnoreSslErrors: false,
     supportsNativeFileSystem: false,
     supportsManualRedirectResponse: false,
+    supportsClientCertificates: false,
+    supportsCustomProxy: false,
+    supportsRawCookies: false,
   },
+  cookieJar: createChromeCookieJarAdapter(),
   transport: chromeTransport,
   cloudTransport: chromeCloudTransport,
   scriptExecutor: chromeScriptExecutor,

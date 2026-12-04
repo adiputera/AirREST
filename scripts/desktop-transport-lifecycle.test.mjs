@@ -3496,3 +3496,114 @@ test('readResponseBody handles HEAD with large Content-Length and distinguishes 
     await new Promise((cb) => server.close(cb));
   }
 });
+
+test('WP-3: tauriTestTransport routes mTLS domains via native_http_fetch, applies proxy + NO_PROXY bypass, and isolates tauriCloudTransport', async () => {
+  const networkSettingsSrc = fs.readFileSync(new URL('../packages/common/src/lib/networkSettings.ts', import.meta.url), 'utf8');
+  const nsCompiled = ts.transpileModule(networkSettingsSrc, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const networkSettingsExports = {};
+  vm.runInNewContext(nsCompiled, { exports: networkSettingsExports, URL }, { filename: 'networkSettings.ts' });
+
+  const tauriFetchCalls = [];
+  const nativeInvokeCalls = [];
+  const adapterSrc = fs.readFileSync(new URL('../apps/native/src/adapters/tauriAdapter.ts', import.meta.url), 'utf8')
+    .replaceAll('import.meta.url', '"file:///adapter.ts"');
+  const compiled = ts.transpileModule(adapterSrc, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+
+  const exports = {};
+  vm.runInNewContext(compiled, {
+    exports,
+    __AIRREST_ANDROID__: false,
+    require: (id) => {
+      if (id === '@tauri-apps/plugin-http') {
+        return {
+          fetch: async (url, opts) => {
+            tauriFetchCalls.push({ url, opts });
+            return new Response('via-tauri-fetch', { status: 200 });
+          },
+        };
+      }
+      if (id === '@tauri-apps/api/core') {
+        return {
+          invoke: async (cmd, payload) => {
+            nativeInvokeCalls.push({ cmd, payload });
+            if (cmd === 'native_http_fetch') {
+              return {
+                status: 200,
+                statusText: 'OK',
+                url: payload.input.url,
+                headers: [
+                  ['set-cookie', 'a=1; Path=/; HttpOnly'],
+                  ['set-cookie', 'b=2; Path=/; Secure'],
+                ],
+                bodyBase64: Buffer.from('via-native-mtls').toString('base64'),
+              };
+            }
+            return null;
+          },
+        };
+      }
+      if (id === '@airrest/common/platform') {
+        return networkSettingsExports;
+      }
+      return {};
+    },
+    Headers,
+    Request,
+    Response,
+    TextEncoder,
+    btoa,
+    atob,
+    URL,
+    AbortSignal,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    console,
+  }, { filename: 'apps/native/src/adapters/tauriAdapter.ts' });
+
+  networkSettingsExports.setRuntimeNetworkSettings({
+    proxy: {
+      enabled: true,
+      protocol: 'http',
+      host: 'proxy.local',
+      port: 8888,
+      authEnabled: true,
+      username: 'alice',
+      bypassList: ['*.internal'],
+    },
+    proxyPassword: 'secret-pw',
+    clientCertificates: [
+      { id: 'cert-1', host: 'mtls.example.com', enabled: true, certPath: '/c.pem', keyPath: '/k.pem', updatedAt: 1 },
+    ],
+  });
+
+  // 1. Non-mTLS public URL uses tauriFetch with proxy attached
+  await exports.tauriTestTransport.fetch('https://api.public.org/v1', { method: 'GET', headers: {}, signal: new AbortController().signal });
+  assert.equal(tauriFetchCalls.length, 1);
+  assert.equal(tauriFetchCalls[0].opts.proxy?.all?.url, 'http://proxy.local:8888');
+  assert.equal(tauriFetchCalls[0].opts.proxy?.all?.basicAuth?.password, 'secret-pw');
+
+  // 2. Bypassed internal URL uses tauriFetch WITHOUT proxy
+  await exports.tauriTestTransport.fetch('https://svc.internal/v1', { method: 'GET', headers: {}, signal: new AbortController().signal });
+  assert.equal(tauriFetchCalls.length, 2);
+  assert.equal(tauriFetchCalls[1].opts.proxy, undefined);
+
+  // 3. mTLS domain routes via native_http_fetch and preserves multi Set-Cookie headers
+  const mtlsRes = await exports.tauriTestTransport.fetch('https://mtls.example.com/v1', { method: 'GET', headers: {}, signal: new AbortController().signal });
+  assert.equal(nativeInvokeCalls.length, 1);
+  assert.equal(nativeInvokeCalls[0].cmd, 'native_http_fetch');
+  assert.equal(nativeInvokeCalls[0].payload.input.clientCert.certPath, '/c.pem');
+  assert.equal(nativeInvokeCalls[0].payload.input.proxy?.host, 'proxy.local');
+  assert.equal(mtlsRes.headers.getSetCookie().length, 2);
+  assert.equal(await mtlsRes.text(), 'via-native-mtls');
+
+  // 4. tauriCloudTransport stays isolated (zero custom proxy/mTLS)
+  await exports.tauriCloudTransport.fetch('https://mtls.example.com/sync', { method: 'GET', headers: {} });
+  assert.equal(tauriFetchCalls.length, 3);
+  assert.equal(tauriFetchCalls[2].opts.proxy, undefined);
+  assert.equal(nativeInvokeCalls.length, 1);
+});

@@ -9,6 +9,10 @@ use crate::digest_auth::{
 use crate::jwt_hs::{self, JwtConfigInput};
 use crate::oauth1_auth::{self, OAuth1ConfigInput};
 use crate::perf_histogram::PerfHistogram;
+use crate::tls_proxy::{
+    apply_cert_rule_to_client_builder, apply_proxy_to_client_builder, match_client_cert_for_url,
+    ClientCertificateInput, ProxyConfigInput,
+};
 use base64::Engine as _;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Client, Method, redirect};
@@ -198,6 +202,10 @@ pub struct NativePerfRunInput {
     pub network: NetworkOptionsInput,
     #[serde(default)]
     pub data_file: Option<NativeDataFileInput>,
+    #[serde(default)]
+    pub proxy: Option<ProxyConfigInput>,
+    #[serde(default)]
+    pub client_certificates: Option<Vec<ClientCertificateInput>>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -1911,23 +1919,38 @@ pub async fn start_performance_run(
         max_allowed_timeout_ms.min(60_000)
     };
     let timeout_ms = requested_timeout.clamp(500, max_allowed_timeout_ms);
-    let mut client_builder = Client::builder()
-        .pool_max_idle_per_host(peak_vus as usize)
-        .pool_idle_timeout(Duration::from_secs(30))
-        .tcp_nodelay(true)
-        .timeout(Duration::from_millis(timeout_ms))
-        .connect_timeout(Duration::from_millis(timeout_ms.min(15_000)))
-        // Always manage redirects manually so cross-origin & https->http downgrades strip sensitive headers.
-        .redirect(redirect::Policy::none());
-    if input.network.ignore_ssl_errors {
-        client_builder = client_builder
-            .danger_accept_invalid_certs(true)
-            .danger_accept_invalid_hostnames(true);
-    }
+    let build_client = |cert_rule: Option<&ClientCertificateInput>| -> Result<Client, String> {
+        let mut cb = Client::builder()
+            .pool_max_idle_per_host(peak_vus as usize)
+            .pool_idle_timeout(Duration::from_secs(30))
+            .tcp_nodelay(true)
+            .timeout(Duration::from_millis(timeout_ms))
+            .connect_timeout(Duration::from_millis(timeout_ms.min(15_000)))
+            // Always manage redirects manually so cross-origin & https->http downgrades strip sensitive headers.
+            .redirect(redirect::Policy::none());
+        if input.network.ignore_ssl_errors {
+            cb = cb
+                .danger_accept_invalid_certs(true)
+                .danger_accept_invalid_hostnames(true);
+        }
+        cb = apply_proxy_to_client_builder(cb, input.proxy.as_ref())?;
+        if let Some(rule) = cert_rule {
+            cb = apply_cert_rule_to_client_builder(cb, rule)?;
+        }
+        cb.build()
+            .map_err(|e| format!("Failed to initialize HTTP client pool: {}", e))
+    };
 
-    let client = client_builder
-        .build()
-        .map_err(|e| format!("Failed to initialize HTTP client pool: {}", e))?;
+    let client = build_client(None)?;
+    let cert_rules_input = input.client_certificates.clone().unwrap_or_default();
+    let mut cert_clients_vec: Vec<(ClientCertificateInput, Client)> = Vec::new();
+    for rule in cert_rules_input {
+        if rule.enabled && !rule.cert_path.trim().is_empty() && !rule.key_path.trim().is_empty() {
+            let built_cert_client = build_client(Some(&rule))?;
+            cert_clients_vec.push((rule, built_cert_client));
+        }
+    }
+    let cert_clients_arc = Arc::new(cert_clients_vec);
 
     let (cancel_tx, cancel_rx) = watch::channel(false);
     let shared_vars: Arc<RwLock<Arc<HashMap<String, String>>>> =
@@ -2010,6 +2033,7 @@ pub async fn start_performance_run(
                 active_vu_txs.push(vu_tx);
 
                 let c = client.clone();
+                let cert_clients_local = cert_clients_arc.clone();
                 let its = items_arc.clone();
                 let sv = shared_vars.clone();
                 let d_rows = data_rows_arc.clone();
@@ -2056,8 +2080,17 @@ pub async fn start_performance_run(
                                 break;
                             }
                             let req_start = Instant::now();
+                            let approx_url = interpolate_variables(&item.request.url, iter_vars.as_ref());
+                            let matched_cert_rules: Vec<ClientCertificateInput> = cert_clients_local
+                                .iter()
+                                .map(|(r, _)| r.clone())
+                                .collect();
+                            let active_client: &Client = match_client_cert_for_url(&matched_cert_rules, &approx_url)
+                                .and_then(|matched| cert_clients_local.iter().find(|(r, _)| r.id == matched.id))
+                                .map(|(_, cl)| cl)
+                                .unwrap_or(&c);
                             let built = prepare_reqwest(
-                                &c,
+                                active_client,
                                 item,
                                 att,
                                 iter_vars.as_ref(),
@@ -2089,7 +2122,7 @@ pub async fn start_performance_run(
                                 Ok((req_builder, final_url, custom_auth_key_lower, digest_state)) => {
                                     let send_fut = async {
                                         let mut resp = execute_reqwest_with_safe_redirects(
-                                            &c,
+                                            active_client,
                                             req_builder,
                                             &final_url,
                                             follow_redirects,
@@ -2141,13 +2174,13 @@ pub async fn start_performance_run(
                                                         if let Ok(hv) = HeaderValue::from_str(&auth_val) {
                                                             d_state.headers.insert(HeaderName::from_static("authorization"), hv);
                                                         }
-                                                        let mut retry_builder = c.request(d_state.method.clone(), &final_url);
+                                                        let mut retry_builder = active_client.request(d_state.method.clone(), &final_url);
                                                         if let Some(bytes) = d_state.body_bytes.clone() {
                                                             retry_builder = retry_builder.body(bytes);
                                                         }
                                                         retry_builder = retry_builder.headers(d_state.headers);
                                                         let retried = execute_reqwest_with_safe_redirects(
-                                                            &c,
+                                                            active_client,
                                                             retry_builder,
                                                             &final_url,
                                                             follow_redirects,

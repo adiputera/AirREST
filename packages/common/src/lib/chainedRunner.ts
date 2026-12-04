@@ -15,7 +15,7 @@ import type {
   PerformanceNetworkOptions,
   StoredOAuth2Token,
 } from '../types/api';
-import type { PlatformAdapter, ScriptTestResult } from '../types/platform';
+import type { PlatformAdapter, RunnerCookieJarBridge, ScriptTestResult } from '../types/platform';
 import {
   computeRetryDelayMs,
   evaluateResponseMatchRule,
@@ -140,6 +140,7 @@ export interface StartChainedRunParams {
     updates: Record<string, string>,
     unsetKeys: string[]
   ) => string[];
+  cookieJar?: RunnerCookieJarBridge;
   onUpdate: (report: ChainedRunReport) => void;
   onFinish: (report: ChainedRunReport) => void;
 }
@@ -691,12 +692,15 @@ export async function startChainedRun(
               const beforeEnv = { ...runEnv };
               const beforeColVars = { ...runColVars };
               const beforeVars = { ...runVars, ...chainVars };
+              const preUrl = interpolateVariables(reqToRun.url || '', beforeVars);
+              const preCookies = params.cookieJar ? await params.cookieJar.getCookiesForUrl(preUrl).catch(() => []) : [];
               const preRes = await executePreRequestScript(preScript, runEnv, beforeVars, {
                 signal: abortController.signal,
                 scriptExecutor,
                 request: toScriptRequest(reqToRun),
                 iterationData: dataRow,
                 collectionVariables: runColVars,
+                ...(preCookies.length > 0 ? { jarCookies: preCookies } : {}),
                 sendRequest: createHostSendRequestHandler({
                   stage: 'pre-request',
                   testTransport: params.adapter?.transport,
@@ -731,8 +735,13 @@ export async function startChainedRun(
               }
               if (!preRes.success) {
                 preScriptError = preRes.error || 'Pre-request script failed.';
-              } else if (preRes.mutatedRequest) {
-                reqToRun = applyScriptMutatedRequest(reqToRun, preRes.mutatedRequest);
+              } else {
+                if (preRes.mutatedRequest) {
+                  reqToRun = applyScriptMutatedRequest(reqToRun, preRes.mutatedRequest);
+                }
+                if (preRes.cookieMutations?.length && params.cookieJar) {
+                  await params.cookieJar.applyMutations(preRes.cookieMutations).catch(() => {});
+                }
               }
             }
 
@@ -822,6 +831,13 @@ export async function startChainedRun(
               break;
             }
 
+            const sendJarCookies =
+              params.cookieJar && params.cookieJar.sendCookies
+                ? await params.cookieJar
+                    .getCookiesForUrl(interpolateVariables(reqToRun.url || '', effectiveVars))
+                    .catch(() => [])
+                : [];
+
             httpRes = await executePerfHttpStepWithOAuth2Retry({
               request: reqToRun,
               variables: effectiveVars,
@@ -833,6 +849,10 @@ export async function startChainedRun(
               oauth2ScopeKey: params.oauth2ScopeKey,
               localTokensById: params.oauth2Tokens,
               onTokenRefreshed: params.onOAuth2TokenRefreshed,
+              cookieOptions: {
+                sendCookies: params.cookieJar ? params.cookieJar.sendCookies : true,
+                jarCookies: sendJarCookies,
+              },
             });
 
             if (abortController.signal.aborted && httpRes.errorCategory === 'cancelled') {
@@ -1128,6 +1148,13 @@ export async function startChainedRun(
             }
           }
 
+          // Capture Set-Cookie before final Post-response script
+          if (!hadTransportFailure && params.cookieJar?.saveCookies) {
+            await params.cookieJar
+              .captureSetCookies(httpRes.finalUrl, httpRes.setCookieHeaders || httpRes.headers)
+              .catch(() => {});
+          }
+
           // Final Post-response script (run once on winning/final attempt)
           let postScriptError: string | undefined;
           const postScript = reqToRun.postResponseScript || '';
@@ -1144,6 +1171,9 @@ export async function startChainedRun(
               data: httpRes.data,
               timestamp: Date.now(),
             };
+            const postCookies = params.cookieJar
+              ? await params.cookieJar.getCookiesForUrl(httpRes.finalUrl).catch(() => [])
+              : [];
             const postRes = await executePostResponseScript(
               postScript,
               postApiResp,
@@ -1155,6 +1185,7 @@ export async function startChainedRun(
                 request: toScriptRequest(reqToRun),
                 iterationData: dataRow,
                 collectionVariables: runColVars,
+                ...(postCookies.length > 0 ? { jarCookies: postCookies } : {}),
                 sendRequest: createHostSendRequestHandler({
                   stage: 'post-response',
                   testTransport: params.adapter?.transport,
@@ -1166,6 +1197,9 @@ export async function startChainedRun(
             );
             runEnv = { ...postRes.environment };
             runColVars = { ...(postRes.collectionVariables ?? runColVars) };
+            if (postRes.cookieMutations?.length && params.cookieJar) {
+              await params.cookieJar.applyMutations(postRes.cookieMutations).catch(() => {});
+            }
 
             for (const [k, v] of Object.entries(postRes.environment || {})) {
               if (beforeEnv[k] !== v) {

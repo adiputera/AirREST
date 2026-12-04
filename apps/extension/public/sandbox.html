@@ -142,7 +142,7 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
         if (!event.source || event.source !== window.parent) return;
         if (!isValidOrigin(event.origin)) return;
         if (!event.data || typeof event.data !== 'object') return;
-        const { id, script, request, response, environment = {}, collectionVariables = {}, variables = {}, iterationData = {}, hasSendRequest = false } = event.data;
+        const { id, script, request, response, environment = {}, collectionVariables = {}, variables = {}, iterationData = {}, jarCookies = [], hasSendRequest = false } = event.data;
         if (!id || !script) return;
 
         const currentEnv = createNullPrototypeMap(environment);
@@ -888,9 +888,25 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
         let nextRequestSet = false;
         let nextRequestTarget = null;
 
-        function parseCookiesReadOnly(reqObj, respObj) {
+        function parseCookiesReadOnly(reqObj, respObj, initialJarCookies) {
           const cookieList = [];
           const cookieMap = _objectCreate(null);
+          const recordedMutations = [];
+
+          function extractHostFromUrl(u) {
+            try {
+              const str = String(u || '').trim();
+              if (!str) return '';
+              const afterScheme = str.replace(/^https?:\/\//i, '');
+              const slashIdx = afterScheme.indexOf('/');
+              const authority = slashIdx >= 0 ? afterScheme.slice(0, slashIdx) : afterScheme;
+              const qIdx = authority.indexOf('?');
+              const cleanAuth = qIdx >= 0 ? authority.slice(0, qIdx) : authority;
+              return cleanAuth.split(':')[0].toLowerCase();
+            } catch {
+              return '';
+            }
+          }
 
           function addCookie(name, value, attrs) {
             const cleanName = String(name || '').trim();
@@ -898,19 +914,70 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             const entry = {
               name: cleanName,
               value: String(value ?? ''),
-              domain: attrs && attrs.domain ? String(attrs.domain) : '',
+              domain: attrs && attrs.domain ? String(attrs.domain).toLowerCase() : '',
               path: attrs && attrs.path ? String(attrs.path) : '/',
+              expires: attrs && typeof attrs.expires === 'number' ? attrs.expires : null,
               httpOnly: Boolean(attrs && attrs.httpOnly),
               secure: Boolean(attrs && attrs.secure),
               sameSite: attrs && attrs.sameSite ? String(attrs.sameSite) : ''
             };
-            const existingIdx = cookieList.findIndex(function (c) { return c.name === cleanName; });
+            const existingIdx = cookieList.findIndex(function (c) {
+              return c.name === cleanName && (!entry.domain || !c.domain || c.domain === entry.domain);
+            });
             if (existingIdx >= 0) {
               cookieList[existingIdx] = entry;
             } else {
               cookieList.push(entry);
             }
             cookieMap[cleanName] = entry.value;
+          }
+
+          if (Array.isArray(initialJarCookies)) {
+            for (let i = 0; i < initialJarCookies.length; i++) {
+              const c = initialJarCookies[i];
+              if (c && typeof c.name === 'string') {
+                addCookie(c.name, c.value, c);
+              }
+            }
+          }
+
+          function removeWorkingCookie(name, domain) {
+            const cleanName = String(name || '').trim();
+            const cleanDom = domain ? extractHostFromUrl(domain) : '';
+            for (let i = cookieList.length - 1; i >= 0; i--) {
+              if (cookieList[i].name === cleanName && (!cleanDom || !cookieList[i].domain || cookieList[i].domain === cleanDom || cleanDom.endsWith('.' + cookieList[i].domain))) {
+                cookieList.splice(i, 1);
+              }
+            }
+            let stillHas = false;
+            for (let i = 0; i < cookieList.length; i++) {
+              if (cookieList[i].name === cleanName) {
+                cookieMap[cleanName] = cookieList[i].value;
+                stillHas = true;
+                break;
+              }
+            }
+            if (!stillHas) {
+              delete cookieMap[cleanName];
+            }
+          }
+
+          function clearWorkingCookies(domain) {
+            const cleanDom = domain ? extractHostFromUrl(domain) : '';
+            if (!cleanDom) {
+              cookieList.length = 0;
+              for (const k of _objectKeys(cookieMap)) delete cookieMap[k];
+              return;
+            }
+            for (let i = cookieList.length - 1; i >= 0; i--) {
+              if (!cookieList[i].domain || cookieList[i].domain === cleanDom || cleanDom.endsWith('.' + cookieList[i].domain)) {
+                const rmName = cookieList[i].name;
+                cookieList.splice(i, 1);
+                if (!cookieList.some(function (c) { return c.name === rmName; })) {
+                  delete cookieMap[rmName];
+                }
+              }
+            }
           }
 
           function parseSetCookieHeader(raw) {
@@ -979,6 +1046,62 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             }
           }
 
+          const currentReqUrl = reqObj && typeof reqObj.url === 'string' ? reqObj.url : '';
+          const invokeCb = function (cb, err, res) {
+            if (typeof cb === 'function') {
+              cb(err, res);
+            }
+            return res;
+          };
+
+          const setInJar = function (targetUrl, nameOrObj, valOrCb, maybeCb) {
+            const resolvedUrl = String(targetUrl || currentReqUrl || '');
+            const targetHost = extractHostFromUrl(resolvedUrl);
+            let cb = typeof valOrCb === 'function' ? valOrCb : maybeCb;
+            let cookieInput;
+            if (nameOrObj && typeof nameOrObj === 'object') {
+              cookieInput = {
+                name: String(nameOrObj.name || '').trim(),
+                value: String(nameOrObj.value ?? ''),
+                domain: nameOrObj.domain ? String(nameOrObj.domain) : targetHost,
+                path: nameOrObj.path ? String(nameOrObj.path) : '/',
+                ...(typeof nameOrObj.expires === 'number' ? { expires: nameOrObj.expires } : {}),
+                ...(typeof nameOrObj.httpOnly === 'boolean' ? { httpOnly: nameOrObj.httpOnly } : {}),
+                ...(typeof nameOrObj.secure === 'boolean' ? { secure: nameOrObj.secure } : {}),
+                ...(typeof nameOrObj.sameSite === 'string' ? { sameSite: nameOrObj.sameSite } : {})
+              };
+            } else {
+              cookieInput = {
+                name: String(nameOrObj || '').trim(),
+                value: typeof valOrCb === 'function' ? '' : String(valOrCb ?? ''),
+                domain: targetHost,
+                path: '/'
+              };
+            }
+            if (!cookieInput.name || isForbiddenKey(cookieInput.name)) {
+              return invokeCb(cb, null, undefined);
+            }
+            addCookie(cookieInput.name, cookieInput.value, cookieInput);
+            if (recordedMutations.length < 200) {
+              recordedMutations.push({
+                op: 'set',
+                ...(resolvedUrl ? { url: resolvedUrl } : {}),
+                ...(cookieInput.domain ? { domain: cookieInput.domain } : {}),
+                name: cookieInput.name,
+                cookie: cookieInput
+              });
+            }
+            return invokeCb(cb, null, Object.assign({}, cookieInput));
+          };
+
+          const filterByUrlDomain = function (targetUrl) {
+            const host = extractHostFromUrl(targetUrl);
+            if (!host) return cookieList.map(function (c) { return Object.assign({}, c); });
+            return cookieList
+              .filter(function (c) { return !c.domain || c.domain === host || host.endsWith('.' + c.domain); })
+              .map(function (c) { return Object.assign({}, c); });
+          };
+
           return {
             has: function (name) {
               return _hasOwn.call(cookieMap, String(name || ''));
@@ -1005,11 +1128,82 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
               for (let i = 0; i < cookieList.length; i++) {
                 cb(Object.assign({}, cookieList[i]));
               }
+            },
+            set: function (nameOrObj, value) {
+              return setInJar(currentReqUrl, nameOrObj, value);
+            },
+            unset: function (name) {
+              const cleanName = String(name || '').trim();
+              if (!cleanName || isForbiddenKey(cleanName)) return;
+              removeWorkingCookie(cleanName, currentReqUrl);
+              if (recordedMutations.length < 200) {
+                recordedMutations.push({
+                  op: 'unset',
+                  ...(currentReqUrl ? { url: currentReqUrl } : {}),
+                  name: cleanName
+                });
+              }
+            },
+            clear: function () {
+              clearWorkingCookies(currentReqUrl);
+              if (recordedMutations.length < 200) {
+                recordedMutations.push({
+                  op: 'clear',
+                  ...(currentReqUrl ? { url: currentReqUrl } : {})
+                });
+              }
+            },
+            jar: function () {
+              return {
+                get: function (url, name, cb) {
+                  const targetName = String(name || '').trim();
+                  const matched = filterByUrlDomain(url);
+                  let found = null;
+                  for (let i = 0; i < matched.length; i++) {
+                    if (matched[i].name === targetName) { found = matched[i].value; break; }
+                  }
+                  return invokeCb(cb, null, found);
+                },
+                getAll: function (url, cb) {
+                  const list = filterByUrlDomain(url);
+                  return invokeCb(cb, null, list);
+                },
+                set: function (url, nameOrObj, valueOrCb, cb) {
+                  return setInJar(url, nameOrObj, valueOrCb, cb);
+                },
+                unset: function (url, name, cb) {
+                  const cleanName = String(name || '').trim();
+                  if (cleanName && !isForbiddenKey(cleanName)) {
+                    removeWorkingCookie(cleanName, url);
+                    if (recordedMutations.length < 200) {
+                      recordedMutations.push({
+                        op: 'unset',
+                        url: String(url || ''),
+                        name: cleanName
+                      });
+                    }
+                  }
+                  return invokeCb(cb, null, undefined);
+                },
+                clear: function (url, cb) {
+                  clearWorkingCookies(url);
+                  if (recordedMutations.length < 200) {
+                    recordedMutations.push({
+                      op: 'clear',
+                      url: String(url || '')
+                    });
+                  }
+                  return invokeCb(cb, null, undefined);
+                }
+              };
+            },
+            __getMutations: function () {
+              return recordedMutations.slice();
             }
           };
         }
 
-        const cookiesApi = parseCookiesReadOnly(request, response);
+        const cookiesApi = parseCookiesReadOnly(request, response, jarCookies);
 
         let sendRequestSeq = 0;
         const pendingSendRequests = new Map();
@@ -1501,6 +1695,12 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             variables: toSafePlainObject(currentVars),
             mutatedRequest: mutatedRequest
           };
+          const cookieMuts = cookiesApi && typeof cookiesApi.__getMutations === 'function'
+            ? cookiesApi.__getMutations()
+            : [];
+          if (cookieMuts.length > 0) {
+            outPayload.cookieMutations = cookieMuts;
+          }
           if (collectedTestResults.length > 0) {
             outPayload.testResults = collectedTestResults;
           }

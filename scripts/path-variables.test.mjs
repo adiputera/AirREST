@@ -111,6 +111,7 @@ test('fetcher & curl: prepareRequest and generateCurlCommand with path variables
     './digestAuth': {},
     './jwtSigner': {},
     './oauth1Signer': {},
+    './cookieJar': {},
     './formatters': formatters,
     '../types/api': {},
     '../types/platform': {},

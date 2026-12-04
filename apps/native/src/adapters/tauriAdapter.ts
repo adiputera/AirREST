@@ -19,6 +19,13 @@ import {
   OAuthBrowserFlowRequest,
   OAuthBrowserFlowResult,
   ScriptSendRequestHandler,
+  ClientCertificateRule,
+  ResolvedProxyConfig,
+  buildResolvedProxyConfig,
+  findMatchingClientCertificate,
+  getRuntimeNetworkSettings,
+  matchesProxyBypass,
+  DESKTOP_PROXY_PASSWORD_KEYRING_SCOPE,
 } from '@airrest/common/platform';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { invoke } from '@tauri-apps/api/core';
@@ -173,20 +180,177 @@ function stripSensitiveRedirectHeaders(headers: Headers): void {
   }
 }
 
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToUint8(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function toTauriProxyOption(targetUrl: string, resolvedProxy?: ResolvedProxyConfig) {
+  if (!resolvedProxy?.enabled || !resolvedProxy.host) return undefined;
+  const bypassed = typeof matchesProxyBypass === 'function' && matchesProxyBypass(targetUrl, resolvedProxy.bypassList);
+  if (bypassed) return undefined;
+  const url = `${resolvedProxy.protocol}://${resolvedProxy.host}:${resolvedProxy.port}`;
+  return {
+    all: {
+      url,
+      ...(resolvedProxy.authEnabled && (resolvedProxy.username || resolvedProxy.password)
+        ? {
+            basicAuth: {
+              username: resolvedProxy.username || '',
+              password: resolvedProxy.password || '',
+            },
+          }
+        : {}),
+      ...(resolvedProxy.bypassList?.length ? { noProxy: resolvedProxy.bypassList.join(',') } : {}),
+    },
+  };
+}
+
+async function encodeBodyForNativeHttp(body: BodyInit | null | undefined): Promise<string | undefined> {
+  if (body === undefined || body === null) return undefined;
+  if (typeof body === 'string') {
+    return uint8ToBase64(new TextEncoder().encode(body));
+  }
+  if (body instanceof Uint8Array) {
+    return uint8ToBase64(body);
+  }
+  if (body instanceof ArrayBuffer) {
+    return uint8ToBase64(new Uint8Array(body));
+  }
+  const ab = await new Response(body as BodyInit).arrayBuffer();
+  return uint8ToBase64(new Uint8Array(ab));
+}
+
+async function invokeDesktopNativeHttpFetch(params: {
+  url: string;
+  method: string;
+  headers: Headers;
+  body: BodyInit | null | undefined;
+  signal: AbortSignal;
+  ignoreSslErrors: boolean;
+  proxy?: ResolvedProxyConfig;
+  clientCert: ClientCertificateRule;
+}): Promise<Response> {
+  if (params.signal?.aborted) {
+    throw new Error('Request aborted.');
+  }
+  const reqId = `nat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const onAbort = () => {
+    void invoke('native_http_cancel', { requestId: reqId }).catch(() => {});
+  };
+  params.signal?.addEventListener('abort', onAbort, { once: true });
+
+  try {
+    const bodyBase64 =
+      params.method !== 'GET' && params.method !== 'HEAD'
+        ? await encodeBodyForNativeHttp(params.body)
+        : undefined;
+    const out = await invoke<{
+      status: number;
+      statusText: string;
+      url: string;
+      headers: Array<[string, string]>;
+      bodyBase64: string;
+    }>('native_http_fetch', {
+      input: {
+        requestId: reqId,
+        method: params.method,
+        url: params.url,
+        headers: Array.from(params.headers.entries()),
+        ...(bodyBase64 !== undefined ? { bodyBase64 } : {}),
+        ignoreSslErrors: params.ignoreSslErrors,
+        ...(params.proxy ? { proxy: params.proxy } : {}),
+        clientCert: {
+          id: params.clientCert.id,
+          host: params.clientCert.host,
+          ...(params.clientCert.port ? { port: params.clientCert.port } : {}),
+          enabled: params.clientCert.enabled,
+          certPath: params.clientCert.certPath,
+          keyPath: params.clientCert.keyPath,
+          ...(params.clientCert.caCertPath ? { caCertPath: params.clientCert.caCertPath } : {}),
+        },
+      },
+    });
+    const nullBody = [101, 103, 204, 205, 304].includes(out.status);
+    const bytes = !nullBody && out.bodyBase64 ? base64ToUint8(out.bodyBase64) : new Uint8Array(0);
+    const res = new Response(nullBody ? null : (bytes as unknown as BodyInit), {
+      status: out.status,
+      statusText: out.statusText,
+    });
+    Object.defineProperty(res, 'url', { value: out.url || params.url, writable: false });
+    Object.defineProperty(res, 'headers', { value: new Headers(out.headers || []), writable: false });
+    return res;
+  } finally {
+    params.signal?.removeEventListener('abort', onAbort);
+  }
+}
+
 export const tauriTestTransport: TestTransport = {
   fetch: async (url: string, init: TransportInit, options?: TestRequestOptions) => {
     const headers = nativeRequestHeaders(init.headers);
-    if (options?.followRedirects === false) {
-      return tauriFetch(url, {
-        method: init.method,
-        headers,
-        body: init.body,
+    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
+    const runtimeNet = typeof getRuntimeNetworkSettings === 'function' ? getRuntimeNetworkSettings() : undefined;
+    const resolvedProxy =
+      !isAndroid && runtimeNet && typeof buildResolvedProxyConfig === 'function'
+        ? buildResolvedProxyConfig(runtimeNet.proxy, runtimeNet.proxyPassword)
+        : undefined;
+    const certRules = !isAndroid && runtimeNet?.clientCertificates ? runtimeNet.clientCertificates : [];
+
+    const dispatchSingleHop = async (
+      hopUrl: string,
+      hopMethod: string,
+      hopHeaders: Headers,
+      hopBody: BodyInit | null | undefined
+    ): Promise<Response> => {
+      const matchedCert =
+        typeof findMatchingClientCertificate === 'function'
+          ? findMatchingClientCertificate(certRules, hopUrl)
+          : null;
+      if (matchedCert) {
+        const effectiveProxy =
+          resolvedProxy && !(typeof matchesProxyBypass === 'function' && matchesProxyBypass(hopUrl, resolvedProxy.bypassList))
+            ? resolvedProxy
+            : undefined;
+        return invokeDesktopNativeHttpFetch({
+          url: hopUrl,
+          method: hopMethod,
+          headers: hopHeaders,
+          body: hopBody,
+          signal: init.signal,
+          ignoreSslErrors: Boolean(options?.ignoreSslErrors),
+          proxy: effectiveProxy,
+          clientCert: matchedCert,
+        });
+      }
+      const proxyOpt = toTauriProxyOption(hopUrl, resolvedProxy);
+      return tauriFetch(hopUrl, {
+        method: hopMethod,
+        headers: hopHeaders,
+        body: hopBody,
         signal: init.signal,
         maxRedirections: 0,
+        ...(proxyOpt ? { proxy: proxyOpt } : {}),
         danger: options?.ignoreSslErrors
           ? { acceptInvalidCerts: true, acceptInvalidHostnames: true }
           : undefined,
       });
+    };
+
+    if (options?.followRedirects === false) {
+      return dispatchSingleHop(url, (init.method || 'GET').toUpperCase(), headers, init.body);
     }
 
     let currentUrl = url;
@@ -196,16 +360,7 @@ export const tauriTestTransport: TestTransport = {
     const maxRedirects = 10;
 
     for (let hop = 0; hop <= maxRedirects; hop += 1) {
-      const response = await tauriFetch(currentUrl, {
-        method: currentMethod,
-        headers: currentHeaders,
-        body: currentBody,
-        signal: init.signal,
-        maxRedirections: 0,
-        danger: options?.ignoreSslErrors
-          ? { acceptInvalidCerts: true, acceptInvalidHostnames: true }
-          : undefined,
-      });
+      const response = await dispatchSingleHop(currentUrl, currentMethod, currentHeaders, currentBody);
 
       if (![301, 302, 303, 307, 308].includes(response.status) || hop === maxRedirects) {
         return response;
@@ -1030,6 +1185,9 @@ export const tauriAdapter: PlatformAdapter = {
     supportsIgnoreSslErrors: true,
     supportsNativeFileSystem: true,
     supportsManualRedirectResponse: true,
+    supportsClientCertificates: !(typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__),
+    supportsCustomProxy: !(typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__),
+    supportsRawCookies: true,
   },
   transport: tauriTestTransport,
   cloudTransport: tauriCloudTransport,
@@ -1120,6 +1278,51 @@ export const tauriAdapter: PlatformAdapter = {
   },
   hasHostPermission: async () => true,
   requestHostPermission: async () => true,
+  pickFilePath: async (options?: FileOptions) => {
+    const selected = await tauriOpen({
+      multiple: false,
+      directory: false,
+      filters: dialogFilters(options),
+    });
+    if (!selected || Array.isArray(selected)) return null;
+    return selected;
+  },
+  validateClientCertificate: async (paths) => {
+    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
+    if (isAndroid) return;
+    await invoke('validate_client_certificate_files', {
+      certPath: paths.certPath,
+      keyPath: paths.keyPath,
+      caCertPath: paths.caCertPath || null,
+    });
+  },
+  resolveProxyPassword: async () => {
+    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
+    if (isAndroid) return null;
+    try {
+      const scope = DESKTOP_PROXY_PASSWORD_KEYRING_SCOPE || '__airrest_desktop_proxy_password_v1__';
+      const res = await invoke<AndroidCredentialReadResult>('plugin:native-credential|read', { scope });
+      return res?.value ?? null;
+    } catch {
+      return null;
+    }
+  },
+  saveProxyPassword: async (password: string) => {
+    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
+    if (isAndroid) return;
+    const scope = DESKTOP_PROXY_PASSWORD_KEYRING_SCOPE || '__airrest_desktop_proxy_password_v1__';
+    if (!password) {
+      await invoke('plugin:native-credential|remove', { scope }).catch(() => {});
+      return;
+    }
+    await invoke('plugin:native-credential|write', { scope, value: password });
+  },
+  clearProxyPassword: async () => {
+    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
+    if (isAndroid) return;
+    const scope = DESKTOP_PROXY_PASSWORD_KEYRING_SCOPE || '__airrest_desktop_proxy_password_v1__';
+    await invoke('plugin:native-credential|remove', { scope }).catch(() => {});
+  },
   openExternalUrl: async (url: string) => {
     await openUrl(url);
   },

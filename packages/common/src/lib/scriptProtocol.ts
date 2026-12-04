@@ -1,4 +1,6 @@
 import {
+  CookieEntry,
+  CookieMutation,
   ScriptAuth,
   ScriptAuthType,
   ScriptInput,
@@ -266,6 +268,20 @@ export function validateScriptInput(input: ScriptInput): { valid: boolean; error
     }
   }
 
+  if (input.jarCookies !== undefined) {
+    if (!Array.isArray(input.jarCookies)) {
+      return { valid: false, error: 'Input jarCookies must be an array.' };
+    }
+    if (input.jarCookies.length > 500) {
+      return { valid: false, error: 'Input jarCookies exceeded 500 cookie entries.' };
+    }
+    for (const c of input.jarCookies) {
+      if (!c || typeof c !== 'object' || typeof c.name !== 'string' || typeof c.value !== 'string' || isForbiddenKey(c.name)) {
+        return { valid: false, error: 'Input jarCookies contains invalid cookie entry.' };
+      }
+    }
+  }
+
   return { valid: true };
 }
 
@@ -521,6 +537,45 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
     };
   }
 
+  let sanitizedCookieMutations: CookieMutation[] | undefined;
+  if (Array.isArray(record.cookieMutations)) {
+    const out: CookieMutation[] = [];
+    for (const rawMut of record.cookieMutations) {
+      if (out.length >= 200) break;
+      if (!rawMut || typeof rawMut !== 'object' || Array.isArray(rawMut)) continue;
+      const m = rawMut as Record<string, unknown>;
+      if (m.op !== 'set' && m.op !== 'unset' && m.op !== 'clear') continue;
+      const name = typeof m.name === 'string' && !isForbiddenKey(m.name) ? m.name : undefined;
+      const url = typeof m.url === 'string' ? m.url.slice(0, 2048) : undefined;
+      const domain = typeof m.domain === 'string' ? m.domain.slice(0, 255) : undefined;
+      let cookieObj: Partial<CookieEntry> | undefined;
+      if (m.cookie && typeof m.cookie === 'object' && !Array.isArray(m.cookie)) {
+        const rawC = m.cookie as Record<string, unknown>;
+        const cName = typeof rawC.name === 'string' && !isForbiddenKey(rawC.name) ? rawC.name : name;
+        if (cName) {
+          cookieObj = {
+            name: cName,
+            value: typeof rawC.value === 'string' ? rawC.value.slice(0, 8192) : String(rawC.value ?? ''),
+            ...(typeof rawC.domain === 'string' ? { domain: rawC.domain.slice(0, 255) } : {}),
+            ...(typeof rawC.path === 'string' ? { path: rawC.path.slice(0, 512) } : {}),
+            ...(typeof rawC.expires === 'number' && Number.isFinite(rawC.expires) ? { expires: rawC.expires } : {}),
+            ...(typeof rawC.httpOnly === 'boolean' ? { httpOnly: rawC.httpOnly } : {}),
+            ...(typeof rawC.secure === 'boolean' ? { secure: rawC.secure } : {}),
+            ...(typeof rawC.sameSite === 'string' ? { sameSite: rawC.sameSite as CookieEntry['sameSite'] } : {}),
+          };
+        }
+      }
+      out.push({
+        op: m.op,
+        ...(url ? { url } : {}),
+        ...(domain ? { domain } : {}),
+        ...(name ? { name } : {}),
+        ...(cookieObj ? { cookie: cookieObj } : {}),
+      });
+    }
+    if (out.length > 0) sanitizedCookieMutations = out;
+  }
+
   return {
     success: true,
     environment: sanitizedEnv,
@@ -529,5 +584,6 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
     ...(sanitizedMutatedRequest ? { mutatedRequest: sanitizedMutatedRequest } : {}),
     ...(sanitizedTestResults ? { testResults: sanitizedTestResults } : {}),
     ...(sanitizedNextRequest !== undefined ? { nextRequest: sanitizedNextRequest } : {}),
+    ...(sanitizedCookieMutations ? { cookieMutations: sanitizedCookieMutations } : {}),
   };
 }

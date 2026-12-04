@@ -5,6 +5,8 @@
 
 > Chrome Web Store release notes describe browser-extension changes only. Do not include backend, Hub, or desktop release notes here.
 
+> 1.16.0: Added interactive **Cookie Manager**, per-request **Send cookies** toggle, automatic browser Cookie Jar integration (`chrome.cookies`) with `Set-Cookie` capture, and full writable `pm.cookies` & `pm.cookies.jar()` script APIs (alongside a clear Extension notice that Desktop-only mTLS Client Certificates and Custom Proxy Settings remain managed by Chrome and the OS).
+
 > 1.15.0: Added **OAuth 1.0** *(Beta)* authorization across Collections, Folders, and Requests (participating in **Authorization Inheritance**) supporting `HMAC-SHA1`/`HMAC-SHA256`/`HMAC-SHA512`, `RSA-SHA1`/`RSA-SHA256`/`RSA-SHA512`, and `PLAINTEXT`, Request Header vs URL Query/Form-Body placement, `oauth_body_hash`, `realm`, read-only Header/Params previews, live-signed **Copy as cURL**, secret-safe `.http` / Saved Examples, Postman v2.1 `oauth1` round-trip import/export, and `pm.request.auth` support. Also added **OAuth 2.0 Device Authorization (RFC 8628)** (`device_code` inline verification code card, 1-click Copy, verification link, countdown, and `slow_down`-aware polling) and **JWT Bearer Assertion (RFC 7523)** (`jwt_bearer` with both **Auto-Sign Assertion** and **Raw / Variable Assertion** modes plus auto-refresh).
 
 > 1.14.0: Added Postman-compatible `pm.sendRequest(...)` (both callback and `await` styles), dynamic per-execution `pm.request.auth` inspection & overrides (`use`, `update`, `clear`, `parameters` across all 8 auth schemes without altering saved items), read-only `pm.cookies` / `pm.response.cookies` inspection, and `pm.variables.replaceIn(...)` across single requests and runners—backed by strict guardrails (`http://`/`https://` allowlist, max 5 sub-requests per script, 15s async / 10s sub-request timeouts, cancellation support) and a sanitized **Scripts** trace summary in the Response Viewer (hiding secret headers and bodies).
@@ -92,7 +94,8 @@ KEY FEATURES
 • Comprehensive request body support: Visual Payload Builder (JSON & XML form tree), raw JSON (with beautifier & syntax check), GraphQL (query & variables), XML, URL-encoded, Form-Data (file uploads), and raw binary
 • Full-screen modal expansion and draggable viewport height resizing for request payload and response viewers
 • Parameter and header editors with dynamic variable interpolation ({{$guid}}, {{$timestamp}}, custom variables)
-• Sandboxed scripting engine supporting pre-request scripts and post-response test assertions
+• Sandboxed scripting engine supporting pre-request scripts, post-response test assertions, and writable `pm.cookies` / `pm.cookies.jar()` cookie APIs
+• Interactive Cookie Manager with domain inspection/editing, per-request Send cookies control, and automatic `Set-Cookie` browser jar synchronization
 • Response viewer with syntax highlighting, header inspection, timing metrics, and image/binary previews
 
 HOW TO USE
@@ -113,6 +116,7 @@ PERMISSIONS
 • Access all websites ("host_permissions"): Needed to send API requests to any endpoint you configure (including localhost and private network servers) and connect to your chosen self-hosted sync server without CORS restrictions.
 • Local database quota ("unlimitedStorage"): Needed to store your collections, environments, settings, and request history locally in IndexedDB without quota limitation errors.
 • Network diagnostics ("webRequest"): Needed strictly as an observational listener to capture low-level network failure codes (e.g., ERR_CONNECTION_REFUSED, ERR_NAME_NOT_RESOLVED, ERR_CERT_AUTHORITY_INVALID) for accurate diagnostic feedback when local servers are offline or certificates fail. It does not block or modify requests.
+• Cookie jar management ("cookies"): Needed strictly to inspect, edit, attach, and capture HTTP cookies for user-configured API endpoints via the interactive Cookie Manager, Send cookies toggle, and sandboxed `pm.cookies` scripts—without modifying cookies for unrelated browsing or collecting cookie data.
 
 SUPPORT
 For questions, bug reports, or feature suggestions, visit the project repository on GitHub:
@@ -163,6 +167,7 @@ English
 | `<all_urls>` | host_permissions | AirREST functions as an in-browser REST API client. Users need to send arbitrary HTTP and HTTPS requests to custom API endpoints of their choice—including public APIs, staging servers, and local development environments (localhost)—directly from the browser without Cross-Origin Resource Sharing (CORS) or mixed-content restrictions. It also enables connecting to user-configured self-hosted sync backends. Because the target API host depends entirely on what the user tests, access to all URLs is fundamentally required. |
 | `unlimitedStorage` | permissions | The unlimitedStorage permission is necessary because users frequently import large Postman collection files containing hundreds of endpoints, comprehensive schemas, and heavy test scripts, as well as accumulate extensive API execution histories and response logs. It ensures that IndexedDB is not constrained by standard browser origin eviction quotas or storage limits. |
 | `webRequest` | permissions | The webRequest permission is used strictly as an observational listener (`chrome.webRequest.onErrorOccurred`) to capture low-level network failure codes (e.g., `ERR_CONNECTION_REFUSED`, `ERR_NAME_NOT_RESOLVED`, `ERR_CERT_AUTHORITY_INVALID`) so developers receive accurate diagnostic feedback when local servers are offline or certificates fail. It does not block or modify requests. |
+| `cookies` | permissions | The cookies permission enables the in-app Cookie Manager, `Set-Cookie` capture, per-request Send cookies control, and `pm.cookies` / `pm.cookies.jar()` scripting APIs so developers can inspect, set, and test authenticated API sessions directly against their target endpoints. Cookie data remains strictly local in the user's browser and is never synchronized or transmitted to developer servers. |
 
 ### Privacy & Data Use (Tab Praktik Privasi)
 - **Remotely Hosted Code (Kode jarak jauh)**: Tidak (No)
@@ -174,6 +179,8 @@ English
 # 2. Offline Edition (100% Offline & Local-Only)
 
 ### Release Notes
+
+> 1.16.0: Added local interactive **Cookie Manager**, per-request **Send cookies** toggle, browser Cookie Jar integration (`chrome.cookies`) with `Set-Cookie` capture, and full writable `pm.cookies` & `pm.cookies.jar()` script APIs (alongside a clear Extension notice that Desktop-only mTLS Client Certificates and Custom Proxy Settings remain managed by Chrome and the OS).
 
 > 1.15.0: Added local **OAuth 1.0** *(Beta)* authorization across Collections, Folders, and Requests (participating in local **Authorization Inheritance**) supporting `HMAC-SHA1`/`HMAC-SHA256`/`HMAC-SHA512`, `RSA-SHA1`/`RSA-SHA256`/`RSA-SHA512`, and `PLAINTEXT`, Request Header vs URL Query/Form-Body placement, `oauth_body_hash`, `realm`, read-only Header/Params previews, live-signed **Copy as cURL**, secret-safe `.http` / Saved Examples, local Postman v2.1 `oauth1` round-trip import/export, and `pm.request.auth` support. Also added local **OAuth 2.0 Device Authorization (RFC 8628)** (`device_code` inline verification code card, 1-click Copy, verification link, countdown, and `slow_down`-aware polling) and **JWT Bearer Assertion (RFC 7523)** (`jwt_bearer` with both **Auto-Sign Assertion** and **Raw / Variable Assertion** modes plus auto-refresh).
 
@@ -243,7 +250,8 @@ KEY FEATURES
 • Comprehensive request body support: Visual Payload Builder (JSON & XML form tree), raw JSON (with beautifier & syntax check), GraphQL, XML, URL-encoded, Form-Data (file uploads), and raw binary
 • Full-screen modal expansion and draggable viewport height resizing for request payload and response viewers
 • Parameter and header editors with dynamic variable interpolation ({{$guid}}, {{$timestamp}}, custom variables)
-• Sandboxed scripting engine supporting pre-request scripts and post-response test assertions
+• Sandboxed scripting engine supporting pre-request scripts, post-response test assertions, and local writable `pm.cookies` / `pm.cookies.jar()` cookie APIs
+• Local interactive Cookie Manager with domain inspection/editing, per-request Send cookies control, and automatic `Set-Cookie` browser jar synchronization
 • Response viewer with syntax highlighting, header inspection, timing metrics, and image/binary previews
 
 HOW TO USE
@@ -260,6 +268,7 @@ PERMISSIONS
 • Access all websites ("host_permissions"): Needed solely to send API requests to any endpoint you configure (including localhost and private network servers) directly from the browser without CORS restrictions. The extension never contacts any developer servers.
 • Local database quota ("unlimitedStorage"): Needed to store your collections, environments, settings, and request history locally in IndexedDB without quota limitation errors.
 • Network diagnostics ("webRequest"): Needed strictly as an observational listener to capture low-level network failure codes (e.g., ERR_CONNECTION_REFUSED, ERR_NAME_NOT_RESOLVED, ERR_CERT_AUTHORITY_INVALID) for accurate diagnostic feedback when local servers are offline or certificates fail. It does not block or modify requests.
+• Cookie jar management ("cookies"): Needed strictly to inspect, edit, attach, and capture HTTP cookies for user-configured API endpoints via the interactive Cookie Manager, Send cookies toggle, and sandboxed `pm.cookies` scripts—strictly local without modifying unrelated browsing data.
 
 SUPPORT
 For questions, bug reports, or feature suggestions, visit the project repository on GitHub:
@@ -311,6 +320,7 @@ English
 | `<all_urls>` | host_permissions | AirREST Offline functions as a standalone in-browser REST API client. Users need to send arbitrary HTTP and HTTPS requests to custom API endpoints of their choice—including public APIs, staging servers, and local development environments (localhost)—directly from the browser without Cross-Origin Resource Sharing (CORS) or mixed-content restrictions. The extension never communicates with any developer servers; access to all URLs is used solely to execute user-initiated API tests. |
 | `unlimitedStorage` | permissions | The unlimitedStorage permission is necessary because users frequently import large Postman collection files containing hundreds of endpoints, comprehensive schemas, and heavy test scripts, as well as accumulate extensive API execution histories and response logs. It ensures that IndexedDB is not constrained by standard browser origin eviction quotas or storage limits. |
 | `webRequest` | permissions | The webRequest permission is used strictly as an observational listener (`chrome.webRequest.onErrorOccurred`) to capture low-level network failure codes (e.g., `ERR_CONNECTION_REFUSED`, `ERR_NAME_NOT_RESOLVED`, `ERR_CERT_AUTHORITY_INVALID`) so developers receive accurate diagnostic feedback when local servers are offline or certificates fail. It does not block or modify requests. |
+| `cookies` | permissions | The cookies permission enables the local in-app Cookie Manager, `Set-Cookie` capture, per-request Send cookies control, and `pm.cookies` / `pm.cookies.jar()` scripting APIs so developers can inspect, set, and test authenticated API sessions directly against their target endpoints. All cookie operations remain strictly local to the user's browser. |
 
 ### Privacy & Data Use (Tab Praktik Privasi)
 - **Remotely Hosted Code (Kode jarak jauh)**: Tidak (No)

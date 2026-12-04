@@ -1,5 +1,7 @@
 import { ApiResponse } from '../types/api';
 import {
+  CookieEntry,
+  CookieMutation,
   ScriptExecutor,
   ScriptInput,
   ScriptRequest,
@@ -198,6 +200,7 @@ export interface ScriptExecutionResult {
   testResults?: ScriptTestResult[];
   nextRequest?: string | null;
   subRequests?: ScriptSubRequestTrace[];
+  cookieMutations?: CookieMutation[];
 }
 
 /**
@@ -216,6 +219,7 @@ export async function executePreRequestScript(
     iterationData?: Record<string, string>;
     collectionVariables?: Record<string, string>;
     sendRequest?: ScriptSendRequestHandler;
+    jarCookies?: CookieEntry[];
   }
 ): Promise<ScriptExecutionResult> {
   if (!script || !script.trim()) {
@@ -237,6 +241,7 @@ export async function executePreRequestScript(
         ...(options?.collectionVariables ? { collectionVariables: options.collectionVariables } : {}),
         variables,
         iterationData: options?.iterationData,
+        ...(options?.jarCookies ? { jarCookies: options.jarCookies } : {}),
       },
       {
         signal: options?.signal,
@@ -267,6 +272,7 @@ export async function executePostResponseScript(
     iterationData?: Record<string, string>;
     collectionVariables?: Record<string, string>;
     sendRequest?: ScriptSendRequestHandler;
+    jarCookies?: CookieEntry[];
   }
 ): Promise<ScriptExecutionResult> {
   if (!script || !script.trim()) {
@@ -288,6 +294,7 @@ export async function executePostResponseScript(
         ...(options?.collectionVariables ? { collectionVariables: options.collectionVariables } : {}),
         variables,
         iterationData: options?.iterationData,
+        ...(options?.jarCookies ? { jarCookies: options.jarCookies } : {}),
         response: {
           status: response.status,
           statusText: response.statusText,
@@ -321,6 +328,7 @@ export async function runScriptInSandbox(
     iterationData?: Record<string, string>;
     collectionVariables?: Record<string, string>;
     sendRequest?: ScriptSendRequestHandler;
+    jarCookies?: CookieEntry[];
   }
 ): Promise<ScriptExecutionResult> {
   const fallbackColVars = options?.collectionVariables ? { ...options.collectionVariables } : undefined;
@@ -348,6 +356,7 @@ export async function runScriptInSandbox(
     ...(fallbackColVars ? { collectionVariables: fallbackColVars } : {}),
     variables,
     iterationData: options?.iterationData,
+    ...(options?.jarCookies ? { jarCookies: options.jarCookies } : {}),
   };
 
   const validation = validateScriptInput(scriptInput);
@@ -545,6 +554,7 @@ export async function runScriptInSandbox(
         collectionVariables: scriptInput.collectionVariables || {},
         variables,
         iterationData: scriptInput.iterationData,
+        jarCookies: scriptInput.jarCookies,
         hasSendRequest: Boolean(options?.sendRequest),
       };
       if (channel) {

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Upload, Globe, Settings2, Menu, ChevronDown, Check } from 'lucide-react';
+import { Upload, Globe, Settings, Settings2, Menu, ChevronDown, Check } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';
 import { isCloudSessionActive } from '../workspace/cloudSession';
 import { ImportModal } from './ImportModal';
@@ -9,6 +9,8 @@ import { EnvironmentModal } from './EnvironmentModal';
 import { EnvironmentOccModal } from './EnvironmentOccModal';
 import { ModeSelectorModal } from './ModeSelectorModal';
 import { CloudAuthModal } from './CloudAuthModal';
+import { SettingsModal } from './SettingsModal';
+import { CookieManagerModal } from './CookieManagerModal';
 import { ScopeSwitcher } from './ScopeSwitcher';
 import { UserMenu } from './UserMenu';
 import { DesktopThemeToggle } from './ThemeToggle';
@@ -36,6 +38,8 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
   const versionBadge = formatAppVersionBadge(getAppVersion());
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isEnvModalOpen, setIsEnvModalOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isCookieModalOpen, setIsCookieModalOpen] = useState(false);
   const [isModeSelectorOpen, setIsModeSelectorOpen] = useState(false);
   const [isCloudAuthOpen, setIsCloudAuthOpen] = useState(false);
   const [isMobileEnvOpen, setIsMobileEnvOpen] = useState(false);
@@ -403,6 +407,17 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
           {/* Desktop Theme Mode Toggle */}
           <DesktopThemeToggle />
 
+          {/* Settings (Certificates & Proxy) */}
+          <button
+            type="button"
+            onClick={() => setIsSettingsOpen(true)}
+            className="flex items-center justify-center rounded-lg border border-line bg-card p-1.5 text-tx-muted hover:text-tx-primary hover:bg-hover transition shrink-0 cursor-pointer"
+            title="Settings (Certificates & Proxy)"
+            aria-label="Open Settings"
+          >
+            <Settings className="h-3.5 w-3.5" />
+          </button>
+
           {!isProjectReadOnly && (
             <button
               onClick={() => setIsImportOpen(true)}
@@ -423,6 +438,12 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
       <ImportModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} />
       <EnvironmentModal isOpen={isEnvModalOpen} onClose={() => setIsEnvModalOpen(false)} />
       <EnvironmentOccModal />
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        onOpenCookies={() => setIsCookieModalOpen(true)}
+      />
+      <CookieManagerModal isOpen={isCookieModalOpen} onClose={() => setIsCookieModalOpen(false)} />
       {!isOfflineOnly && (
         <>
           {productPolicy.workspace.offline !== false && (

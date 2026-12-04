@@ -38,6 +38,7 @@ function createSandboxHarness(location) {
       variables = {},
       request,
       iterationData,
+      jarCookies,
       ports,
       hasSendRequest = false,
       response = { status: 200, statusText: 'OK', data: '{}' },
@@ -53,6 +54,7 @@ function createSandboxHarness(location) {
           collectionVariables,
           variables,
           iterationData,
+          jarCookies,
           request,
           response,
           hasSendRequest,
@@ -333,7 +335,7 @@ test('EXT-COLVARS: sandbox supports pm.collectionVariables and pm.variables prec
   assert.equal(portReplies[0].collectionVariables.colOnly, 'c-val');
   assert.equal(Object.prototype.hasOwnProperty.call(portReplies[0].collectionVariables, 'dropMe'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(portReplies[0].environment, 'token'), false);
-  assert.equal(portReplies[0].testResults.every((t) => t.passed), true);
+  assert.equal(portReplies[0].testResults.every((t) => t.passed), true, JSON.stringify(portReplies[0].testResults));
 });
 
 test('WP-1: extension sandbox supports pm.request.auth inspection, use(), update(), clear(), and pm.cookies', () => {
@@ -386,7 +388,7 @@ test('WP-1: extension sandbox supports pm.request.auth inspection, use(), update
 
   assert.equal(portReplies.length, 1);
   assert.equal(portReplies[0].success, true, portReplies[0].error);
-  assert.equal(portReplies[0].testResults.every((t) => t.passed), true);
+  assert.equal(portReplies[0].testResults.every((t) => t.passed), true, JSON.stringify(portReplies[0].testResults));
   assert.deepEqual(JSON.parse(JSON.stringify(portReplies[0].mutatedRequest.auth)), {
     type: 'apikey',
     params: { key: 'X-Api-Key', value: 'secret-2', in: 'header' },
@@ -458,4 +460,58 @@ test('WP-1: extension sandbox supports pm.sendRequest via MessagePort (callback 
     type: 'bearer',
     params: { token: 'dyn-tok-999' },
   });
+});
+
+test('WP-3: extension sandbox supports seeded jarCookies, pm.cookies mutations, and pm.cookies.jar()', () => {
+  const harness = createSandboxHarness({ protocol: 'chrome-extension:', hostname: 'example-extension' });
+  const portReplies = [];
+  const mockPort = {
+    postMessage(data) {
+      portReplies.push(data);
+    },
+    close() {},
+  };
+
+  harness.dispatch({
+    origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop',
+    ports: [mockPort],
+    jarCookies: [
+      { name: 'seeded', value: 'from-jar', domain: 'api.example.com', path: '/', httpOnly: true, secure: true },
+    ],
+    request: {
+      url: 'https://api.example.com/v1/items',
+      method: 'GET',
+      auth: { type: 'none' },
+    },
+    script: `
+      pm.test('seeded jarCookie is visible', () => {
+        pm.expect(pm.cookies.get('seeded')).to.equal('from-jar');
+      });
+      pm.cookies.set('csrf', 'abc');
+      const jar = pm.cookies.jar();
+      jar.set('https://api.example.com/v1', 'sid', 's-999', (err, c) => {
+        pm.expect(err).to.equal(null);
+        pm.expect(c.name).to.equal('sid');
+      });
+      pm.test('sync reads reflect mutations', () => {
+        pm.expect(pm.cookies.get('csrf')).to.equal('abc');
+        pm.expect(jar.get('https://api.example.com', 'sid')).to.equal('s-999');
+        pm.expect(jar.getAll('https://api.example.com').length).to.equal(3);
+      });
+      jar.unset('https://api.example.com', 'csrf');
+      pm.test('unset removes from working list', () => {
+        pm.expect(pm.cookies.has('csrf')).to.equal(false);
+      });
+    `,
+  });
+
+  assert.equal(portReplies.length, 1);
+  assert.equal(portReplies[0].success, true, portReplies[0].error);
+  assert.equal(portReplies[0].testResults.every((t) => t.passed), true, JSON.stringify(portReplies[0].testResults));
+  assert.equal(portReplies[0].cookieMutations.length, 3);
+  assert.equal(portReplies[0].cookieMutations[0].op, 'set');
+  assert.equal(portReplies[0].cookieMutations[1].op, 'set');
+  assert.equal(portReplies[0].cookieMutations[1].name, 'sid');
+  assert.equal(portReplies[0].cookieMutations[2].op, 'unset');
+  assert.equal(portReplies[0].cookieMutations[2].name, 'csrf');
 });

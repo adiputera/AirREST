@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.16.0] - 2026-12-04
+
+### Added
+- **Domain-Scoped Client Certificates (mTLS, Desktop)**: Configure local PEM client certificates, unencrypted private keys, and optional custom CA bundles per host and optional port across single requests, runners, and native performance tests, with live file validation and an explicit browser notice in Extension/Web editions.
+- **Custom HTTP/HTTPS Proxy & Authentication (Desktop)**: Configure local `http://` or `https://` proxy servers, `NO_PROXY` host bypass rules, and proxy basic authentication (with passwords stored in the OS Keyring) across single requests, collection runners, and performance tests while keeping cloud sync isolated.
+- **Cookie Manager & `pm.cookies` Jar Integration (Desktop, Extension & Web)**: Added an interactive per-domain Cookie Manager modal, per-request **Send cookies** toggle, automatic `Set-Cookie` capture and cookie jar persistence (backed by `chrome.cookies` in the Chrome Extension and an RFC 6265 local jar on Desktop/Web), plus full writable `pm.cookies` and `pm.cookies.jar()` scripting APIs in Pre-request and Test scripts.
+
 ## [1.15.0] - 2026-12-04
 
 ### Added

@@ -21,6 +21,7 @@ import type {
   StoredOAuth2Token,
 } from '../types/api';
 import type {
+  CookieEntry,
   NativePerformanceAttachmentPayload,
   NativePerformanceRequestItem,
   PlatformAdapter,
@@ -28,6 +29,8 @@ import type {
   ScriptRequest,
 } from '../types/platform';
 import { materializeAuthForTransport, withEffectiveAuth } from './authHeaders';
+import { buildCookieHeaderForUrl, extractSetCookieHeaders } from './cookieJar';
+import { buildResolvedProxyConfig, getRuntimeNetworkSettings } from './networkSettings';
 import { isHmacJwtAlgorithm, normalizeJwtAlgorithm, signJwtToken } from './jwtSigner';
 import { ensureFreshOAuth2Auth } from './oauth2Client';
 import {
@@ -219,6 +222,7 @@ export interface SingleHttpExecutionResult {
   finalUrl: string;
   requestHeaders?: Record<string, string>;
   requestBody?: string;
+  setCookieHeaders?: string[];
 }
 
 function summarizePreparedBodyForCapture(body: BodyInit | undefined): string | undefined {
@@ -251,7 +255,8 @@ export async function executePerfHttpStep(
   adapter: PlatformAdapter | undefined,
   network: PerformanceNetworkOptions,
   needTextBody: boolean,
-  capturePrepared = false
+  capturePrepared = false,
+  cookieOptions?: { sendCookies?: boolean; jarCookies?: CookieEntry[] }
 ): Promise<SingleHttpExecutionResult> {
   const startTime = performance.now();
   let finalUrl = request.url || '';
@@ -313,6 +318,24 @@ export async function executePerfHttpStep(
       };
     }
 
+    if (
+      cookieOptions?.sendCookies !== false &&
+      adapter?.platformId !== 'extension' &&
+      Array.isArray(cookieOptions?.jarCookies) &&
+      cookieOptions.jarCookies.length > 0 &&
+      typeof buildCookieHeaderForUrl === 'function'
+    ) {
+      const existingCookieKey = Object.keys(prepared.finalHeaders).find((k) => k.toLowerCase() === 'cookie');
+      const mergedCookie = buildCookieHeaderForUrl(
+        cookieOptions.jarCookies,
+        finalUrl,
+        existingCookieKey ? prepared.finalHeaders[existingCookieKey] : undefined
+      );
+      if (mergedCookie) {
+        prepared.finalHeaders[existingCookieKey || 'Cookie'] = mergedCookie;
+      }
+    }
+
     const transportInit = {
       method: request.method,
       headers: prepared.finalHeaders,
@@ -323,6 +346,7 @@ export async function executePerfHttpStep(
     const transportOptions = {
       followRedirects: network.followRedirects,
       ignoreSslErrors: network.ignoreSslErrors,
+      ...(cookieOptions?.sendCookies !== undefined ? { sendCookies: cookieOptions.sendCookies } : {}),
     };
 
     let response = adapter
@@ -382,6 +406,8 @@ export async function executePerfHttpStep(
         headers[k] = v;
       });
     }
+    const setCookieHeaders =
+      typeof extractSetCookieHeaders === 'function' ? extractSetCookieHeaders(response.headers) : [];
 
     return {
       status: response.status,
@@ -396,6 +422,7 @@ export async function executePerfHttpStep(
       errorMessage: isHttpError ? `HTTP ${response.status} ${response.statusText || ''}`.trim() : '',
       errorSnippet: isHttpError ? errorSnippet : undefined,
       finalUrl,
+      ...(setCookieHeaders.length > 0 ? { setCookieHeaders } : {}),
       ...(capturePrepared ? { requestHeaders: capturedHeaders, requestBody: capturedBody } : {}),
     };
   } catch (err: unknown) {
@@ -488,10 +515,11 @@ export async function executePerfHttpStepWithOAuth2Retry(params: {
   oauth2ScopeKey?: string;
   localTokensById?: Record<string, StoredOAuth2Token>;
   onTokenRefreshed?: (token: StoredOAuth2Token) => void;
+  cookieOptions?: { sendCookies?: boolean; jarCookies?: CookieEntry[] };
 }): Promise<SingleHttpExecutionResult> {
-  const { request, variables, signal, adapter, network, needTextBody, capturePrepared } = params;
+  const { request, variables, signal, adapter, network, needTextBody, capturePrepared, cookieOptions } = params;
   if (request.auth?.type !== 'oauth2') {
-    return executePerfHttpStep(request, variables, signal, adapter, network, needTextBody, capturePrepared);
+    return executePerfHttpStep(request, variables, signal, adapter, network, needTextBody, capturePrepared, cookieOptions);
   }
 
   const workingTokens = params.localTokensById || {};
@@ -536,7 +564,8 @@ export async function executePerfHttpStepWithOAuth2Retry(params: {
     adapter,
     network,
     needTextBody,
-    capturePrepared
+    capturePrepared,
+    cookieOptions
   );
 
   if (
@@ -563,7 +592,8 @@ export async function executePerfHttpStepWithOAuth2Retry(params: {
         adapter,
         network,
         needTextBody,
-        capturePrepared
+        capturePrepared,
+        cookieOptions
       );
     }
   }
@@ -1543,6 +1573,13 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
       if (canUseNativeFastPath && adapter?.performanceRunner) {
         const serializedItems = await serializeNativeRequests(materializedLoopItems);
         const liveBuckets: PerformanceTimeBucket[] = [];
+        const runtimeNet = typeof getRuntimeNetworkSettings === 'function' ? getRuntimeNetworkSettings() : undefined;
+        const resolvedPerfProxy =
+          runtimeNet && typeof buildResolvedProxyConfig === 'function'
+            ? buildResolvedProxyConfig(runtimeNet.proxy, runtimeNet.proxyPassword)
+            : undefined;
+        const resolvedPerfCerts =
+          runtimeNet?.clientCertificates?.filter((c) => c.enabled) || undefined;
 
         await new Promise<void>((resolve, reject) => {
           let settled = false;
@@ -1557,6 +1594,8 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
                 dataFile: safeDataRows
                   ? { readMode: dataReadMode, rows: safeDataRows }
                   : undefined,
+                ...(resolvedPerfProxy ? { proxy: resolvedPerfProxy } : {}),
+                ...(resolvedPerfCerts && resolvedPerfCerts.length > 0 ? { clientCertificates: resolvedPerfCerts } : {}),
               },
               {
                 onTick: (tick) => {

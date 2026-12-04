@@ -17,9 +17,85 @@ export type TransportInit = Pick<RequestInit, 'method' | 'headers' | 'body'> & {
   signal: AbortSignal;
 };
 
+export type ProxyProtocol = 'http' | 'https';
+
+export interface ProxySettings {
+  enabled: boolean;
+  protocol: ProxyProtocol;
+  host: string;
+  port: number;
+  authEnabled: boolean;
+  username: string;
+  bypassList: string[];
+}
+
+export interface ResolvedProxyConfig extends ProxySettings {
+  /** Resolved lazily from OS keyring at runtime on Desktop; never persisted in JSON storage. */
+  password?: string;
+}
+
+export interface ClientCertificateRule {
+  id: string;
+  host: string;
+  port?: number;
+  enabled: boolean;
+  certPath: string;
+  keyPath: string;
+  caCertPath?: string;
+  label?: string;
+  updatedAt: number;
+}
+
+export interface CookieEntry {
+  id: string;
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  /** Epoch milliseconds when the cookie expires; null/undefined means session cookie. */
+  expires?: number | null;
+  maxAge?: number | null;
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite?: 'Strict' | 'Lax' | 'None' | '';
+  hostOnly?: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CookieSettings {
+  sendCookies: boolean;
+  saveCookies: boolean;
+}
+
+export interface CookieMutation {
+  op: 'set' | 'unset' | 'clear';
+  url?: string;
+  domain?: string;
+  name?: string;
+  cookie?: Partial<CookieEntry>;
+}
+
+export interface CookieJarAdapter {
+  list(urlOrDomain?: string): Promise<CookieEntry[]>;
+  upsert(cookie: Partial<CookieEntry> & { name: string; value: string }, requestUrl?: string): Promise<CookieEntry | null>;
+  remove(selector: { name: string; domain?: string; path?: string; url?: string }): Promise<boolean>;
+  clear(domain?: string): Promise<number>;
+}
+
+export interface RunnerCookieJarBridge {
+  sendCookies: boolean;
+  saveCookies: boolean;
+  getCookiesForUrl(url: string): Promise<CookieEntry[]>;
+  applyMutations(mutations?: CookieMutation[]): Promise<void>;
+  captureSetCookies(url: string, headers: Headers | Record<string, string> | string[] | undefined | null): Promise<void>;
+}
+
 export interface TestRequestOptions {
   ignoreSslErrors?: boolean; // Default false
   followRedirects?: boolean; // Default true
+  sendCookies?: boolean; // Default true
+  saveCookies?: boolean; // Default true
 }
 
 export interface TestTransport {
@@ -44,6 +120,9 @@ export interface PlatformCapabilities {
   supportsIgnoreSslErrors: boolean;
   supportsNativeFileSystem: boolean;
   supportsManualRedirectResponse: boolean;
+  supportsClientCertificates?: boolean;
+  supportsCustomProxy?: boolean;
+  supportsRawCookies?: boolean;
 }
 
 export type ScriptResponse = Pick<ApiResponse,
@@ -133,6 +212,8 @@ export interface ScriptInput {
   collectionVariables?: Record<string, string>;
   variables: Record<string, string>;
   iterationData?: Record<string, string>;
+  /** Local jar cookies matching the active request domain/URL before script execution. */
+  jarCookies?: CookieEntry[];
 }
 
 export interface ScriptResult {
@@ -147,6 +228,8 @@ export interface ScriptResult {
   nextRequest?: string | null;
   /** Sanitized summary of pm.sendRequest calls executed during this script run (never includes secret headers/bodies). */
   subRequests?: ScriptSubRequestTrace[];
+  /** Cookie mutations requested via pm.cookies / pm.cookies.jar(). */
+  cookieMutations?: CookieMutation[];
 }
 
 export interface ScriptExecutor {
@@ -200,6 +283,8 @@ export interface NativePerformanceRunInput {
   loadProfile: LoadProfileConfig;
   network: PerformanceNetworkOptions;
   dataFile?: NativePerformanceDataFileInput;
+  proxy?: ResolvedProxyConfig;
+  clientCertificates?: ClientCertificateRule[];
 }
 
 export interface NativePerformanceTickPayload {
@@ -290,6 +375,12 @@ export interface PlatformAdapter {
   ): Promise<boolean>;
   openFile(options?: FileOptions): Promise<{ filename: string; content: string } | null>;
   openFiles?(options?: FileOptions): Promise<OpenedFileResult[]>;
+  pickFilePath?(options?: FileOptions): Promise<string | null>;
+  validateClientCertificate?(paths: { certPath: string; keyPath: string; caCertPath?: string }): Promise<void>;
+  resolveProxyPassword?(): Promise<string | null>;
+  saveProxyPassword?(password: string): Promise<void>;
+  clearProxyPassword?(): Promise<void>;
+  cookieJar?: CookieJarAdapter;
   hasHostPermission(url: string): Promise<boolean | null>;
   requestHostPermission(url: string): Promise<boolean>;
   dispose(): void;

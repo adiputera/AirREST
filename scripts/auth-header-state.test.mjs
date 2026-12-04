@@ -88,6 +88,7 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
     if (id.includes('digestAuth')) return {};
     if (id.includes('jwtSigner')) return {};
     if (id.includes('oauth1Signer')) return {};
+    if (id.includes('cookieJar')) return {};
     if (id.includes('urlParams')) return urlParams;
     if (id.includes('formatters')) return formatters;
     if (id.includes('blobManager')) return { createTrackedBlobUrl: () => '' };

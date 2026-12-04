@@ -1642,6 +1642,11 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         };
 
         const scriptSubRequests: ScriptSubRequestTrace[] = [];
+        const preRequestUrl = interpolateVariables(activeReq.url || '', { ...colVarsMap, ...envVarsMap });
+        const preJarCookies =
+          activeReq.preRequestScript && activeReq.preRequestScript.trim() && get().getCookiesForRequestUrl
+            ? await get().getCookiesForRequestUrl(preRequestUrl).catch(() => [])
+            : [];
 
         // 2. Execute Pre-request Script (if present)
         const scriptResult = await executePreRequestScript(
@@ -1653,6 +1658,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             scriptExecutor: boundAdapter?.scriptExecutor,
             request: scriptRequest,
             collectionVariables: colVarsMap,
+            ...(preJarCookies.length > 0 ? { jarCookies: preJarCookies } : {}),
             sendRequest: createHostSendRequestHandler({
               stage: 'pre-request',
               testTransport: boundAdapter?.transport,
@@ -1662,6 +1668,11 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         );
 
         if (!isAsyncOperationCurrent(operation)) return;
+
+        if (scriptResult.success && scriptResult.cookieMutations?.length && get().applyCookieMutations) {
+          await get().applyCookieMutations(scriptResult.cookieMutations).catch(() => {});
+          if (!isAsyncOperationCurrent(operation)) return;
+        }
 
         if (!scriptResult.success) {
           const scriptError = scriptResult.error || 'The pre-request script failed before the request could be sent.';
@@ -1838,12 +1849,27 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           return withEffectiveAuth(reqToSend, materialized);
         };
 
+        const cookieCfg = get().cookieSettings || { sendCookies: true, saveCookies: true };
+        const resolveDispatchJarCookies = async (targetReq: ApiRequest) => {
+          if (cookieCfg.sendCookies === false || !get().getCookiesForRequestUrl) return [];
+          const resolvedUrl = interpolateVariables(targetReq.url || '', finalVariables);
+          return await get().getCookiesForRequestUrl(resolvedUrl).catch(() => []);
+        };
+
         let finalDispatchReq = buildConcreteDispatchReq(effectiveDispatchAuth);
+        let dispatchJarCookies = await resolveDispatchJarCookies(finalDispatchReq);
+        if (!isAsyncOperationCurrent(operation)) return;
+
         let response = await executeApiRequest(
           finalDispatchReq,
           finalVariables,
           operation.controller.signal,
-          boundAdapter
+          boundAdapter,
+          {
+            sendCookies: cookieCfg.sendCookies !== false,
+            saveCookies: cookieCfg.saveCookies !== false,
+            jarCookies: dispatchJarCookies,
+          }
         );
         pendingResponseCleanup = { blobUrl: response.blobUrl, rawBodyId: response.rawBodyId };
         if (!isAsyncOperationCurrent(operation)) {
@@ -1880,11 +1906,18 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             safeReleaseRawBody(response.rawBodyId);
             pendingResponseCleanup = null;
             finalDispatchReq = buildConcreteDispatchReq(retryOAuth.auth);
+            dispatchJarCookies = await resolveDispatchJarCookies(finalDispatchReq);
+            if (!isAsyncOperationCurrent(operation)) return;
             response = await executeApiRequest(
               finalDispatchReq,
               finalVariables,
               operation.controller.signal,
-              boundAdapter
+              boundAdapter,
+              {
+                sendCookies: cookieCfg.sendCookies !== false,
+                saveCookies: cookieCfg.saveCookies !== false,
+                jarCookies: dispatchJarCookies,
+              }
             );
             pendingResponseCleanup = { blobUrl: response.blobUrl, rawBodyId: response.rawBodyId };
             if (!isAsyncOperationCurrent(operation)) {
@@ -1893,6 +1926,19 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
               pendingResponseCleanup = null;
               return;
             }
+          }
+        }
+
+        const effectiveResponseUrl = response.requestUrl || interpolateVariables(finalDispatchReq.url || '', finalVariables);
+        if (!response.failureKind && cookieCfg.saveCookies !== false && get().captureResponseSetCookies) {
+          await get()
+            .captureResponseSetCookies(effectiveResponseUrl, response.setCookieHeaders || response.headers)
+            .catch(() => {});
+          if (!isAsyncOperationCurrent(operation)) {
+            revokeBlobUrl(response.blobUrl);
+            safeReleaseRawBody(response.rawBodyId);
+            pendingResponseCleanup = null;
+            return;
           }
         }
 
@@ -1957,6 +2003,9 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         const updatedCollectionKeys: string[] = [];
 
         if (!response.failureKind && activeReq.postResponseScript && activeReq.postResponseScript.trim()) {
+          const postJarCookies = get().getCookiesForRequestUrl
+            ? await get().getCookiesForRequestUrl(effectiveResponseUrl).catch(() => [])
+            : [];
           const postScriptResult = await executePostResponseScript(
             activeReq.postResponseScript,
             response,
@@ -1967,6 +2016,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
               scriptExecutor: boundAdapter?.scriptExecutor,
               request: scriptRequest,
               collectionVariables: postPreColVarsMap,
+              ...(postJarCookies.length > 0 ? { jarCookies: postJarCookies } : {}),
               sendRequest: createHostSendRequestHandler({
                 stage: 'post-response',
                 testTransport: boundAdapter?.transport,
@@ -1980,6 +2030,16 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             safeReleaseRawBody(response.rawBodyId);
             pendingResponseCleanup = null;
             return;
+          }
+
+          if (postScriptResult.success && postScriptResult.cookieMutations?.length && get().applyCookieMutations) {
+            await get().applyCookieMutations(postScriptResult.cookieMutations).catch(() => {});
+            if (!isAsyncOperationCurrent(operation)) {
+              revokeBlobUrl(response.blobUrl);
+              safeReleaseRawBody(response.rawBodyId);
+              pendingResponseCleanup = null;
+              return;
+            }
           }
 
           if (postScriptResult.testResults && postScriptResult.testResults.length > 0) {

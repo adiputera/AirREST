@@ -941,7 +941,7 @@ test('Gate COLVARS: QuickJS sandbox supports pm.collectionVariables and lookup p
   assert.equal(res.collectionVariables.colOnly, 'from-col');
   assert.equal(Object.prototype.hasOwnProperty.call(res.collectionVariables, 'removeMe'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(res.environment, 'colToken'), false);
-  assert.equal(res.testResults.every((t) => t.passed), true);
+  assert.equal(res.testResults.every((t) => t.passed), true, JSON.stringify(res.testResults));
 
   const cleared = await runScriptInQuickJS({
     script: `pm.collectionVariables.clear();`,
@@ -985,7 +985,7 @@ test('WP-1: QuickJS sandbox supports pm.request.auth mutation, pm.cookies, and p
   });
 
   assert.equal(res.success, true, res.error);
-  assert.equal(res.testResults.every((t) => t.passed), true);
+  assert.equal(res.testResults.every((t) => t.passed), true, JSON.stringify(res.testResults));
   assert.deepEqual(JSON.parse(JSON.stringify(res.mutatedRequest.auth)), {
     type: 'basic',
     params: { username: 'alice', password: 'pw' },
@@ -1077,4 +1077,37 @@ test('WP-1: QuickJS sandbox supports async pm.sendRequest (callback and await) +
   assert.equal(errRes.success, true, errRes.error);
   assert.equal(errRes.environment.sawErr, 'ECONNREFUSED');
   assert.equal(errRes.environment.sawRes, 'no');
+});
+
+test('WP-3: QuickJS sandbox supports jarCookies, pm.cookies mutations, and pm.cookies.jar()', async () => {
+  const res = await runScriptInQuickJS({
+    script: `
+      pm.test('seeded jarCookie visible', () => {
+        pm.expect(pm.cookies.get('seed')).to.equal('val-1');
+      });
+      pm.cookies.set('a', '1');
+      const jar = pm.cookies.jar();
+      jar.set('https://api.example.com/v1', { name: 'sid', value: 'xyz', secure: true });
+      pm.test('jar get and getAll work', () => {
+        pm.expect(jar.get('https://api.example.com', 'sid')).to.equal('xyz');
+        pm.expect(jar.getAll('https://api.example.com').length).to.equal(3);
+      });
+      jar.clear('https://other.example.com');
+      pm.cookies.unset('a');
+    `,
+    jarCookies: [
+      { name: 'seed', value: 'val-1', domain: 'api.example.com', path: '/', httpOnly: false, secure: true },
+    ],
+    request: { url: 'https://api.example.com/v1/users', method: 'GET', auth: { type: 'none' } },
+    environment: {},
+    variables: {},
+  });
+
+  assert.equal(res.success, true, res.error);
+  assert.equal(res.testResults.every((t) => t.passed), true, JSON.stringify(res.testResults));
+  assert.equal(res.cookieMutations.length, 4);
+  assert.equal(res.cookieMutations[0].op, 'set');
+  assert.equal(res.cookieMutations[1].name, 'sid');
+  assert.equal(res.cookieMutations[2].op, 'clear');
+  assert.equal(res.cookieMutations[3].op, 'unset');
 });

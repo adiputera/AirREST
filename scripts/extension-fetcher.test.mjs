@@ -66,6 +66,9 @@ function loadFetcher(fetchImpl, hostPermissionResult = null, blobs = new Map(), 
       if (id.includes('oauth1Signer')) {
         return {};
       }
+      if (id.includes('cookieJar')) {
+        return {};
+      }
       if (id.includes('formatters')) {
         return formatters;
       }
@@ -871,4 +874,81 @@ test('prepareRequest strips JSON comments and trailing commas before sending JSO
     query: 'query ($id: ID!) { item(id: $id) { id } }',
     variables: { id: '42' },
   });
+});
+
+test('WP-3: chromeAdapter wires credentials policy and chrome.cookies CRUD cleanly', async () => {
+  const fetchCalls = [];
+  const store = [
+    { name: 'sid', value: 's1', domain: 'api.example.com', path: '/', secure: true, httpOnly: true, hostOnly: true },
+  ];
+  const src = fs.readFileSync(new URL('../apps/extension/src/adapters/chromeAdapter.ts', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+
+  const exports = {};
+  vm.runInNewContext(compiled, {
+    exports,
+    require: (id) => {
+      if (id === '@airrest/common/platform') {
+        return {
+          runScriptInSandbox: async () => ({}),
+          resetSandboxIframe: () => {},
+          hasHostPermission: async () => true,
+          requestHostPermission: async () => true,
+          categorizeNetworkError: () => 'other',
+          getChromiumNetworkError: async () => null,
+          readBrowserFiles: async () => [],
+        };
+      }
+      return {};
+    },
+    fetch: async (url, init) => {
+      fetchCalls.push({ url, credentials: init.credentials });
+      return new Response('ok', { status: 200 });
+    },
+    chrome: {
+      cookies: {
+        getAll: async (filter) => store.filter((c) => !filter?.domain || c.domain === filter.domain),
+        set: async (details) => {
+          const item = {
+            name: details.name,
+            value: details.value,
+            domain: details.domain || new URL(details.url).hostname,
+            path: details.path || '/',
+            secure: Boolean(details.secure),
+            httpOnly: Boolean(details.httpOnly),
+            hostOnly: !details.domain,
+          };
+          store.push(item);
+          return item;
+        },
+        remove: async ({ name }) => {
+          const idx = store.findIndex((c) => c.name === name);
+          if (idx >= 0) {
+            store.splice(idx, 1);
+            return { name };
+          }
+          return null;
+        },
+      },
+    },
+    URL,
+    Response,
+  }, { filename: 'apps/extension/src/adapters/chromeAdapter.ts' });
+
+  await exports.chromeTransport.fetch('https://api.example.com/1', { method: 'GET', headers: {}, signal: new AbortController().signal }, { sendCookies: true });
+  await exports.chromeTransport.fetch('https://api.example.com/2', { method: 'GET', headers: {}, signal: new AbortController().signal }, { sendCookies: false });
+  assert.equal(fetchCalls[0].credentials, 'include');
+  assert.equal(fetchCalls[1].credentials, 'omit');
+
+  const jar = exports.chromeAdapter.cookieJar;
+  assert.ok(jar);
+  const listed = await jar.list('api.example.com');
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].name, 'sid');
+  await jar.upsert({ name: 'csrf', value: 'c1', domain: 'api.example.com', path: '/' });
+  assert.equal((await jar.list()).length, 2);
+  await jar.remove({ name: 'csrf', domain: 'api.example.com', path: '/' });
+  assert.equal((await jar.list()).length, 1);
 });

@@ -21,6 +21,11 @@ export type {
   TransportInit,
 } from '../types';
 export type {
+  ClientCertificateRule,
+  CookieEntry,
+  CookieJarAdapter,
+  CookieMutation,
+  CookieSettings,
   NativePerformanceAttachmentPayload,
   NativePerformanceCallbacks,
   NativePerformanceCompletePayload,
@@ -31,6 +36,9 @@ export type {
   NativePerformanceTickPayload,
   OAuthBrowserFlowRequest,
   OAuthBrowserFlowResult,
+  ProxyProtocol,
+  ProxySettings,
+  ResolvedProxyConfig,
   ScriptAuth,
   ScriptAuthType,
   ScriptSendRequestHandler,
@@ -40,6 +48,23 @@ export type {
 } from '../types/platform';
 export type { NativeCredentialRecord, NativeCredentialScope, NativeCredentialStorage } from '../types/credentials';
 export { categorizeNetworkError, getChromiumNetworkError } from '../lib/fetcher';
+export {
+  buildCookieHeaderForUrl,
+  extractSetCookieHeaders,
+  matchesCookieForUrl,
+  parseSetCookieString,
+  selectMatchingCookiesForUrl,
+  upsertCookieInList,
+} from '../lib/cookieJar';
+export {
+  DESKTOP_PROXY_PASSWORD_KEYRING_SCOPE,
+  buildResolvedProxyConfig,
+  findMatchingClientCertificate,
+  getRuntimeNetworkSettings,
+  matchesClientCertificateHost,
+  matchesProxyBypass,
+  setRuntimeNetworkSettings,
+} from '../lib/networkSettings';
 export { hasHostPermission, requestHostPermission } from '../lib/hostPermissions';
 export {
   MAX_IMPORT_BATCH_FILES,

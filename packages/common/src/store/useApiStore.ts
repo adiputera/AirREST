@@ -110,6 +110,7 @@ import { createCollectionCrudMoveSlice } from './slices/collectionCrudMoveSlice'
 import { createDuplicateSlice } from './slices/duplicateSlice';
 import { createEnvironmentSlice } from './slices/environmentSlice';
 import { createExamplesAndPerformanceSlice } from './slices/examplesAndPerformanceSlice';
+import { createNetworkCookieSlice } from './slices/networkCookieSlice';
 import { createRequestTabsSlice } from './slices/requestTabsSlice';
 
 export type { ApiStore } from './storeContext';
@@ -637,6 +638,7 @@ export function createApiStore(
         const duplicateSlice = createDuplicateSlice(ctx);
         const requestTabsSlice = createRequestTabsSlice(ctx);
         const cloudAuthWorkspaceSlice = createCloudAuthWorkspaceSlice(ctx);
+        const networkCookieSlice = createNetworkCookieSlice(ctx);
 
         return {
           tabs: [defaultRequest],
@@ -720,6 +722,7 @@ export function createApiStore(
           ...collectionCrudMoveSlice,
           ...examplesAndPerformanceSlice,
           ...duplicateSlice,
+          ...networkCookieSlice,
         };
       },
       {
@@ -1077,6 +1080,7 @@ export function createApiStore(
 
   safeSetTimeout(() => {
     void store.getState().refreshOAuth2Tokens().catch(() => {});
+    void store.getState().hydrateNetworkCookieSettings?.().catch(() => {});
   }, 0);
 
   const originalSetState = store.setState;
