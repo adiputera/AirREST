@@ -26,6 +26,7 @@ import {
   setActiveFunctionalRunState,
 } from './examples';
 import { executePostResponseScript, executePreRequestScript } from './scriptRunner';
+import { createHostSendRequestHandler } from './scriptAuth';
 
 export const MAX_FUNCTIONAL_STORED_STEPS = 5_000;
 const FUNCTIONAL_UI_THROTTLE_MS = 200;
@@ -473,6 +474,13 @@ export async function startFunctionalRun(
               request: toScriptRequest(reqToRun),
               iterationData: dataRow,
               collectionVariables: runColVars,
+              sendRequest: createHostSendRequestHandler({
+                stage: 'pre-request',
+                testTransport: params.adapter?.transport,
+                ignoreSslErrors: network.ignoreSslErrors,
+                followRedirects: network.followRedirects,
+                traces: [],
+              }),
             });
             runEnv = { ...preRes.environment };
             runColVars = { ...(preRes.collectionVariables ?? runColVars) };
@@ -564,6 +572,13 @@ export async function startFunctionalRun(
               request: toScriptRequest(reqToRun),
               iterationData: dataRow,
               collectionVariables: runColVars,
+              sendRequest: createHostSendRequestHandler({
+                stage: 'post-response',
+                testTransport: params.adapter?.transport,
+                ignoreSslErrors: network.ignoreSslErrors,
+                followRedirects: network.followRedirects,
+                traces: [],
+              }),
             });
             runEnv = { ...postRes.environment };
             runColVars = { ...(postRes.collectionVariables ?? runColVars) };

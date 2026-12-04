@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.14.0] - 2026-12-04
+
+### Added
+- **Dynamic Scripting Auth & Async Sub-Requests (`pm.sendRequest`, `pm.request.auth`, `pm.cookies`) (Extension & Desktop)**:
+  - Added `pm.sendRequest(request, callback)` (supporting both Postman callback style and `await pm.sendRequest(...)`) across both the Extension and Desktop sandboxes and all runners (Single Request, Functional Runner, Chained Runner, and Performance Runner pre-run setup), enabling pre-request auto-login and dynamic token exchange workflows.
+  - Enforced runtime guardrails on `pm.sendRequest`: up to `5` sub-requests per script, `http://`/`https://` protocol allowlist, separate `2s` CPU-turn and `15s` total async wall-clock timeouts (`10s` per sub-request), cancellation propagation, host-permission enforcement on Extension, and complete isolation from AirREST Cloud session credentials.
+  - Added `pm.request.auth` inspection and ephemeral per-execution mutation (`type`, `parameters()`, `toObject()`, `use(type, params)`, `update(params)`, `clear()`, and scheme accessors) across all 8 active auth schemes (`none`, `bearer`, `basic`, `apikey`, `oauth2`, `awsv4`, `jwt`, `digest`) without modifying saved collection or request definitions.
+  - Added read-only `pm.cookies` and `pm.response.cookies` (`has`, `get`, `one`, `all`, `toObject`, `each`) for inspecting `Set-Cookie` response headers and request `Cookie` headers, plus `pm.variables.has(key)` and `pm.variables.replaceIn(template)`.
+  - Surfaced a sanitized **Scripts** trace panel in the Response Viewer summarizing `pm.sendRequest` sub-requests (stage, method, redacted URL, HTTP status, duration, and errors without exposing secret headers or bodies) alongside a notice whenever a pre-request script overrides `pm.request.auth`.
+
 ## [1.13.0] - 2026-12-04
 
 ### Added

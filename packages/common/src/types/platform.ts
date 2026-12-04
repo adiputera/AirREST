@@ -49,11 +49,59 @@ export interface PlatformCapabilities {
 export type ScriptResponse = Pick<ApiResponse,
   'status' | 'statusText' | 'headers' | 'data' | 'timeMs'>;
 
+export type ScriptAuthType =
+  | 'none'
+  | 'noauth'
+  | 'bearer'
+  | 'basic'
+  | 'apikey'
+  | 'oauth2'
+  | 'awsv4'
+  | 'jwt'
+  | 'digest';
+
+export interface ScriptAuth {
+  type: ScriptAuthType;
+  params?: Record<string, string>;
+}
+
+export interface ScriptSendRequestPayload {
+  url: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+export interface ScriptSendRequestResponse {
+  status: number;
+  statusText: string;
+  headers: Record<string, string>;
+  body: string;
+  timeMs: number;
+  sizeBytes: number;
+}
+
+export type ScriptSendRequestHandler = (
+  request: ScriptSendRequestPayload,
+  options?: { signal?: AbortSignal; timeoutMs?: number }
+) => Promise<ScriptSendRequestResponse>;
+
+export interface ScriptSubRequestTrace {
+  stage: 'pre-request' | 'post-response';
+  method: string;
+  url: string;
+  status: number;
+  statusText: string;
+  timeMs: number;
+  error?: string;
+}
+
 export interface ScriptRequest {
   url: string;
   method?: string;
   headers?: Record<string, string> | Array<{ key: string; value: string; enabled?: boolean }>;
   params?: Array<{ key: string; value: string; enabled?: boolean }>;
+  auth?: ScriptAuth;
   body?: {
     mode?: string;
     raw?: string;
@@ -66,6 +114,7 @@ export interface ScriptMutatedRequest {
   url?: string;
   queryParams?: Array<{ key: string; value: string }>;
   headers?: Array<{ key: string; value: string }>;
+  auth?: ScriptAuth;
 }
 
 export interface ScriptTestResult {
@@ -95,10 +144,20 @@ export interface ScriptResult {
   testResults?: ScriptTestResult[];
   /** undefined = normal sequential flow; null = stop iteration; string = target request name or ID. */
   nextRequest?: string | null;
+  /** Sanitized summary of pm.sendRequest calls executed during this script run (never includes secret headers/bodies). */
+  subRequests?: ScriptSubRequestTrace[];
 }
 
 export interface ScriptExecutor {
-  execute(input: ScriptInput, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<ScriptResult>;
+  execute(
+    input: ScriptInput,
+    options?: {
+      signal?: AbortSignal;
+      timeoutMs?: number;
+      asyncTimeoutMs?: number;
+      sendRequest?: ScriptSendRequestHandler;
+    }
+  ): Promise<ScriptResult>;
   dispose(): void;
 }
 

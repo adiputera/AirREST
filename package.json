@@ -1,6 +1,6 @@
 {
   "name": "airrest",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -61,6 +61,7 @@
     "test:feature-policy": "node --test scripts/feature-policy.test.mjs",
     "test:hub": "node --test scripts/hub-regression.test.mjs",
     "test:desktop-sandbox": "node --test scripts/desktop-quickjs-sandbox.test.mjs",
+    "test:script-auth-bridge": "node --test scripts/script-auth-bridge.test.mjs",
     "test:desktop-transport": "node --test scripts/desktop-transport-lifecycle.test.mjs",
     "test:desktop-updater": "node --test scripts/desktop-updater.test.mjs scripts/desktop-update-state.test.mjs",
     "test:tauri-files": "node --test scripts/tauri-file-adapter.test.mjs",

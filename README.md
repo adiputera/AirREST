@@ -8,7 +8,7 @@
 
 [![GitHub Repository](https://img.shields.io/badge/GitHub-adiputera%2FAirREST-181717?logo=github)](https://github.com/adiputera/AirREST)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld)
-[![Version](https://img.shields.io/badge/Version-1.13.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.14.0-blue.svg)](CHANGELOG.md)
 [![Manifest V3](https://img.shields.io/badge/Chrome%20Extension-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -207,6 +207,7 @@ Scripts are executed in a sandboxed, isolated environment tailored to each runti
 | `pm.collectionVariables.unset(key)` / `.has(key)` / `.clear()` / `.toObject()` | Removes, checks, clears, or snapshots owning collection variables in local session state. |
 | `pm.variables.get(key)` | Retrieves a runtime variable using standard precedence: `Local > Iteration Data > Environment > Collection`. |
 | `pm.variables.set(key, value)` | Sets a temporary runtime variable scoped to the current execution. |
+| `pm.variables.has(key)` / `.replaceIn(template)` | Checks variable existence across scopes or interpolates `{{var}}` placeholders in strings. |
 | `pm.variables.toObject()` | Returns a copy of all runtime variables as a key-value object. |
 
 ##### Response Inspection (`pm.response`)
@@ -235,6 +236,9 @@ Scripts are executed in a sandboxed, isolated environment tailored to each runti
 | `pm.request.url.query` | PropertyList supporting `.get()`, `.set()`, `.upsert()`, `.add()`, `.remove()`, `.has()`, `.all()`, `.count()`, `.clear()`, and `.toObject()` with mutations applied to the in-flight request. |
 | `pm.request.headers` | PropertyList supporting `.get()`, `.set()`, `.upsert()`, `.add()`, `.remove()`, `.has()`, `.all()`, `.count()`, `.clear()`, and `.toObject()` for dynamic header injection. |
 | `pm.request.body` | Exposes `mode`, `raw`, `urlencoded.all()`, and `formdata.all()`. |
+| `pm.request.auth` | Inspects effective auth (`type`, `parameters()`, `toObject()`, scheme getters) and applies ephemeral per-run overrides via `.use(type, params)`, `.update(params)`, and `.clear()` across all 8 auth schemes. |
+| `pm.sendRequest(req, cb)` | Executes guarded async HTTP sub-requests (callback or `await`, max 5/script, `http`/`https` only, 15s async / 10s sub-request timeout) with sanitized trace summaries in the Response Viewer. |
+| `pm.cookies` / `pm.response.cookies` | Read-only inspection (`has`, `get`, `one`, `all`, `toObject`, `each`) of response `Set-Cookie` and request `Cookie` headers. |
 | `CryptoJS` | Built-in `CryptoJS` library supporting AES (CBC/ECB), DES, TripleDES, SHA256, SHA512, MD5, HMAC, and encoders (`Utf8`, `Hex`, `Base64`, `Latin1`). |
 
 ##### Postman Legacy API Compatibility

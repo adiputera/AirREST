@@ -13,6 +13,12 @@
       const _defineProperty = Object.defineProperty;
       const _objectCreate = Object.create;
       const _jsonStringify = JSON.stringify;
+      const _Promise = Promise;
+      const _AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+      const _queueMicrotask =
+        typeof queueMicrotask === 'function'
+          ? queueMicrotask
+          : function (fn) { _Promise.resolve().then(fn); };
       const _TextEncoder = typeof TextEncoder !== 'undefined' ? TextEncoder : null;
       const _textEncoder = _TextEncoder ? new _TextEncoder() : null;
       const _portPostMessage =
@@ -136,7 +142,7 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
         if (!event.source || event.source !== window.parent) return;
         if (!isValidOrigin(event.origin)) return;
         if (!event.data || typeof event.data !== 'object') return;
-        const { id, script, request, response, environment = {}, collectionVariables = {}, variables = {}, iterationData = {} } = event.data;
+        const { id, script, request, response, environment = {}, collectionVariables = {}, variables = {}, iterationData = {}, hasSendRequest = false } = event.data;
         if (!id || !script) return;
 
         const currentEnv = createNullPrototypeMap(environment);
@@ -431,11 +437,161 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             }
           };
 
+          const VALID_AUTH_TYPES = {
+            none: true,
+            noauth: true,
+            bearer: true,
+            basic: true,
+            apikey: true,
+            oauth2: true,
+            awsv4: true,
+            jwt: true,
+            digest: true
+          };
+
+          function normalizeAuthType(t) {
+            const s = typeof t === 'string' ? t.trim().toLowerCase() : '';
+            if (!VALID_AUTH_TYPES[s]) return 'none';
+            return s === 'noauth' ? 'none' : s;
+          }
+
+          function normalizeAuthParamsInput(input) {
+            const out = _objectCreate(null);
+            if (!input) return out;
+            if (Array.isArray(input)) {
+              for (let i = 0; i < input.length; i++) {
+                const entry = input[i];
+                if (entry && typeof entry === 'object' && typeof entry.key === 'string' && !isForbiddenKey(entry.key)) {
+                  if (entry.value !== undefined && entry.value !== null) {
+                    out[entry.key] = String(entry.value);
+                  }
+                }
+              }
+            } else if (typeof input === 'object') {
+              const keys = _objectKeys(input);
+              for (let i = 0; i < keys.length; i++) {
+                const k = keys[i];
+                if (!isForbiddenKey(k) && input[k] !== undefined && input[k] !== null) {
+                  out[k] = String(input[k]);
+                }
+              }
+            }
+            return out;
+          }
+
+          const authState = {
+            type: rawReq.auth && typeof rawReq.auth === 'object' ? normalizeAuthType(rawReq.auth.type) : 'none',
+            params: rawReq.auth && typeof rawReq.auth === 'object' ? normalizeAuthParamsInput(rawReq.auth.params) : _objectCreate(null),
+            mutated: false
+          };
+
+          const authParamsApi = {
+            get: function (k) {
+              return _hasOwn.call(authState.params, k) ? authState.params[k] : undefined;
+            },
+            has: function (k) {
+              return _hasOwn.call(authState.params, k);
+            },
+            toObject: function () {
+              return toSafePlainObject(authState.params);
+            },
+            all: function () {
+              return _objectKeys(authState.params).map(function (k) {
+                return { key: k, value: authState.params[k] };
+              });
+            },
+            each: function (cb) {
+              if (typeof cb !== 'function') return;
+              const keys = _objectKeys(authState.params);
+              for (let i = 0; i < keys.length; i++) {
+                cb({ key: keys[i], value: authState.params[keys[i]] });
+              }
+            },
+            upsert: function (item) {
+              if (!item || typeof item !== 'object') return;
+              const k = String(item.key || '');
+              if (!k || isForbiddenKey(k)) return;
+              authState.params[k] = String(item.value ?? '');
+              authState.mutated = true;
+            },
+            remove: function (k) {
+              if (isForbiddenKey(k)) return;
+              if (_hasOwn.call(authState.params, k)) {
+                delete authState.params[k];
+                authState.mutated = true;
+              }
+            },
+            clear: function () {
+              authState.params = _objectCreate(null);
+              authState.mutated = true;
+            }
+          };
+
+          const auth = {
+            parameters: function () {
+              return authParamsApi;
+            },
+            toObject: function () {
+              const out = toSafePlainObject(authState.params);
+              out.type = authState.type;
+              return out;
+            },
+            use: function (type, params) {
+              authState.type = normalizeAuthType(type);
+              authState.params = normalizeAuthParamsInput(params);
+              authState.mutated = true;
+              return auth;
+            },
+            update: function (params) {
+              const incoming = normalizeAuthParamsInput(params);
+              const keys = _objectKeys(incoming);
+              for (let i = 0; i < keys.length; i++) {
+                authState.params[keys[i]] = incoming[keys[i]];
+              }
+              authState.mutated = true;
+              return auth;
+            },
+            clear: function () {
+              authState.type = 'none';
+              authState.params = _objectCreate(null);
+              authState.mutated = true;
+              return auth;
+            }
+          };
+
+          _defineProperty(auth, 'type', {
+            enumerable: true,
+            configurable: true,
+            get: function () { return authState.type; },
+            set: function (v) {
+              authState.type = normalizeAuthType(v);
+              authState.mutated = true;
+            }
+          });
+
+          const authSchemeNames = ['bearer', 'basic', 'apikey', 'oauth2', 'awsv4', 'jwt', 'digest'];
+          for (let i = 0; i < authSchemeNames.length; i++) {
+            const schemeName = authSchemeNames[i];
+            _defineProperty(auth, schemeName, {
+              enumerable: true,
+              configurable: true,
+              get: function () {
+                return authState.type === schemeName ? authParamsApi : undefined;
+              }
+            });
+          }
+
           return {
             method: method,
             url: url,
             headers: headers,
-            body: body
+            body: body,
+            auth: auth,
+            __getMutatedAuth: function () {
+              if (!authState.mutated) return undefined;
+              const p = toSafePlainObject(authState.params);
+              return _objectKeys(p).length > 0 ? { type: authState.type, params: p } : { type: authState.type };
+            }
           };
         }
 
@@ -731,8 +887,306 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
         let nextRequestSet = false;
         let nextRequestTarget = null;
 
+        function parseCookiesReadOnly(reqObj, respObj) {
+          const cookieList = [];
+          const cookieMap = _objectCreate(null);
+
+          function addCookie(name, value, attrs) {
+            const cleanName = String(name || '').trim();
+            if (!cleanName || isForbiddenKey(cleanName)) return;
+            const entry = {
+              name: cleanName,
+              value: String(value ?? ''),
+              domain: attrs && attrs.domain ? String(attrs.domain) : '',
+              path: attrs && attrs.path ? String(attrs.path) : '/',
+              httpOnly: Boolean(attrs && attrs.httpOnly),
+              secure: Boolean(attrs && attrs.secure),
+              sameSite: attrs && attrs.sameSite ? String(attrs.sameSite) : ''
+            };
+            const existingIdx = cookieList.findIndex(function (c) { return c.name === cleanName; });
+            if (existingIdx >= 0) {
+              cookieList[existingIdx] = entry;
+            } else {
+              cookieList.push(entry);
+            }
+            cookieMap[cleanName] = entry.value;
+          }
+
+          function parseSetCookieHeader(raw) {
+            if (!raw || typeof raw !== 'string') return;
+            const parts = raw.split(/,(?=\s*[^;=,\s]+=)/);
+            for (let i = 0; i < parts.length; i++) {
+              const segs = parts[i].split(';');
+              if (!segs.length) continue;
+              const first = segs[0].trim();
+              const eq = first.indexOf('=');
+              if (eq <= 0) continue;
+              const name = first.substring(0, eq).trim();
+              const value = first.substring(eq + 1).trim();
+              const attrs = {};
+              for (let j = 1; j < segs.length; j++) {
+                const attr = segs[j].trim();
+                const aeq = attr.indexOf('=');
+                const ak = (aeq >= 0 ? attr.substring(0, aeq) : attr).trim().toLowerCase();
+                const av = aeq >= 0 ? attr.substring(aeq + 1).trim() : '';
+                if (ak === 'domain') attrs.domain = av;
+                else if (ak === 'path') attrs.path = av;
+                else if (ak === 'httponly') attrs.httpOnly = true;
+                else if (ak === 'secure') attrs.secure = true;
+                else if (ak === 'samesite') attrs.sameSite = av;
+              }
+              addCookie(name, value, attrs);
+            }
+          }
+
+          function parseRequestCookieHeader(raw) {
+            if (!raw || typeof raw !== 'string') return;
+            const pairs = raw.split(';');
+            for (let i = 0; i < pairs.length; i++) {
+              const pair = pairs[i].trim();
+              if (!pair) continue;
+              const eq = pair.indexOf('=');
+              if (eq <= 0) continue;
+              addCookie(pair.substring(0, eq).trim(), pair.substring(eq + 1).trim(), null);
+            }
+          }
+
+          if (reqObj && reqObj.headers) {
+            if (Array.isArray(reqObj.headers)) {
+              for (let i = 0; i < reqObj.headers.length; i++) {
+                const h = reqObj.headers[i];
+                if (h && h.enabled !== false && typeof h.key === 'string' && h.key.toLowerCase() === 'cookie') {
+                  parseRequestCookieHeader(String(h.value || ''));
+                }
+              }
+            } else if (typeof reqObj.headers === 'object') {
+              const hKeys = _objectKeys(reqObj.headers);
+              for (let i = 0; i < hKeys.length; i++) {
+                if (hKeys[i].toLowerCase() === 'cookie') {
+                  parseRequestCookieHeader(String(reqObj.headers[hKeys[i]] || ''));
+                }
+              }
+            }
+          }
+
+          if (respObj && respObj.headers && typeof respObj.headers === 'object') {
+            const rKeys = _objectKeys(respObj.headers);
+            for (let i = 0; i < rKeys.length; i++) {
+              if (rKeys[i].toLowerCase() === 'set-cookie') {
+                parseSetCookieHeader(String(respObj.headers[rKeys[i]] || ''));
+              }
+            }
+          }
+
+          return {
+            has: function (name) {
+              return _hasOwn.call(cookieMap, String(name || ''));
+            },
+            get: function (name) {
+              const k = String(name || '');
+              return _hasOwn.call(cookieMap, k) ? cookieMap[k] : undefined;
+            },
+            one: function (name) {
+              const k = String(name || '');
+              for (let i = 0; i < cookieList.length; i++) {
+                if (cookieList[i].name === k) return Object.assign({}, cookieList[i]);
+              }
+              return undefined;
+            },
+            all: function () {
+              return cookieList.map(function (c) { return Object.assign({}, c); });
+            },
+            toObject: function () {
+              return toSafePlainObject(cookieMap);
+            },
+            each: function (cb) {
+              if (typeof cb !== 'function') return;
+              for (let i = 0; i < cookieList.length; i++) {
+                cb(Object.assign({}, cookieList[i]));
+              }
+            }
+          };
+        }
+
+        const cookiesApi = parseCookiesReadOnly(request, response);
+
+        let sendRequestSeq = 0;
+        const pendingSendRequests = new Map();
+        let scriptSettled = false;
+        let mainBodyFinished = false;
+        let asyncErrorCaught = null;
+
+        function normalizeSendRequestArg(reqArg) {
+          if (typeof reqArg === 'string') {
+            return { url: reqArg, method: 'GET', headers: {} };
+          }
+          if (!reqArg || typeof reqArg !== 'object') {
+            throw new Error('pm.sendRequest expects a URL string or request object.');
+          }
+          const url = typeof reqArg.url === 'string'
+            ? reqArg.url
+            : (reqArg.url && typeof reqArg.url.toString === 'function' ? reqArg.url.toString() : '');
+          const method = typeof reqArg.method === 'string' && reqArg.method.trim()
+            ? reqArg.method.trim().toUpperCase()
+            : 'GET';
+          const headers = {};
+          const rawHeaders = reqArg.header !== undefined ? reqArg.header : reqArg.headers;
+          if (Array.isArray(rawHeaders)) {
+            for (let i = 0; i < rawHeaders.length; i++) {
+              const h = rawHeaders[i];
+              if (h && h.disabled !== true && h.enabled !== false && typeof h.key === 'string' && h.key.trim() && !isForbiddenKey(h.key)) {
+                headers[h.key.trim()] = String(h.value ?? '');
+              }
+            }
+          } else if (rawHeaders && typeof rawHeaders === 'object') {
+            const hKeys = _objectKeys(rawHeaders);
+            for (let i = 0; i < hKeys.length; i++) {
+              const k = hKeys[i];
+              if (k.trim() && !isForbiddenKey(k)) {
+                headers[k.trim()] = String(rawHeaders[k] ?? '');
+              }
+            }
+          } else if (typeof rawHeaders === 'string') {
+            const lines = rawHeaders.split(/\r?\n/);
+            for (let i = 0; i < lines.length; i++) {
+              const idx = lines[i].indexOf(':');
+              if (idx > 0) {
+                const k = lines[i].substring(0, idx).trim();
+                const v = lines[i].substring(idx + 1).trim();
+                if (k && !isForbiddenKey(k)) headers[k] = v;
+              }
+            }
+          }
+
+          let body;
+          if (typeof reqArg.body === 'string') {
+            body = reqArg.body;
+          } else if (reqArg.body && typeof reqArg.body === 'object') {
+            const mode = String(reqArg.body.mode || 'raw').toLowerCase();
+            if (mode === 'raw') {
+              body = typeof reqArg.body.raw === 'string' ? reqArg.body.raw : _jsonStringify(reqArg.body.raw ?? '');
+            } else if (mode === 'urlencoded' && Array.isArray(reqArg.body.urlencoded)) {
+              const pairs = [];
+              for (let i = 0; i < reqArg.body.urlencoded.length; i++) {
+                const p = reqArg.body.urlencoded[i];
+                if (p && p.disabled !== true && p.enabled !== false && typeof p.key === 'string') {
+                  pairs.push(encodeURIComponent(p.key) + '=' + encodeURIComponent(String(p.value ?? '')));
+                }
+              }
+              body = pairs.join('&');
+              const hasCt = _objectKeys(headers).some(function (k) { return k.toLowerCase() === 'content-type'; });
+              if (!hasCt) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+            } else if (mode === 'graphql' && reqArg.body.graphql && typeof reqArg.body.graphql === 'object') {
+              body = _jsonStringify({
+                query: reqArg.body.graphql.query || '',
+                variables: reqArg.body.graphql.variables || undefined
+              });
+              const hasCt = _objectKeys(headers).some(function (k) { return k.toLowerCase() === 'content-type'; });
+              if (!hasCt) headers['Content-Type'] = 'application/json';
+            } else if (reqArg.body.raw !== undefined) {
+              body = String(reqArg.body.raw);
+            }
+          }
+
+          return {
+            url: url,
+            method: method,
+            headers: headers,
+            ...(body !== undefined ? { body: body } : {})
+          };
+        }
+
+        function buildSendRequestPmResponse(res) {
+          const respHeaders = (res && res.headers && typeof res.headers === 'object') ? res.headers : {};
+          const bodyStr = typeof res.body === 'string' ? res.body : '';
+          return {
+            code: res.status,
+            status: res.statusText || '',
+            responseTime: res.timeMs || 0,
+            responseSize: res.sizeBytes || 0,
+            headers: {
+              get: function (name) {
+                const lower = String(name || '').toLowerCase();
+                for (const key of _objectKeys(respHeaders)) {
+                  if (key.toLowerCase() === lower) return respHeaders[key];
+                }
+                return undefined;
+              },
+              has: function (name) {
+                const lower = String(name || '').toLowerCase();
+                for (const key of _objectKeys(respHeaders)) {
+                  if (key.toLowerCase() === lower) return true;
+                }
+                return false;
+              },
+              all: function () {
+                return _objectKeys(respHeaders).map(function (k) {
+                  return { key: k, value: respHeaders[k] };
+                });
+              },
+              toObject: function () {
+                return toSafePlainObject(respHeaders);
+              }
+            },
+            text: function () { return bodyStr; },
+            json: function () { return JSON.parse(bodyStr); }
+          };
+        }
+
+        function pmSendRequest(reqArg, callback) {
+          if (!hasSendRequest || !replyPort) {
+            const err = new Error('pm.sendRequest is not available in this execution context.');
+            if (typeof callback === 'function') {
+              callback(err, undefined);
+              return _Promise.resolve(undefined);
+            }
+            return _Promise.reject(err);
+          }
+
+          let normalized;
+          try {
+            normalized = normalizeSendRequestArg(reqArg);
+          } catch (err) {
+            if (typeof callback === 'function') {
+              callback(err, undefined);
+              return _Promise.resolve(undefined);
+            }
+            return _Promise.reject(err);
+          }
+
+          const callId = 'sr_' + (++sendRequestSeq);
+          return new _Promise(function (resolve, reject) {
+            pendingSendRequests.set(callId, {
+              callback: typeof callback === 'function' ? callback : null,
+              resolve: resolve,
+              reject: reject
+            });
+            const rpcPayload = {
+              id: id,
+              type: 'SEND_REQUEST',
+              callId: callId,
+              request: normalized
+            };
+            if (_portPostMessage) {
+              _portPostMessage.call(replyPort, rpcPayload);
+            } else {
+              replyPort.postMessage(rpcPayload);
+            }
+          });
+        }
+
+        function resolveVariableValue(k) {
+          if (_hasOwn.call(currentVars, k)) return currentVars[k];
+          if (_hasOwn.call(currentIterationData, k)) return currentIterationData[k];
+          if (_hasOwn.call(currentEnv, k)) return currentEnv[k];
+          if (_hasOwn.call(currentCollectionVars, k)) return currentCollectionVars[k];
+          return undefined;
+        }
+
         const pm = {
           request: createPmRequest(request),
+          cookies: cookiesApi,
+          sendRequest: pmSendRequest,
           environment: {
             get: function (k) {
               return _hasOwn.call(currentEnv, k) ? currentEnv[k] : undefined;
@@ -786,6 +1240,15 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
               if (isForbiddenKey(k)) return;
               currentVars[k] = String(v);
             },
+            has: function (k) {
+              return _hasOwn.call(currentVars, k) || _hasOwn.call(currentIterationData, k) || _hasOwn.call(currentEnv, k) || _hasOwn.call(currentCollectionVars, k);
+            },
+            replaceIn: function (template) {
+              return String(template ?? '').replace(/\{\{\s*([^}\s]+)\s*\}\}/g, function (match, varName) {
+                const val = resolveVariableValue(varName);
+                return val !== undefined ? String(val) : match;
+              });
+            },
             toObject: function () {
               const res = {};
               for (const key of _objectKeys(currentVars)) {
@@ -830,6 +1293,7 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             text: function () {
               return typeof response.data === 'string' ? response.data : _jsonStringify(response.data || '');
             },
+            cookies: cookiesApi,
             to: {
               have: {
                 status: function (code) {
@@ -1014,24 +1478,18 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
           }
         }
 
-        try {
-          const fn = new Function(
-            'pm',
-            'postman',
-            'response',
-            'responseBody',
-            'responseCode',
-            'responseTime',
-            'responseHeaders',
-            'tests',
-            script
-          );
-          fn(pm, postman, rawBody, rawBody, responseCode, responseTime, responseHeaders, tests);
+        function finalizeSuccess() {
+          if (scriptSettled) return;
+          scriptSettled = true;
           appendLegacyTests();
+          const mutatedAuth = pm.request && typeof pm.request.__getMutatedAuth === 'function'
+            ? pm.request.__getMutatedAuth()
+            : undefined;
           const mutatedRequest = pm.request ? {
             url: pm.request.url.toString(),
             queryParams: pm.request.url.query.all(),
-            headers: pm.request.headers.all()
+            headers: pm.request.headers.all(),
+            ...(mutatedAuth ? { auth: mutatedAuth } : {})
           } : undefined;
 
           const outPayload = {
@@ -1048,9 +1506,12 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
           if (nextRequestSet) {
             outPayload.nextRequest = nextRequestTarget;
           }
-
           postSandboxResult(outPayload);
-        } catch (err) {
+        }
+
+        function finalizeError(err) {
+          if (scriptSettled) return;
+          scriptSettled = true;
           appendLegacyTests();
           let errorMessage = 'Script execution failed.';
           try {
@@ -1078,6 +1539,107 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             errPayload.nextRequest = nextRequestTarget;
           }
           postSandboxResult(errPayload);
+        }
+
+        function maybeFinish() {
+          if (scriptSettled) return;
+          if (asyncErrorCaught) {
+            finalizeError(asyncErrorCaught);
+            return;
+          }
+          if (mainBodyFinished && pendingSendRequests.size === 0) {
+            _queueMicrotask(function () {
+              if (scriptSettled) return;
+              if (asyncErrorCaught) {
+                finalizeError(asyncErrorCaught);
+              } else if (pendingSendRequests.size === 0) {
+                finalizeSuccess();
+              }
+            });
+          }
+        }
+
+        if (replyPort) {
+          replyPort.onmessage = function (portEvent) {
+            const msg = portEvent && portEvent.data;
+            if (!msg || typeof msg !== 'object' || msg.id !== id || msg.type !== 'SEND_REQUEST_RESPONSE') return;
+            const entry = pendingSendRequests.get(msg.callId);
+            if (!entry) return;
+            pendingSendRequests.delete(msg.callId);
+
+            if (msg.error) {
+              const errObj = new Error(String(msg.error));
+              if (entry.callback) {
+                try {
+                  entry.callback(errObj, undefined);
+                } catch (cbErr) {
+                  if (!asyncErrorCaught) asyncErrorCaught = cbErr;
+                }
+                entry.resolve(undefined);
+              } else {
+                entry.reject(errObj);
+              }
+            } else {
+              const pmRes = buildSendRequestPmResponse(msg.response || {});
+              if (entry.callback) {
+                try {
+                  entry.callback(null, pmRes);
+                } catch (cbErr) {
+                  if (!asyncErrorCaught) asyncErrorCaught = cbErr;
+                }
+                entry.resolve(pmRes);
+              } else {
+                entry.resolve(pmRes);
+              }
+            }
+            maybeFinish();
+          };
+        }
+
+        try {
+          const usesTopLevelAwait = /\bawait\b/.test(script);
+          if (usesTopLevelAwait) {
+            const fn = new _AsyncFunction(
+              'pm',
+              'postman',
+              'response',
+              'responseBody',
+              'responseCode',
+              'responseTime',
+              'responseHeaders',
+              'tests',
+              script
+            );
+            _Promise.resolve(fn(pm, postman, rawBody, rawBody, responseCode, responseTime, responseHeaders, tests))
+              .then(function () {
+                mainBodyFinished = true;
+                maybeFinish();
+              })
+              .catch(function (err) {
+                finalizeError(err);
+              });
+          } else {
+            const fn = new Function(
+              'pm',
+              'postman',
+              'response',
+              'responseBody',
+              'responseCode',
+              'responseTime',
+              'responseHeaders',
+              'tests',
+              script
+            );
+            fn(pm, postman, rawBody, rawBody, responseCode, responseTime, responseHeaders, tests);
+            mainBodyFinished = true;
+            if (asyncErrorCaught) {
+              finalizeError(asyncErrorCaught);
+            } else if (pendingSendRequests.size === 0) {
+              finalizeSuccess();
+            }
+          }
+        } catch (err) {
+          finalizeError(err);
         }
       });
       }).call(this);

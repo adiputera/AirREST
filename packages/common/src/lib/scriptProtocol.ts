@@ -1,5 +1,27 @@
-import { ScriptInput, ScriptResult, ScriptRequest, ScriptMutatedRequest, ScriptTestResult } from '../types/platform';
-export type { ScriptInput, ScriptResult, ScriptRequest, ScriptMutatedRequest, ScriptTestResult };
+import {
+  ScriptAuth,
+  ScriptAuthType,
+  ScriptInput,
+  ScriptResult,
+  ScriptRequest,
+  ScriptMutatedRequest,
+  ScriptSendRequestPayload,
+  ScriptSendRequestResponse,
+  ScriptSubRequestTrace,
+  ScriptTestResult,
+} from '../types/platform';
+export type {
+  ScriptAuth,
+  ScriptAuthType,
+  ScriptInput,
+  ScriptResult,
+  ScriptRequest,
+  ScriptMutatedRequest,
+  ScriptSendRequestPayload,
+  ScriptSendRequestResponse,
+  ScriptSubRequestTrace,
+  ScriptTestResult,
+};
 
 export const SCRIPT_LIMITS = {
   MAX_SCRIPT_BYTES: 256 * 1024, // 256 KiB
@@ -11,20 +33,48 @@ export const SCRIPT_LIMITS = {
   MAX_HEAP_BYTES: 64 * 1024 * 1024, // 64 MiB
   MAX_STACK_BYTES: 512 * 1024, // 512 KiB
   DEFAULT_TIMEOUT_MS: 2000,
+  DEFAULT_ASYNC_TIMEOUT_MS: 15000,
+  SUB_REQUEST_TIMEOUT_MS: 10000,
+  MAX_SUB_REQUESTS_PER_SCRIPT: 5,
+  MAX_SUB_REQUEST_BODY_BYTES: 1024 * 1024, // 1 MiB
+  MAX_SUB_REQUEST_RESPONSE_BYTES: 2 * 1024 * 1024, // 2 MiB
   STARTUP_TIMEOUT_MS: 5000,
   MAX_TEST_RESULTS_COUNT: 250,
   MAX_TEST_RESULT_MESSAGE_BYTES: 4096,
 } as const;
 
-export interface ScriptWorkerRequest {
-  id: string;
-  type: 'EXECUTE';
-  input: ScriptInput;
-  timeoutMs?: number;
-}
+export const VALID_SCRIPT_AUTH_TYPES: ReadonlySet<ScriptAuthType> = new Set<ScriptAuthType>([
+  'none',
+  'noauth',
+  'bearer',
+  'basic',
+  'apikey',
+  'oauth2',
+  'awsv4',
+  'jwt',
+  'digest',
+]);
+
+export type ScriptWorkerRequest =
+  | {
+      id: string;
+      type: 'EXECUTE';
+      input: ScriptInput;
+      timeoutMs?: number;
+      asyncTimeoutMs?: number;
+      hasSendRequest?: boolean;
+    }
+  | {
+      id: string;
+      type: 'SEND_REQUEST_RESPONSE';
+      callId: string;
+      response?: ScriptSendRequestResponse;
+      error?: string;
+    };
 
 export type ScriptWorkerResponse =
   | { id: string; type: 'EVAL_START' }
+  | { id: string; type: 'SEND_REQUEST'; callId: string; request: ScriptSendRequestPayload }
   | { id: string; type: 'RESULT'; result: ScriptResult };
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -65,6 +115,30 @@ export function truncateUtf8Bytes(str: string, maxBytes: number): string {
     if (isPair) i++;
   }
   return str.slice(0, cutIndex) + suffix;
+}
+
+export function sanitizeScriptAuth(raw: unknown): ScriptAuth | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const rawType = typeof obj.type === 'string' ? obj.type.trim().toLowerCase() : '';
+  if (!VALID_SCRIPT_AUTH_TYPES.has(rawType as ScriptAuthType)) return undefined;
+  const normalizedType: ScriptAuthType = rawType === 'noauth' ? 'none' : (rawType as ScriptAuthType);
+  const params: Record<string, string> = {};
+  if (obj.params && typeof obj.params === 'object' && !Array.isArray(obj.params)) {
+    let count = 0;
+    for (const [k, v] of Object.entries(obj.params as Record<string, unknown>)) {
+      if (count >= 64) break;
+      if (isForbiddenKey(k)) continue;
+      if (typeof v === 'string') {
+        params[k] = v.length > 65536 ? v.slice(0, 65536) : v;
+        count++;
+      } else if (typeof v === 'number' || typeof v === 'boolean') {
+        params[k] = String(v);
+        count++;
+      }
+    }
+  }
+  return Object.keys(params).length > 0 ? { type: normalizedType, params } : { type: normalizedType };
 }
 
 export function isForbiddenKey(key: string): boolean {
@@ -437,10 +511,12 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
         }
       }
     }
+    const sanitizedAuth = sanitizeScriptAuth(mut.auth);
     sanitizedMutatedRequest = {
       url: typeof mut.url === 'string' ? mut.url : undefined,
       queryParams,
       headers,
+      ...(sanitizedAuth ? { auth: sanitizedAuth } : {}),
     };
   }
 

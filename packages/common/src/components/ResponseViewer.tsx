@@ -769,20 +769,34 @@ export const ResponseViewer: React.FC = () => {
               )}
             </button>
 
-            {activeResponse.scriptError && (
+            {(activeResponse.scriptError ||
+              (activeResponse.scriptSubRequests && activeResponse.scriptSubRequests.length > 0) ||
+              activeResponse.scriptAuthOverridden) && (
               <button
                 onClick={() => setActiveTab('scripts')}
                 className={`flex items-center gap-1.5 pb-1 border-b-2 transition ${
                   activeTab === 'scripts'
-                    ? 'border-rose-500 text-rose-600 dark:text-rose-300 font-semibold'
+                    ? activeResponse.scriptError
+                      ? 'border-rose-500 text-rose-600 dark:text-rose-300 font-semibold'
+                      : 'border-sky-500 text-sky-600 dark:text-sky-300 font-semibold'
                     : 'border-transparent hover:text-tx-secondary'
                 }`}
               >
-                <AlertCircle className="h-3.5 w-3.5" />
+                {activeResponse.scriptError && <AlertCircle className="h-3.5 w-3.5" />}
                 <span>Scripts</span>
-                <span className="rounded-full border border-rose-500/20 bg-rose-500/10 px-1.5 text-[10px] text-rose-600 dark:text-rose-300">
-                  failed
-                </span>
+                {activeResponse.scriptError ? (
+                  <span className="rounded-full border border-rose-500/20 bg-rose-500/10 px-1.5 text-[10px] text-rose-600 dark:text-rose-300">
+                    failed
+                  </span>
+                ) : activeResponse.scriptSubRequests && activeResponse.scriptSubRequests.length > 0 ? (
+                  <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-1.5 text-[10px] text-sky-600 dark:text-sky-300">
+                    {activeResponse.scriptSubRequests.length}
+                  </span>
+                ) : (
+                  <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-1.5 text-[10px] text-sky-600 dark:text-sky-300">
+                    auth
+                  </span>
+                )}
               </button>
             )}
 
@@ -1130,20 +1144,84 @@ export const ResponseViewer: React.FC = () => {
             </div>
           </div>
         ) : activeTab === 'scripts' ? (
-          <div className="shrink-0 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-700 dark:text-rose-200 shadow-sm">
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" />
-              <div className="min-w-0 space-y-2">
-                <p className="font-semibold text-rose-700 dark:text-rose-200">
-                  {activeResponse.scriptErrorStage === 'pre-request'
-                    ? 'Pre-request Script Failed — Request not sent'
-                    : 'Post-response Script Failed'}
-                </p>
-                <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-rose-500/20 bg-card p-3 font-mono text-[11px] leading-relaxed text-rose-800 dark:text-rose-100">
-                  {activeResponse.scriptError || 'No script error details were provided.'}
-                </pre>
+          <div className="shrink-0 space-y-3">
+            {activeResponse.scriptError && (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-700 dark:text-rose-200 shadow-sm">
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" />
+                  <div className="min-w-0 space-y-2">
+                    <p className="font-semibold text-rose-700 dark:text-rose-200">
+                      {activeResponse.scriptErrorStage === 'pre-request'
+                        ? 'Pre-request Script Failed — Request not sent'
+                        : 'Post-response Script Failed'}
+                    </p>
+                    <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-rose-500/20 bg-card p-3 font-mono text-[11px] leading-relaxed text-rose-800 dark:text-rose-100">
+                      {activeResponse.scriptError || 'No script error details were provided.'}
+                    </pre>
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
+
+            {activeResponse.scriptAuthOverridden && (
+              <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-700 dark:text-sky-200">
+                Pre-request script dynamically overrode <span className="font-mono font-semibold">pm.request.auth</span> for this execution (saved request auth unchanged).
+              </div>
+            )}
+
+            {activeResponse.scriptSubRequests && activeResponse.scriptSubRequests.length > 0 && (
+              <div className="rounded-xl border border-line bg-card p-4 text-xs shadow-sm space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-tx-primary">
+                    Script Sub-Requests (<span className="font-mono">pm.sendRequest</span>)
+                  </span>
+                  <span className="text-[11px] text-tx-muted">
+                    Headers &amp; bodies redacted for safety
+                  </span>
+                </div>
+                <div className="divide-y divide-line rounded-lg border border-line overflow-hidden">
+                  {activeResponse.scriptSubRequests.map((sub, idx) => {
+                    const isErr = Boolean(sub.error) || sub.status === 0 || sub.status >= 500;
+                    const isWarn = !isErr && sub.status >= 400;
+                    const statusBadgeClass = isErr
+                      ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300'
+                      : isWarn
+                        ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                        : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+                    return (
+                      <div key={`${sub.stage}_${idx}`} className="px-3 py-2 bg-surface/40 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-tx-secondary uppercase">
+                              {sub.stage}
+                            </span>
+                            <span className="font-mono text-[11px] font-semibold text-tx-primary">
+                              {sub.method}
+                            </span>
+                            <span className="font-mono text-[11px] text-tx-secondary truncate max-w-[420px]" title={sub.url}>
+                              {sub.url}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${statusBadgeClass}`}>
+                              {sub.status > 0 ? `${sub.status} ${sub.statusText}`.trim() : 'Error'}
+                            </span>
+                            <span className="font-mono text-[11px] text-tx-muted">
+                              {sub.timeMs} ms
+                            </span>
+                          </div>
+                        </div>
+                        {sub.error && (
+                          <div className="font-mono text-[11px] text-rose-600 dark:text-rose-300 break-words">
+                            {sub.error}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         ) : activeTab === 'body' ? (
           <div

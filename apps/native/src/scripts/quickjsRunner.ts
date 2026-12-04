@@ -2,11 +2,14 @@ import { getQuickJS, QuickJSWASMModule, QuickJSHandle } from 'quickjs-emscripten
 import {
   ScriptInput,
   ScriptResult,
+  ScriptSendRequestPayload,
+  ScriptSendRequestResponse,
   SCRIPT_LIMITS,
   validateScriptInput,
   validateScriptOutput,
   getUtf8ByteLength,
 } from '@airrest/common/protocol';
+import type { ScriptSendRequestHandler } from '@airrest/common/platform';
 import { CRYPTO_JS_SOURCE } from '@airrest/common/crypto';
 
 let quickJsModulePromise: Promise<QuickJSWASMModule> | null = null;
@@ -54,7 +57,13 @@ export function getCachedQuickJS(): Promise<QuickJSWASMModule> {
  */
 export async function runQuickJsGuest(
   input: ScriptInput,
-  options?: { timeoutMs?: number; signal?: AbortSignal; onEvalStart?: () => void }
+  options?: {
+    timeoutMs?: number;
+    asyncTimeoutMs?: number;
+    signal?: AbortSignal;
+    onEvalStart?: () => void;
+    sendRequest?: ScriptSendRequestHandler;
+  }
 ): Promise<ScriptResult> {
   // 1. Validate input limits before spending WASM resources
   const inputValidation = validateScriptInput(input);
@@ -85,6 +94,8 @@ export async function runQuickJsGuest(
   }
 
   const timeoutMs = options?.timeoutMs ?? SCRIPT_LIMITS.DEFAULT_TIMEOUT_MS;
+  const asyncTimeoutMs = options?.asyncTimeoutMs ?? SCRIPT_LIMITS.DEFAULT_ASYNC_TIMEOUT_MS;
+  const asyncDeadline = Date.now() + Math.max(timeoutMs, asyncTimeoutMs);
   const qjs = await getCachedQuickJS();
   const runtime = qjs.newRuntime();
 
@@ -121,10 +132,13 @@ export async function runQuickJsGuest(
         const _JSON_parse = JSON.parse;
         const _Object_assign = Object.assign;
         const _Object_keys = Object.keys;
+        const _Object_create = Object.create;
         const _Object_defineProperty = Object.defineProperty;
         const _Object_prototype_hasOwnProperty = Object.prototype.hasOwnProperty;
         const _Object_getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
         const _Array_isArray = Array.isArray;
+        const _Promise = Promise;
+        const _AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
         const _RegExp = RegExp;
         const _Date = Date;
         const _String = String;
@@ -292,7 +306,17 @@ export async function runQuickJsGuest(
           }
           hJson += ']';
 
-          return '{"url":' + urlJson + ',"queryParams":' + qJson + ',"headers":' + hJson + '}';
+          let authJson = '';
+          if (mut.auth && typeof mut.auth === 'object' && typeof mut.auth.type === 'string') {
+            const aType = _JSON_stringify(_String(mut.auth.type));
+            if (mut.auth.params && typeof mut.auth.params === 'object') {
+              authJson = ',"auth":{"type":' + aType + ',"params":' + safeSerializeMap(mut.auth.params) + '}';
+            } else {
+              authJson = ',"auth":{"type":' + aType + '}';
+            }
+          }
+
+          return '{"url":' + urlJson + ',"queryParams":' + qJson + ',"headers":' + hJson + authJson + '}';
         }
 
         function safeSerializeTestResults(list) {
@@ -675,11 +699,174 @@ export async function runQuickJsGuest(
             }
           };
 
+          const VALID_AUTH_TYPES = {
+            none: true,
+            noauth: true,
+            bearer: true,
+            basic: true,
+            apikey: true,
+            oauth2: true,
+            awsv4: true,
+            jwt: true,
+            digest: true
+          };
+
+          function normalizeAuthType(t) {
+            const s = typeof t === 'string'
+              ? _Reflect_apply(_String_prototype_toLowerCase, _Reflect_apply(_String_prototype_trim, t, []), [])
+              : '';
+            if (!VALID_AUTH_TYPES[s]) return 'none';
+            return s === 'noauth' ? 'none' : s;
+          }
+
+          function normalizeAuthParamsInput(input) {
+            const out = _Object_create(null);
+            if (!input) return out;
+            if (_Array_isArray(input)) {
+              for (let i = 0; i < input.length; i++) {
+                const entry = input[i];
+                if (entry && typeof entry === 'object' && typeof entry.key === 'string' && !isForbiddenKey(entry.key)) {
+                  if (entry.value !== undefined && entry.value !== null) {
+                    out[entry.key] = _String(entry.value);
+                  }
+                }
+              }
+            } else if (typeof input === 'object') {
+              const keys = _Object_keys(input);
+              for (let i = 0; i < keys.length; i++) {
+                const k = keys[i];
+                if (!isForbiddenKey(k) && input[k] !== undefined && input[k] !== null) {
+                  out[k] = _String(input[k]);
+                }
+              }
+            }
+            return out;
+          }
+
+          function toPlainMap(src) {
+            const out = {};
+            const keys = _Object_keys(src);
+            for (let i = 0; i < keys.length; i++) {
+              const k = keys[i];
+              if (!isForbiddenKey(k)) out[k] = src[k];
+            }
+            return out;
+          }
+
+          const authState = {
+            type: rawReq.auth && typeof rawReq.auth === 'object' ? normalizeAuthType(rawReq.auth.type) : 'none',
+            params: rawReq.auth && typeof rawReq.auth === 'object' ? normalizeAuthParamsInput(rawReq.auth.params) : _Object_create(null),
+            mutated: false
+          };
+
+          const authParamsApi = {
+            get: function(k) {
+              return _Reflect_apply(_Object_prototype_hasOwnProperty, authState.params, [k]) ? authState.params[k] : undefined;
+            },
+            has: function(k) {
+              return _Reflect_apply(_Object_prototype_hasOwnProperty, authState.params, [k]);
+            },
+            toObject: function() {
+              return toPlainMap(authState.params);
+            },
+            all: function() {
+              const keys = _Object_keys(authState.params);
+              const list = [];
+              for (let i = 0; i < keys.length; i++) {
+                list.push({ key: keys[i], value: authState.params[keys[i]] });
+              }
+              return list;
+            },
+            each: function(cb) {
+              if (typeof cb !== 'function') return;
+              const keys = _Object_keys(authState.params);
+              for (let i = 0; i < keys.length; i++) {
+                cb({ key: keys[i], value: authState.params[keys[i]] });
+              }
+            },
+            upsert: function(item) {
+              if (!item || typeof item !== 'object') return;
+              const k = _String(item.key || '');
+              if (!k || isForbiddenKey(k)) return;
+              authState.params[k] = _String(item.value ?? '');
+              authState.mutated = true;
+            },
+            remove: function(k) {
+              if (isForbiddenKey(k)) return;
+              if (_Reflect_apply(_Object_prototype_hasOwnProperty, authState.params, [k])) {
+                delete authState.params[k];
+                authState.mutated = true;
+              }
+            },
+            clear: function() {
+              authState.params = _Object_create(null);
+              authState.mutated = true;
+            }
+          };
+
+          const auth = {
+            parameters: function() { return authParamsApi; },
+            toObject: function() {
+              const out = toPlainMap(authState.params);
+              out.type = authState.type;
+              return out;
+            },
+            use: function(type, params) {
+              authState.type = normalizeAuthType(type);
+              authState.params = normalizeAuthParamsInput(params);
+              authState.mutated = true;
+              return auth;
+            },
+            update: function(params) {
+              const incoming = normalizeAuthParamsInput(params);
+              const keys = _Object_keys(incoming);
+              for (let i = 0; i < keys.length; i++) {
+                authState.params[keys[i]] = incoming[keys[i]];
+              }
+              authState.mutated = true;
+              return auth;
+            },
+            clear: function() {
+              authState.type = 'none';
+              authState.params = _Object_create(null);
+              authState.mutated = true;
+              return auth;
+            }
+          };
+
+          _Object_defineProperty(auth, 'type', {
+            enumerable: true,
+            configurable: true,
+            get: function() { return authState.type; },
+            set: function(v) {
+              authState.type = normalizeAuthType(v);
+              authState.mutated = true;
+            }
+          });
+
+          const authSchemeNames = ['bearer', 'basic', 'apikey', 'oauth2', 'awsv4', 'jwt', 'digest'];
+          for (let i = 0; i < authSchemeNames.length; i++) {
+            const schemeName = authSchemeNames[i];
+            _Object_defineProperty(auth, schemeName, {
+              enumerable: true,
+              configurable: true,
+              get: function() {
+                return authState.type === schemeName ? authParamsApi : undefined;
+              }
+            });
+          }
+
           return {
             method: method,
             url: url,
             headers: headers,
-            body: body
+            body: body,
+            auth: auth,
+            __getMutatedAuth: function() {
+              if (!authState.mutated) return undefined;
+              const p = toPlainMap(authState.params);
+              return _Object_keys(p).length > 0 ? { type: authState.type, params: p } : { type: authState.type };
+            }
           };
         }
 
@@ -985,8 +1172,312 @@ export async function runQuickJsGuest(
           let nextRequestSet = false;
           let nextRequestTarget = null;
 
+          function parseCookiesReadOnly(reqObj, respObj) {
+            const cookieList = [];
+            const cookieMap = _Object_create(null);
+
+            function addCookie(name, value, attrs) {
+              const cleanName = _Reflect_apply(_String_prototype_trim, _String(name || ''), []);
+              if (!cleanName || isForbiddenKey(cleanName)) return;
+              const entry = {
+                name: cleanName,
+                value: _String(value ?? ''),
+                domain: attrs && attrs.domain ? _String(attrs.domain) : '',
+                path: attrs && attrs.path ? _String(attrs.path) : '/',
+                httpOnly: Boolean(attrs && attrs.httpOnly),
+                secure: Boolean(attrs && attrs.secure),
+                sameSite: attrs && attrs.sameSite ? _String(attrs.sameSite) : ''
+              };
+              let foundIdx = -1;
+              for (let i = 0; i < cookieList.length; i++) {
+                if (cookieList[i].name === cleanName) { foundIdx = i; break; }
+              }
+              if (foundIdx >= 0) cookieList[foundIdx] = entry;
+              else cookieList.push(entry);
+              cookieMap[cleanName] = entry.value;
+            }
+
+            function parseSetCookieHeader(raw) {
+              if (!raw || typeof raw !== 'string') return;
+              const parts = raw.split(/,(?=\\s*[^;=,\\s]+=)/);
+              for (let i = 0; i < parts.length; i++) {
+                const segs = parts[i].split(';');
+                if (!segs.length) continue;
+                const first = _Reflect_apply(_String_prototype_trim, segs[0], []);
+                const eq = first.indexOf('=');
+                if (eq <= 0) continue;
+                const name = _Reflect_apply(_String_prototype_trim, first.substring(0, eq), []);
+                const value = _Reflect_apply(_String_prototype_trim, first.substring(eq + 1), []);
+                const attrs = {};
+                for (let j = 1; j < segs.length; j++) {
+                  const attr = _Reflect_apply(_String_prototype_trim, segs[j], []);
+                  const aeq = attr.indexOf('=');
+                  const ak = _Reflect_apply(_String_prototype_toLowerCase, _Reflect_apply(_String_prototype_trim, aeq >= 0 ? attr.substring(0, aeq) : attr, []), []);
+                  const av = aeq >= 0 ? _Reflect_apply(_String_prototype_trim, attr.substring(aeq + 1), []) : '';
+                  if (ak === 'domain') attrs.domain = av;
+                  else if (ak === 'path') attrs.path = av;
+                  else if (ak === 'httponly') attrs.httpOnly = true;
+                  else if (ak === 'secure') attrs.secure = true;
+                  else if (ak === 'samesite') attrs.sameSite = av;
+                }
+                addCookie(name, value, attrs);
+              }
+            }
+
+            function parseRequestCookieHeader(raw) {
+              if (!raw || typeof raw !== 'string') return;
+              const pairs = raw.split(';');
+              for (let i = 0; i < pairs.length; i++) {
+                const pair = _Reflect_apply(_String_prototype_trim, pairs[i], []);
+                if (!pair) continue;
+                const eq = pair.indexOf('=');
+                if (eq <= 0) continue;
+                addCookie(
+                  _Reflect_apply(_String_prototype_trim, pair.substring(0, eq), []),
+                  _Reflect_apply(_String_prototype_trim, pair.substring(eq + 1), []),
+                  null
+                );
+              }
+            }
+
+            if (reqObj && reqObj.headers) {
+              if (_Array_isArray(reqObj.headers)) {
+                for (let i = 0; i < reqObj.headers.length; i++) {
+                  const h = reqObj.headers[i];
+                  if (h && h.enabled !== false && typeof h.key === 'string' && _Reflect_apply(_String_prototype_toLowerCase, h.key, []) === 'cookie') {
+                    parseRequestCookieHeader(_String(h.value || ''));
+                  }
+                }
+              } else if (typeof reqObj.headers === 'object') {
+                const hKeys = _Object_keys(reqObj.headers);
+                for (let i = 0; i < hKeys.length; i++) {
+                  if (_Reflect_apply(_String_prototype_toLowerCase, hKeys[i], []) === 'cookie') {
+                    parseRequestCookieHeader(_String(reqObj.headers[hKeys[i]] || ''));
+                  }
+                }
+              }
+            }
+
+            if (respObj && respObj.headers && typeof respObj.headers === 'object') {
+              const rKeys = _Object_keys(respObj.headers);
+              for (let i = 0; i < rKeys.length; i++) {
+                if (_Reflect_apply(_String_prototype_toLowerCase, rKeys[i], []) === 'set-cookie') {
+                  parseSetCookieHeader(_String(respObj.headers[rKeys[i]] || ''));
+                }
+              }
+            }
+
+            return {
+              has: function(name) { return _Reflect_apply(_Object_prototype_hasOwnProperty, cookieMap, [_String(name || '')]); },
+              get: function(name) {
+                const k = _String(name || '');
+                return _Reflect_apply(_Object_prototype_hasOwnProperty, cookieMap, [k]) ? cookieMap[k] : undefined;
+              },
+              one: function(name) {
+                const k = _String(name || '');
+                for (let i = 0; i < cookieList.length; i++) {
+                  if (cookieList[i].name === k) return _Object_assign({}, cookieList[i]);
+                }
+                return undefined;
+              },
+              all: function() {
+                const out = [];
+                for (let i = 0; i < cookieList.length; i++) out.push(_Object_assign({}, cookieList[i]));
+                return out;
+              },
+              toObject: function() {
+                const out = {};
+                const keys = _Object_keys(cookieMap);
+                for (let i = 0; i < keys.length; i++) out[keys[i]] = cookieMap[keys[i]];
+                return out;
+              },
+              each: function(cb) {
+                if (typeof cb !== 'function') return;
+                for (let i = 0; i < cookieList.length; i++) cb(_Object_assign({}, cookieList[i]));
+              }
+            };
+          }
+
+          const cookiesApi = parseCookiesReadOnly(payload.request, response);
+
+          let sendRequestSeq = 0;
+          const pendingSendRequests = _Object_create(null);
+          let pendingSendRequestCount = 0;
+          let mainBodyFinished = false;
+          let scriptSettled = false;
+          let finalEnvelope = null;
+          let asyncErrorCaught = null;
+
+          function normalizeSendRequestArg(reqArg) {
+            if (typeof reqArg === 'string') {
+              return { url: reqArg, method: 'GET', headers: {} };
+            }
+            if (!reqArg || typeof reqArg !== 'object') {
+              throw new Error('pm.sendRequest expects a URL string or request object.');
+            }
+            const url = typeof reqArg.url === 'string'
+              ? reqArg.url
+              : (reqArg.url && typeof reqArg.url.toString === 'function' ? reqArg.url.toString() : '');
+            const method = typeof reqArg.method === 'string' && _Reflect_apply(_String_prototype_trim, reqArg.method, [])
+              ? _Reflect_apply(_String_prototype_toUpperCase, _Reflect_apply(_String_prototype_trim, reqArg.method, []), [])
+              : 'GET';
+            const headers = {};
+            const rawHeaders = reqArg.header !== undefined ? reqArg.header : reqArg.headers;
+            if (_Array_isArray(rawHeaders)) {
+              for (let i = 0; i < rawHeaders.length; i++) {
+                const h = rawHeaders[i];
+                if (h && h.disabled !== true && h.enabled !== false && typeof h.key === 'string') {
+                  const k = _Reflect_apply(_String_prototype_trim, h.key, []);
+                  if (k && !isForbiddenKey(k)) headers[k] = _String(h.value ?? '');
+                }
+              }
+            } else if (rawHeaders && typeof rawHeaders === 'object') {
+              const hKeys = _Object_keys(rawHeaders);
+              for (let i = 0; i < hKeys.length; i++) {
+                const k = _Reflect_apply(_String_prototype_trim, hKeys[i], []);
+                if (k && !isForbiddenKey(k)) headers[k] = _String(rawHeaders[hKeys[i]] ?? '');
+              }
+            } else if (typeof rawHeaders === 'string') {
+              const lines = rawHeaders.split(/\\r?\\n/);
+              for (let i = 0; i < lines.length; i++) {
+                const idx = lines[i].indexOf(':');
+                if (idx > 0) {
+                  const k = _Reflect_apply(_String_prototype_trim, lines[i].substring(0, idx), []);
+                  const v = _Reflect_apply(_String_prototype_trim, lines[i].substring(idx + 1), []);
+                  if (k && !isForbiddenKey(k)) headers[k] = v;
+                }
+              }
+            }
+
+            let body;
+            if (typeof reqArg.body === 'string') {
+              body = reqArg.body;
+            } else if (reqArg.body && typeof reqArg.body === 'object') {
+              const mode = _Reflect_apply(_String_prototype_toLowerCase, _String(reqArg.body.mode || 'raw'), []);
+              if (mode === 'raw') {
+                body = typeof reqArg.body.raw === 'string' ? reqArg.body.raw : _JSON_stringify(reqArg.body.raw ?? '');
+              } else if (mode === 'urlencoded' && _Array_isArray(reqArg.body.urlencoded)) {
+                const pairs = [];
+                for (let i = 0; i < reqArg.body.urlencoded.length; i++) {
+                  const p = reqArg.body.urlencoded[i];
+                  if (p && p.disabled !== true && p.enabled !== false && typeof p.key === 'string') {
+                    pairs.push(encodeURIComponent(p.key) + '=' + encodeURIComponent(_String(p.value ?? '')));
+                  }
+                }
+                body = pairs.join('&');
+                let hasCt = false;
+                const hk = _Object_keys(headers);
+                for (let i = 0; i < hk.length; i++) {
+                  if (_Reflect_apply(_String_prototype_toLowerCase, hk[i], []) === 'content-type') { hasCt = true; break; }
+                }
+                if (!hasCt) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+              } else if (mode === 'graphql' && reqArg.body.graphql && typeof reqArg.body.graphql === 'object') {
+                body = _JSON_stringify({
+                  query: reqArg.body.graphql.query || '',
+                  variables: reqArg.body.graphql.variables || undefined
+                });
+                let hasCt = false;
+                const hk = _Object_keys(headers);
+                for (let i = 0; i < hk.length; i++) {
+                  if (_Reflect_apply(_String_prototype_toLowerCase, hk[i], []) === 'content-type') { hasCt = true; break; }
+                }
+                if (!hasCt) headers['Content-Type'] = 'application/json';
+              } else if (reqArg.body.raw !== undefined) {
+                body = _String(reqArg.body.raw);
+              }
+            }
+
+            return {
+              url: url,
+              method: method,
+              headers: headers,
+              ...(body !== undefined ? { body: body } : {})
+            };
+          }
+
+          function buildSendRequestPmResponse(res) {
+            const respHeaders = (res && res.headers && typeof res.headers === 'object') ? res.headers : {};
+            const bodyStr = typeof res.body === 'string' ? res.body : '';
+            return {
+              code: res.status,
+              status: res.statusText || '',
+              responseTime: res.timeMs || 0,
+              responseSize: res.sizeBytes || 0,
+              headers: {
+                get: function(name) {
+                  const lower = _Reflect_apply(_String_prototype_toLowerCase, _String(name || ''), []);
+                  const hKeys = _Object_keys(respHeaders);
+                  for (let i = 0; i < hKeys.length; i++) {
+                    if (_Reflect_apply(_String_prototype_toLowerCase, hKeys[i], []) === lower) return respHeaders[hKeys[i]];
+                  }
+                  return undefined;
+                },
+                has: function(name) {
+                  const lower = _Reflect_apply(_String_prototype_toLowerCase, _String(name || ''), []);
+                  const hKeys = _Object_keys(respHeaders);
+                  for (let i = 0; i < hKeys.length; i++) {
+                    if (_Reflect_apply(_String_prototype_toLowerCase, hKeys[i], []) === lower) return true;
+                  }
+                  return false;
+                },
+                all: function() {
+                  const hKeys = _Object_keys(respHeaders);
+                  const out = [];
+                  for (let i = 0; i < hKeys.length; i++) out.push({ key: hKeys[i], value: respHeaders[hKeys[i]] });
+                  return out;
+                },
+                toObject: function() { return _Object_assign({}, respHeaders); }
+              },
+              text: function() { return bodyStr; },
+              json: function() { return _JSON_parse(bodyStr); }
+            };
+          }
+
+          function pmSendRequest(reqArg, callback) {
+            if (!payload.hasSendRequest || typeof globalThis.__airrestHostSendRequest !== 'function') {
+              const err = new Error('pm.sendRequest is not available in this execution context.');
+              if (typeof callback === 'function') {
+                callback(err, undefined);
+                return _Promise.resolve(undefined);
+              }
+              return _Promise.reject(err);
+            }
+            let normalized;
+            try {
+              normalized = normalizeSendRequestArg(reqArg);
+            } catch (err) {
+              if (typeof callback === 'function') {
+                callback(err, undefined);
+                return _Promise.resolve(undefined);
+              }
+              return _Promise.reject(err);
+            }
+            const callId = 'sr_' + (++sendRequestSeq);
+            return new _Promise(function(resolve, reject) {
+              pendingSendRequests[callId] = {
+                callback: typeof callback === 'function' ? callback : null,
+                resolve: resolve,
+                reject: reject
+              };
+              pendingSendRequestCount++;
+              globalThis.__airrestHostSendRequest(callId, _JSON_stringify(normalized));
+            });
+          }
+
+          function resolveVariableValue(k) {
+            if (currentVars[k] !== undefined) return currentVars[k];
+            if (_Reflect_apply(_Object_prototype_hasOwnProperty, currentIterationData, [k]) && !isForbiddenKey(k)) {
+              return currentIterationData[k];
+            }
+            if (_Reflect_apply(_Object_prototype_hasOwnProperty, currentEnv, [k])) return currentEnv[k];
+            if (_Reflect_apply(_Object_prototype_hasOwnProperty, currentCollectionVars, [k])) return currentCollectionVars[k];
+            return undefined;
+          }
+
           const pm = {
             request: createPmRequest(payload.request),
+            cookies: cookiesApi,
+            sendRequest: pmSendRequest,
             environment: {
               get: function(k) { return currentEnv[k]; },
               set: function(k, v) {
@@ -1039,6 +1530,15 @@ export async function runQuickJsGuest(
                 if (isForbiddenKey(k)) return;
                 currentVars[k] = _String(v);
               },
+              has: function(k) {
+                return resolveVariableValue(k) !== undefined;
+              },
+              replaceIn: function(template) {
+                return _String(template ?? '').replace(/\\{\\{\\s*([^}\\s]+)\\s*\\}\\}/g, function(match, varName) {
+                  const val = resolveVariableValue(varName);
+                  return val !== undefined ? _String(val) : match;
+                });
+              },
               toObject: function() { return _Object_assign({}, currentVars); }
             },
             iterationData: {
@@ -1081,6 +1581,7 @@ export async function runQuickJsGuest(
               text: function() {
                 return typeof response.data === 'string' ? response.data : _JSON_stringify(response.data || '');
               },
+              cookies: cookiesApi,
               to: {
                 have: {
                   status: function(code) {
@@ -1231,10 +1732,7 @@ export async function runQuickJsGuest(
           globalThis.responseHeaders = responseHeaders;
           globalThis.tests = tests;
 
-          try {
-            const userFn = new Function('pm', 'postman', 'response', 'responseBody', 'responseCode', 'responseTime', 'responseHeaders', 'tests', payload.script);
-            userFn(pm, postman, rawBody, rawBody, responseCode, responseTime, responseHeaders, tests);
-
+          function appendLegacyTests() {
             const legacyKeys = _Object_keys(tests);
             for (let i = 0; i < legacyKeys.length; i++) {
               const k = legacyKeys[i];
@@ -1247,17 +1745,105 @@ export async function runQuickJsGuest(
                 error: passed ? undefined : ('Legacy assertion "' + _String(k) + '" evaluated to false')
               });
             }
+          }
 
+          function finalizeSuccess() {
+            if (scriptSettled) return;
+            scriptSettled = true;
+            appendLegacyTests();
+            const mutatedAuth = pm.request && typeof pm.request.__getMutatedAuth === 'function'
+              ? pm.request.__getMutatedAuth()
+              : undefined;
             const mutatedReq = pm.request ? {
               url: pm.request.url.toString(),
               queryParams: pm.request.url.query.all(),
               headers: pm.request.headers.all(),
+              ...(mutatedAuth ? { auth: mutatedAuth } : {})
             } : null;
-
-            return safeSerializeEnvelope(true, null, currentEnv, currentCollectionVars, currentVars, mutatedReq, collectedTestResults, nextRequestSet, nextRequestTarget);
-          } catch (err) {
-            throw err;
+            finalEnvelope = safeSerializeEnvelope(true, null, currentEnv, currentCollectionVars, currentVars, mutatedReq, collectedTestResults, nextRequestSet, nextRequestTarget);
           }
+
+          function finalizeErr(err) {
+            if (scriptSettled) return;
+            scriptSettled = true;
+            appendLegacyTests();
+            finalEnvelope = safeSerializeEnvelope(false, _normalizeGuestError(err), currentEnv, currentCollectionVars, currentVars, null, collectedTestResults, nextRequestSet, nextRequestTarget);
+          }
+
+          function tryFinalize() {
+            if (scriptSettled) return;
+            if (asyncErrorCaught) {
+              finalizeErr(asyncErrorCaught);
+              return;
+            }
+            if (mainBodyFinished && pendingSendRequestCount === 0) {
+              finalizeSuccess();
+            }
+          }
+
+          globalThis.__airrestDeliverSendRequest = function(callId, errMsg, resJson) {
+            const entry = pendingSendRequests[callId];
+            if (!entry) return;
+            delete pendingSendRequests[callId];
+            pendingSendRequestCount = _Math_max(0, pendingSendRequestCount - 1);
+
+            if (errMsg) {
+              const errObj = new Error(_String(errMsg));
+              if (entry.callback) {
+                try {
+                  entry.callback(errObj, undefined);
+                } catch (cbErr) {
+                  if (!asyncErrorCaught) asyncErrorCaught = cbErr;
+                }
+                entry.resolve(undefined);
+              } else {
+                entry.reject(errObj);
+              }
+            } else {
+              let parsedRes = {};
+              try {
+                parsedRes = resJson ? _JSON_parse(resJson) : {};
+              } catch {
+                parsedRes = {};
+              }
+              const pmRes = buildSendRequestPmResponse(parsedRes);
+              if (entry.callback) {
+                try {
+                  entry.callback(null, pmRes);
+                } catch (cbErr) {
+                  if (!asyncErrorCaught) asyncErrorCaught = cbErr;
+                }
+                entry.resolve(pmRes);
+              } else {
+                entry.resolve(pmRes);
+              }
+            }
+            tryFinalize();
+          };
+
+          globalThis.__airrestPollResult = function() {
+            return finalEnvelope;
+          };
+
+          const usesTopLevelAwait = /\\bawait\\b/.test(payload.script);
+          if (usesTopLevelAwait) {
+            const userFn = new _AsyncFunction('pm', 'postman', 'response', 'responseBody', 'responseCode', 'responseTime', 'responseHeaders', 'tests', payload.script);
+            _Promise.resolve(userFn(pm, postman, rawBody, rawBody, responseCode, responseTime, responseHeaders, tests))
+              .then(function() {
+                mainBodyFinished = true;
+                tryFinalize();
+              })
+              .catch(function(err) {
+                finalizeErr(err);
+              });
+            return null;
+          }
+
+          const userFn = new Function('pm', 'postman', 'response', 'responseBody', 'responseCode', 'responseTime', 'responseHeaders', 'tests', payload.script);
+          userFn(pm, postman, rawBody, rawBody, responseCode, responseTime, responseHeaders, tests);
+          mainBodyFinished = true;
+          tryFinalize();
+          return finalEnvelope;
         };
       })();
     `;
@@ -1389,7 +1975,61 @@ export async function runQuickJsGuest(
       iterationData: input.iterationData || {},
       request: input.request,
       response: input.response,
+      hasSendRequest: Boolean(options?.sendRequest),
     });
+
+    interface PendingHostCall {
+      callId: string;
+      promise: Promise<{ callId: string; response?: ScriptSendRequestResponse; error?: string }>;
+    }
+    const pendingHostCalls: PendingHostCall[] = [];
+
+    const hostSendReqFn = context.newFunction('__airrestHostSendRequest', (callIdHandle, reqJsonHandle) => {
+      const callId = context.getString(callIdHandle);
+      const reqJson = context.getString(reqJsonHandle);
+      if (!options?.sendRequest) {
+        pendingHostCalls.push({
+          callId,
+          promise: Promise.resolve({
+            callId,
+            error: 'pm.sendRequest is not available in this execution context.',
+          }),
+        });
+        return;
+      }
+
+      let reqPayload: ScriptSendRequestPayload;
+      try {
+        reqPayload = JSON.parse(reqJson) as ScriptSendRequestPayload;
+      } catch {
+        pendingHostCalls.push({
+          callId,
+          promise: Promise.resolve({
+            callId,
+            error: 'Invalid pm.sendRequest payload.',
+          }),
+        });
+        return;
+      }
+
+      const remainingMs = Math.max(100, asyncDeadline - Date.now());
+      const p = options
+        .sendRequest(reqPayload, {
+          signal: options.signal,
+          timeoutMs: Math.min(SCRIPT_LIMITS.SUB_REQUEST_TIMEOUT_MS, remainingMs),
+        })
+        .then((response) => ({ callId, response }))
+        .catch((err: unknown) => ({
+          callId,
+          error:
+            err && typeof err === 'object' && typeof (err as { message?: unknown }).message === 'string'
+              ? (err as { message: string }).message
+              : String(err),
+        }));
+      pendingHostCalls.push({ callId, promise: p });
+    });
+    context.setProp(context.global, '__airrestHostSendRequest', hostSendReqFn);
+    hostSendReqFn.dispose();
 
     const payloadHandle = context.newString(payloadString);
     context.setProp(context.global, '__airrestPayload', payloadHandle);
@@ -1403,9 +2043,9 @@ export async function runQuickJsGuest(
     const evalHandle = context.evalCode('globalThis.__runAirrestScript(globalThis.__airrestPayload)');
     context.setProp(context.global, '__airrestPayload', context.undefined);
 
-    if (evalHandle.error) {
+    const handleGuestError = (errHandle: QuickJSHandle): ScriptResult => {
       if (options?.signal?.aborted || abortedBySignal) {
-        evalHandle.error.dispose();
+        errHandle.dispose();
         return {
           success: false,
           error: 'Script execution aborted.',
@@ -1416,13 +2056,13 @@ export async function runQuickJsGuest(
 
       let errNameOrMessage = '';
       try {
-        errNameOrMessage = context.getString(evalHandle.error);
+        errNameOrMessage = context.getString(errHandle);
       } catch {
         // ignore
       }
 
       if (/out of memory/i.test(errNameOrMessage)) {
-        evalHandle.error.dispose();
+        errHandle.dispose();
         return validateScriptOutput({
           success: false,
           error: 'out of memory',
@@ -1432,7 +2072,7 @@ export async function runQuickJsGuest(
       }
 
       if (timedOut) {
-        evalHandle.error.dispose();
+        errHandle.dispose();
         return {
           success: false,
           error: 'Script execution timed out.',
@@ -1444,7 +2084,6 @@ export async function runQuickJsGuest(
       let message = 'Script execution failed.';
       try {
         if (errorFormatterFn) {
-          // Maintain active interrupt handler with a strict bounded cleanup deadline (max 50ms)
           const cleanupDeadline = Date.now() + 50;
           let cleanupInterrupted = false;
           runtime.setInterruptHandler(() => {
@@ -1459,7 +2098,7 @@ export async function runQuickJsGuest(
             return false;
           });
 
-          const boundedRes = context.callFunction(errorFormatterFn, context.undefined, evalHandle.error);
+          const boundedRes = context.callFunction(errorFormatterFn, context.undefined, errHandle);
           if ('value' in boundedRes && boundedRes.value) {
             message = context.getString(boundedRes.value);
             boundedRes.value.dispose();
@@ -1482,7 +2121,7 @@ export async function runQuickJsGuest(
       } catch {
         message = 'Script execution failed.';
       } finally {
-        evalHandle.error.dispose();
+        errHandle.dispose();
       }
 
       if (options?.signal?.aborted || abortedBySignal) {
@@ -1505,15 +2144,159 @@ export async function runQuickJsGuest(
         environment: { ...(input.environment || {}) },
         variables: { ...(input.variables || {}) },
       }, input);
+    };
+
+    if (evalHandle.error) {
+      return handleGuestError(evalHandle.error);
+    }
+    evalHandle.value.dispose();
+
+    const drainPendingJobs = (): ScriptResult | null => {
+      const jobsRes = runtime.executePendingJobs();
+      if (jobsRes.error) {
+        return handleGuestError(jobsRes.error);
+      }
+      return null;
+    };
+
+    const pollFinalEnvelope = (): string | null => {
+      const pollRes = context.evalCode('globalThis.__airrestPollResult ? globalThis.__airrestPollResult() : null');
+      if (pollRes.error) {
+        pollRes.error.dispose();
+        return null;
+      }
+      const val = context.dump(pollRes.value);
+      pollRes.value.dispose();
+      return typeof val === 'string' ? val : null;
+    };
+
+    const initialJobErr = drainPendingJobs();
+    if (initialJobErr) return initialJobErr;
+
+    let rawResultJson: string | null = pollFinalEnvelope();
+
+    while (rawResultJson === null && pendingHostCalls.length > 0) {
+      if (options?.signal?.aborted) {
+        return {
+          success: false,
+          error: 'Script execution aborted.',
+          environment: { ...(input.environment || {}) },
+          variables: { ...(input.variables || {}) },
+        };
+      }
+
+      const remainingAsyncMs = asyncDeadline - Date.now();
+      if (remainingAsyncMs <= 0) {
+        return {
+          success: false,
+          error: 'Script execution timed out.',
+          environment: { ...(input.environment || {}) },
+          variables: { ...(input.variables || {}) },
+        };
+      }
+
+      let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+      let onAbortListener: (() => void) | null = null;
+      const raceCandidates: Array<
+        Promise<
+          | { kind: 'call'; index: number; result: { callId: string; response?: ScriptSendRequestResponse; error?: string } }
+          | { kind: 'timeout' }
+          | { kind: 'abort' }
+        >
+      > = pendingHostCalls.map((entry, idx) =>
+        entry.promise.then((result) => ({ kind: 'call' as const, index: idx, result }))
+      );
+      if (typeof setTimeout === 'function') {
+        raceCandidates.push(
+          new Promise<{ kind: 'timeout' }>((resolve) => {
+            timeoutHandle = setTimeout(() => resolve({ kind: 'timeout' }), remainingAsyncMs);
+          })
+        );
+      }
+      if (options?.signal) {
+        raceCandidates.push(
+          new Promise<{ kind: 'abort' }>((resolve) => {
+            onAbortListener = () => resolve({ kind: 'abort' });
+            options.signal!.addEventListener('abort', onAbortListener, { once: true });
+          })
+        );
+      }
+      const raceResult = await Promise.race(raceCandidates);
+
+      if (timeoutHandle !== null && typeof clearTimeout === 'function') clearTimeout(timeoutHandle);
+      if (onAbortListener && options?.signal) {
+        options.signal.removeEventListener('abort', onAbortListener);
+      }
+
+      if (raceResult.kind === 'abort') {
+        return {
+          success: false,
+          error: 'Script execution aborted.',
+          environment: { ...(input.environment || {}) },
+          variables: { ...(input.variables || {}) },
+        };
+      }
+      if (raceResult.kind === 'timeout') {
+        return {
+          success: false,
+          error: 'Script execution timed out.',
+          environment: { ...(input.environment || {}) },
+          variables: { ...(input.variables || {}) },
+        };
+      }
+
+      pendingHostCalls.splice(raceResult.index, 1);
+
+      // Reset per-turn CPU interrupt budget (bounded by overall asyncDeadline)
+      deadline = Math.min(Date.now() + timeoutMs, asyncDeadline);
+      timedOut = false;
+
+      const deliverFn = context.getProp(context.global, '__airrestDeliverSendRequest');
+      const callIdArg = context.newString(raceResult.result.callId);
+      const errArg = raceResult.result.error ? context.newString(raceResult.result.error) : context.null;
+      const resArg = raceResult.result.response
+        ? context.newString(JSON.stringify(raceResult.result.response))
+        : context.null;
+
+      const deliverRes = context.callFunction(deliverFn, context.undefined, callIdArg, errArg, resArg);
+      callIdArg.dispose();
+      if (raceResult.result.error) errArg.dispose();
+      if (raceResult.result.response) resArg.dispose();
+      deliverFn.dispose();
+
+      if (deliverRes.error) {
+        return handleGuestError(deliverRes.error);
+      }
+      deliverRes.value.dispose();
+
+      const jobErr = drainPendingJobs();
+      if (jobErr) return jobErr;
+
+      rawResultJson = pollFinalEnvelope();
     }
 
-    const rawResultJson = context.dump(evalHandle.value);
-    evalHandle.value.dispose();
+    if (options?.signal?.aborted || abortedBySignal) {
+      return {
+        success: false,
+        error: 'Script execution aborted.',
+        environment: { ...(input.environment || {}) },
+        variables: { ...(input.variables || {}) },
+      };
+    }
+
+    if (timedOut) {
+      return {
+        success: false,
+        error: 'Script execution timed out.',
+        environment: { ...(input.environment || {}) },
+        variables: { ...(input.variables || {}) },
+      };
+    }
 
     if (typeof rawResultJson !== 'string') {
       return {
         success: false,
-        error: 'Invalid non-string result returned from guest.',
+        error: 'Script finished without returning a result (unresolved async operation).',
         environment: { ...(input.environment || {}) },
         variables: { ...(input.variables || {}) },
       };
@@ -1538,6 +2321,21 @@ export async function runQuickJsGuest(
         environment: { ...(input.environment || {}) },
         variables: { ...(input.variables || {}) },
       };
+    }
+
+    if (
+      parsedResult &&
+      typeof parsedResult === 'object' &&
+      !Array.isArray(parsedResult) &&
+      (parsedResult as Record<string, unknown>).success === false &&
+      typeof (parsedResult as Record<string, unknown>).error === 'string'
+    ) {
+      const rec = parsedResult as Record<string, unknown>;
+      const errStr = rec.error as string;
+      rec.error =
+        timedOut || errStr.includes('interrupted')
+          ? 'Script execution timed out.'
+          : describeInternalParameterRedefinition(errStr, input.script);
     }
 
     // 2. Strict host boundary output validation

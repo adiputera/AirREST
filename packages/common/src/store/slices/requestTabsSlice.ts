@@ -36,6 +36,8 @@ import {
 } from '../../lib/authHeaders';
 import { ensureFreshOAuth2Auth } from '../../lib/oauth2Client';
 import { executePostResponseScript, executePreRequestScript } from '../../lib/scriptRunner';
+import { authConfigToScriptAuth, createHostSendRequestHandler, scriptAuthToAuthConfig } from '../../lib/scriptAuth';
+import type { ScriptSubRequestTrace } from '../../types/platform';
 import {
   applyVariableUpdatesToCurrentValues,
   buildVariableMap,
@@ -1624,12 +1626,13 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         const envVarsMap = buildVariableMap(activeEnv?.variables);
         const colVarsMap = buildVariableMap(owningCollection?.variables);
 
-        // Construct script request snapshot
+        // Construct script request snapshot (including resolved effective auth)
         const scriptRequest: ScriptRequest = {
           url: activeReq.url,
           method: activeReq.method,
           headers: activeReq.headers,
           params: activeReq.params,
+          auth: authConfigToScriptAuth(resolvedAuth.effectiveAuth),
           body: {
             mode: activeReq.bodyType,
             raw: activeReq.bodyContent,
@@ -1637,6 +1640,8 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             formdata: activeReq.bodyFormData?.map((f) => ({ key: f.key, value: f.value, enabled: f.enabled })),
           },
         };
+
+        const scriptSubRequests: ScriptSubRequestTrace[] = [];
 
         // 2. Execute Pre-request Script (if present)
         const scriptResult = await executePreRequestScript(
@@ -1648,6 +1653,11 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             scriptExecutor: boundAdapter?.scriptExecutor,
             request: scriptRequest,
             collectionVariables: colVarsMap,
+            sendRequest: createHostSendRequestHandler({
+              stage: 'pre-request',
+              testTransport: boundAdapter?.transport,
+              traces: scriptSubRequests,
+            }),
           }
         );
 
@@ -1666,6 +1676,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             errorDetail: scriptError,
             scriptError,
             scriptErrorStage: 'pre-request',
+            scriptSubRequests: scriptSubRequests.length > 0 ? [...scriptSubRequests] : undefined,
             requestUrl: activeReq.url,
             timestamp: Date.now(),
           };
@@ -1723,10 +1734,17 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           localVariables: scriptResult.variables,
         });
 
-        // If the script mutated the request (query params, headers, url):
+        // If the script mutated the request (query params, headers, url, auth):
         let reqToSend = resolvedActiveReq;
+        let effectiveDispatchAuth: AuthConfig = resolvedAuth.effectiveAuth;
+        let scriptAuthOverridden = false;
         if (scriptResult.mutatedRequest) {
-          const { url: mutatedUrl, queryParams: mutatedQueryParams, headers: mutatedHeaders } = scriptResult.mutatedRequest;
+          const {
+            url: mutatedUrl,
+            queryParams: mutatedQueryParams,
+            headers: mutatedHeaders,
+            auth: mutatedAuth,
+          } = scriptResult.mutatedRequest;
           let effectiveUrl = resolvedActiveReq.url;
           let effectiveParams = resolvedActiveReq.params;
           let effectiveHeaders = resolvedActiveReq.headers;
@@ -1762,18 +1780,23 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             });
           }
 
+          if (mutatedAuth) {
+            effectiveDispatchAuth = scriptAuthToAuthConfig(mutatedAuth, resolvedAuth.effectiveAuth);
+            scriptAuthOverridden = true;
+          }
+
           reqToSend = {
             ...resolvedActiveReq,
             url: effectiveUrl,
             params: effectiveParams,
             headers: effectiveHeaders,
+            auth: effectiveDispatchAuth,
           };
         }
 
         // 3. Pre-flight OAuth 2.0 refresh, materialize concrete transport auth, and dispatch API request (with 1x 401 retry)
         const oauth2ScopeKey = get().getActiveOAuth2ScopeKey();
         let workingOAuth2Tokens = { ...(get().oauth2Tokens || {}) };
-        let effectiveDispatchAuth: AuthConfig = resolvedAuth.effectiveAuth;
         let canRetryOAuth401 = false;
 
         const recordRefreshedToken = (refreshed: import('../../types/api').StoredOAuth2Token) => {
@@ -1926,6 +1949,11 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
               scriptExecutor: boundAdapter?.scriptExecutor,
               request: scriptRequest,
               collectionVariables: postPreColVarsMap,
+              sendRequest: createHostSendRequestHandler({
+                stage: 'post-response',
+                testTransport: boundAdapter?.transport,
+                traces: scriptSubRequests,
+              }),
             }
           );
 
@@ -1986,6 +2014,8 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           scriptError,
           scriptErrorStage,
           testResults: postScriptTestResults,
+          scriptSubRequests: scriptSubRequests.length > 0 ? [...scriptSubRequests] : undefined,
+          scriptAuthOverridden: scriptAuthOverridden || undefined,
           updatedEnvVars: updatedKeys.length > 0 ? updatedKeys : undefined,
           updatedCollectionVars: updatedCollectionKeys.length > 0 ? updatedCollectionKeys : undefined,
           capturedRequest: effectiveCapturedRequest,

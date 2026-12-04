@@ -31,6 +31,12 @@ export type {
   NativePerformanceTickPayload,
   OAuthBrowserFlowRequest,
   OAuthBrowserFlowResult,
+  ScriptAuth,
+  ScriptAuthType,
+  ScriptSendRequestHandler,
+  ScriptSendRequestPayload,
+  ScriptSendRequestResponse,
+  ScriptSubRequestTrace,
 } from '../types/platform';
 export type { NativeCredentialRecord, NativeCredentialScope, NativeCredentialStorage } from '../types/credentials';
 export { categorizeNetworkError, getChromiumNetworkError } from '../lib/fetcher';

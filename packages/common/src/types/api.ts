@@ -1,4 +1,4 @@
-import type { ScriptTestResult } from './platform';
+import type { ScriptSubRequestTrace, ScriptTestResult } from './platform';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 
@@ -286,6 +286,10 @@ export interface ApiResponse {
   netErrorCategory?: NetworkErrorCategory;
   failureKind?: RequestFailureKind;
   testResults?: ScriptTestResult[];
+  /** Sanitized summary of pm.sendRequest sub-requests invoked by pre-request/post-response scripts. */
+  scriptSubRequests?: ScriptSubRequestTrace[];
+  /** True when the pre-request script overrode pm.request.auth for this execution. */
+  scriptAuthOverridden?: boolean;
 }
 
 export interface SavedExampleHeader {

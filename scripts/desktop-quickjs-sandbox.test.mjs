@@ -952,3 +952,129 @@ test('Gate COLVARS: QuickJS sandbox supports pm.collectionVariables and lookup p
   assert.equal(cleared.success, true, cleared.error);
   assert.deepEqual(JSON.parse(JSON.stringify(cleared.collectionVariables)), {});
 });
+
+test('WP-1: QuickJS sandbox supports pm.request.auth mutation, pm.cookies, and pm.variables.replaceIn', async () => {
+  const res = await runScriptInQuickJS({
+    script: `
+      pm.test('inspect inherited bearer auth and cookies', () => {
+        pm.expect(pm.request.auth.type).to.equal('bearer');
+        pm.expect(pm.request.auth.bearer.get('token')).to.equal('old-tok');
+        pm.expect(pm.cookies.has('sid')).to.equal(true);
+        pm.expect(pm.cookies.get('sid')).to.equal('s-123');
+        pm.expect(pm.cookies.one('sid').secure).to.equal(true);
+        pm.expect(pm.response.cookies.get('sid')).to.equal('s-123');
+        pm.expect(pm.variables.replaceIn('{{host}}/v1')).to.equal('https://api.example.com/v1');
+      });
+      pm.request.auth.use('basic', { username: 'alice', password: 'pw' });
+    `,
+    request: {
+      url: 'https://api.example.com/v1/orders',
+      method: 'GET',
+      headers: [{ key: 'Cookie', value: 'pref=1', enabled: true }],
+      auth: { type: 'bearer', params: { token: 'old-tok' } },
+    },
+    response: {
+      status: 200,
+      statusText: 'OK',
+      headers: { 'Set-Cookie': 'sid=s-123; Path=/; Secure; HttpOnly' },
+      data: '{}',
+      timeMs: 12,
+    },
+    environment: { host: 'https://api.example.com' },
+    variables: {},
+  });
+
+  assert.equal(res.success, true, res.error);
+  assert.equal(res.testResults.every((t) => t.passed), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(res.mutatedRequest.auth)), {
+    type: 'basic',
+    params: { username: 'alice', password: 'pw' },
+  });
+});
+
+test('WP-1: QuickJS sandbox supports async pm.sendRequest (callback and await) + auth override', async () => {
+  const seenRequests = [];
+  const mockSendRequest = async (req) => {
+    seenRequests.push(req);
+    return {
+      status: 200,
+      statusText: 'OK',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'qjs-live-token' }),
+      timeMs: 15,
+      sizeBytes: 26,
+    };
+  };
+
+  // 1. Callback style
+  const cbRes = await runScriptInQuickJS(
+    {
+      script: `
+        pm.sendRequest({
+          url: 'https://idp.example.com/token',
+          method: 'POST',
+          header: [{ key: 'X-Client', value: 'airrest' }],
+          body: { mode: 'urlencoded', urlencoded: [{ key: 'grant_type', value: 'client_credentials' }] }
+        }, (err, res) => {
+          if (err) throw err;
+          const tok = res.json().token;
+          pm.environment.set('tok', tok);
+          pm.request.auth.use('bearer', { token: tok });
+        });
+      `,
+      request: { url: 'https://api.example.com/items', method: 'GET', auth: { type: 'none' } },
+      environment: {},
+      variables: {},
+    },
+    { sendRequest: mockSendRequest }
+  );
+
+  assert.equal(cbRes.success, true, cbRes.error);
+  assert.equal(cbRes.environment.tok, 'qjs-live-token');
+  assert.deepEqual(JSON.parse(JSON.stringify(cbRes.mutatedRequest.auth)), { type: 'bearer', params: { token: 'qjs-live-token' } });
+  assert.equal(seenRequests.length, 1);
+  assert.equal(seenRequests[0].headers['Content-Type'], 'application/x-www-form-urlencoded');
+  assert.equal(seenRequests[0].body, 'grant_type=client_credentials');
+
+  // 2. Top-level await style
+  const awaitRes = await runScriptInQuickJS(
+    {
+      script: `
+        const res = await pm.sendRequest('https://idp.example.com/token');
+        pm.environment.set('awaitedTok', res.json().token);
+        pm.request.auth.use('bearer', [{ key: 'token', value: res.json().token }]);
+      `,
+      request: { url: 'https://api.example.com/items', method: 'GET', auth: { type: 'none' } },
+      environment: {},
+      variables: {},
+    },
+    { sendRequest: mockSendRequest }
+  );
+
+  assert.equal(awaitRes.success, true, awaitRes.error);
+  assert.equal(awaitRes.environment.awaitedTok, 'qjs-live-token');
+  assert.deepEqual(JSON.parse(JSON.stringify(awaitRes.mutatedRequest.auth)), { type: 'bearer', params: { token: 'qjs-live-token' } });
+
+  // 3. Transport error passed to callback `err`
+  const errRes = await runScriptInQuickJS(
+    {
+      script: `
+        pm.sendRequest('https://down.example.com/token', (err, res) => {
+          pm.environment.set('sawErr', err ? err.message : 'none');
+          pm.environment.set('sawRes', res ? 'yes' : 'no');
+        });
+      `,
+      request: { url: 'https://api.example.com/items', method: 'GET' },
+      environment: {},
+      variables: {},
+    },
+    {
+      sendRequest: async () => {
+        throw new Error('ECONNREFUSED');
+      },
+    }
+  );
+  assert.equal(errRes.success, true, errRes.error);
+  assert.equal(errRes.environment.sawErr, 'ECONNREFUSED');
+  assert.equal(errRes.environment.sawRes, 'no');
+});

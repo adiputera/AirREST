@@ -54,6 +54,7 @@ import {
   toScriptRequest,
 } from './perfRunner';
 import { executePostResponseScript, executePreRequestScript } from './scriptRunner';
+import { createHostSendRequestHandler } from './scriptAuth';
 
 export const MAX_CHAINED_STORED_STEPS = 5_000;
 const CHAINED_UI_THROTTLE_MS = 180;
@@ -696,6 +697,13 @@ export async function startChainedRun(
                 request: toScriptRequest(reqToRun),
                 iterationData: dataRow,
                 collectionVariables: runColVars,
+                sendRequest: createHostSendRequestHandler({
+                  stage: 'pre-request',
+                  testTransport: params.adapter?.transport,
+                  ignoreSslErrors: network.ignoreSslErrors,
+                  followRedirects: network.followRedirects,
+                  traces: [],
+                }),
               });
               runEnv = { ...preRes.environment };
               runColVars = { ...(preRes.collectionVariables ?? runColVars) };
@@ -1147,6 +1155,13 @@ export async function startChainedRun(
                 request: toScriptRequest(reqToRun),
                 iterationData: dataRow,
                 collectionVariables: runColVars,
+                sendRequest: createHostSendRequestHandler({
+                  stage: 'post-response',
+                  testTransport: params.adapter?.transport,
+                  ignoreSslErrors: network.ignoreSslErrors,
+                  followRedirects: network.followRedirects,
+                  traces: [],
+                }),
               }
             );
             runEnv = { ...postRes.environment };

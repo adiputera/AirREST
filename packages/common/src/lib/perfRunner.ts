@@ -58,6 +58,8 @@ import { PerfHistogram } from './perfHistogram';
 import { resolveOrderedSetupItems } from './perfLaunch';
 import { createAutoStopTracker, evaluatePerformanceThresholds } from './perfThresholds';
 import { executePostResponseScript, executePreRequestScript } from './scriptRunner';
+import { authConfigToScriptAuth, createHostSendRequestHandler, scriptAuthToAuthConfig } from './scriptAuth';
+import type { ScriptMutatedRequest } from '../types/platform';
 
 const MAX_ERROR_SAMPLES = 50;
 const MAX_ERROR_SNIPPET_BYTES = 4096;
@@ -78,6 +80,7 @@ export function toScriptRequest(req: ApiRequest): ScriptRequest {
     method: req.method,
     headers: (req.headers || []).map((h) => ({ key: h.key, value: h.value, enabled: h.enabled })),
     params: (req.params || []).map((p) => ({ key: p.key, value: p.value, enabled: p.enabled })),
+    auth: authConfigToScriptAuth(req.auth),
     body: {
       mode: req.bodyType,
       raw: req.bodyContent,
@@ -89,11 +92,7 @@ export function toScriptRequest(req: ApiRequest): ScriptRequest {
 
 export function applyScriptMutatedRequest(
   req: ApiRequest,
-  mutated?: {
-    url?: string;
-    queryParams?: Array<{ key: string; value: string }>;
-    headers?: Array<{ key: string; value: string }>;
-  }
+  mutated?: ScriptMutatedRequest
 ): ApiRequest {
   if (!mutated) return req;
   return {
@@ -105,6 +104,7 @@ export function applyScriptMutatedRequest(
     headers: mutated.headers
       ? mutated.headers.map((h, idx) => ({ id: `mut_h_${idx}`, key: h.key, value: h.value, enabled: true }))
       : req.headers,
+    ...(mutated.auth ? { auth: scriptAuthToAuthConfig(mutated.auth, req.auth) } : {}),
   };
 }
 
@@ -623,6 +623,13 @@ export async function executePreRunSetup(
         scriptExecutor: options.scriptExecutor,
         request: toScriptRequest(reqToRun),
         collectionVariables: colVars,
+        sendRequest: createHostSendRequestHandler({
+          stage: 'pre-request',
+          testTransport: options.adapter?.transport,
+          ignoreSslErrors: options.network?.ignoreSslErrors,
+          followRedirects: options.network?.followRedirects,
+          traces: [],
+        }),
       });
       envVars = { ...preRes.environment };
       colVars = { ...(preRes.collectionVariables ?? colVars) };
@@ -696,6 +703,13 @@ export async function executePreRunSetup(
         scriptExecutor: options.scriptExecutor,
         request: toScriptRequest(reqToRun),
         collectionVariables: colVars,
+        sendRequest: createHostSendRequestHandler({
+          stage: 'post-response',
+          testTransport: options.adapter?.transport,
+          ignoreSslErrors: options.network?.ignoreSslErrors,
+          followRedirects: options.network?.followRedirects,
+          traces: [],
+        }),
       });
       envVars = { ...postRes.environment };
       colVars = { ...(postRes.collectionVariables ?? colVars) };

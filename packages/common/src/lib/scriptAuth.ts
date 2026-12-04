@@ -1,0 +1,472 @@
+import type {
+  AuthConfig,
+  AwsV4Config,
+  DigestAlgorithm,
+  DigestAuthConfig,
+  DigestQop,
+  JwtAlgorithm,
+  JwtConfig,
+  OAuth2Config,
+} from '../types/api';
+import type {
+  ScriptAuth,
+  ScriptAuthType,
+  ScriptSendRequestHandler,
+  ScriptSendRequestPayload,
+  ScriptSendRequestResponse,
+  ScriptSubRequestTrace,
+  TestTransport,
+} from '../types/platform';
+import { getDefaultPlatformAdapter } from './fetcher';
+import { hasHostPermission } from './hostPermissions';
+import { SCRIPT_LIMITS, truncateUtf8Bytes, getUtf8ByteLength } from './scriptProtocol';
+
+const VALID_JWT_ALGS = new Set<JwtAlgorithm>([
+  'HS256', 'HS384', 'HS512',
+  'RS256', 'RS384', 'RS512',
+  'ES256', 'ES384', 'ES512',
+  'PS256', 'PS384', 'PS512',
+]);
+
+const VALID_DIGEST_ALGS = new Set<DigestAlgorithm>([
+  'MD5', 'MD5-sess', 'SHA-256', 'SHA-256-sess', 'SHA-512-256', 'SHA-512-256-sess',
+]);
+
+const VALID_DIGEST_QOPS = new Set<DigestQop>(['auth', 'auth-int']);
+
+function parseBoolParam(value: string | undefined): boolean | undefined {
+  if (value === undefined) return undefined;
+  const lowered = value.trim().toLowerCase();
+  if (lowered === 'true' || lowered === '1') return true;
+  if (lowered === 'false' || lowered === '0') return false;
+  return undefined;
+}
+
+function parseIntParam(value: string | undefined): number | undefined {
+  if (value === undefined || !value.trim()) return undefined;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/**
+ * Converts an effective (resolved, non-inherit) AuthConfig into a flat, Postman-compatible
+ * ScriptAuth snapshot suitable for passing into the isolated script sandbox.
+ */
+export function authConfigToScriptAuth(auth?: AuthConfig): ScriptAuth {
+  if (!auth || auth.type === 'none' || auth.type === 'inherit') {
+    return { type: 'none' };
+  }
+
+  switch (auth.type) {
+    case 'bearer':
+      return {
+        type: 'bearer',
+        params: { token: auth.bearerToken || '' },
+      };
+
+    case 'basic':
+      return {
+        type: 'basic',
+        params: {
+          username: auth.basicUsername || '',
+          password: auth.basicPassword || '',
+        },
+      };
+
+    case 'apikey':
+      return {
+        type: 'apikey',
+        params: {
+          key: auth.apiKeyKey || '',
+          value: auth.apiKeyValue || '',
+          in: auth.apiKeyIn === 'query' ? 'query' : 'header',
+        },
+      };
+
+    case 'oauth2': {
+      const cfg = auth.oauth2 || {};
+      const params: Record<string, string> = {};
+      if (cfg.accessToken !== undefined) params.accessToken = cfg.accessToken;
+      if (cfg.headerPrefix !== undefined) params.headerPrefix = cfg.headerPrefix;
+      if (cfg.addTokenTo !== undefined) params.addTokenTo = cfg.addTokenTo;
+      if (cfg.queryParamKey !== undefined) params.queryParamKey = cfg.queryParamKey;
+      if (cfg.tokenSource !== undefined) params.tokenSource = cfg.tokenSource;
+      return { type: 'oauth2', params };
+    }
+
+    case 'awsv4': {
+      const cfg = auth.awsv4 || {};
+      const params: Record<string, string> = {};
+      if (cfg.accessKey !== undefined) params.accessKey = cfg.accessKey;
+      if (cfg.secretKey !== undefined) params.secretKey = cfg.secretKey;
+      if (cfg.region !== undefined) params.region = cfg.region;
+      if (cfg.service !== undefined) params.service = cfg.service;
+      if (cfg.sessionToken !== undefined) params.sessionToken = cfg.sessionToken;
+      if (cfg.addAuthDataToQuery !== undefined) params.addAuthDataToQuery = String(cfg.addAuthDataToQuery);
+      if (cfg.expires !== undefined) params.expires = String(cfg.expires);
+      return { type: 'awsv4', params };
+    }
+
+    case 'jwt': {
+      const cfg = auth.jwt || {};
+      const params: Record<string, string> = {};
+      if (cfg.algorithm !== undefined) params.algorithm = cfg.algorithm;
+      if (cfg.secret !== undefined) params.secret = cfg.secret;
+      if (cfg.isSecretBase64Encoded !== undefined) params.isSecretBase64Encoded = String(cfg.isSecretBase64Encoded);
+      if (cfg.privateKey !== undefined) params.privateKey = cfg.privateKey;
+      if (cfg.payload !== undefined) params.payload = cfg.payload;
+      if (cfg.headers !== undefined) params.headers = cfg.headers;
+      if (cfg.addTokenTo !== undefined) params.addTokenTo = cfg.addTokenTo;
+      if (cfg.headerName !== undefined) params.headerName = cfg.headerName;
+      if (cfg.headerPrefix !== undefined) params.headerPrefix = cfg.headerPrefix;
+      if (cfg.queryParamKey !== undefined) params.queryParamKey = cfg.queryParamKey;
+      if (cfg.autoIat !== undefined) params.autoIat = String(cfg.autoIat);
+      if (cfg.autoJti !== undefined) params.autoJti = String(cfg.autoJti);
+      if (cfg.expiresInSeconds !== undefined) params.expiresInSeconds = String(cfg.expiresInSeconds);
+      return { type: 'jwt', params };
+    }
+
+    case 'digest': {
+      const cfg = auth.digest || {};
+      const params: Record<string, string> = {};
+      if (cfg.username !== undefined) params.username = cfg.username;
+      if (cfg.password !== undefined) params.password = cfg.password;
+      if (cfg.realm !== undefined) params.realm = cfg.realm;
+      if (cfg.nonce !== undefined) params.nonce = cfg.nonce;
+      if (cfg.algorithm !== undefined) params.algorithm = cfg.algorithm;
+      if (cfg.qop !== undefined) params.qop = cfg.qop;
+      if (cfg.nonceCount !== undefined) params.nonceCount = cfg.nonceCount;
+      if (cfg.clientNonce !== undefined) params.clientNonce = cfg.clientNonce;
+      if (cfg.opaque !== undefined) params.opaque = cfg.opaque;
+      if (cfg.disableRetryRequest !== undefined) params.disableRetryRequest = String(cfg.disableRetryRequest);
+      return { type: 'digest', params };
+    }
+
+    default:
+      return { type: 'none' };
+  }
+}
+
+/**
+ * Converts a mutated ScriptAuth back into an ephemeral AuthConfig for request execution.
+ * When the auth type matches `baseAuth.type`, unmentioned fields from `baseAuth` are preserved
+ * (supporting partial `pm.request.auth.update(...)` calls).
+ */
+export function scriptAuthToAuthConfig(scriptAuth: ScriptAuth, baseAuth?: AuthConfig): AuthConfig {
+  const normalizedType: ScriptAuthType = scriptAuth.type === 'noauth' ? 'none' : scriptAuth.type;
+  const p = scriptAuth.params || {};
+  const sameType = baseAuth && baseAuth.type === normalizedType;
+
+  switch (normalizedType) {
+    case 'none':
+      return { type: 'none' };
+
+    case 'bearer':
+      return {
+        type: 'bearer',
+        bearerToken: p.token ?? p.bearerToken ?? (sameType ? baseAuth.bearerToken : '') ?? '',
+      };
+
+    case 'basic':
+      return {
+        type: 'basic',
+        basicUsername: p.username ?? p.basicUsername ?? (sameType ? baseAuth.basicUsername : '') ?? '',
+        basicPassword: p.password ?? p.basicPassword ?? (sameType ? baseAuth.basicPassword : '') ?? '',
+      };
+
+    case 'apikey': {
+      const rawIn = (p.in ?? p.apiKeyIn ?? (sameType ? baseAuth.apiKeyIn : 'header') ?? 'header').toLowerCase();
+      return {
+        type: 'apikey',
+        apiKeyKey: p.key ?? p.apiKeyKey ?? (sameType ? baseAuth.apiKeyKey : '') ?? '',
+        apiKeyValue: p.value ?? p.apiKeyValue ?? (sameType ? baseAuth.apiKeyValue : '') ?? '',
+        apiKeyIn: rawIn === 'query' ? 'query' : 'header',
+      };
+    }
+
+    case 'oauth2': {
+      const base: OAuth2Config = sameType && baseAuth.oauth2 ? { ...baseAuth.oauth2 } : {};
+      const next: OAuth2Config = { ...base };
+      if (p.accessToken !== undefined || p.token !== undefined) {
+        next.accessToken = p.accessToken ?? p.token;
+        // Clear stored token binding if the script explicitly supplied a new accessToken
+        delete next.selectedTokenId;
+      }
+      if (p.headerPrefix !== undefined) next.headerPrefix = p.headerPrefix;
+      if (p.addTokenTo !== undefined) {
+        next.addTokenTo = p.addTokenTo === 'query' || p.addTokenTo === 'queryParams' ? 'query' : 'header';
+      }
+      if (p.queryParamKey !== undefined) next.queryParamKey = p.queryParamKey;
+      if (p.tokenSource === 'id_token' || p.tokenSource === 'access_token') {
+        next.tokenSource = p.tokenSource;
+      }
+      return { type: 'oauth2', oauth2: next };
+    }
+
+    case 'awsv4': {
+      const base: AwsV4Config = sameType && baseAuth.awsv4 ? { ...baseAuth.awsv4 } : {};
+      const next: AwsV4Config = { ...base };
+      if (p.accessKey !== undefined) next.accessKey = p.accessKey;
+      if (p.secretKey !== undefined) next.secretKey = p.secretKey;
+      if (p.region !== undefined) next.region = p.region;
+      if (p.service !== undefined) next.service = p.service;
+      if (p.sessionToken !== undefined) next.sessionToken = p.sessionToken;
+      const addToQuery = parseBoolParam(p.addAuthDataToQuery);
+      if (addToQuery !== undefined) next.addAuthDataToQuery = addToQuery;
+      const expires = parseIntParam(p.expires);
+      if (expires !== undefined) next.expires = expires;
+      return { type: 'awsv4', awsv4: next };
+    }
+
+    case 'jwt': {
+      const base: JwtConfig = sameType && baseAuth.jwt ? { ...baseAuth.jwt } : {};
+      const next: JwtConfig = { ...base };
+      if (p.algorithm && VALID_JWT_ALGS.has(p.algorithm as JwtAlgorithm)) {
+        next.algorithm = p.algorithm as JwtAlgorithm;
+      }
+      if (p.secret !== undefined) next.secret = p.secret;
+      const isB64 = parseBoolParam(p.isSecretBase64Encoded);
+      if (isB64 !== undefined) next.isSecretBase64Encoded = isB64;
+      if (p.privateKey !== undefined) next.privateKey = p.privateKey;
+      if (p.payload !== undefined) next.payload = p.payload;
+      if (p.headers !== undefined || p.header !== undefined) next.headers = p.headers ?? p.header;
+      if (p.addTokenTo !== undefined) {
+        next.addTokenTo = p.addTokenTo === 'query' || p.addTokenTo === 'queryParam' ? 'query' : 'header';
+      }
+      if (p.headerName !== undefined) next.headerName = p.headerName;
+      if (p.headerPrefix !== undefined) next.headerPrefix = p.headerPrefix;
+      if (p.queryParamKey !== undefined) next.queryParamKey = p.queryParamKey;
+      const autoIat = parseBoolParam(p.autoIat);
+      if (autoIat !== undefined) next.autoIat = autoIat;
+      const autoJti = parseBoolParam(p.autoJti);
+      if (autoJti !== undefined) next.autoJti = autoJti;
+      const expSec = parseIntParam(p.expiresInSeconds);
+      if (expSec !== undefined) next.expiresInSeconds = expSec;
+      return { type: 'jwt', jwt: next };
+    }
+
+    case 'digest': {
+      const base: DigestAuthConfig = sameType && baseAuth.digest ? { ...baseAuth.digest } : {};
+      const next: DigestAuthConfig = { ...base };
+      if (p.username !== undefined) next.username = p.username;
+      if (p.password !== undefined) next.password = p.password;
+      if (p.realm !== undefined) next.realm = p.realm;
+      if (p.nonce !== undefined) next.nonce = p.nonce;
+      if (p.algorithm && VALID_DIGEST_ALGS.has(p.algorithm as DigestAlgorithm)) {
+        next.algorithm = p.algorithm as DigestAlgorithm;
+      }
+      if (p.qop && VALID_DIGEST_QOPS.has(p.qop as DigestQop)) {
+        next.qop = p.qop as DigestQop;
+      }
+      if (p.nonceCount !== undefined) next.nonceCount = p.nonceCount;
+      if (p.clientNonce !== undefined) next.clientNonce = p.clientNonce;
+      if (p.opaque !== undefined) next.opaque = p.opaque;
+      const disableRetry = parseBoolParam(p.disableRetryRequest);
+      if (disableRetry !== undefined) next.disableRetryRequest = disableRetry;
+      return { type: 'digest', digest: next };
+    }
+
+    default:
+      return { type: 'none' };
+  }
+}
+
+/**
+ * Strips any embedded userinfo credentials from a URL before recording in UI trace summaries.
+ */
+function sanitizeTraceUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.username || parsed.password) {
+      parsed.username = '';
+      parsed.password = '';
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl.slice(0, 512);
+  }
+}
+
+export interface HostSendRequestOptions {
+  stage: 'pre-request' | 'post-response';
+  testTransport?: TestTransport;
+  ignoreSslErrors?: boolean;
+  followRedirects?: boolean;
+  maxSubRequests?: number;
+  subRequestTimeoutMs?: number;
+  checkHostPermission?: boolean;
+  traces: ScriptSubRequestTrace[];
+}
+
+/**
+ * Creates a safe, guarded host handler for `pm.sendRequest(...)` that executes HTTP calls via
+ * TestTransport (never CloudTransport), enforces protocol/count/timeout/size guardrails,
+ * and records sanitized trace summaries (without secret headers or bodies).
+ */
+export function createHostSendRequestHandler(config: HostSendRequestOptions): ScriptSendRequestHandler {
+  const maxSubRequests = config.maxSubRequests ?? SCRIPT_LIMITS.MAX_SUB_REQUESTS_PER_SCRIPT;
+  const defaultSubTimeout = config.subRequestTimeoutMs ?? SCRIPT_LIMITS.SUB_REQUEST_TIMEOUT_MS;
+  let callCount = 0;
+
+  return async (
+    payload: ScriptSendRequestPayload,
+    options?: { signal?: AbortSignal; timeoutMs?: number }
+  ): Promise<ScriptSendRequestResponse> => {
+    const method = (payload.method || 'GET').toUpperCase();
+    const rawUrl = typeof payload.url === 'string' ? payload.url.trim() : '';
+    const traceUrl = sanitizeTraceUrl(rawUrl || '(empty URL)');
+    const startedAt = Date.now();
+
+    const recordError = (msg: string): never => {
+      config.traces.push({
+        stage: config.stage,
+        method,
+        url: traceUrl,
+        status: 0,
+        statusText: 'Error',
+        timeMs: Math.max(0, Date.now() - startedAt),
+        error: msg,
+      });
+      throw new Error(msg);
+    };
+
+    if (callCount >= maxSubRequests) {
+      recordError(`pm.sendRequest limit exceeded (maximum ${maxSubRequests} sub-requests per script).`);
+    }
+    callCount++;
+
+    if (!rawUrl) {
+      recordError('pm.sendRequest requires a non-empty URL.');
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      recordError(`pm.sendRequest received an invalid URL: "${traceUrl}".`);
+    }
+
+    if (parsedUrl!.protocol !== 'http:' && parsedUrl!.protocol !== 'https:') {
+      recordError(`pm.sendRequest only allows http:// and https:// URLs (blocked "${parsedUrl!.protocol}").`);
+    }
+
+    if (payload.body !== undefined && getUtf8ByteLength(payload.body) > SCRIPT_LIMITS.MAX_SUB_REQUEST_BODY_BYTES) {
+      recordError(`pm.sendRequest body exceeded the ${SCRIPT_LIMITS.MAX_SUB_REQUEST_BODY_BYTES / (1024 * 1024)} MiB limit.`);
+    }
+
+    if (config.checkHostPermission !== false) {
+      try {
+        const perm = await hasHostPermission(rawUrl);
+        if (perm === false) {
+          recordError(
+            `Host permission required for pm.sendRequest target "${parsedUrl!.origin}". Grant host permission in the extension first.`
+          );
+        }
+      } catch (err) {
+        recordError(err instanceof Error ? err.message : 'Host permission check failed for pm.sendRequest.');
+      }
+    }
+
+    const controller = new AbortController();
+    const effectiveTimeout = Math.min(options?.timeoutMs ?? defaultSubTimeout, defaultSubTimeout);
+    let timedOut = false;
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, effectiveTimeout);
+
+    const onParentAbort = () => controller.abort();
+    if (options?.signal) {
+      if (options.signal.aborted) {
+        clearTimeout(timer);
+        recordError('pm.sendRequest aborted.');
+      }
+      options.signal.addEventListener('abort', onParentAbort, { once: true });
+    }
+
+    try {
+      const transport = config.testTransport ?? getDefaultPlatformAdapter()?.transport;
+      const headers: Record<string, string> = {};
+      if (payload.headers && typeof payload.headers === 'object') {
+        for (const [k, v] of Object.entries(payload.headers)) {
+          if (typeof v === 'string') headers[k] = v;
+        }
+      }
+
+      const initBody =
+        method === 'GET' || method === 'HEAD' || payload.body === undefined ? undefined : payload.body;
+
+      const res = transport
+        ? await transport.fetch(
+            rawUrl,
+            {
+              method,
+              headers,
+              body: initBody,
+              signal: controller.signal,
+            },
+            {
+              ignoreSslErrors: config.ignoreSslErrors,
+              followRedirects: config.followRedirects ?? true,
+            }
+          )
+        : await fetch(rawUrl, {
+            method,
+            headers,
+            body: initBody,
+            signal: controller.signal,
+            redirect: config.followRedirects === false ? 'manual' : 'follow',
+          });
+
+      const rawText = await res.text();
+      const rawBytes = getUtf8ByteLength(rawText);
+      const body =
+        rawBytes > SCRIPT_LIMITS.MAX_SUB_REQUEST_RESPONSE_BYTES
+          ? truncateUtf8Bytes(rawText, SCRIPT_LIMITS.MAX_SUB_REQUEST_RESPONSE_BYTES)
+          : rawText;
+
+      const respHeaders: Record<string, string> = {};
+      res.headers.forEach((value: string, key: string) => {
+        if (respHeaders[key]) {
+          respHeaders[key] = `${respHeaders[key]}, ${value}`;
+        } else {
+          respHeaders[key] = value;
+        }
+      });
+
+      const timeMs = Math.max(0, Date.now() - startedAt);
+      config.traces.push({
+        stage: config.stage,
+        method,
+        url: traceUrl,
+        status: res.status,
+        statusText: res.statusText || '',
+        timeMs,
+      });
+
+      return {
+        status: res.status,
+        statusText: res.statusText || '',
+        headers: respHeaders,
+        body,
+        timeMs,
+        sizeBytes: rawBytes,
+      };
+    } catch (err: unknown) {
+      const msg = timedOut
+        ? `pm.sendRequest timed out after ${effectiveTimeout}ms.`
+        : options?.signal?.aborted
+          ? 'pm.sendRequest aborted.'
+          : err instanceof Error
+            ? err.message
+            : String(err);
+      return recordError(msg);
+    } finally {
+      clearTimeout(timer);
+      if (options?.signal) {
+        options.signal.removeEventListener('abort', onParentAbort);
+      }
+    }
+  };
+}

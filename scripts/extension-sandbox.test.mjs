@@ -39,6 +39,7 @@ function createSandboxHarness(location) {
       request,
       iterationData,
       ports,
+      hasSendRequest = false,
       response = { status: 200, statusText: 'OK', data: '{}' },
     }) {
       messageListener({
@@ -54,6 +55,7 @@ function createSandboxHarness(location) {
           iterationData,
           request,
           response,
+          hasSendRequest,
         },
       });
     },
@@ -332,4 +334,128 @@ test('EXT-COLVARS: sandbox supports pm.collectionVariables and pm.variables prec
   assert.equal(Object.prototype.hasOwnProperty.call(portReplies[0].collectionVariables, 'dropMe'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(portReplies[0].environment, 'token'), false);
   assert.equal(portReplies[0].testResults.every((t) => t.passed), true);
+});
+
+test('WP-1: extension sandbox supports pm.request.auth inspection, use(), update(), clear(), and pm.cookies', () => {
+  const harness = createSandboxHarness({ protocol: 'chrome-extension:', hostname: 'example-extension' });
+  const portReplies = [];
+  const mockPort = {
+    postMessage: (data) => portReplies.push(data),
+    close: () => {},
+  };
+
+  harness.dispatch({
+    origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop',
+    ports: [mockPort],
+    environment: { baseHost: 'https://api.example.com' },
+    request: {
+      url: 'https://api.example.com/v1/profile',
+      method: 'GET',
+      headers: [{ key: 'Cookie', value: 'theme=dark; locale=en', enabled: true }],
+      auth: { type: 'bearer', params: { token: 'initial-token' } },
+    },
+    response: {
+      status: 200,
+      statusText: 'OK',
+      headers: {
+        'Set-Cookie': 'session_id=abc123; Path=/; HttpOnly; Secure; SameSite=Lax, csrf=xyz789; Path=/',
+      },
+      data: '{}',
+    },
+    script: `
+      pm.test('pm.request.auth inspection and scheme getter', () => {
+        pm.expect(pm.request.auth.type).to.equal('bearer');
+        pm.expect(pm.request.auth.parameters().get('token')).to.equal('initial-token');
+        pm.expect(pm.request.auth.bearer.get('token')).to.equal('initial-token');
+      });
+      pm.test('pm.cookies read-only parsing from Set-Cookie and Cookie header', () => {
+        pm.expect(pm.cookies.has('session_id')).to.equal(true);
+        pm.expect(pm.cookies.get('session_id')).to.equal('abc123');
+        pm.expect(pm.cookies.one('session_id').httpOnly).to.equal(true);
+        pm.expect(pm.cookies.get('csrf')).to.equal('xyz789');
+        pm.expect(pm.cookies.get('theme')).to.equal('dark');
+        pm.expect(pm.response.cookies.get('session_id')).to.equal('abc123');
+      });
+      pm.test('pm.variables.replaceIn interpolates variables', () => {
+        pm.expect(pm.variables.replaceIn('{{baseHost}}/login')).to.equal('https://api.example.com/login');
+      });
+      pm.request.auth.use('apikey', [{ key: 'key', value: 'X-Api-Key' }, { key: 'value', value: 'secret-1' }, { key: 'in', value: 'header' }]);
+      pm.request.auth.update({ value: 'secret-2' });
+    `,
+  });
+
+  assert.equal(portReplies.length, 1);
+  assert.equal(portReplies[0].success, true, portReplies[0].error);
+  assert.equal(portReplies[0].testResults.every((t) => t.passed), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(portReplies[0].mutatedRequest.auth)), {
+    type: 'apikey',
+    params: { key: 'X-Api-Key', value: 'secret-2', in: 'header' },
+  });
+});
+
+test('WP-1: extension sandbox supports pm.sendRequest via MessagePort (callback and await styles)', async () => {
+  const harness = createSandboxHarness({ protocol: 'chrome-extension:', hostname: 'example-extension' });
+  const finalReplies = [];
+  const mockPort = {
+    onmessage: null,
+    postMessage(data) {
+      if (data.type === 'SEND_REQUEST') {
+        assert.equal(data.request.url, 'https://auth.example.com/oauth/token');
+        assert.equal(data.request.method, 'POST');
+        queueMicrotask(() => {
+          mockPort.onmessage?.({
+            data: {
+              id: data.id,
+              type: 'SEND_REQUEST_RESPONSE',
+              callId: data.callId,
+              response: {
+                status: 200,
+                statusText: 'OK',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ access_token: 'dyn-tok-999' }),
+                timeMs: 42,
+                sizeBytes: 30,
+              },
+            },
+          });
+        });
+        return;
+      }
+      finalReplies.push(data);
+    },
+    close: () => {},
+  };
+
+  harness.dispatch({
+    origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop',
+    ports: [mockPort],
+    hasSendRequest: true,
+    request: {
+      url: 'https://api.example.com/data',
+      method: 'GET',
+      auth: { type: 'none' },
+    },
+    script: `
+      pm.sendRequest({
+        url: 'https://auth.example.com/oauth/token',
+        method: 'POST',
+        header: { 'Content-Type': 'application/json' },
+        body: { mode: 'raw', raw: JSON.stringify({ grant_type: 'client_credentials' }) }
+      }, (err, res) => {
+        if (err) throw err;
+        const tok = res.json().access_token;
+        pm.environment.set('accessToken', tok);
+        pm.request.auth.use('bearer', { token: tok });
+      });
+    `,
+  });
+
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(finalReplies.length, 1);
+  assert.equal(finalReplies[0].success, true, finalReplies[0].error);
+  assert.equal(finalReplies[0].environment.accessToken, 'dyn-tok-999');
+  assert.deepEqual(JSON.parse(JSON.stringify(finalReplies[0].mutatedRequest.auth)), {
+    type: 'bearer',
+    params: { token: 'dyn-tok-999' },
+  });
 });

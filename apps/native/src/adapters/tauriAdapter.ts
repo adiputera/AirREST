@@ -18,6 +18,7 @@ import {
   NativePerformanceRunHandle,
   OAuthBrowserFlowRequest,
   OAuthBrowserFlowResult,
+  ScriptSendRequestHandler,
 } from '@airrest/common/platform';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { invoke } from '@tauri-apps/api/core';
@@ -396,7 +397,15 @@ export function dialogFilters(options?: FileOptions & { mimeType?: string }): Fi
 }
 
 export const tauriScriptExecutor: ScriptExecutor = {
-  execute: async (input: ScriptInput, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<ScriptResult> => {
+  execute: async (
+    input: ScriptInput,
+    options?: {
+      signal?: AbortSignal;
+      timeoutMs?: number;
+      asyncTimeoutMs?: number;
+      sendRequest?: ScriptSendRequestHandler;
+    }
+  ): Promise<ScriptResult> => {
     if (options?.signal?.aborted) {
       return {
         success: false,
@@ -489,6 +498,9 @@ export const tauriScriptExecutor: ScriptExecutor = {
 
           const reqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
           const timeoutMs = options?.timeoutMs ?? SCRIPT_LIMITS.DEFAULT_TIMEOUT_MS;
+          const asyncTimeoutMs = options?.asyncTimeoutMs ?? SCRIPT_LIMITS.DEFAULT_ASYNC_TIMEOUT_MS;
+          const asyncDeadline = Date.now() + Math.max(timeoutMs, asyncTimeoutMs);
+          let switchedToAsyncWatchdog = false;
 
           // Host startup timeout: if worker fails to initialize within 5000ms
           startupTimer = setTimeout(() => {
@@ -529,6 +541,65 @@ export const tauriScriptExecutor: ScriptExecutor = {
               return;
             }
 
+            if (e.data.type === 'SEND_REQUEST') {
+              const callId = e.data.callId;
+              const reqPayload = e.data.request;
+              if (!switchedToAsyncWatchdog) {
+                switchedToAsyncWatchdog = true;
+                if (evalWatchdogTimer) {
+                  clearTimeout(evalWatchdogTimer);
+                }
+                const remainingWatchdog = Math.max(200, asyncDeadline - Date.now() + 200);
+                evalWatchdogTimer = setTimeout(() => {
+                  if (isSettled) return;
+                  isSettled = true;
+                  cleanup();
+                  resolve({
+                    success: false,
+                    error: 'Script execution timed out (host watchdog).',
+                    environment: { ...(input.environment || {}) },
+                    variables: { ...(input.variables || {}) },
+                  });
+                }, remainingWatchdog);
+              }
+
+              if (!options?.sendRequest) {
+                worker?.postMessage({
+                  id: reqId,
+                  type: 'SEND_REQUEST_RESPONSE',
+                  callId,
+                  error: 'pm.sendRequest is not available in this execution context.',
+                } satisfies ScriptWorkerRequest);
+                return;
+              }
+
+              const remainingMs = Math.max(100, asyncDeadline - Date.now());
+              options
+                .sendRequest(reqPayload, {
+                  signal: options.signal,
+                  timeoutMs: Math.min(SCRIPT_LIMITS.SUB_REQUEST_TIMEOUT_MS, remainingMs),
+                })
+                .then((response) => {
+                  if (isSettled) return;
+                  worker?.postMessage({
+                    id: reqId,
+                    type: 'SEND_REQUEST_RESPONSE',
+                    callId,
+                    response,
+                  } satisfies ScriptWorkerRequest);
+                })
+                .catch((err: unknown) => {
+                  if (isSettled) return;
+                  worker?.postMessage({
+                    id: reqId,
+                    type: 'SEND_REQUEST_RESPONSE',
+                    callId,
+                    error: err instanceof Error ? err.message : String(err),
+                  } satisfies ScriptWorkerRequest);
+                });
+              return;
+            }
+
             if (e.data.type === 'RESULT') {
               isSettled = true;
               cleanup();
@@ -553,6 +624,8 @@ export const tauriScriptExecutor: ScriptExecutor = {
             type: 'EXECUTE',
             input,
             timeoutMs,
+            asyncTimeoutMs,
+            hasSendRequest: Boolean(options?.sendRequest),
           };
           worker.postMessage(req);
         } catch (err: unknown) {
@@ -680,7 +753,15 @@ export function createReusableQuickJsPool(maxWorkers = 4): ScriptExecutor {
   };
 
   return {
-    execute: async (input: ScriptInput, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<ScriptResult> => {
+    execute: async (
+    input: ScriptInput,
+    options?: {
+      signal?: AbortSignal;
+      timeoutMs?: number;
+      asyncTimeoutMs?: number;
+      sendRequest?: ScriptSendRequestHandler;
+    }
+  ): Promise<ScriptResult> => {
       if (disposed || options?.signal?.aborted) {
         return {
           success: false,
@@ -761,6 +842,10 @@ export function createReusableQuickJsPool(maxWorkers = 4): ScriptExecutor {
           options.signal.addEventListener('abort', onAbort, { once: true });
         }
 
+        const asyncTimeoutMs = options?.asyncTimeoutMs ?? SCRIPT_LIMITS.DEFAULT_ASYNC_TIMEOUT_MS;
+        const asyncDeadline = Date.now() + Math.max(timeoutMs, asyncTimeoutMs);
+        let switchedToAsyncWatchdog = false;
+
         worker.onmessage = (e: MessageEvent<ScriptWorkerResponse>) => {
           if (settled || !e.data || e.data.id !== reqId) return;
           if (e.data.type === 'EVAL_START') {
@@ -778,6 +863,60 @@ export function createReusableQuickJsPool(maxWorkers = 4): ScriptExecutor {
                 });
               }, timeoutMs + 200);
             }
+            return;
+          }
+          if (e.data.type === 'SEND_REQUEST') {
+            const callId = e.data.callId;
+            const reqPayload = e.data.request;
+            if (!switchedToAsyncWatchdog) {
+              switchedToAsyncWatchdog = true;
+              if (evalWatchdogTimer) clearTimeout(evalWatchdogTimer);
+              const remainingWatchdog = Math.max(200, asyncDeadline - Date.now() + 200);
+              evalWatchdogTimer = setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                cleanup(false);
+                resolve({
+                  success: false,
+                  error: 'Script execution timed out (host watchdog).',
+                  environment: { ...(input.environment || {}) },
+                  variables: { ...(input.variables || {}) },
+                });
+              }, remainingWatchdog);
+            }
+            if (!options?.sendRequest) {
+              worker.postMessage({
+                id: reqId,
+                type: 'SEND_REQUEST_RESPONSE',
+                callId,
+                error: 'pm.sendRequest is not available in this execution context.',
+              } satisfies ScriptWorkerRequest);
+              return;
+            }
+            const remainingMs = Math.max(100, asyncDeadline - Date.now());
+            options
+              .sendRequest(reqPayload, {
+                signal: options.signal,
+                timeoutMs: Math.min(SCRIPT_LIMITS.SUB_REQUEST_TIMEOUT_MS, remainingMs),
+              })
+              .then((response) => {
+                if (settled) return;
+                worker.postMessage({
+                  id: reqId,
+                  type: 'SEND_REQUEST_RESPONSE',
+                  callId,
+                  response,
+                } satisfies ScriptWorkerRequest);
+              })
+              .catch((err: unknown) => {
+                if (settled) return;
+                worker.postMessage({
+                  id: reqId,
+                  type: 'SEND_REQUEST_RESPONSE',
+                  callId,
+                  error: err instanceof Error ? err.message : String(err),
+                } satisfies ScriptWorkerRequest);
+              });
             return;
           }
           if (e.data.type === 'RESULT') {
@@ -804,6 +943,8 @@ export function createReusableQuickJsPool(maxWorkers = 4): ScriptExecutor {
           type: 'EXECUTE',
           input,
           timeoutMs,
+          asyncTimeoutMs,
+          hasSendRequest: Boolean(options?.sendRequest),
         };
         worker.postMessage(req);
       });

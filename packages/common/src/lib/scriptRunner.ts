@@ -1,6 +1,15 @@
 import { ApiResponse } from '../types/api';
-import { ScriptExecutor, ScriptInput, ScriptRequest, ScriptMutatedRequest, ScriptTestResult } from '../types/platform';
-import { validateScriptInput, validateScriptOutput } from './scriptProtocol';
+import {
+  ScriptExecutor,
+  ScriptInput,
+  ScriptRequest,
+  ScriptMutatedRequest,
+  ScriptSendRequestHandler,
+  ScriptSendRequestPayload,
+  ScriptSubRequestTrace,
+  ScriptTestResult,
+} from '../types/platform';
+import { SCRIPT_LIMITS, validateScriptInput, validateScriptOutput } from './scriptProtocol';
 
 let sandboxIframe: HTMLIFrameElement | null = null;
 let isIframeReady = false;
@@ -188,6 +197,7 @@ export interface ScriptExecutionResult {
   mutatedRequest?: ScriptMutatedRequest;
   testResults?: ScriptTestResult[];
   nextRequest?: string | null;
+  subRequests?: ScriptSubRequestTrace[];
 }
 
 /**
@@ -200,10 +210,12 @@ export async function executePreRequestScript(
   options?: {
     signal?: AbortSignal;
     timeoutMs?: number;
+    asyncTimeoutMs?: number;
     scriptExecutor?: ScriptExecutor;
     request?: ScriptRequest;
     iterationData?: Record<string, string>;
     collectionVariables?: Record<string, string>;
+    sendRequest?: ScriptSendRequestHandler;
   }
 ): Promise<ScriptExecutionResult> {
   if (!script || !script.trim()) {
@@ -226,7 +238,12 @@ export async function executePreRequestScript(
         variables,
         iterationData: options?.iterationData,
       },
-      { signal: options?.signal, timeoutMs: options?.timeoutMs }
+      {
+        signal: options?.signal,
+        timeoutMs: options?.timeoutMs,
+        asyncTimeoutMs: options?.asyncTimeoutMs,
+        sendRequest: options?.sendRequest,
+      }
     );
   }
 
@@ -244,10 +261,12 @@ export async function executePostResponseScript(
   options?: {
     signal?: AbortSignal;
     timeoutMs?: number;
+    asyncTimeoutMs?: number;
     scriptExecutor?: ScriptExecutor;
     request?: ScriptRequest;
     iterationData?: Record<string, string>;
     collectionVariables?: Record<string, string>;
+    sendRequest?: ScriptSendRequestHandler;
   }
 ): Promise<ScriptExecutionResult> {
   if (!script || !script.trim()) {
@@ -277,7 +296,12 @@ export async function executePostResponseScript(
           timeMs: response.timeMs,
         },
       },
-      { signal: options?.signal, timeoutMs: options?.timeoutMs }
+      {
+        signal: options?.signal,
+        timeoutMs: options?.timeoutMs,
+        asyncTimeoutMs: options?.asyncTimeoutMs,
+        sendRequest: options?.sendRequest,
+      }
     );
   }
 
@@ -292,9 +316,11 @@ export async function runScriptInSandbox(
   options?: {
     signal?: AbortSignal;
     timeoutMs?: number;
+    asyncTimeoutMs?: number;
     request?: ScriptRequest;
     iterationData?: Record<string, string>;
     collectionVariables?: Record<string, string>;
+    sendRequest?: ScriptSendRequestHandler;
   }
 ): Promise<ScriptExecutionResult> {
   const fallbackColVars = options?.collectionVariables ? { ...options.collectionVariables } : undefined;
@@ -355,17 +381,25 @@ export async function runScriptInSandbox(
       ? crypto.randomUUID()
       : Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
 
-    const timeoutMs = options?.timeoutMs ?? 2000;
+    const timeoutMs = options?.timeoutMs ?? SCRIPT_LIMITS.DEFAULT_TIMEOUT_MS;
+    const asyncTimeoutMs = options?.asyncTimeoutMs ?? SCRIPT_LIMITS.DEFAULT_ASYNC_TIMEOUT_MS;
+    const asyncDeadline = Date.now() + Math.max(timeoutMs, asyncTimeoutMs);
     const isOpaqueSandboxOrigin =
       typeof iframe.getAttribute !== 'function' ||
       !(iframe.getAttribute('sandbox') || '').includes('allow-same-origin');
 
     return new Promise((resolve) => {
       let isSettled = false;
+      let switchedToAsyncBudget = false;
       const channel = typeof MessageChannel !== 'undefined' ? new MessageChannel() : null;
+      let asyncTimer: ReturnType<typeof setTimeout> | null = null;
 
       const cleanup = () => {
         clearTimeout(timer);
+        if (asyncTimer !== null) {
+          clearTimeout(asyncTimer);
+          asyncTimer = null;
+        }
         if (channel) {
           channel.port1.onmessage = null;
           try {
@@ -390,6 +424,65 @@ export async function runScriptInSandbox(
 
       const acceptResult = (payload: unknown) => {
         if (!payload || typeof payload !== 'object' || (payload as { id?: unknown }).id !== id) return;
+        const msg = payload as Record<string, unknown>;
+        if (msg.type === 'SEND_REQUEST') {
+          if (isSettled) return;
+          const callId = typeof msg.callId === 'string' ? msg.callId : '';
+          const reqPayload = msg.request as ScriptSendRequestPayload | undefined;
+          if (!switchedToAsyncBudget) {
+            switchedToAsyncBudget = true;
+            clearTimeout(timer);
+            const remaining = Math.max(100, asyncDeadline - Date.now());
+            asyncTimer = setTimeout(() => {
+              if (isSettled) return;
+              isSettled = true;
+              cleanup();
+              resolve({
+                success: false,
+                error: `Script timed out after ${Math.max(timeoutMs, asyncTimeoutMs)}ms.`,
+                environment,
+                variables,
+              });
+            }, remaining);
+          }
+
+          if (!options?.sendRequest || !reqPayload || !callId) {
+            channel?.port1.postMessage({
+              id,
+              type: 'SEND_REQUEST_RESPONSE',
+              callId,
+              error: 'pm.sendRequest is not available in this execution context.',
+            });
+            return;
+          }
+
+          const remainingMs = Math.max(100, asyncDeadline - Date.now());
+          options
+            .sendRequest(reqPayload, {
+              signal: options.signal,
+              timeoutMs: Math.min(SCRIPT_LIMITS.SUB_REQUEST_TIMEOUT_MS, remainingMs),
+            })
+            .then((res) => {
+              if (isSettled) return;
+              channel?.port1.postMessage({
+                id,
+                type: 'SEND_REQUEST_RESPONSE',
+                callId,
+                response: res,
+              });
+            })
+            .catch((err: unknown) => {
+              if (isSettled) return;
+              channel?.port1.postMessage({
+                id,
+                type: 'SEND_REQUEST_RESPONSE',
+                callId,
+                error: err instanceof Error ? err.message : String(err),
+              });
+            });
+          return;
+        }
+
         if (isSettled) return;
         isSettled = true;
         cleanup();
@@ -452,6 +545,7 @@ export async function runScriptInSandbox(
         collectionVariables: scriptInput.collectionVariables || {},
         variables,
         iterationData: scriptInput.iterationData,
+        hasSendRequest: Boolean(options?.sendRequest),
       };
       if (channel) {
         iframe.contentWindow?.postMessage(messagePayload, '*', [channel.port2]);
