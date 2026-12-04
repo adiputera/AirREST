@@ -13,9 +13,8 @@ import (
 )
 
 var (
-	ErrTeamNotFound           = errors.New("team not found")
-	ErrTeamMemberNotFound     = errors.New("team member not found")
-	ErrLastTeamAdminProtected = errors.New("cannot remove or demote the last team admin")
+	ErrTeamNotFound       = errors.New("team not found")
+	ErrTeamMemberNotFound = errors.New("team member not found")
 )
 
 type TeamRepository struct {
@@ -235,55 +234,7 @@ func (r *TeamRepository) Delete(ctx context.Context, id, actorID uuid.UUID) erro
 	return tx.Commit(ctx)
 }
 
-func lockTeamAdminsTx(ctx context.Context, tx pgx.Tx, teamID, targetUserID uuid.UUID) (adminCount int, targetIsAdmin bool, err error) {
-	rows, err := tx.Query(ctx, `
-		SELECT tm.user_id, tm.role
-		FROM team_members tm
-		JOIN users u ON u.id = tm.user_id
-		WHERE tm.team_id = $1 AND u.deleted_at IS NULL
-		FOR UPDATE OF tm
-	`, teamID)
-	if err != nil {
-		return 0, false, fmt.Errorf("failed to inspect team admins: %w", err)
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var uid uuid.UUID
-		var roleStr string
-		if err := rows.Scan(&uid, &roleStr); err != nil {
-			return 0, false, fmt.Errorf("failed to scan team member: %w", err)
-		}
-		if roleStr == string(domain.TeamRoleAdmin) {
-			adminCount++
-			if uid == targetUserID {
-				targetIsAdmin = true
-			}
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return 0, false, fmt.Errorf("failed to iterate team members: %w", err)
-	}
-	return adminCount, targetIsAdmin, nil
-}
-
 func (r *TeamRepository) AddMember(ctx context.Context, m *domain.TeamMember) error {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to begin team member update transaction: %w", err)
-	}
-	defer tx.Rollback(ctx)
-
-	if m.Role != domain.TeamRoleAdmin {
-		adminCount, targetIsAdmin, err := lockTeamAdminsTx(ctx, tx, m.TeamID, m.UserID)
-		if err != nil {
-			return err
-		}
-		if targetIsAdmin && adminCount <= 1 {
-			return ErrLastTeamAdminProtected
-		}
-	}
-
 	query := `
 		INSERT INTO team_members (id, team_id, user_id, role, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
@@ -296,10 +247,10 @@ func (r *TeamRepository) AddMember(ctx context.Context, m *domain.TeamMember) er
 	m.CreatedAt = now
 	m.UpdatedAt = now
 
-	if _, err := tx.Exec(ctx, query, m.ID, m.TeamID, m.UserID, string(m.Role), m.CreatedAt, m.UpdatedAt); err != nil {
+	if _, err := r.pool.Exec(ctx, query, m.ID, m.TeamID, m.UserID, string(m.Role), m.CreatedAt, m.UpdatedAt); err != nil {
 		return fmt.Errorf("failed to add team member: %w", err)
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 func (r *TeamRepository) UpdateMemberRole(ctx context.Context, teamID, userID uuid.UUID, role domain.TeamRole) error {
@@ -320,14 +271,6 @@ func (r *TeamRepository) RemoveMember(ctx context.Context, teamID, userID uuid.U
 		return fmt.Errorf("failed to begin team member removal transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
-
-	adminCount, targetIsAdmin, err := lockTeamAdminsTx(ctx, tx, teamID, userID)
-	if err != nil {
-		return err
-	}
-	if targetIsAdmin && adminCount <= 1 {
-		return ErrLastTeamAdminProtected
-	}
 
 	// Clean up any project assignments under this team for the user atomically
 	cleanupProjectsQuery := `

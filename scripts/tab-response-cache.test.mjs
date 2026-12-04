@@ -79,7 +79,17 @@ function loadStore({ executeApiRequest = async () => ({ status: 200, statusText:
       },
     },
     'blobManager': { revokeBlobUrl: noop, revokeBlobUrls: noop },
-    'fetcher': { executeApiRequest },
+    'fetcher': {
+      executeApiRequest,
+      getDefaultPlatformAdapter: () => null,
+      interpolateVariables: (input, variables = {}) =>
+        !input
+          ? input
+          : String(input).replace(/\{\{([^{}]+)\}\}/g, (match, varName) => {
+              const trimmed = varName.trim();
+              return Object.prototype.hasOwnProperty.call(variables, trimmed) ? variables[trimmed] : match;
+            }),
+    },
     'scriptRunner': {
       executePreRequestScript: async () => ({ success: true, environment: {}, variables: {} }),
       executePostResponseScript: async () => ({ success: true, environment: {}, variables: {} }),
@@ -348,6 +358,27 @@ function loadStore({ executeApiRequest = async () => ({ status: 200, statusText:
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports: variables, crypto: { randomUUID: () => 'var-uuid' }, JSON, Set, Array, Object, String, Number, Boolean, Math });
   modules.variables = variables;
+  const cookieJar = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/cookieJar.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: cookieJar, URL, URLSearchParams, Date, Math, RegExp, Error, crypto });
+  modules.cookieJar = cookieJar;
+  const networkSettings = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/networkSettings.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: networkSettings, URL });
+  modules.networkSettings = networkSettings;
+  modules.hostPermissions = { hasHostPermission: async () => true };
+  const scriptProtocol = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/scriptProtocol.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: scriptProtocol, TextEncoder });
+  modules.scriptProtocol = scriptProtocol;
+  const scriptAuth = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/scriptAuth.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: scriptAuth, require: (id) => modules[id.split('/').at(-1)] || {}, Set, Map, Object, Array, String, Number, Boolean, Error, JSON });
+  modules.scriptAuth = scriptAuth;
   modules.urlParams = loadUrlParamsModule();
   modules.cloudDeltaState = loadWorkspaceModule('cloudDeltaState');
   modules.scopeSnapshot.snapshotWorkspaceResources = loadWorkspaceModule('scopeSnapshot').snapshotWorkspaceResources;
@@ -1393,7 +1424,17 @@ function loadStoreWithRealBlobManager({ executeApiRequest, productPolicy } = {})
     'storage': { appStorage },
     'nativeCredentials': { getNativeCredentialScope: () => null },
     'blobManager': blobManager,
-    'fetcher': { executeApiRequest },
+    'fetcher': {
+      executeApiRequest,
+      getDefaultPlatformAdapter: () => null,
+      interpolateVariables: (input, variables = {}) =>
+        !input
+          ? input
+          : String(input).replace(/\{\{([^{}]+)\}\}/g, (match, varName) => {
+              const trimmed = varName.trim();
+              return Object.prototype.hasOwnProperty.call(variables, trimmed) ? variables[trimmed] : match;
+            }),
+    },
     'scriptRunner': {
       executePreRequestScript: async () => ({ success: true, environment: {}, variables: {} }),
       executePostResponseScript: async () => ({ success: true, environment: {}, variables: {} }),
@@ -1526,6 +1567,27 @@ function loadStoreWithRealBlobManager({ executeApiRequest, productPolicy } = {})
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports: variables, crypto: { randomUUID: () => 'var-uuid' }, JSON, Set, Array, Object, String, Number, Boolean, Math });
   modules.variables = variables;
+  const cookieJar = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/cookieJar.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: cookieJar, URL, URLSearchParams, Date, Math, RegExp, Error, crypto });
+  modules.cookieJar = cookieJar;
+  const networkSettings = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/networkSettings.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: networkSettings, URL });
+  modules.networkSettings = networkSettings;
+  modules.hostPermissions = { hasHostPermission: async () => true };
+  const scriptProtocol = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/scriptProtocol.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: scriptProtocol, TextEncoder });
+  modules.scriptProtocol = scriptProtocol;
+  const scriptAuth = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/scriptAuth.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: scriptAuth, require: (id) => modules[id.split('/').at(-1)] || {}, Set, Map, Object, Array, String, Number, Boolean, Error, JSON });
+  modules.scriptAuth = scriptAuth;
   modules.urlParams = loadUrlParamsModule();
   const examplesEx = {};
   vm.runInNewContext(

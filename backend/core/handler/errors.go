@@ -36,8 +36,7 @@ func isValidationServiceError(err error) bool {
 		errors.Is(err, service.ErrCannotDeleteDefaultWorkspace) ||
 		errors.Is(err, service.ErrInvalidReportPayload) ||
 		errors.Is(err, service.ErrInvalidRetentionConfig) ||
-		errors.Is(err, postgres.ErrInvalidReorder) ||
-		errors.Is(err, postgres.ErrLastTeamAdminProtected)
+		errors.Is(err, postgres.ErrInvalidReorder)
 }
 
 func isForbiddenServiceError(err error) bool {

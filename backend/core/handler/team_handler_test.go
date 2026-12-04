@@ -9,7 +9,6 @@ import (
 
 	"github.com/adiputera/airrest-backend/core/domain"
 	"github.com/adiputera/airrest-backend/core/middleware"
-	"github.com/adiputera/airrest-backend/core/repository/postgres"
 	"github.com/adiputera/airrest-backend/core/service"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -76,14 +75,6 @@ func TestTeamHandler_Validation(t *testing.T) {
 
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("expected status 400, got %d", w.Code)
-		}
-	})
-
-	t.Run("writeMappedError maps ErrLastTeamAdminProtected to 400", func(t *testing.T) {
-		w := httptest.NewRecorder()
-		writeMappedError(w, "remove team member", postgres.ErrLastTeamAdminProtected, nil)
-		if w.Code != http.StatusBadRequest {
-			t.Fatalf("expected status 400 for ErrLastTeamAdminProtected, got %d (%s)", w.Code, w.Body.String())
 		}
 	})
 }

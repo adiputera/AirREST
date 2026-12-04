@@ -25,7 +25,17 @@ function loadStore({ executePreRequestScript, executeApiRequest, cloudApi = {}, 
       },
     },
     'blobManager': { revokeBlobUrl: noop, revokeBlobUrls: noop },
-    'fetcher': { executeApiRequest },
+    'fetcher': {
+      executeApiRequest,
+      getDefaultPlatformAdapter: () => null,
+      interpolateVariables: (input, variables = {}) =>
+        !input
+          ? input
+          : String(input).replace(/\{\{([^{}]+)\}\}/g, (match, varName) => {
+              const trimmed = varName.trim();
+              return Object.prototype.hasOwnProperty.call(variables, trimmed) ? variables[trimmed] : match;
+            }),
+    },
     'scriptRunner': { executePreRequestScript, executePostResponseScript: async () => ({ success: true, environment: {}, variables: {} }) },
     'postman': { importPostmanCollection: noop, importPostmanEnvironment: noop, detectPostmanJsonType: noop, buildPostmanUrl: (url) => ({ raw: String(url || '') }) },
     'urlParams': { parseQueryParamsFromUrl: noop, parsePathVariablesFromUrl: () => [], buildUrlWithParams: noop },
@@ -304,6 +314,11 @@ function loadStore({ executePreRequestScript, executeApiRequest, cloudApi = {}, 
     return exports;
   };
   modules.examples = loadLibModule('examples');
+  modules.cookieJar = loadLibModule('cookieJar');
+  modules.networkSettings = loadLibModule('networkSettings');
+  modules.hostPermissions = { hasHostPermission: async () => true };
+  modules.scriptProtocol = loadLibModule('scriptProtocol');
+  modules.scriptAuth = loadLibModule('scriptAuth');
 
   const loadWorkspaceModule = (name) => {
     const source = fs.readFileSync(new URL(`../packages/common/src/workspace/${name}.ts`, import.meta.url), 'utf8');

@@ -63,7 +63,7 @@ info:
     - **System Roles**: `superadmin`, `access_manager`, `admin`, `auditor`, `user`
     - **System Capabilities (`User.permissions`)**: `users:read`, `users:read_all`, `users:create`, `users:update`, `users:delete`, `users:manage_all`, `teams:create`, `teams:update`, `teams:delete`, `teams:read_all`, `teams:manage_all`, `projects:create`, `projects:update`, `projects:delete`, `projects:read_all`, `projects:manage_all`, `audit:read`, `feature_policy:read`, `workspace:bypass`, `system:settings`
     - **Team & Project Isolation**: `superadmin` and `access_manager` (`teams:manage_all` / `projects:manage_all`) see and manage all teams and projects globally in Hub management scope (`scope=management`, default). `auditor` (`teams:read_all` / `projects:read_all`) sees all teams and projects in read-only compliance scope (`user_role: null` unless explicitly assigned). In workspace scope (`scope=workspace`, used by Extension/Desktop), only `superadmin` (`workspace:bypass`) sees unassigned teams and projects. Standard `user` and `admin` accounts only see teams they belong to and projects they are assigned to (or all projects within a team where they are Team Admin).
-    - **Delegated, Compliance & UAM Boundaries**: `admin` holds only `users:read` (scoped to self, `created_by = self`, and active co-team members), `users:create` (`user` role only), and team/project lifecycle capabilities (`teams:create/update/delete`, `projects:create/update/delete` — note `projects:create/update/delete` are reserved system-level capabilities while project endpoints enforce Team/Project Admin); `admin` does **not** hold `users:update`, `users:delete`, or `users:manage_all`. `auditor` holds `users:read`, `users:read_all`, `teams:read_all`, `projects:read_all`, `audit:read`, and `feature_policy:read` with zero mutation capabilities. `access_manager` holds `users:*` (plus `users:read_all`), `teams:*` (plus `teams:read_all`), and `projects:*` (plus `projects:read_all`), **but cannot create, inspect, modify, reset password, deactivate, reactivate, promote to, or demote `superadmin` or `auditor` accounts (`403`)**, and cannot assign self or peer `access_manager` accounts into teams/projects unless already an explicit Team/Project Admin (`403`). Assigning any user to a project requires active membership in that project's parent team for all callers. Team Admin (`TeamRoleAdmin`, regardless of system role) may update team metadata, while creating or deleting teams requires `teams:create`/`teams:delete`; demoting or removing the last active Team Admin is rejected (`400`) for all callers.
+    - **Delegated, Compliance & UAM Boundaries**: `admin` holds only `users:read` (scoped to self, `created_by = self`, and active co-team members), `users:create` (`user` role only), and team/project lifecycle capabilities (`teams:create/update/delete`, `projects:create/update/delete` — note `projects:create/update/delete` are reserved system-level capabilities while project endpoints enforce Team/Project Admin); `admin` does **not** hold `users:update`, `users:delete`, or `users:manage_all`. `auditor` holds `users:read`, `users:read_all`, `teams:read_all`, `projects:read_all`, `audit:read`, and `feature_policy:read` with zero mutation capabilities. `access_manager` holds `users:*` (plus `users:read_all`), `teams:*` (plus `teams:read_all`), and `projects:*` (plus `projects:read_all`), **but cannot create, inspect, modify, reset password, deactivate, reactivate, promote to, or demote `superadmin` or `auditor` accounts (`403`)**, and cannot assign self or peer `access_manager` accounts into teams/projects unless already an explicit Team/Project Admin (`403`). Assigning any user to a project requires active membership in that project's parent team for all callers. Team Admin (`TeamRoleAdmin`, regardless of system role) may update team metadata, while creating or deleting teams requires `teams:create`/`teams:delete`.
     - **Workspace Data Isolation**: Only `superadmin` holds `workspace:bypass` for universal app/workspace access; `access_manager`, `auditor`, and `admin` accounts follow normal team/project membership rules in workspaces, collections, environments, reports, and delta sync. In Hub, an explicitly assigned `access_manager` or `auditor` exercises data/metadata capabilities strictly matching their explicit `ProjectRole`.
     - **Granular Permissions**: Collections and Environments support `min_role` (`admin`, `maintainer`, `contributor`, `reader`).
       Users with a project role below `min_role` are prohibited from reading or writing that resource.
@@ -809,7 +809,7 @@ paths:
       tags:
         - Teams & Members
       summary: Add or update team member
-      description: Adds a user to the team or updates their role (`admin` or `member`). Requires Team Admin or `teams:manage_all`. Non-superadmin callers cannot mutate `superadmin` memberships, unassigned `access_manager` callers cannot assign themselves or another `access_manager` without explicit Team Admin membership (`403 FORBIDDEN`), and demoting the last active Team Admin is rejected (`400 BAD_REQUEST`) for all callers.
+      description: Adds a user to the team or updates their role (`admin` or `member`). Requires Team Admin or `teams:manage_all`. Non-superadmin callers cannot mutate `superadmin` memberships, and unassigned `access_manager` callers cannot assign themselves or another `access_manager` without explicit Team Admin membership (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:
@@ -833,7 +833,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/MessageEnvelope'
         '400':
-          description: Invalid payload or attempt to demote the last active Team Admin.
+          description: Invalid payload.
           content:
             application/json:
               schema:
@@ -856,7 +856,7 @@ paths:
       tags:
         - Teams & Members
       summary: Remove member from team
-      description: Removes user from team and unassigns them from projects inside the team. Requires Team Admin or `teams:manage_all`. Removing the last active Team Admin is rejected (`400 BAD_REQUEST`) for all callers.
+      description: Removes user from team and unassigns them from projects inside the team. Requires Team Admin or `teams:manage_all`. Non-superadmin callers cannot remove `superadmin` memberships.
       security:
         - BearerAuth: []
       parameters:
@@ -880,7 +880,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/MessageEnvelope'
         '400':
-          description: Invalid ID or attempt to remove the last active Team Admin.
+          description: Invalid team or user ID.
           content:
             application/json:
               schema:

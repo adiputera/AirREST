@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.17.1] - 2026-12-04
+
+### Changed
+- **Team Membership Management (Backend)**: Removed the last Team Admin protection restriction so callers with Team Admin or global team management permissions can demote or remove a team's sole Team Admin (allowing superadmins and access managers to reassign Team Admins at any time), and synchronized API specifications accordingly.
+
+### Fixed
+- **CI Quality Verification (Frontend & Backend)**: Resolved missing module bindings and variable interpolation stubs in store lifecycle tests, and fixed sub-millisecond timestamp comparison in the backend user activity integration suite.
+
 ## [1.17.0] - 2026-12-04
 
 ### Added

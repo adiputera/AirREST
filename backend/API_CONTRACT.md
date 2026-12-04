@@ -192,7 +192,7 @@ Computed `User.permissions` capability array:
 - `audit:read`, `feature_policy:read`, `workspace:bypass`, `system:settings`
 
 #### Team Roles
-- **`admin`** (Team Admin): Can update team metadata (regardless of system role), manage team members, and create/update/delete projects in the team. Demoting or removing the last active Team Admin is rejected (`400 BAD_REQUEST`) for all callers.
+- **`admin`** (Team Admin): Can update team metadata (regardless of system role), manage team members, and create/update/delete projects in the team.
 - **`member`**: Can view team & team projects they are explicitly assigned to.
 
 #### Project Roles (Hierarchical)
@@ -327,9 +327,9 @@ In addition to enums, the Frontend relies on specific primitive types and relati
 - `PUT /api/v1/teams/{id}` *(Auth, `teams:manage_all` or Team Admin)* — Update team metadata.
 - `DELETE /api/v1/teams/{id}` *(Auth, `teams:manage_all` or `teams:delete` + Team Admin)* — Soft delete team (tombstone) and cascade soft-delete active child projects.
 - `GET /api/v1/teams/{id}/members` *(Auth)* — List team members with populated user profiles.
-- `POST /api/v1/teams/{id}/members` *(Auth, Team Admin or `teams:manage_all`)* — Add/update member (non-`superadmin` callers cannot mutate `superadmin` members; unassigned `access_manager` cannot assign self or peer `access_manager` unless already Team Admin; demoting the last active Team Admin returns `400 BAD_REQUEST`; audit-logged).
+- `POST /api/v1/teams/{id}/members` *(Auth, Team Admin or `teams:manage_all`)* — Add/update member (non-`superadmin` callers cannot mutate `superadmin` members; unassigned `access_manager` cannot assign self or peer `access_manager` unless already Team Admin; audit-logged).
   - Payload: `{ "user_id": UUID, "role": "admin" | "member" }`
-- `DELETE /api/v1/teams/{id}/members/{userId}` *(Auth, Team Admin or `teams:manage_all`)* — Remove member (removing the last active Team Admin returns `400 BAD_REQUEST`).
+- `DELETE /api/v1/teams/{id}/members/{userId}` *(Auth, Team Admin or `teams:manage_all`)* — Remove member.
 
 ### 6. Projects & Isolation
 - `GET /api/v1/teams/{teamId}/projects?scope=management|workspace` *(Auth)* — List projects (`scope=management` default returns all projects for `projects:manage_all`, `projects:read_all` read-only, or Team Admin; `scope=workspace` returns only assigned projects or Team Admin projects unless `workspace:bypass`).

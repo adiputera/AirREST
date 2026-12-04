@@ -356,6 +356,13 @@ test('Store CRUD, RBAC, upstream sanitization, currentValue preservation, and se
         headers: {},
       };
     },
+    interpolateVariables: (input, variables = {}) =>
+      !input
+        ? input
+        : String(input).replace(/\{\{([^{}]+)\}\}/g, (match, varName) => {
+            const trimmed = varName.trim();
+            return Object.prototype.hasOwnProperty.call(variables, trimmed) ? variables[trimmed] : match;
+          }),
   };
 
   const storeMod = loadTsModule('packages/common/src/store/useApiStore.ts', {

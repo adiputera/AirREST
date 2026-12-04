@@ -177,8 +177,8 @@ Database integration suites (security, concurrent migrations, concurrent superad
 - `PUT /api/v1/teams/{id}` — Update team metadata (*requires `teams:manage_all` or Team Admin*)
 - `DELETE /api/v1/teams/{id}` — Soft delete team and cascade soft-delete child projects (*requires `teams:manage_all`, or `teams:delete` + Team Admin*)
 - `GET /api/v1/teams/{id}/members` — List team members
-- `POST /api/v1/teams/{id}/members` — Add/update team member role (*Team Admin or `teams:manage_all`; demoting last Team Admin returns `400`*)
-- `DELETE /api/v1/teams/{id}/members/{userId}` — Remove member from team (*removing last Team Admin returns `400`*)
+- `POST /api/v1/teams/{id}/members` — Add/update team member role (*Team Admin or `teams:manage_all`*)
+- `DELETE /api/v1/teams/{id}/members/{userId}` — Remove member from team (*Team Admin or `teams:manage_all`*)
 
 ### Projects & Project Isolation
 - `GET /api/v1/teams/{teamId}/projects` — List projects visible to user (unassigned projects are hidden)

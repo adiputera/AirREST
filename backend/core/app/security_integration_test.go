@@ -1562,7 +1562,7 @@ func TestSecurityIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("auditor read-only compliance isolation & WP-2 team admin / last team admin guard", func(t *testing.T) {
+	t.Run("auditor read-only compliance isolation & WP-2 team admin lifecycle", func(t *testing.T) {
 		superAccess, _, err := tm.GenerateToken(admin.ID, admin.Email, string(admin.Role), admin.TokenVersion)
 		if err != nil {
 			t.Fatal(err)
@@ -1608,9 +1608,9 @@ func TestSecurityIntegration(t *testing.T) {
 		assertStatus(request("GET", "/api/v1/collections?project_id="+projectID.String(), auditorTokens.AccessToken, nil), 403)
 		assertStatus(request("GET", "/api/v1/environments?project_id="+projectID.String(), auditorTokens.AccessToken, nil), 403)
 
-		// 3. WP-2: Standard user promoted to Team Admin can UpdateTeam (but not DeleteTeam), and Last Team Admin is protected
+		// 3. WP-2: Standard user promoted to Team Admin can UpdateTeam (but not DeleteTeam), and sole Team Admin can be demoted/removed
 		stdUser, stdTokens := newUser("wp2-team-admin")
-		wp2TeamResp := request("POST", "/api/v1/teams", superAccess, map[string]any{"name": "WP2 Team"})
+		wp2TeamResp := request("POST", "/api/v1/teams", uamTokens.AccessToken, map[string]any{"name": "WP2 Team"})
 		assertStatus(wp2TeamResp, 201)
 		var wp2TeamOut struct {
 			Data domain.Team `json:"data"`
@@ -1618,21 +1618,19 @@ func TestSecurityIntegration(t *testing.T) {
 		if err := json.NewDecoder(wp2TeamResp.Body).Decode(&wp2TeamOut); err != nil {
 			t.Fatal(err)
 		}
-		assertStatus(request("POST", "/api/v1/teams/"+wp2TeamOut.Data.ID.String()+"/members", superAccess, map[string]any{
+		assertStatus(request("POST", "/api/v1/teams/"+wp2TeamOut.Data.ID.String()+"/members", uamTokens.AccessToken, map[string]any{
 			"user_id": stdUser.ID.String(),
 			"role":    "admin",
 		}), 200)
-		// Demote/remove superadmin so stdUser becomes the sole Team Admin
-		assertStatus(request("DELETE", "/api/v1/teams/"+wp2TeamOut.Data.ID.String()+"/members/"+admin.ID.String(), superAccess, nil), 200)
-		// Now stdUser is the LAST Team Admin -> even superadmin cannot demote or remove stdUser
-		assertStatus(request("POST", "/api/v1/teams/"+wp2TeamOut.Data.ID.String()+"/members", superAccess, map[string]any{
-			"user_id": stdUser.ID.String(),
-			"role":    "member",
-		}), 400)
-		assertStatus(request("DELETE", "/api/v1/teams/"+wp2TeamOut.Data.ID.String()+"/members/"+stdUser.ID.String(), superAccess, nil), 400)
-		// stdUser (system role user, team admin) CAN UpdateTeam, CANNOT DeleteTeam
+		// stdUser (system role user, sole team admin) CAN UpdateTeam, CANNOT DeleteTeam
 		assertStatus(request("PUT", "/api/v1/teams/"+wp2TeamOut.Data.ID.String(), stdTokens.AccessToken, map[string]any{"name": "WP2 Team Updated"}), 200)
 		assertStatus(request("DELETE", "/api/v1/teams/"+wp2TeamOut.Data.ID.String(), stdTokens.AccessToken, nil), 403)
+		// Sole Team Admin can be demoted and removed (superadmin / access_manager can re-assign anytime)
+		assertStatus(request("POST", "/api/v1/teams/"+wp2TeamOut.Data.ID.String()+"/members", uamTokens.AccessToken, map[string]any{
+			"user_id": stdUser.ID.String(),
+			"role":    "member",
+		}), 200)
+		assertStatus(request("DELETE", "/api/v1/teams/"+wp2TeamOut.Data.ID.String()+"/members/"+stdUser.ID.String(), uamTokens.AccessToken, nil), 200)
 	})
 
 	t.Run("Auth login and token refresh timestamps are tracked independently and exposed only on admin users", func(t *testing.T) {
@@ -1654,7 +1652,7 @@ func TestSecurityIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		trackedID := createdOut.Data.ID
-		initialUpdatedAt := createdOut.Data.UpdatedAt
+		initialUpdatedAt := createdOut.Data.UpdatedAt.Truncate(time.Microsecond)
 
 		findInDirectory := func() domain.AdminUser {
 			t.Helper()

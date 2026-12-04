@@ -145,6 +145,13 @@ function createStoreHarness({ cloudOverrides = {}, executeApiRequest, customStor
         timeMs: 12,
         sizeBytes: 11,
       })),
+      interpolateVariables: (input, variables = {}) =>
+        !input
+          ? input
+          : String(input).replace(/\{\{([^{}]+)\}\}/g, (match, varName) => {
+              const trimmed = varName.trim();
+              return Object.prototype.hasOwnProperty.call(variables, trimmed) ? variables[trimmed] : match;
+            }),
     },
     scriptRunner: {
       executePreRequestScript: async (req) => ({ success: true, request: req, environment: {}, variables: {} }),
