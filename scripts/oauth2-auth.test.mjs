@@ -72,6 +72,10 @@ const examples = compileTsModule('../packages/common/src/lib/examples.ts', {
 const perfStorage = compileTsModule('../packages/common/src/lib/perfStorage.ts', {
   './examples': examples,
   './chainExtractor': { sanitizeChainedReportForStorageOrExport: (x) => x },
+  './reportShare': {
+    sanitizeFunctionalReportForShare: (x) => x,
+    sanitizePerformanceReportForShare: (x) => x,
+  },
 });
 const ed25519 = compileTsModule('../packages/common/src/lib/ed25519.ts');
 const pemDecrypt = compileTsModule('../packages/common/src/lib/pemDecrypt.ts', {

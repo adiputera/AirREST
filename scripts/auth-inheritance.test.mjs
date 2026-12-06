@@ -105,6 +105,7 @@ const chainOverrides = compileTsModule('../packages/common/src/lib/chainOverride
   './authHeaders': authHeaders,
 });
 const perfLaunch = compileTsModule('../packages/common/src/lib/perfLaunch.ts', {
+  './chainOverrides': chainOverrides,
   './requestDiff': requestDiff,
   './authHeaders': authHeaders,
   './loadProfileMath': {

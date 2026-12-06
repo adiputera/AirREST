@@ -709,10 +709,18 @@ test('F01 & F02 ImportModal component harness: close/scope-switch cancellation, 
     './examples': examplesMod,
     './perfMetrics': perfMetricsMod,
   });
-  const reportShareMod = loadReal('packages/common/src/lib/reportShare.ts', {
-    './examples': examplesMod,
-    './perfComparison': perfComparisonMod,
+  const reportShareMod = {};
+  const chainExtractorMod = loadReal('packages/common/src/lib/chainExtractor.ts', {
+    './reportShare': reportShareMod,
   });
+  Object.assign(
+    reportShareMod,
+    loadReal('packages/common/src/lib/reportShare.ts', {
+      './chainExtractor': chainExtractorMod,
+      './examples': examplesMod,
+      './perfComparison': perfComparisonMod,
+    })
+  );
   const postmanMod = loadReal('packages/common/src/lib/postman.ts', {
     './urlParams': urlParamsMod,
     './examples': examplesMod,
