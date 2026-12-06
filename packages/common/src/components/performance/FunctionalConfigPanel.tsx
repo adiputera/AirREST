@@ -6,6 +6,7 @@ import type {
   PerformanceDataFileMeta,
 } from '../../types/api';
 import { getPlatformPerformanceLimits } from '../../lib/loadProfileMath';
+import { NumericIntegerInput } from './NumericIntegerInput';
 
 interface FunctionalConfigPanelProps {
   config: FunctionalRunnerConfig;
@@ -14,6 +15,7 @@ interface FunctionalConfigPanelProps {
   activeEnvironmentName?: string | null;
   platformId: 'desktop' | 'extension' | 'android' | 'web';
   onChange: (next: FunctionalRunnerConfig) => void;
+  onValidationChange?: (error: string | null) => void;
 }
 
 const STOP_ON_ERROR_OPTIONS: Array<{
@@ -33,10 +35,17 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
   activeEnvironmentName,
   platformId,
   onChange,
+  onValidationChange,
 }) => {
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [iterationsError, setIterationsError] = useState<string | null>(null);
   const limits = getPlatformPerformanceLimits(platformId);
   const plannedSteps = Math.max(1, config.iterations || 1) * Math.max(0, selectedRequestCount);
+
+  const handleIterationsError = (err: string | null) => {
+    setIterationsError(err);
+    onValidationChange?.(err);
+  };
 
   return (
     <div className="space-y-4">
@@ -59,19 +68,27 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
               </span>
             )}
           </label>
-          <input
-            type="number"
+          <NumericIntegerInput
+            value={config.iterations}
             min={1}
             max={10000}
-            value={config.iterations}
-            onChange={(e) =>
+            required
+            fieldLabel="Iterations"
+            placeholder="1 - 10,000"
+            onCommit={(iterations) =>
               onChange({
                 ...config,
-                iterations: Math.max(1, Math.min(10_000, Math.round(Number(e.target.value) || 1))),
+                iterations,
               })
             }
-            className="h-9 w-full rounded-lg border border-line-strong bg-element px-2.5 font-mono text-xs text-tx-primary focus:border-emerald-500 focus:outline-none"
+            onErrorChange={handleIterationsError}
+            className={`h-9 w-full rounded-lg border bg-element px-2.5 font-mono text-xs text-tx-primary focus:outline-none ${
+              iterationsError
+                ? 'border-rose-500 focus:border-rose-500'
+                : 'border-line-strong focus:border-emerald-500'
+            }`}
           />
+          {iterationsError && <p className="mt-1 text-[11px] text-rose-500">{iterationsError}</p>}
           {dataFile && config.iterations > dataFile.rowCount && (
             <p className="mt-1 text-[10px] text-tx-muted">
               Rows wrap around sequentially after iteration {dataFile.rowCount}.
@@ -81,16 +98,16 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
 
         <div>
           <label className="mb-1 block text-xs font-medium text-tx-muted">Delay between requests (ms)</label>
-          <input
-            type="number"
+          <NumericIntegerInput
+            value={config.delayMs}
             min={0}
             max={60000}
-            step={50}
-            value={config.delayMs}
-            onChange={(e) =>
+            emptyFallback={0}
+            blurFallback={0}
+            onCommit={(delayMs) =>
               onChange({
                 ...config,
-                delayMs: Math.max(0, Math.min(60_000, Math.round(Number(e.target.value) || 0))),
+                delayMs,
               })
             }
             className="h-9 w-full rounded-lg border border-line-strong bg-element px-2.5 font-mono text-xs text-tx-primary focus:border-emerald-500 focus:outline-none"
@@ -213,16 +230,15 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
                 <div className="font-medium text-tx-primary">Request timeout (ms)</div>
                 <div className="text-[11px] text-tx-muted">Maximum wait per sequential HTTP request (default 60,000 ms).</div>
               </div>
-              <input
-                type="number"
+              <NumericIntegerInput
+                value={config.requestTimeoutMs}
                 min={500}
                 max={300000}
-                step={500}
-                value={config.requestTimeoutMs}
-                onChange={(e) =>
+                blurFallback={config.requestTimeoutMs || 60000}
+                onCommit={(requestTimeoutMs) =>
                   onChange({
                     ...config,
-                    requestTimeoutMs: Math.max(500, Math.min(300_000, Math.round(Number(e.target.value) || 60_000))),
+                    requestTimeoutMs,
                   })
                 }
                 className="h-8 w-28 rounded-lg border border-line-strong bg-element px-2.5 font-mono text-xs text-tx-primary focus:border-emerald-500 focus:outline-none"

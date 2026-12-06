@@ -1,4 +1,4 @@
-import type { LoadProfileConfig, LoadProfileType, StaircaseStep } from '../types/api';
+import type { LoadProfileConfig, LoadProfileType, PerformanceDurationUnit, StaircaseStep } from '../types/api';
 
 export const MIN_STAIRCASE_STEP_SECONDS = 5;
 export const MAX_STAIRCASE_STEPS = 12;
@@ -61,6 +61,61 @@ export const DEFAULT_LOAD_PROFILE_HANDLES: Record<LoadProfileType, number[]> = {
   peak: [0.25, 0.35, 0.7, 0.82],
   staircase: [0.25, 0.5, 0.75],
 };
+
+export function sanitizeIntegerInput(raw: string): string {
+  const digitsOnly = raw.replace(/\D+/g, '');
+  if (digitsOnly === '') return '';
+  return digitsOnly.replace(/^0+(?=\d)/, '');
+}
+
+export interface LoadProfileInputValidation {
+  virtualUsersError: string | null;
+  durationError: string | null;
+  firstError: string | null;
+}
+
+export function validateLoadProfileInputs(params: {
+  virtualUsersText: string;
+  durationText: string;
+  durationUnit: PerformanceDurationUnit;
+  maxVUs: number;
+}): LoadProfileInputValidation {
+  let virtualUsersError: string | null = null;
+  const trimmedVu = params.virtualUsersText.trim();
+  if (trimmedVu === '') {
+    virtualUsersError = 'Virtual users is required.';
+  } else {
+    const parsedVu = Number(trimmedVu);
+    if (!Number.isFinite(parsedVu) || parsedVu < 1) {
+      virtualUsersError = 'Virtual users must be at least 1.';
+    } else if (parsedVu > params.maxVUs) {
+      virtualUsersError = `Virtual users cannot exceed ${params.maxVUs.toLocaleString()}.`;
+    }
+  }
+
+  let durationError: string | null = null;
+  const minDur = params.durationUnit === 'minutes' ? 1 : 5;
+  const maxDur = params.durationUnit === 'minutes' ? 60 : 3600;
+  const minUnitLabel = params.durationUnit === 'minutes' ? 'min' : 'secs';
+  const maxUnitLabel = params.durationUnit === 'minutes' ? 'mins' : 'secs';
+  const trimmedDur = params.durationText.trim();
+  if (trimmedDur === '') {
+    durationError = 'Test duration is required.';
+  } else {
+    const parsedDur = Number(trimmedDur);
+    if (!Number.isFinite(parsedDur) || parsedDur < minDur) {
+      durationError = `Minimum duration is ${minDur} ${minUnitLabel}.`;
+    } else if (parsedDur > maxDur) {
+      durationError = `Maximum duration is ${maxDur} ${maxUnitLabel}.`;
+    }
+  }
+
+  return {
+    virtualUsersError,
+    durationError,
+    firstError: virtualUsersError || durationError || null,
+  };
+}
 
 export function getDurationSeconds(config: Pick<LoadProfileConfig, 'durationValue' | 'durationUnit'>): number {
   const raw = Number.isFinite(config.durationValue) ? config.durationValue : 1;

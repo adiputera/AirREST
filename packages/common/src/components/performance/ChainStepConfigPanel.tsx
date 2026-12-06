@@ -34,6 +34,7 @@ import { hasActiveStepCondition, hasActiveStepRetry } from '../../lib/chainContr
 import { isSensitiveVariableName } from '../../lib/chainExtractor';
 import { hasActiveChainStepOverride } from '../../lib/chainOverrides';
 import { getPlatformPerformanceLimits } from '../../lib/loadProfileMath';
+import { NumericIntegerInput } from './NumericIntegerInput';
 
 export interface ChainConditionVariableOption {
   name: string;
@@ -52,6 +53,7 @@ interface ChainStepConfigPanelProps {
   platformId: 'desktop' | 'extension' | 'android' | 'web';
   onUpdateStep: (stepId: string, updater: (prev: ChainStepDefinition) => ChainStepDefinition) => void;
   onChangeConfig: (next: ChainedRunnerConfig) => void;
+  onValidationChange?: (error: string | null) => void;
 }
 
 const EXTRACTOR_SOURCES: Array<{ value: ChainExtractorSource; label: string; placeholder: string }> = [
@@ -410,13 +412,20 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
   platformId,
   onUpdateStep,
   onChangeConfig,
+  onValidationChange,
 }) => {
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [conditionOpen, setConditionOpen] = useState(false);
   const [retryOpen, setRetryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(true);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [iterationsError, setIterationsError] = useState<string | null>(null);
   const limits = getPlatformPerformanceLimits(platformId);
+
+  const handleIterationsError = (err: string | null) => {
+    setIterationsError(err);
+    onValidationChange?.(err);
+  };
 
   const stepCondition = selectedStep?.condition || createDefaultConditionConfig();
   const stepRetry = selectedStep?.retry || createDefaultRetryConfig();
@@ -763,14 +772,14 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-tx-muted">Delay after step (ms)</label>
-              <input
-                type="number"
+              <NumericIntegerInput
+                key={`${selectedStep.stepId}-delayAfterMs`}
+                value={selectedStep.delayAfterMs ?? 0}
                 min={0}
                 max={60000}
-                step={100}
-                value={selectedStep.delayAfterMs ?? 0}
-                onChange={(e) => {
-                  const val = Math.max(0, Math.min(60_000, Math.round(Number(e.target.value) || 0)));
+                emptyFallback={0}
+                blurFallback={0}
+                onCommit={(val) => {
                   onUpdateStep(selectedStep.stepId, (prev) => ({
                     ...prev,
                     delayAfterMs: val > 0 ? val : undefined,
@@ -1300,67 +1309,54 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <div>
                     <label className="mb-1 block text-[10px] font-medium text-tx-muted">Max Attempts</label>
-                    <input
-                      type="number"
+                    <NumericIntegerInput
+                      key={`${selectedStep.stepId}-maxAttempts`}
+                      value={stepRetry.maxAttempts}
                       min={1}
                       max={100}
-                      value={stepRetry.maxAttempts}
-                      onChange={(e) =>
-                        updateStepRetry({
-                          maxAttempts: Math.max(1, Math.min(100, Math.round(Number(e.target.value) || 1))),
-                        })
-                      }
+                      blurFallback={stepRetry.maxAttempts || 1}
+                      onCommit={(maxAttempts) => updateStepRetry({ maxAttempts })}
                       className="h-7 w-full rounded border border-line-strong bg-card px-2 font-mono text-[11px]"
                     />
                   </div>
                   <div>
                     <label className="mb-1 block text-[10px] font-medium text-tx-muted">Interval (ms)</label>
-                    <input
-                      type="number"
+                    <NumericIntegerInput
+                      key={`${selectedStep.stepId}-intervalMs`}
+                      value={stepRetry.intervalMs}
                       min={0}
                       max={60000}
-                      step={250}
-                      value={stepRetry.intervalMs}
-                      onChange={(e) =>
-                        updateStepRetry({
-                          intervalMs: Math.max(0, Math.min(60_000, Math.round(Number(e.target.value) || 0))),
-                        })
-                      }
+                      emptyFallback={0}
+                      blurFallback={0}
+                      onCommit={(intervalMs) => updateStepRetry({ intervalMs })}
                       className="h-7 w-full rounded border border-line-strong bg-card px-2 font-mono text-[11px]"
                     />
                   </div>
                   {stepRetry.backoff === 'exponential' && (
                     <div>
                       <label className="mb-1 block text-[10px] font-medium text-tx-muted">Max Cap (ms)</label>
-                      <input
-                        type="number"
+                      <NumericIntegerInput
+                        key={`${selectedStep.stepId}-maxIntervalMs`}
+                        value={stepRetry.maxIntervalMs ?? 30_000}
                         min={0}
                         max={60000}
-                        step={1000}
-                        value={stepRetry.maxIntervalMs ?? 30_000}
-                        onChange={(e) =>
-                          updateStepRetry({
-                            maxIntervalMs: Math.max(
-                              0,
-                              Math.min(60_000, Math.round(Number(e.target.value) || 30_000))
-                            ),
-                          })
-                        }
+                        emptyFallback={0}
+                        blurFallback={stepRetry.maxIntervalMs ?? 30_000}
+                        onCommit={(maxIntervalMs) => updateStepRetry({ maxIntervalMs })}
                         className="h-7 w-full rounded border border-line-strong bg-card px-2 font-mono text-[11px]"
                       />
                     </div>
                   )}
                   <div>
                     <label className="mb-1 block text-[10px] font-medium text-tx-muted">Max Wait (sec)</label>
-                    <input
-                      type="number"
+                    <NumericIntegerInput
+                      key={`${selectedStep.stepId}-maxDurationSec`}
+                      value={stepRetry.maxDurationSec ?? 0}
                       min={0}
                       max={3600}
-                      value={stepRetry.maxDurationSec ?? 0}
-                      onChange={(e) => {
-                        const v = Math.max(0, Math.min(3600, Math.round(Number(e.target.value) || 0)));
-                        updateStepRetry({ maxDurationSec: v > 0 ? v : undefined });
-                      }}
+                      emptyFallback={0}
+                      blurFallback={0}
+                      onCommit={(v) => updateStepRetry({ maxDurationSec: v > 0 ? v : undefined })}
                       placeholder="0 = none"
                       className="h-7 w-full rounded border border-line-strong bg-card px-2 font-mono text-[11px]"
                     />
@@ -1570,35 +1566,43 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                     </span>
                   )}
                 </label>
-                <input
-                  type="number"
+                <NumericIntegerInput
+                  value={config.iterations}
                   min={1}
                   max={10000}
-                  value={config.iterations}
-                  onChange={(e) =>
+                  required
+                  fieldLabel="Iterations"
+                  placeholder="1 - 10,000"
+                  onCommit={(iterations) =>
                     onChangeConfig({
                       ...config,
-                      iterations: Math.max(1, Math.min(10_000, Math.round(Number(e.target.value) || 1))),
+                      iterations,
                     })
                   }
-                  className="h-8 w-full rounded-lg border border-line-strong bg-element px-2.5 font-mono text-xs text-tx-primary focus:border-violet-500 focus:outline-none"
+                  onErrorChange={handleIterationsError}
+                  className={`h-8 w-full rounded-lg border bg-element px-2.5 font-mono text-xs text-tx-primary focus:outline-none ${
+                    iterationsError
+                      ? 'border-rose-500 focus:border-rose-500'
+                      : 'border-line-strong focus:border-violet-500'
+                  }`}
                 />
+                {iterationsError && <p className="mt-1 text-[11px] text-rose-500">{iterationsError}</p>}
               </div>
 
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-tx-muted">
                   Global delay between steps (ms)
                 </label>
-                <input
-                  type="number"
+                <NumericIntegerInput
+                  value={config.delayMs}
                   min={0}
                   max={60000}
-                  step={50}
-                  value={config.delayMs}
-                  onChange={(e) =>
+                  emptyFallback={0}
+                  blurFallback={0}
+                  onCommit={(delayMs) =>
                     onChangeConfig({
                       ...config,
-                      delayMs: Math.max(0, Math.min(60_000, Math.round(Number(e.target.value) || 0))),
+                      delayMs,
                     })
                   }
                   className="h-8 w-full rounded-lg border border-line-strong bg-element px-2.5 font-mono text-xs text-tx-primary focus:border-violet-500 focus:outline-none"
@@ -1673,19 +1677,15 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                 <div className="mt-2 space-y-2.5 pl-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-tx-secondary">Request timeout (ms)</span>
-                    <input
-                      type="number"
+                    <NumericIntegerInput
+                      value={config.requestTimeoutMs}
                       min={500}
                       max={300000}
-                      step={500}
-                      value={config.requestTimeoutMs}
-                      onChange={(e) =>
+                      blurFallback={config.requestTimeoutMs || 60000}
+                      onCommit={(requestTimeoutMs) =>
                         onChangeConfig({
                           ...config,
-                          requestTimeoutMs: Math.max(
-                            500,
-                            Math.min(300_000, Math.round(Number(e.target.value) || 60_000))
-                          ),
+                          requestTimeoutMs,
                         })
                       }
                       className="h-7 w-28 rounded border border-line-strong bg-element px-2 font-mono text-xs"

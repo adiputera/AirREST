@@ -16,6 +16,7 @@ import {
 } from '../../lib/perfLaunch';
 import { flattenCollectionRequests } from '../../lib/requestDiff';
 import { MethodBadge } from '../MethodBadge';
+import { NumericIntegerInput } from './NumericIntegerInput';
 
 interface RunSequencePanelProps {
   runnerMode?: RunnerMode;
@@ -360,19 +361,18 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                     />
                     <span>Every</span>
                   </label>
-                  <input
-                    type="number"
-                    min={refreshCfg.intervalUnit === 'seconds' ? 10 : 1}
-                    max={1440}
+                  <NumericIntegerInput
                     disabled={!refreshCfg.enabled}
                     value={refreshCfg.intervalValue}
-                    onChange={(e) => {
-                      const minVal = refreshCfg.intervalUnit === 'seconds' ? 10 : 1;
+                    min={refreshCfg.intervalUnit === 'seconds' ? 10 : 1}
+                    max={1440}
+                    blurFallback={refreshCfg.intervalValue}
+                    onCommit={(intervalValue) =>
                       onChangeSetupRefresh({
                         ...refreshCfg,
-                        intervalValue: Math.max(minVal, Math.round(Number(e.target.value) || minVal)),
-                      });
-                    }}
+                        intervalValue,
+                      })
+                    }
                     className="h-6 w-14 rounded border border-line bg-card px-1.5 font-mono text-[11px] text-tx-primary disabled:opacity-50"
                   />
                   <select
@@ -410,15 +410,15 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                   {refreshCfg.refreshOn401 && (
                     <label className="inline-flex items-center gap-1 text-[10px] text-tx-muted">
                       <span>Cooldown</span>
-                      <input
-                        type="number"
+                      <NumericIntegerInput
+                        value={refreshCfg.cooldownSec}
                         min={15}
                         max={300}
-                        value={refreshCfg.cooldownSec}
-                        onChange={(e) =>
+                        blurFallback={refreshCfg.cooldownSec}
+                        onCommit={(cooldownSec) =>
                           onChangeSetupRefresh({
                             ...refreshCfg,
-                            cooldownSec: Math.max(15, Math.min(300, Math.round(Number(e.target.value) || 15))),
+                            cooldownSec,
                           })
                         }
                         className="h-5 w-12 rounded border border-line bg-card px-1 font-mono text-[10px] text-tx-primary"

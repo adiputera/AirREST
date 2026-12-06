@@ -185,6 +185,7 @@ export const PerformanceTabView: React.FC = () => {
   const [recentFunctionalReports, setRecentFunctionalReports] = useState<FunctionalRunReport[]>([]);
   const [recentChainedReports, setRecentChainedReports] = useState<ChainedRunReport[]>([]);
   const [startErrorByTab, setStartErrorByTab] = useState<Record<string, string | null>>({});
+  const [configValidationErrorByTab, setConfigValidationErrorByTab] = useState<Record<string, string | null>>({});
   const [selectedChainStepByTab, setSelectedChainStepByTab] = useState<Record<string, string | null>>({});
   const [chainSaveFeedback, setChainSaveFeedback] = useState<string | null>(null);
   const [isSavingAsChain, setIsSavingAsChain] = useState(false);
@@ -497,6 +498,8 @@ export const PerformanceTabView: React.FC = () => {
   const runnerMode: RunnerMode = tab.runnerMode || 'performance';
   const isFunctionalMode = runnerMode === 'functional';
   const isChainedMode = runnerMode === 'chained';
+  const activeConfigValidationError =
+    tab.viewMode === 'setup' ? configValidationErrorByTab[tab.id] || null : null;
   const isSavedChainTab = tab.sourceType === 'chain';
   const functionalConfig = tab.functionalConfig || createDefaultFunctionalRunnerConfig();
   const chainedConfig = tab.chainedConfig || createDefaultChainedRunnerConfig();
@@ -678,6 +681,12 @@ export const PerformanceTabView: React.FC = () => {
     const capturedTabId = tab.id;
     setTabStartError(null, capturedTabId);
 
+    const configInputErr = tab.viewMode === 'setup' ? configValidationErrorByTab[capturedTabId] : null;
+    if (configInputErr) {
+      setTabStartError(configInputErr, capturedTabId);
+      return;
+    }
+
     const synced = syncRunnerTabItemsFromSource(tab, collections, openTabs);
     const effectiveItems = synced.items;
     const effectiveSetupIds = synced.setupItemIds;
@@ -780,6 +789,12 @@ export const PerformanceTabView: React.FC = () => {
     if (tab.isSessionOnlyImported || tab.sourceType === 'imported' || tab.sourceType === 'chain') return;
     const capturedTabId = tab.id;
     setTabStartError(null, capturedTabId);
+
+    const configInputErr = tab.viewMode === 'setup' ? configValidationErrorByTab[capturedTabId] : null;
+    if (configInputErr) {
+      setTabStartError(configInputErr, capturedTabId);
+      return;
+    }
 
     const synced = syncRunnerTabItemsFromSource(tab, collections, openTabs);
     const effectiveItems = synced.items;
@@ -904,6 +919,12 @@ export const PerformanceTabView: React.FC = () => {
     if (tab.isSessionOnlyImported || tab.sourceType === 'imported') return;
     const capturedTabId = tab.id;
     setTabStartError(null, capturedTabId);
+
+    const configInputErr = tab.viewMode === 'setup' ? configValidationErrorByTab[capturedTabId] : null;
+    if (configInputErr) {
+      setTabStartError(configInputErr, capturedTabId);
+      return;
+    }
 
     const preflight = validateChainedRunnerPreflight({
       steps: chainSteps,
@@ -2150,7 +2171,7 @@ export const PerformanceTabView: React.FC = () => {
 
           <button
             type="button"
-            disabled={isAnotherRunActive}
+            disabled={isAnotherRunActive || Boolean(activeConfigValidationError)}
             onClick={() =>
               void (isChainedMode
                 ? handleStartChained({ runMode: 'all' })
@@ -2168,11 +2189,13 @@ export const PerformanceTabView: React.FC = () => {
             title={
               isAnotherRunActive
                 ? 'Another runner execution is currently active'
-                : isChainedMode
-                  ? 'Run Chained Workflow'
-                  : isFunctionalMode
-                    ? 'Start Functional Collection Run'
-                    : 'Start Performance Test'
+                : activeConfigValidationError
+                  ? activeConfigValidationError
+                  : isChainedMode
+                    ? 'Run Chained Workflow'
+                    : isFunctionalMode
+                      ? 'Start Functional Collection Run'
+                      : 'Start Performance Test'
             }
           >
             <Play className="h-3.5 w-3.5 fill-current" />
@@ -2265,6 +2288,7 @@ export const PerformanceTabView: React.FC = () => {
         <div className="space-y-4 p-4 lg:col-span-7 lg:overflow-y-auto">
           {isChainedMode ? (
             <ChainStepConfigPanel
+              key={tab.id}
               selectedStep={selectedChainStep}
               selectedStepLiveName={selectedChainStepLive?.liveName}
               config={chainedConfig}
@@ -2276,23 +2300,40 @@ export const PerformanceTabView: React.FC = () => {
               onChangeConfig={(nextCfg) =>
                 updatePerformanceTab(tab.id, { chainedConfig: nextCfg, chainDirty: true })
               }
+              onValidationChange={(err) =>
+                setConfigValidationErrorByTab((prev) =>
+                  (prev[tab.id] || null) === err ? prev : { ...prev, [tab.id]: err }
+                )
+              }
             />
           ) : isFunctionalMode ? (
             <FunctionalConfigPanel
+              key={tab.id}
               config={functionalConfig}
               selectedRequestCount={(tab.items || []).filter((it) => it.selected).length}
               dataFile={tab.dataFile}
               activeEnvironmentName={activeEnvironment?.name || null}
               platformId={platformId}
               onChange={(nextCfg) => updatePerformanceTab(tab.id, { functionalConfig: nextCfg })}
+              onValidationChange={(err) =>
+                setConfigValidationErrorByTab((prev) =>
+                  (prev[tab.id] || null) === err ? prev : { ...prev, [tab.id]: err }
+                )
+              }
             />
           ) : (
             <LoadProfileEditor
+              key={tab.id}
               loadProfile={tab.loadProfile}
               network={tab.network}
               platformId={platformId}
               onChangeLoadProfile={(loadProfile) => updatePerformanceTab(tab.id, { loadProfile })}
               onChangeNetwork={(network) => updatePerformanceTab(tab.id, { network })}
+              onValidationChange={(err) =>
+                setConfigValidationErrorByTab((prev) =>
+                  (prev[tab.id] || null) === err ? prev : { ...prev, [tab.id]: err }
+                )
+              }
             />
           )}
 

@@ -1848,3 +1848,44 @@ test('PERF-05/06/08 & RUN-UI-04: sanitizes error sample URLs, avoids AbortSignal
     server.close();
   }
 });
+
+test('loadProfileMath integer input sanitization strips leading zeros and validates required VUs/duration', () => {
+  const { loadProfileMath } = loadCommonModules();
+
+  assert.equal(loadProfileMath.sanitizeIntegerInput(''), '');
+  assert.equal(loadProfileMath.sanitizeIntegerInput('0'), '0');
+  assert.equal(loadProfileMath.sanitizeIntegerInput('00'), '0');
+  assert.equal(loadProfileMath.sanitizeIntegerInput('05'), '5');
+  assert.equal(loadProfileMath.sanitizeIntegerInput('050'), '50');
+  assert.equal(loadProfileMath.sanitizeIntegerInput('0050'), '50');
+  assert.equal(loadProfileMath.sanitizeIntegerInput('12a3'), '123');
+
+  const emptyBoth = loadProfileMath.validateLoadProfileInputs({
+    virtualUsersText: '',
+    durationText: '',
+    durationUnit: 'seconds',
+    maxVUs: 10000,
+  });
+  assert.equal(emptyBoth.virtualUsersError, 'Virtual users is required.');
+  assert.equal(emptyBoth.durationError, 'Test duration is required.');
+  assert.equal(emptyBoth.firstError, 'Virtual users is required.');
+
+  const zeroVuShortSec = loadProfileMath.validateLoadProfileInputs({
+    virtualUsersText: '0',
+    durationText: '2',
+    durationUnit: 'seconds',
+    maxVUs: 10000,
+  });
+  assert.equal(zeroVuShortSec.virtualUsersError, 'Virtual users must be at least 1.');
+  assert.equal(zeroVuShortSec.durationError, 'Minimum duration is 5 secs.');
+
+  const validMins = loadProfileMath.validateLoadProfileInputs({
+    virtualUsersText: '50',
+    durationText: '2',
+    durationUnit: 'minutes',
+    maxVUs: 10000,
+  });
+  assert.equal(validMins.virtualUsersError, null);
+  assert.equal(validMins.durationError, null);
+  assert.equal(validMins.firstError, null);
+});
