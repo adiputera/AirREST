@@ -750,14 +750,23 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
           });
         }
       } else if (
-        (item.type === 'performance_report' || item.type === 'functional_report') &&
-        (item.parsedPerfReport || item.parsedFuncReport)
+        (item.type === 'performance_report' ||
+          item.type === 'functional_report' ||
+          item.type === 'chained_report') &&
+        (item.parsedPerfReport || item.parsedFuncReport || item.parsedChainedReport)
       ) {
         try {
+          const kind =
+            item.type === 'performance_report'
+              ? ('performance' as const)
+              : item.type === 'chained_report'
+                ? ('chained' as const)
+                : ('functional' as const);
           const parsedInput = {
-            kind: item.type === 'performance_report' ? ('performance' as const) : ('functional' as const),
+            kind,
             perfReport: item.parsedPerfReport,
             funcReport: item.parsedFuncReport,
+            chainedReport: item.parsedChainedReport,
             sourceMeta: item.reportSourceMeta,
           };
           const outcome = typeof reportImporter.importParsedReport === 'function'
@@ -765,7 +774,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
               filename: item.filename,
             })
             : await reportImporter.importReportContent(
-              JSON.stringify(item.parsedPerfReport || item.parsedFuncReport),
+              JSON.stringify(item.parsedPerfReport || item.parsedFuncReport || item.parsedChainedReport),
               { filename: item.filename }
             );
           if (!isRunCurrent(runId, target)) return;
@@ -817,9 +826,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
     }
 
     // Always process collections and environments before reports so attached report matching works inside mixed batches
+    const isReportType = (t: string) =>
+      t === 'performance_report' || t === 'functional_report' || t === 'chained_report';
     const orderedItems = [...selectedItems].sort((a, b) => {
-      const aRank = a.type === 'performance_report' || a.type === 'functional_report' ? 1 : 0;
-      const bRank = b.type === 'performance_report' || b.type === 'functional_report' ? 1 : 0;
+      const aRank = isReportType(a.type) ? 1 : 0;
+      const bRank = isReportType(b.type) ? 1 : 0;
       return aRank - bRank;
     });
 
@@ -2066,6 +2077,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 const isEnvironment = item.type === 'environment';
                 const isPerfReport = item.type === 'performance_report';
                 const isFuncReport = item.type === 'functional_report';
+                const isChainReport = item.type === 'chained_report';
                 return (
                   <label
                     key={item.id}
@@ -2123,6 +2135,12 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                           <span className="inline-flex items-center gap-1 rounded-full border border-teal-500/25 bg-teal-500/10 px-2 py-0.5 text-[10px] font-semibold text-teal-600 dark:text-teal-300">
                             <Play className="h-3 w-3" />
                             <span>Func Report</span>
+                          </span>
+                        )}
+                        {isChainReport && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-violet-500/25 bg-violet-500/10 px-2 py-0.5 text-[10px] font-semibold text-violet-600 dark:text-violet-300">
+                            <Play className="h-3 w-3" />
+                            <span>Chain Report</span>
                           </span>
                         )}
                         {item.type === 'invalid' && (

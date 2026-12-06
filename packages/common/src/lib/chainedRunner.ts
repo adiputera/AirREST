@@ -231,8 +231,10 @@ export async function startChainedRun(
 
   if (params.adapter && platformId === 'extension') {
     const previewVars: Record<string, string> = {
+      ...(params.initialCollectionVariables || {}),
       ...params.initialEnvironmentVariables,
       ...initialChainMap,
+      ...(params.dataRows?.[0] || {}),
       ...(hydratedSnapshot?.env || {}),
       ...(hydratedSnapshot?.vars || {}),
       ...(hydratedSnapshot?.chainVars || {}),
@@ -422,7 +424,7 @@ export async function startChainedRun(
       return out;
     })();
     let runColVars: Record<string, string> = { ...initialCollectionVarsBase };
-    const runVars: Record<string, string> = hydratedSnapshot ? { ...hydratedSnapshot.vars } : {};
+    let runVars: Record<string, string> = hydratedSnapshot ? { ...hydratedSnapshot.vars } : {};
     let chainVars: Record<string, string> = hydratedSnapshot ? { ...hydratedSnapshot.chainVars } : {};
     const secretKeys = new Set<string>([
       ...initialSecretKeys,
@@ -473,6 +475,7 @@ export async function startChainedRun(
 
         if (iterIdx > 0) {
           chainVars = {};
+          runVars = {};
         }
 
         const markRemainingSkipped = (fromIdx: number, reasonText: string) => {
@@ -492,7 +495,7 @@ export async function startChainedRun(
               itemId: remStep.itemId,
               name: remResolved.liveName,
               method: remResolved.request?.method || remStep.fallbackMethod,
-              url: remResolved.request?.url || remStep.fallbackPath,
+              url: redactSensitiveUrlQueryParams(remResolved.request?.url || remStep.fallbackPath),
               status: 'skipped',
               httpStatus: 0,
               statusText: 'Skipped',
@@ -606,7 +609,7 @@ export async function startChainedRun(
               itemId: stepDef.itemId,
               name: stepDef.fallbackName,
               method: stepDef.fallbackMethod,
-              url: stepDef.fallbackPath,
+              url: redactSensitiveUrlQueryParams(stepDef.fallbackPath),
               status: 'error',
               httpStatus: 0,
               statusText: 'Missing Source Request',
@@ -691,8 +694,8 @@ export async function startChainedRun(
             if (preScript.trim()) {
               const beforeEnv = { ...runEnv };
               const beforeColVars = { ...runColVars };
-              const beforeVars = { ...runVars, ...chainVars };
-              const preUrl = interpolateVariables(reqToRun.url || '', beforeVars);
+              const beforeVars = { ...initialChainMap, ...runVars, ...chainVars };
+              const preUrl = interpolateVariables(reqToRun.url || '', buildEffectiveVars());
               const preCookies = params.cookieJar ? await params.cookieJar.getCookiesForUrl(preUrl).catch(() => []) : [];
               const preRes = await executePreRequestScript(preScript, runEnv, beforeVars, {
                 signal: abortController.signal,
@@ -711,7 +714,18 @@ export async function startChainedRun(
               });
               runEnv = { ...preRes.environment };
               runColVars = { ...(preRes.collectionVariables ?? runColVars) };
-              for (const [k, v] of Object.entries(preRes.variables || {})) {
+              const afterPreVars = preRes.variables || {};
+              for (const k of Object.keys(runVars)) {
+                if (!Object.prototype.hasOwnProperty.call(afterPreVars, k)) {
+                  delete runVars[k];
+                }
+              }
+              for (const k of Object.keys(chainVars)) {
+                if (!Object.prototype.hasOwnProperty.call(afterPreVars, k)) {
+                  delete chainVars[k];
+                }
+              }
+              for (const [k, v] of Object.entries(afterPreVars)) {
                 if (beforeVars[k] !== v) {
                   runVars[k] = v;
                   if (Object.prototype.hasOwnProperty.call(chainVars, k)) {
@@ -1161,7 +1175,7 @@ export async function startChainedRun(
           if (!hadTransportFailure && postScript.trim()) {
             const beforeEnv = { ...runEnv };
             const beforeColVars = { ...runColVars };
-            const beforeScriptVars = { ...runVars, ...chainVars };
+            const beforeScriptVars = { ...initialChainMap, ...runVars, ...chainVars };
             const postApiResp: ApiResponse = {
               status: httpRes.status,
               statusText: httpRes.statusText,
@@ -1223,7 +1237,18 @@ export async function startChainedRun(
                 stepRawSecrets[k] = v;
               }
             }
-            for (const [k, v] of Object.entries(postRes.variables || {})) {
+            const afterPostVars = postRes.variables || {};
+            for (const k of Object.keys(runVars)) {
+              if (!Object.prototype.hasOwnProperty.call(afterPostVars, k)) {
+                delete runVars[k];
+              }
+            }
+            for (const k of Object.keys(chainVars)) {
+              if (!Object.prototype.hasOwnProperty.call(afterPostVars, k)) {
+                delete chainVars[k];
+              }
+            }
+            for (const [k, v] of Object.entries(afterPostVars)) {
               if (beforeScriptVars[k] !== v) {
                 runVars[k] = v;
                 if (Object.prototype.hasOwnProperty.call(chainVars, k)) {

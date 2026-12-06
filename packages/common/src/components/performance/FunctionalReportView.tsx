@@ -2,11 +2,14 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
+  Copy,
   Database,
   Download,
   FileCode2,
+  FileText,
   FlaskConical,
   History,
   Info,
@@ -57,6 +60,8 @@ interface FunctionalReportViewProps {
   onExportHtml: (report: FunctionalRunReport) => void;
   onExportJson: (report: FunctionalRunReport) => void;
   onExportJunitXml: (report: FunctionalRunReport) => void;
+  onExportMarkdown?: (report: FunctionalRunReport) => void;
+  onCopyMarkdown?: (report: FunctionalRunReport) => void | Promise<void>;
   onShareReport?: (report: FunctionalRunReport) => void;
   onImportReportFile?: () => void;
   onAttachToCollection?: (collection: Collection) => void;
@@ -99,6 +104,8 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
   onExportHtml,
   onExportJson,
   onExportJunitXml,
+  onExportMarkdown,
+  onCopyMarkdown,
   onShareReport,
   onImportReportFile,
   onAttachToCollection,
@@ -111,6 +118,7 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('tests');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
 
   const isRunning = report.status === 'running';
   const hasFailures =
@@ -447,69 +455,106 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
 
           {/* Unified Export Dropdown */}
           {!isRunning && (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setExportOpen((prev) => !prev);
-                  setHistoryOpen(false);
-                }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-              >
-                <Download className="h-3.5 w-3.5 text-emerald-500" />
-                <span>Export</span>
-                <ChevronDown className="h-3 w-3 opacity-70" />
-              </button>
-              {exportOpen && (
-                <div className="absolute right-0 z-30 mt-1.5 w-60 rounded-xl border border-line bg-surface p-1 shadow-2xl">
-                  {onShareReport && (
+            <div className="flex items-center gap-1.5">
+              {copiedMarkdown && (
+                <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Markdown copied</span>
+                </span>
+              )}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportOpen((prev) => !prev);
+                    setHistoryOpen(false);
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                >
+                  <Download className="h-3.5 w-3.5 text-emerald-500" />
+                  <span>Export</span>
+                  <ChevronDown className="h-3 w-3 opacity-70" />
+                </button>
+                {exportOpen && (
+                  <div className="absolute right-0 z-30 mt-1.5 w-60 rounded-xl border border-line bg-surface p-1 shadow-2xl">
+                    {onShareReport && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onShareReport(report);
+                          setExportOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-sky-600 dark:text-sky-300 hover:bg-sky-500/10"
+                      >
+                        <Share2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>Share (.airrest-report.json)</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
-                        onShareReport(report);
+                        onExportHtml(report);
                         setExportOpen(false);
                       }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-sky-600 dark:text-sky-300 hover:bg-sky-500/10"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary"
                     >
-                      <Share2 className="h-3.5 w-3.5 shrink-0" />
-                      <span>Share (.airrest-report.json)</span>
+                      <FileCode2 className="h-3.5 w-3.5 text-sky-500" />
+                      <span>HTML Report</span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onExportHtml(report);
-                      setExportOpen(false);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                  >
-                    <FileCode2 className="h-3.5 w-3.5 text-sky-500" />
-                    <span>HTML Report</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onExportJson(report);
-                      setExportOpen(false);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                  >
-                    <Database className="h-3.5 w-3.5 text-amber-500" />
-                    <span>JSON Results</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onExportJunitXml(report);
-                      setExportOpen(false);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                  >
-                    <FlaskConical className="h-3.5 w-3.5 text-emerald-500" />
-                    <span>JUnit XML</span>
-                  </button>
-                </div>
-              )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onExportJson(report);
+                        setExportOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary"
+                    >
+                      <Database className="h-3.5 w-3.5 text-amber-500" />
+                      <span>JSON Results</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onExportJunitXml(report);
+                        setExportOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary"
+                    >
+                      <FlaskConical className="h-3.5 w-3.5 text-emerald-500" />
+                      <span>JUnit XML</span>
+                    </button>
+                    {onExportMarkdown && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onExportMarkdown(report);
+                          setExportOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary"
+                      >
+                        <FileText className="h-3.5 w-3.5 text-violet-500" />
+                        <span>Markdown (.md)</span>
+                      </button>
+                    )}
+                    {onCopyMarkdown && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void Promise.resolve(onCopyMarkdown(report)).then(() => {
+                            setCopiedMarkdown(true);
+                            setTimeout(() => setCopiedMarkdown(false), 2000);
+                          });
+                          setExportOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary"
+                      >
+                        <Copy className="h-3.5 w-3.5 text-violet-500" />
+                        <span>Copy Markdown Summary</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

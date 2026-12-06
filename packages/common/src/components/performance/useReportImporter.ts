@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  ChainedRunReport,
   Collection,
   CollectionItem,
   FunctionalRunReport,
   OpenPerformanceTab,
   PerformanceRunReport,
   RunnerMode,
+  SavedChain,
 } from '../../types/api';
 import { usePlatformAdapter } from '../../context';
 import { useStoreContext } from '../../store/storeContext';
@@ -26,19 +28,25 @@ import {
 import {
   buildCollectionPerformanceLaunchConfig,
   buildFolderPerformanceLaunchConfig,
+  buildSavedChainLaunchConfig,
   buildSingleRequestPerformanceLaunchConfig,
+  createDefaultChainedRunnerConfig,
   createDefaultFunctionalRunnerConfig,
 } from '../../lib/perfLaunch';
 import {
   buildPerfScopeKey,
+  getChainedReportById,
   getFunctionalReportById,
   getPerfReportById,
+  hasChainedReportInScope,
   hasFunctionalReportInScope,
   hasPerfReportInScope,
+  saveChainedReport,
   saveFunctionalReport,
   savePerfReport,
 } from '../../lib/perfStorage';
 import {
+  bindImportedChainedReport,
   bindImportedFunctionalReport,
   bindImportedPerformanceReport,
   findPartialCollectionCandidate,
@@ -52,17 +60,18 @@ export interface ImportReportOutcome {
   cancelled?: boolean;
   error?: string;
   mode?: 'attached' | 'session_only' | 'opened_existing';
-  kind?: 'performance' | 'functional';
+  kind?: 'performance' | 'functional' | 'chained';
   tabId?: string;
   reportId?: string;
   message?: string;
 }
 
 interface AttachedTargetInfo {
-  targetType: 'collection' | 'folder' | 'request';
+  targetType: 'collection' | 'folder' | 'request' | 'chain';
   targetId: string;
-  targetCollection: Collection;
+  targetCollection?: Collection;
   targetItem?: CollectionItem;
+  targetChain?: SavedChain;
   displayLabel: string;
 }
 
@@ -71,9 +80,13 @@ function buildLaunchConfigForTarget(
   runnerMode: RunnerMode,
   platformId: 'extension' | 'desktop' | 'android' | 'web'
 ): Omit<OpenPerformanceTab, 'id' | 'createdAt' | 'viewMode'> {
+  if (target.targetType === 'chain' && target.targetChain) {
+    return buildSavedChainLaunchConfig(target.targetChain, platformId);
+  }
+  const col = target.targetCollection!;
   if (target.targetType === 'folder' && target.targetItem) {
     return buildFolderPerformanceLaunchConfig(
-      target.targetCollection.id,
+      col.id,
       target.targetItem,
       platformId,
       runnerMode
@@ -82,21 +95,22 @@ function buildLaunchConfigForTarget(
   if (target.targetType === 'request' && target.targetItem?.request) {
     return buildSingleRequestPerformanceLaunchConfig(
       target.targetItem.request,
-      target.targetCollection.id,
+      col.id,
       platformId,
       runnerMode
     );
   }
-  return buildCollectionPerformanceLaunchConfig(target.targetCollection, platformId, runnerMode);
+  return buildCollectionPerformanceLaunchConfig(col, platformId, runnerMode);
 }
 
 function buildSessionOnlyLaunchConfig(
-  kind: 'performance' | 'functional',
-  report: PerformanceRunReport | FunctionalRunReport,
+  kind: 'performance' | 'functional' | 'chained',
+  report: PerformanceRunReport | FunctionalRunReport | ChainedRunReport,
   platformId: 'extension' | 'desktop' | 'android' | 'web',
   sessionReason: string
 ): Omit<OpenPerformanceTab, 'id' | 'createdAt'> & { id: string } {
-  const runnerMode: RunnerMode = kind === 'functional' ? 'functional' : 'performance';
+  const runnerMode: RunnerMode =
+    kind === 'functional' ? 'functional' : kind === 'chained' ? 'chained' : 'performance';
   const limits = getPlatformPerformanceLimits(platformId);
   const loadProfile =
     kind === 'performance'
@@ -113,6 +127,7 @@ function buildSessionOnlyLaunchConfig(
     sourceType: 'imported',
     sourceId,
     items: [],
+    ...(kind === 'chained' ? { chainSteps: [] } : {}),
     executionMode: 'sequential',
     setupItemIds: [],
     runInLoopScripts: false,
@@ -127,10 +142,18 @@ function buildSessionOnlyLaunchConfig(
       kind === 'functional'
         ? (report as FunctionalRunReport).config || createDefaultFunctionalRunnerConfig()
         : createDefaultFunctionalRunnerConfig(),
+    ...(kind === 'chained'
+      ? {
+          chainedConfig:
+            (report as ChainedRunReport).config || createDefaultChainedRunnerConfig(),
+        }
+      : {}),
     viewMode: 'report',
     ...(kind === 'performance'
       ? { viewingReportId: report.id }
-      : { viewingFunctionalReportId: report.id }),
+      : kind === 'chained'
+        ? { viewingChainedReportId: report.id }
+        : { viewingFunctionalReportId: report.id }),
     isSessionOnlyImported: true,
     sessionOnlyReason: sessionReason,
   };
@@ -216,30 +239,35 @@ export function useReportImporter() {
 
   const persistAndOpenAttached = useCallback(
     async (params: {
-      kind: 'performance' | 'functional';
+      kind: 'performance' | 'functional' | 'chained';
       perfReport?: PerformanceRunReport;
       funcReport?: FunctionalRunReport;
+      chainedReport?: ChainedRunReport;
       target: AttachedTargetInfo;
       targetBinding?: ImportTargetBinding;
       filename?: string;
       closeSessionTabId?: string;
       onAttachedSaved?: () => void;
     }): Promise<ImportReportOutcome> => {
-      const { kind, perfReport, funcReport, target, filename, closeSessionTabId, onAttachedSaved } = params;
+      const { kind, perfReport, funcReport, chainedReport, target, filename, closeSessionTabId, onAttachedSaved } = params;
       const binding = params.targetBinding ?? captureImportTarget(activeStore.getState());
       if (!isImportTargetMatching(activeStore.getState(), binding)) {
         return { ok: false, cancelled: true };
       }
 
-      const incomingReportId = kind === 'performance' ? perfReport!.id : funcReport!.id;
-      const incomingTitle = kind === 'performance' ? perfReport!.title : funcReport!.title;
-      const incomingStartedAt = kind === 'performance' ? perfReport!.startedAt : funcReport!.startedAt;
+      const incomingReport =
+        kind === 'performance' ? perfReport! : kind === 'chained' ? chainedReport! : funcReport!;
+      const incomingReportId = incomingReport.id;
+      const incomingTitle = incomingReport.title;
+      const incomingStartedAt = incomingReport.startedAt;
       const scopeKey = getCurrentScopeKey();
 
       const duplicateExists =
         kind === 'performance'
           ? await hasPerfReportInScope(scopeKey, incomingReportId)
-          : await hasFunctionalReportInScope(scopeKey, incomingReportId);
+          : kind === 'chained'
+            ? await hasChainedReportInScope(scopeKey, incomingReportId)
+            : await hasFunctionalReportInScope(scopeKey, incomingReportId);
       if (!isImportTargetMatching(activeStore.getState(), binding)) {
         return { ok: false, cancelled: true };
       }
@@ -249,7 +277,9 @@ export function useReportImporter() {
         const existingSaved =
           kind === 'performance'
             ? await getPerfReportById(incomingReportId, scopeKey)
-            : await getFunctionalReportById(incomingReportId, scopeKey);
+            : kind === 'chained'
+              ? await getChainedReportById(incomingReportId, scopeKey)
+              : await getFunctionalReportById(incomingReportId, scopeKey);
         if (!isImportTargetMatching(activeStore.getState(), binding)) {
           return { ok: false, cancelled: true };
         }
@@ -273,9 +303,12 @@ export function useReportImporter() {
 
         if (dupChoice === 'open_existing' && existingSaved) {
           const state = activeStore.getState();
-          const runnerMode: RunnerMode = kind === 'functional' ? 'functional' : 'performance';
+          const runnerMode: RunnerMode =
+            kind === 'functional' ? 'functional' : kind === 'chained' ? 'chained' : 'performance';
           if (kind === 'performance') {
             state.setPerformanceReport(existingSaved as PerformanceRunReport);
+          } else if (kind === 'chained') {
+            state.setChainedReport(existingSaved as ChainedRunReport);
           } else {
             state.setFunctionalReport(existingSaved as FunctionalRunReport);
           }
@@ -287,7 +320,9 @@ export function useReportImporter() {
             viewMode: 'report',
             ...(kind === 'performance'
               ? { viewingReportId: existingSaved.id }
-              : { viewingFunctionalReportId: existingSaved.id }),
+              : kind === 'chained'
+                ? { viewingChainedReportId: existingSaved.id }
+                : { viewingFunctionalReportId: existingSaved.id }),
             isSessionOnlyImported: false,
             sessionOnlyReason: '',
           });
@@ -313,11 +348,13 @@ export function useReportImporter() {
         return { ok: false, cancelled: true };
       }
 
-      const targetName = target.targetItem?.name || target.targetCollection.name;
-      const runnerMode: RunnerMode = kind === 'functional' ? 'functional' : 'performance';
+      const targetName =
+        target.targetChain?.name || target.targetItem?.name || target.targetCollection?.name || target.displayLabel;
+      const runnerMode: RunnerMode =
+        kind === 'functional' ? 'functional' : kind === 'chained' ? 'chained' : 'performance';
       let savedId = incomingReportId;
 
-      if (kind === 'performance' && perfReport) {
+      if (kind === 'performance' && perfReport && target.targetCollection && target.targetType !== 'chain') {
         const bound = bindImportedPerformanceReport(
           perfReport,
           {
@@ -335,7 +372,26 @@ export function useReportImporter() {
           return { ok: false, cancelled: true };
         }
         activeStore.getState().setPerformanceReport(bound);
-      } else if (kind === 'functional' && funcReport) {
+      } else if (kind === 'chained' && chainedReport) {
+        const bound = bindImportedChainedReport(
+          chainedReport,
+          {
+            mode: 'attached',
+            targetType: target.targetType,
+            targetId: target.targetId,
+            targetCollection: target.targetCollection,
+            targetChain: target.targetChain,
+            targetName,
+          },
+          { filename, forceNewId }
+        );
+        savedId = bound.id;
+        await saveChainedReport(scopeKey, bound);
+        if (!isImportTargetMatching(activeStore.getState(), binding)) {
+          return { ok: false, cancelled: true };
+        }
+        activeStore.getState().setChainedReport(bound);
+      } else if (kind === 'functional' && funcReport && target.targetCollection && target.targetType !== 'chain') {
         const bound = bindImportedFunctionalReport(
           funcReport,
           {
@@ -368,7 +424,9 @@ export function useReportImporter() {
         viewMode: 'report',
         ...(kind === 'performance'
           ? { viewingReportId: savedId }
-          : { viewingFunctionalReportId: savedId }),
+          : kind === 'chained'
+            ? { viewingChainedReportId: savedId }
+            : { viewingFunctionalReportId: savedId }),
         isSessionOnlyImported: false,
         sessionOnlyReason: '',
       });
@@ -407,6 +465,22 @@ export function useReportImporter() {
       }
 
       let liveState = activeStore.getState();
+      const currentScopeKey = getCurrentScopeKey();
+      if (
+        parsed.sourceMeta.sourceType === 'chain' &&
+        liveState.savedChainsScopeKey !== currentScopeKey &&
+        typeof liveState.refreshSavedChains === 'function'
+      ) {
+        try {
+          await liveState.refreshSavedChains(currentScopeKey);
+        } catch {
+          // Proceed with in-memory savedChains fallback
+        }
+        if (!isImportTargetMatching(activeStore.getState(), targetBinding)) {
+          return { ok: false, cancelled: true };
+        }
+        liveState = activeStore.getState();
+      }
       const partialCol = findPartialCollectionCandidate(parsed.sourceMeta, liveState.collections || []);
       if (
         partialCol &&
@@ -424,17 +498,24 @@ export function useReportImporter() {
         liveState = activeStore.getState();
       }
 
-      let resolution = resolveReportSourceTarget(parsed.sourceMeta, liveState.collections || []);
+      let resolution = resolveReportSourceTarget(
+        parsed.sourceMeta,
+        liveState.collections || [],
+        liveState.savedChains || []
+      );
 
       if (resolution.tier === 'name_match') {
         const reportTitle =
-          parsed.perfReport?.title || parsed.funcReport?.title || 'Imported Report';
+          parsed.perfReport?.title ||
+          parsed.funcReport?.title ||
+          parsed.chainedReport?.title ||
+          'Imported Report';
         const choice = await requestResolveChoice({
           type: 'name_match',
           kind: parsed.kind,
           reportTitle,
           targetType: resolution.targetType,
-          collectionName: resolution.targetCollection.name,
+          collectionName: resolution.targetCollection?.name || resolution.targetChain?.name || resolution.displayLabel,
           displayLabel: resolution.displayLabel,
           filename: options?.filename,
         });
@@ -457,11 +538,13 @@ export function useReportImporter() {
           kind: parsed.kind,
           perfReport: parsed.perfReport,
           funcReport: parsed.funcReport,
+          chainedReport: parsed.chainedReport,
           target: {
             targetType: resolution.targetType,
             targetId: resolution.targetId,
             targetCollection: resolution.targetCollection,
             targetItem: resolution.targetItem,
+            targetChain: resolution.targetChain,
             displayLabel: resolution.displayLabel,
           },
           targetBinding,
@@ -482,13 +565,20 @@ export function useReportImporter() {
               filename: options?.filename,
               forceNewId: true,
             })
-          : bindImportedFunctionalReport(parsed.funcReport!, { mode: 'session_only' }, {
-              filename: options?.filename,
-              forceNewId: true,
-            });
+          : parsed.kind === 'chained' && parsed.chainedReport
+            ? bindImportedChainedReport(parsed.chainedReport, { mode: 'session_only' }, {
+                filename: options?.filename,
+                forceNewId: true,
+              })
+            : bindImportedFunctionalReport(parsed.funcReport!, { mode: 'session_only' }, {
+                filename: options?.filename,
+                forceNewId: true,
+              });
 
       if (parsed.kind === 'performance') {
         state.setPerformanceReport(boundReport as PerformanceRunReport);
+      } else if (parsed.kind === 'chained') {
+        state.setChainedReport(boundReport as ChainedRunReport);
       } else {
         state.setFunctionalReport(boundReport as FunctionalRunReport);
       }
@@ -510,7 +600,7 @@ export function useReportImporter() {
         message: `Opened "${boundReport.title}" in temporary session-only view (not saved).`,
       };
     },
-    [activeStore, persistAndOpenAttached, platformId, requestResolveChoice]
+    [activeStore, getCurrentScopeKey, persistAndOpenAttached, platformId, requestResolveChoice]
   );
 
   const importReportContent = useCallback(
@@ -529,9 +619,10 @@ export function useReportImporter() {
 
   const attachSessionReportToCollection = useCallback(
     async (params: {
-      kind: 'performance' | 'functional';
+      kind: 'performance' | 'functional' | 'chained';
       perfReport?: PerformanceRunReport;
       funcReport?: FunctionalRunReport;
+      chainedReport?: ChainedRunReport;
       collection: Collection;
       currentTabId: string;
       onAttachedSaved?: () => void;
@@ -560,6 +651,7 @@ export function useReportImporter() {
         kind: params.kind,
         perfReport: params.perfReport,
         funcReport: params.funcReport,
+        chainedReport: params.chainedReport,
         target: {
           targetType: 'collection',
           targetId: targetCollection.id,
@@ -567,7 +659,36 @@ export function useReportImporter() {
           displayLabel: targetCollection.name,
         },
         targetBinding,
-        filename: params.perfReport?.importedFilename || params.funcReport?.importedFilename,
+        filename:
+          params.perfReport?.importedFilename ||
+          params.funcReport?.importedFilename ||
+          params.chainedReport?.importedFilename,
+        closeSessionTabId: params.currentTabId,
+        onAttachedSaved: params.onAttachedSaved,
+      });
+    },
+    [activeStore, persistAndOpenAttached]
+  );
+
+  const attachSessionReportToChain = useCallback(
+    async (params: {
+      chainedReport: ChainedRunReport;
+      chain: SavedChain;
+      currentTabId: string;
+      onAttachedSaved?: () => void;
+    }): Promise<ImportReportOutcome> => {
+      const targetBinding = captureImportTarget(activeStore.getState());
+      return persistAndOpenAttached({
+        kind: 'chained',
+        chainedReport: params.chainedReport,
+        target: {
+          targetType: 'chain',
+          targetId: params.chain.id,
+          targetChain: params.chain,
+          displayLabel: params.chain.name,
+        },
+        targetBinding,
+        filename: params.chainedReport.importedFilename,
         closeSessionTabId: params.currentTabId,
         onAttachedSaved: params.onAttachedSaved,
       });
@@ -641,6 +762,7 @@ export function useReportImporter() {
     importParsedReport,
     importReportContent,
     attachSessionReportToCollection,
+    attachSessionReportToChain,
     pickReportFileContent,
   };
 }

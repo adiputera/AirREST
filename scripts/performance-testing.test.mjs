@@ -1704,3 +1704,147 @@ test('Pre-run Setup items resolve, reorder, and execute in setupItemIds order', 
   assert.match(runSequenceSrc, /moveSetupItemId/);
   assert.match(runSequenceSrc, /reorderSetupItemIds/);
 });
+
+test('PERF-05/06/08 & RUN-UI-04: sanitizes error sample URLs, avoids AbortSignal MaxListeners warning, checks collection vars in preflight, and preserves unchanged sync flag', async () => {
+  const { perfRunner, perfStorage, perfLaunch, loadProfileMath } = loadCommonModules();
+
+  // RUN-UI-04: syncRunnerTabItemsFromSource returns changed=false when items are identical
+  const col = {
+    id: 'c_sync',
+    name: 'Sync Col',
+    auth: { type: 'none' },
+    items: [
+      {
+        id: 'req_s1',
+        name: 'Ping',
+        type: 'request',
+        request: {
+          id: 'req_s1',
+          name: 'Ping',
+          method: 'GET',
+          url: 'https://api.example.com/ping',
+          params: [],
+          headers: [],
+          auth: { type: 'none' },
+          bodyType: 'none',
+          bodyContent: '',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
+    ],
+  };
+  const launchCfg = perfLaunch.buildCollectionPerformanceLaunchConfig(col, 'web');
+  const firstSync = perfLaunch.syncRunnerTabItemsFromSource(
+    { sourceType: 'collection', sourceId: 'c_sync', collectionId: 'c_sync', items: launchCfg.items, setupItemIds: [] },
+    [col]
+  );
+  assert.equal(firstSync.changed, false);
+  const secondSync = perfLaunch.syncRunnerTabItemsFromSource(
+    { sourceType: 'collection', sourceId: 'c_sync', collectionId: 'c_sync', items: firstSync.items, setupItemIds: [] },
+    [col]
+  );
+  assert.equal(secondSync.changed, false);
+  assert.equal(secondSync.addedCount, 0);
+  assert.equal(secondSync.removedNames.length, 0);
+
+  // PERF-05 & PERF-06 & PERF-08: 12 VUs without MaxListenersExceededWarning + errorSamples URL sanitized + collection var preflight
+  const server = http.createServer((_req, res) => {
+    res.writeHead(500, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ err: 'boom' }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  let warnEvents = 0;
+  const onWarning = (w) => {
+    if (w && w.name === 'MaxListenersExceededWarning') warnEvents += 1;
+  };
+  process.on('warning', onWarning);
+
+  try {
+    let checkedPreflightUrl = '';
+    const extAdapter = {
+      platformId: 'extension',
+      hasHostPermission: async (url) => {
+        checkedPreflightUrl = url;
+        return true;
+      },
+      requestHostPermission: async () => true,
+      transport: {
+        fetch: (url, init) => fetch(url, init),
+        classifyError: async (err) => ({ category: 'other', detail: String(err) }),
+      },
+    };
+
+    const cfg = loadProfileMath.createDefaultLoadProfileConfig(30);
+    cfg.virtualUsers = 12;
+    cfg.durationValue = 5;
+    cfg.thinkTimeMs = 100;
+
+    const item = {
+      id: 'e1',
+      itemId: 'e1',
+      name: 'Err',
+      method: 'GET',
+      path: '/err',
+      selected: true,
+      request: {
+        id: 'e1',
+        name: 'Err',
+        method: 'GET',
+        url: '{{colBase}}/fail?token=rawSecretVal&page=1',
+        params: [],
+        headers: [],
+        auth: { type: 'none' },
+        bodyType: 'none',
+        bodyContent: '',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    };
+
+    const report = await new Promise((resolve) => {
+      void perfRunner
+        .startPerformanceTest({
+          tabId: 'perf:reg',
+          title: 'Reg Perf',
+          sourceType: 'collection',
+          sourceId: 'c1',
+          items: [item],
+          executionMode: 'sequential',
+          setupItemIds: [],
+          runInLoopScripts: false,
+          loadProfile: cfg,
+          network: { requestTimeoutMs: 2000, followRedirects: true, ignoreSslErrors: false },
+          initialVariables: {},
+          initialCollectionVariables: { colBase: baseUrl },
+          adapter: extAdapter,
+          onUpdate: () => {},
+          onFinish: resolve,
+        })
+        .then(async (res) => {
+          assert.equal(res.started, true);
+          await new Promise((r) => setTimeout(r, 350));
+          await perfRunner.stopActivePerformanceRun();
+        });
+    });
+
+    assert.ok(checkedPreflightUrl.startsWith(baseUrl), 'PERF-08: preflight must interpolate initialCollectionVariables');
+    assert.ok(report.errorSamples.length > 0);
+    assert.doesNotMatch(report.errorSamples[0].url, /rawSecretVal/);
+    assert.match(report.errorSamples[0].url, /token=\[REDACTED\]/);
+    assert.equal(warnEvents, 0, 'PERF-06: must not emit MaxListenersExceededWarning');
+
+    await perfStorage.savePerfReport('offline:reg', {
+      ...report,
+      errorSamples: [{ ...report.errorSamples[0], url: 'https://api.example.com/x?api_key=leak123' }],
+    });
+    const stored = await perfStorage.getPerfReportById(report.id, 'offline:reg');
+    assert.doesNotMatch(stored.errorSamples[0].url, /leak123/);
+  } finally {
+    process.off('warning', onWarning);
+    server.close();
+  }
+});

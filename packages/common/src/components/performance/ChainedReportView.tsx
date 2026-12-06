@@ -2,11 +2,17 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
+  Copy,
+  Database,
   Download,
   Eye,
   EyeOff,
+  FileCode2,
+  FileText,
+  FlaskConical,
   History,
   Info,
   Link2,
@@ -14,24 +20,29 @@ import {
   Play,
   RefreshCw,
   Settings,
+  Share2,
   SkipForward,
   Sparkles,
   Square,
   Trash2,
+  Upload,
   XCircle,
 } from 'lucide-react';
 import type {
   ChainedRunReport,
   ChainedStepResult,
   ChainVariableExtractor,
+  Collection,
   FunctionalStepStatus,
   MergedReportHistoryItem,
+  SavedChain,
 } from '../../types/api';
 import { isSensitiveVariableName, REDACTED_SECRET_LABEL } from '../../lib/chainExtractor';
 import { formatDateTimeOrFallback } from '../../lib/dateFormat';
 import { getChainedCapturedExchange, getChainedSessionSecret } from '../../lib/chainSessionStore';
 import { MethodBadge } from '../MethodBadge';
 import { JsonPathPicker } from './JsonPathPicker';
+import { SessionOnlyReportBanner } from './SessionOnlyReportBanner';
 import {
   CloudReportHistoryDropdownContent,
   CloudReportSyncButton,
@@ -42,6 +53,10 @@ interface ChainedReportViewProps {
   report: ChainedRunReport;
   recentReports: ChainedRunReport[];
   isAnotherRunActive: boolean;
+  isSessionOnlyImported?: boolean;
+  sessionOnlyReason?: string;
+  availableCollections?: Collection[];
+  availableChains?: SavedChain[];
   onStopRun: () => void;
   onRunAgain: () => void;
   onRunFromStep?: (stepId: string, sourceReportId: string) => void;
@@ -51,6 +66,13 @@ interface ChainedReportViewProps {
   onDeleteHistoryReport: (reportId: string) => void;
   onExportHtml: (report: ChainedRunReport) => void;
   onExportJson: (report: ChainedRunReport) => void;
+  onExportJunitXml?: (report: ChainedRunReport) => void;
+  onExportMarkdown?: (report: ChainedRunReport) => void;
+  onCopyMarkdown?: (report: ChainedRunReport) => void | Promise<void>;
+  onShareReport?: (report: ChainedRunReport) => void;
+  onImportReportFile?: () => void;
+  onAttachToCollection?: (collection: Collection) => void;
+  onAttachToChain?: (chain: SavedChain) => void;
   cloudSync?: CloudReportViewSyncProps<ChainedRunReport>;
   isReadOnlyCloudReport?: boolean;
   allScopeChainItems?: {
@@ -78,6 +100,10 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
   report,
   recentReports,
   isAnotherRunActive,
+  isSessionOnlyImported = false,
+  sessionOnlyReason,
+  availableCollections = [],
+  availableChains = [],
   onStopRun,
   onRunAgain,
   onRunFromStep,
@@ -87,6 +113,13 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
   onDeleteHistoryReport,
   onExportHtml,
   onExportJson,
+  onExportJunitXml,
+  onExportMarkdown,
+  onCopyMarkdown,
+  onShareReport,
+  onImportReportFile,
+  onAttachToCollection,
+  onAttachToChain,
   cloudSync,
   isReadOnlyCloudReport = false,
   allScopeChainItems,
@@ -98,6 +131,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
   const [responseSubView, setResponseSubView] = useState<'pretty' | 'picker'>('pretty');
   const [statusFilter, setStatusFilter] = useState<StepFilter>('all');
   const [iterFilter, setIterFilter] = useState<number | 'all'>('all');
+  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({});
@@ -211,12 +245,14 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
             <>
               <button
                 type="button"
-                disabled={isAnotherRunActive || isReadOnlyCloudReport}
+                disabled={isAnotherRunActive || isReadOnlyCloudReport || isSessionOnlyImported}
                 onClick={onRunAgain}
                 title={
-                  isReadOnlyCloudReport
-                    ? 'Viewing a cloud chain report from another saved chain (read-only)'
-                    : undefined
+                  isSessionOnlyImported
+                    ? 'Attach this report to a chain or collection before running again'
+                    : isReadOnlyCloudReport
+                      ? 'Viewing a cloud chain report from another saved chain (read-only)'
+                      : undefined
                 }
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-45 disabled:cursor-not-allowed transition"
               >
@@ -226,20 +262,22 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
 
               <button
                 type="button"
-                disabled={isReadOnlyCloudReport}
+                disabled={isSessionOnlyImported}
                 onClick={onBackToSetup}
                 title={
-                  isReadOnlyCloudReport
-                    ? 'Viewing a cloud chain report from another saved chain (read-only)'
-                    : undefined
+                  isSessionOnlyImported
+                    ? 'Attach this report to edit chain configuration'
+                    : isReadOnlyCloudReport
+                      ? 'Return to your active chain setup'
+                      : 'Return to chain pipeline editor'
                 }
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary disabled:opacity-45 disabled:cursor-not-allowed transition"
               >
                 <Settings className="h-3.5 w-3.5" />
-                <span>Edit Chain</span>
+                <span>{isReadOnlyCloudReport ? 'Back to Chain Setup' : 'Edit Chain'}</span>
               </button>
 
-              {cloudSync && (
+              {cloudSync && !isSessionOnlyImported && (
                 <CloudReportSyncButton
                   visible={cloudSync.cloudFeatureVisible && cloudSync.cloudMode}
                   isSynced={cloudSync.isSynced}
@@ -253,7 +291,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
               )}
 
               {/* History Dropdown */}
-              {(cloudSync ? cloudSync.historyItems.length > 0 || (cloudSync.cloudFeatureVisible && cloudSync.cloudMode) : recentReports.length > 0) && (
+              {((cloudSync ? cloudSync.historyItems.length > 0 || (cloudSync.cloudFeatureVisible && cloudSync.cloudMode) : recentReports.length > 0) || Boolean(onImportReportFile)) && (
                 <div className="relative">
                   <button
                     type="button"
@@ -271,6 +309,19 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                     <>
                       <div className="fixed inset-0 z-20" onClick={() => setHistoryOpen(false)} />
                       <div className="absolute right-0 z-30 mt-1 max-h-80 w-80 overflow-y-auto rounded-xl border border-line bg-card p-1.5 shadow-xl">
+                        {onImportReportFile && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHistoryOpen(false);
+                              onImportReportFile();
+                            }}
+                            className="mb-1.5 flex w-full items-center gap-2 rounded-lg border border-dashed border-violet-500/35 bg-violet-500/5 px-2.5 py-2 text-left text-xs font-medium text-violet-600 dark:text-violet-300 hover:bg-violet-500/15 transition"
+                          >
+                            <Upload className="h-3.5 w-3.5 shrink-0" />
+                            <span>Import Report (.json / .airrest-report.json)</span>
+                          </button>
+                        )}
                         {cloudSync ? (
                           <CloudReportHistoryDropdownContent
                             title="Chained Runs"
@@ -354,6 +405,12 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
               )}
 
               {/* Export Dropdown */}
+              {copiedMarkdown && (
+                <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Markdown copied</span>
+                </span>
+              )}
               <div className="relative">
                 <button
                   type="button"
@@ -368,34 +425,106 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                   <ChevronDown className="h-3 w-3" />
                 </button>
                 {exportOpen && (
-                  <div className="absolute right-0 z-30 mt-1 w-44 rounded-xl border border-line bg-card p-1 shadow-xl text-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onExportHtml(report);
-                        setExportOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                    >
-                      <span>Export HTML Report</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onExportJson(report);
-                        setExportOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                    >
-                      <span>Export JSON Report</span>
-                    </button>
-                  </div>
+                  <>
+                    <div className="fixed inset-0 z-20" onClick={() => setExportOpen(false)} />
+                    <div className="absolute right-0 z-30 mt-1 w-60 rounded-xl border border-line bg-surface p-1 shadow-2xl text-xs">
+                      {onShareReport && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onShareReport(report);
+                            setExportOpen(false);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-sky-600 dark:text-sky-300 hover:bg-sky-500/10"
+                        >
+                          <Share2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>Share (.airrest-report.json)</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onExportHtml(report);
+                          setExportOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
+                      >
+                        <FileCode2 className="h-3.5 w-3.5 text-sky-500" />
+                        <span>HTML Report</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onExportJson(report);
+                          setExportOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
+                      >
+                        <Database className="h-3.5 w-3.5 text-amber-500" />
+                        <span>JSON Results</span>
+                      </button>
+                      {onExportJunitXml && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onExportJunitXml(report);
+                            setExportOpen(false);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
+                        >
+                          <FlaskConical className="h-3.5 w-3.5 text-emerald-500" />
+                          <span>JUnit XML</span>
+                        </button>
+                      )}
+                      {onExportMarkdown && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onExportMarkdown(report);
+                            setExportOpen(false);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
+                        >
+                          <FileText className="h-3.5 w-3.5 text-violet-500" />
+                          <span>Markdown (.md)</span>
+                        </button>
+                      )}
+                      {onCopyMarkdown && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void Promise.resolve(onCopyMarkdown(report)).then(() => {
+                              setCopiedMarkdown(true);
+                              setTimeout(() => setCopiedMarkdown(false), 2000);
+                            });
+                            setExportOpen(false);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
+                        >
+                          <Copy className="h-3.5 w-3.5 text-violet-500" />
+                          <span>Copy Markdown Summary</span>
+                        </button>
+                      )}
+                    </div>
+                  </>
                 )}
               </div>
             </>
           )}
         </div>
       </div>
+
+      {isSessionOnlyImported && (
+        <div className="px-4 pt-3 shrink-0">
+          <SessionOnlyReportBanner
+            reason={sessionOnlyReason}
+            availableCollections={availableCollections}
+            onAttachToCollection={onAttachToCollection}
+            availableChains={availableChains}
+            onAttachToChain={onAttachToChain}
+          />
+        </div>
+      )}
 
       {/* Sync Error Banner */}
       {cloudSync?.syncError && (

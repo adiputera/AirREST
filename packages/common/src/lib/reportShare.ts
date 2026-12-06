@@ -1,20 +1,24 @@
 import type {
+  ChainedRunReport,
+  ChainedStepResult,
   Collection,
   CollectionItem,
   FunctionalRunReport,
   FunctionalStepResult,
   PerformanceRunReport,
+  SavedChain,
 } from '../types/api';
+import { sanitizeChainedReportForStorageOrExport } from './chainExtractor';
 import { makePerformanceTabId, sanitizeJsonValue } from './examples';
 import { parseImportedPerformanceReport } from './perfComparison';
 
 export const AIRREST_REPORT_BUNDLE_FORMAT = 'airrest-report-v1' as const;
 export const AIRREST_REPORT_FILE_EXTENSION = '.airrest-report.json' as const;
 
-export type ReportKind = 'performance' | 'functional';
+export type ReportKind = 'performance' | 'functional' | 'chained';
 
 export interface AirRESTReportSourceMeta {
-  sourceType: 'collection' | 'folder' | 'request';
+  sourceType: 'collection' | 'folder' | 'request' | 'chain';
   sourceId: string;
   sourceCollectionId?: string;
   sourceCollectionName?: string;
@@ -41,6 +45,16 @@ export type AirRESTReportBundle =
     sanitized: true;
     sourceMeta: AirRESTReportSourceMeta;
     report: FunctionalRunReport;
+  }
+  | {
+    format: typeof AIRREST_REPORT_BUNDLE_FORMAT;
+    version: 1;
+    reportKind: 'chained';
+    exportedAt: string;
+    generator: 'AirREST';
+    sanitized: true;
+    sourceMeta: AirRESTReportSourceMeta;
+    report: ChainedRunReport;
   };
 
 const SENSITIVE_QUERY_KEYS = new Set([
@@ -184,15 +198,29 @@ export function redactInlineSecrets(text: string | undefined): string | undefine
 
 export function buildSourceMetaFromContext(
   report: Pick<
-    PerformanceRunReport | FunctionalRunReport,
+    PerformanceRunReport | FunctionalRunReport | ChainedRunReport,
     'sourceType' | 'sourceId' | 'title' | 'sourceCollectionId' | 'sourceCollectionName' | 'sourceName'
-  >,
-  collections: Collection[]
+  > & { chainId?: string },
+  collections: Collection[],
+  savedChains: SavedChain[] = []
 ): AirRESTReportSourceMeta {
   let sourceCollectionId = report.sourceCollectionId;
   let sourceCollectionName = report.sourceCollectionName;
   let sourceName =
-    report.sourceName || report.title.replace(/\s+—\s+(Performance|Runner)$/i, '').trim() || report.title;
+    report.sourceName || report.title.replace(/\s+[—-]\s+(?:Performance|Functional|Runner|Chain)$/i, '').trim() || report.title;
+
+  if (report.sourceType === 'chain') {
+    const chainTargetId = report.chainId || report.sourceId;
+    const matchedChain = (savedChains || []).find((c) => c.id === chainTargetId);
+    if (matchedChain) {
+      sourceName = matchedChain.name || sourceName;
+    }
+    return {
+      sourceType: 'chain',
+      sourceId: matchedChain?.id || report.sourceId,
+      sourceName,
+    };
+  }
 
   for (const col of collections || []) {
     if (report.sourceType === 'collection' && col.id === report.sourceId) {
@@ -221,13 +249,15 @@ export function buildSourceMetaFromContext(
 
 export function fallbackReportSourceMeta(
   report: Pick<
-    PerformanceRunReport | FunctionalRunReport,
+    PerformanceRunReport | FunctionalRunReport | ChainedRunReport,
     'sourceType' | 'sourceId' | 'title' | 'sourceCollectionId' | 'sourceCollectionName' | 'sourceName'
   >
 ): AirRESTReportSourceMeta {
   const sourceType =
-    report.sourceType === 'folder' || report.sourceType === 'request' ? report.sourceType : 'collection';
-  const fallbackName = report.title.replace(/\s+—\s+(Performance|Runner)$/i, '').trim() || report.title;
+    report.sourceType === 'folder' || report.sourceType === 'request' || report.sourceType === 'chain'
+      ? report.sourceType
+      : 'collection';
+  const fallbackName = report.title.replace(/\s+[—-]\s+(?:Performance|Functional|Runner|Chain)$/i, '').trim() || report.title;
   return {
     sourceType,
     sourceId: report.sourceId || '',
@@ -241,10 +271,11 @@ export function sanitizePerformanceReportForShare(
   report: PerformanceRunReport,
   sourceMeta: AirRESTReportSourceMeta = fallbackReportSourceMeta(report)
 ): PerformanceRunReport {
+  const safeSourceType = sourceMeta.sourceType === 'chain' ? 'collection' : sourceMeta.sourceType;
   return {
     ...report,
     title: redactInlineSecrets(report.title) || report.title,
-    sourceType: sourceMeta.sourceType,
+    sourceType: safeSourceType,
     sourceId: sourceMeta.sourceId,
     ...(sourceMeta.sourceCollectionId ? { sourceCollectionId: sourceMeta.sourceCollectionId } : {}),
     ...(sourceMeta.sourceCollectionName ? { sourceCollectionName: sourceMeta.sourceCollectionName } : {}),
@@ -273,10 +304,11 @@ export function sanitizeFunctionalReportForShare(
   report: FunctionalRunReport,
   sourceMeta: AirRESTReportSourceMeta = fallbackReportSourceMeta(report)
 ): FunctionalRunReport {
+  const safeSourceType = sourceMeta.sourceType === 'chain' ? 'collection' : sourceMeta.sourceType;
   return {
     ...report,
     title: redactInlineSecrets(report.title) || report.title,
-    sourceType: sourceMeta.sourceType,
+    sourceType: safeSourceType,
     sourceId: sourceMeta.sourceId,
     ...(sourceMeta.sourceCollectionId ? { sourceCollectionId: sourceMeta.sourceCollectionId } : {}),
     ...(sourceMeta.sourceCollectionName ? { sourceCollectionName: sourceMeta.sourceCollectionName } : {}),
@@ -305,6 +337,61 @@ export function exportShareablePerformanceReport(
     format: AIRREST_REPORT_BUNDLE_FORMAT,
     version: 1,
     reportKind: 'performance',
+    exportedAt: new Date().toISOString(),
+    generator: 'AirREST',
+    sanitized: true,
+    sourceMeta,
+    report: sanitizedReport,
+  };
+  return JSON.stringify(bundle, null, 2);
+}
+
+export function sanitizeChainedReportForShare(
+  report: ChainedRunReport,
+  sourceMeta: AirRESTReportSourceMeta = fallbackReportSourceMeta(report)
+): ChainedRunReport {
+  const baseSanitized = sanitizeChainedReportForStorageOrExport(report);
+  const {
+    cloudReportId: _cid,
+    syncedAt: _sat,
+    syncedByUserId: _suid,
+    syncedByName: _sname,
+    ...rest
+  } = baseSanitized;
+  return {
+    ...rest,
+    title: redactInlineSecrets(rest.title) || rest.title,
+    sourceType: sourceMeta.sourceType,
+    sourceId: sourceMeta.sourceId,
+    ...(sourceMeta.sourceCollectionId ? { sourceCollectionId: sourceMeta.sourceCollectionId } : {}),
+    ...(sourceMeta.sourceCollectionName ? { sourceCollectionName: sourceMeta.sourceCollectionName } : {}),
+    sourceName: redactInlineSecrets(sourceMeta.sourceName) || sourceMeta.sourceName,
+    ...(rest.stopReason ? { stopReason: redactInlineSecrets(rest.stopReason) } : {}),
+    ...(rest.earlyExitReason ? { earlyExitReason: redactInlineSecrets(rest.earlyExitReason) } : {}),
+    steps: (rest.steps || []).map((step) => ({
+      ...step,
+      url: sanitizeUrlSecrets(step.url),
+      hasCapturedExchange: false,
+      ...(step.errorMessage ? { errorMessage: redactInlineSecrets(step.errorMessage) } : {}),
+      ...(step.scriptError ? { scriptError: redactInlineSecrets(step.scriptError) } : {}),
+      ...(step.skippedReason ? { skippedReason: redactInlineSecrets(step.skippedReason) } : {}),
+      testResults: (step.testResults || []).map((t) => ({
+        ...t,
+        ...(t.error ? { error: redactInlineSecrets(t.error) } : {}),
+      })),
+    })),
+  };
+}
+
+export function exportShareableChainedReport(
+  report: ChainedRunReport,
+  sourceMeta: AirRESTReportSourceMeta
+): string {
+  const sanitizedReport = sanitizeChainedReportForShare(report, sourceMeta);
+  const bundle: AirRESTReportBundle = {
+    format: AIRREST_REPORT_BUNDLE_FORMAT,
+    version: 1,
+    reportKind: 'chained',
     exportedAt: new Date().toISOString(),
     generator: 'AirREST',
     sanitized: true,
@@ -465,13 +552,123 @@ function isValidFunctionalReportShape(candidate: Record<string, unknown>): boole
     typeof candidate.plannedIterations === 'number' &&
     Number.isFinite(candidate.plannedIterations) &&
     Array.isArray(candidate.steps) &&
-    Boolean(candidate.config && typeof candidate.config === 'object')
+    Boolean(candidate.config && typeof candidate.config === 'object') &&
+    typeof candidate.totalRequestsExecuted === 'number'
   );
+}
+
+function isValidChainedReportShape(candidate: Record<string, unknown>): boolean {
+  return (
+    typeof candidate.id === 'string' &&
+    Boolean(candidate.id.trim()) &&
+    typeof candidate.title === 'string' &&
+    typeof candidate.startedAt === 'number' &&
+    Number.isFinite(candidate.startedAt) &&
+    typeof candidate.plannedIterations === 'number' &&
+    Number.isFinite(candidate.plannedIterations) &&
+    Array.isArray(candidate.steps) &&
+    Boolean(candidate.config && typeof candidate.config === 'object') &&
+    (typeof candidate.totalStepsExecuted === 'number' || typeof candidate.stepsPassed === 'number')
+  );
+}
+
+function normalizeImportedChainedReport(raw: Record<string, unknown>): ChainedRunReport {
+  const maxTs = Date.now() + MAX_REPORT_CLOCK_SKEW_MS;
+  const startedAt = Math.min(Math.max(0, toFiniteNonNeg(raw.startedAt)), maxTs);
+  const finishedAt =
+    typeof raw.finishedAt === 'number' && Number.isFinite(raw.finishedAt)
+      ? Math.min(Math.max(startedAt, raw.finishedAt), maxTs)
+      : undefined;
+  const rawSteps = Array.isArray(raw.steps) ? raw.steps.slice(0, MAX_FUNCTIONAL_IMPORT_STEPS) : [];
+  const steps: ChainedStepResult[] = rawSteps.map((s, idx) => {
+    const step = (s && typeof s === 'object' && !Array.isArray(s) ? s : {}) as Record<string, unknown>;
+    const rawTests = Array.isArray(step.testResults) ? step.testResults.slice(0, MAX_FUNCTIONAL_IMPORT_TESTS) : [];
+    const status =
+      step.status === 'passed' ||
+        step.status === 'warning' ||
+        step.status === 'failed' ||
+        step.status === 'error' ||
+        step.status === 'skipped'
+        ? step.status
+        : 'failed';
+    const method = typeof step.method === 'string' && step.method ? step.method.toUpperCase() : 'GET';
+    return {
+      id: typeof step.id === 'string' && step.id ? step.id : `cstep_${idx}`,
+      stepId: typeof step.stepId === 'string' && step.stepId ? step.stepId : `step_${idx}`,
+      collectionId: typeof step.collectionId === 'string' ? step.collectionId : '',
+      itemId: typeof step.itemId === 'string' ? step.itemId : '',
+      iteration: Math.max(1, Math.trunc(toFiniteNonNeg(step.iteration, 1))),
+      stepIndex: Math.trunc(toFiniteNonNeg(step.stepIndex, idx)),
+      name: typeof step.name === 'string' ? step.name : `Step ${idx + 1}`,
+      method: method as ChainedStepResult['method'],
+      url: typeof step.url === 'string' ? sanitizeUrlSecrets(step.url) : '',
+      status,
+      httpStatus: Math.trunc(toFiniteNonNeg(step.httpStatus)),
+      statusText: typeof step.statusText === 'string' ? step.statusText : '',
+      timeMs: toFiniteNonNeg(step.timeMs),
+      sizeBytes: toFiniteNonNeg(step.sizeBytes),
+      resolvedInputs: Array.isArray(step.resolvedInputs)
+        ? (step.resolvedInputs as ChainedStepResult['resolvedInputs']).slice(0, MAX_FUNCTIONAL_IMPORT_TESTS)
+        : [],
+      extractedOutputs: Array.isArray(step.extractedOutputs)
+        ? (step.extractedOutputs as ChainedStepResult['extractedOutputs']).slice(0, MAX_FUNCTIONAL_IMPORT_TESTS)
+        : [],
+      testResults: rawTests.map((t, tIdx) => {
+        const test = (t && typeof t === 'object' && !Array.isArray(t) ? t : {}) as Record<string, unknown>;
+        return {
+          name: typeof test.name === 'string' ? test.name : `Test ${tIdx + 1}`,
+          passed: Boolean(test.passed),
+          ...(typeof test.error === 'string' ? { error: redactInlineSecrets(test.error) } : {}),
+          ...(typeof test.durationMs === 'number' && Number.isFinite(test.durationMs)
+            ? { durationMs: Math.max(0, test.durationMs) }
+            : {}),
+        };
+      }),
+      testsPassed: Math.trunc(toFiniteNonNeg(step.testsPassed)),
+      testsFailed: Math.trunc(toFiniteNonNeg(step.testsFailed)),
+      ...(typeof step.attempts === 'number' && Number.isFinite(step.attempts)
+        ? { attempts: Math.max(1, Math.trunc(step.attempts)) }
+        : {}),
+      ...(typeof step.totalAttemptDurationMs === 'number' && Number.isFinite(step.totalAttemptDurationMs)
+        ? { totalAttemptDurationMs: Math.max(0, step.totalAttemptDurationMs) }
+        : {}),
+      ...(Array.isArray(step.attemptHistory)
+        ? { attemptHistory: step.attemptHistory as ChainedStepResult['attemptHistory'] }
+        : {}),
+      ...(typeof step.skippedReason === 'string' ? { skippedReason: redactInlineSecrets(step.skippedReason) } : {}),
+      ...(typeof step.errorMessage === 'string' ? { errorMessage: redactInlineSecrets(step.errorMessage) } : {}),
+      ...(typeof step.scriptError === 'string' ? { scriptError: redactInlineSecrets(step.scriptError) } : {}),
+      hasCapturedExchange: false,
+      timestamp: Math.min(Math.max(0, toFiniteNonNeg(step.timestamp, startedAt)), maxTs),
+    };
+  });
+
+  const base = raw as unknown as ChainedRunReport;
+  const normalized: ChainedRunReport = {
+    ...base,
+    startedAt,
+    ...(finishedAt !== undefined ? { finishedAt } : {}),
+    durationMs: toFiniteNonNeg(raw.durationMs),
+    plannedIterations: Math.max(1, Math.trunc(toFiniteNonNeg(raw.plannedIterations, 1))),
+    completedIterations: Math.trunc(toFiniteNonNeg(raw.completedIterations)),
+    totalStepsExecuted: Math.trunc(toFiniteNonNeg(raw.totalStepsExecuted)),
+    stepsPassed: Math.trunc(toFiniteNonNeg(raw.stepsPassed)),
+    stepsWarned: Math.trunc(toFiniteNonNeg(raw.stepsWarned)),
+    stepsFailed: Math.trunc(toFiniteNonNeg(raw.stepsFailed)),
+    stepsErrored: Math.trunc(toFiniteNonNeg(raw.stepsErrored)),
+    stepsSkipped: Math.trunc(toFiniteNonNeg(raw.stepsSkipped)),
+    totalTests: Math.trunc(toFiniteNonNeg(raw.totalTests)),
+    testsPassed: Math.trunc(toFiniteNonNeg(raw.testsPassed)),
+    testsFailed: Math.trunc(toFiniteNonNeg(raw.testsFailed)),
+    avgResponseTimeMs: toFiniteNonNeg(raw.avgResponseTimeMs),
+    steps,
+  };
+  return sanitizeChainedReportForShare(normalized);
 }
 
 function normalizeSourceMetaFromParsed(
   report: Pick<
-    PerformanceRunReport | FunctionalRunReport,
+    PerformanceRunReport | FunctionalRunReport | ChainedRunReport,
     'sourceType' | 'sourceId' | 'title' | 'sourceCollectionId' | 'sourceCollectionName' | 'sourceName'
   >,
   rawMeta?: unknown
@@ -481,9 +678,12 @@ function normalizeSourceMetaFromParsed(
       ? (rawMeta as Record<string, unknown>)
       : {};
   const validType =
-    m.sourceType === 'collection' || m.sourceType === 'folder' || m.sourceType === 'request'
+    m.sourceType === 'collection' ||
+      m.sourceType === 'folder' ||
+      m.sourceType === 'request' ||
+      m.sourceType === 'chain'
       ? m.sourceType
-      : report.sourceType === 'folder' || report.sourceType === 'request'
+      : report.sourceType === 'folder' || report.sourceType === 'request' || report.sourceType === 'chain'
         ? report.sourceType
         : 'collection';
   const sourceId = typeof m.sourceId === 'string' && m.sourceId ? m.sourceId : report.sourceId || '';
@@ -495,7 +695,7 @@ function normalizeSourceMetaFromParsed(
     typeof m.sourceCollectionName === 'string' && m.sourceCollectionName
       ? m.sourceCollectionName
       : report.sourceCollectionName;
-  const fallbackName = report.title.replace(/\s+—\s+(Performance|Runner)$/i, '').trim() || report.title;
+  const fallbackName = report.title.replace(/\s+[—-]\s+(?:Performance|Functional|Runner|Chain)$/i, '').trim() || report.title;
   const sourceName =
     typeof m.sourceName === 'string' && m.sourceName
       ? m.sourceName
@@ -514,6 +714,7 @@ export interface ParsedShareableReportResult {
   kind?: ReportKind;
   perfReport?: PerformanceRunReport;
   funcReport?: FunctionalRunReport;
+  chainedReport?: ChainedRunReport;
   sourceMeta?: AirRESTReportSourceMeta;
   error?: string;
 }
@@ -583,6 +784,14 @@ export function parseShareableReportJson(content: string): ParsedShareableReport
       const sourceMeta = normalizeSourceMetaFromParsed(funcReport, root.sourceMeta);
       return { kind: 'functional', funcReport, sourceMeta };
     }
+    if (root.reportKind === 'chained') {
+      if (!isValidChainedReportShape(innerObj)) {
+        return { error: 'Chained report bundle is missing required fields.' };
+      }
+      const chainedReport = normalizeImportedChainedReport(innerObj);
+      const sourceMeta = normalizeSourceMetaFromParsed(chainedReport, root.sourceMeta);
+      return { kind: 'chained', chainedReport, sourceMeta };
+    }
     if (root.reportKind === 'performance') {
       const perfCheck = parseImportedPerformanceReport(JSON.stringify(innerObj));
       if (!perfCheck.report) {
@@ -594,10 +803,16 @@ export function parseShareableReportJson(content: string): ParsedShareableReport
     return { error: `Unsupported AirREST report kind "${String(root.reportKind)}".` };
   }
 
-  // Case 2: Backwards-compatible raw/envelope Performance or Functional report JSON
+  // Case 2: Backwards-compatible raw/envelope Performance, Chained, or Functional report JSON
   const candidate = (
     root.report && typeof root.report === 'object' && !Array.isArray(root.report) ? root.report : root
   ) as Record<string, unknown>;
+
+  if (isValidChainedReportShape(candidate)) {
+    const chainedReport = normalizeImportedChainedReport(candidate);
+    const sourceMeta = normalizeSourceMetaFromParsed(chainedReport);
+    return { kind: 'chained', chainedReport, sourceMeta };
+  }
 
   if (isValidFunctionalReportShape(candidate)) {
     const funcReport = normalizeImportedFunctionalReport(candidate);
@@ -680,7 +895,7 @@ export function findPartialCollectionCandidate(
   sourceMeta: AirRESTReportSourceMeta,
   collections: Collection[]
 ): Collection | null {
-  if (sourceMeta.sourceType === 'collection') return null;
+  if (sourceMeta.sourceType === 'collection' || sourceMeta.sourceType === 'chain') return null;
 
   if (sourceMeta.sourceCollectionId) {
     const byColId = collections.find((c) => c.id === sourceMeta.sourceCollectionId);
@@ -699,18 +914,20 @@ export function findPartialCollectionCandidate(
 export type ReportSourceResolution =
   | {
     tier: 'exact_id';
-    targetType: 'collection' | 'folder' | 'request';
+    targetType: 'collection' | 'folder' | 'request' | 'chain';
     targetId: string;
-    targetCollection: Collection;
+    targetCollection?: Collection;
     targetItem?: CollectionItem;
+    targetChain?: SavedChain;
     displayLabel: string;
   }
   | {
     tier: 'name_match';
-    targetType: 'collection' | 'folder' | 'request';
+    targetType: 'collection' | 'folder' | 'request' | 'chain';
     targetId: string;
-    targetCollection: Collection;
+    targetCollection?: Collection;
     targetItem?: CollectionItem;
+    targetChain?: SavedChain;
     displayLabel: string;
   }
   | {
@@ -720,8 +937,42 @@ export type ReportSourceResolution =
 
 export function resolveReportSourceTarget(
   sourceMeta: AirRESTReportSourceMeta,
-  collections: Collection[]
+  collections: Collection[],
+  savedChains: SavedChain[] = []
 ): ReportSourceResolution {
+  if (sourceMeta.sourceType === 'chain') {
+    if (sourceMeta.sourceId) {
+      const exactChain = (savedChains || []).find((c) => c.id === sourceMeta.sourceId);
+      if (exactChain) {
+        return {
+          tier: 'exact_id',
+          targetType: 'chain',
+          targetId: exactChain.id,
+          targetChain: exactChain,
+          displayLabel: exactChain.name,
+        };
+      }
+    }
+    const chainNameNorm = normalizeName(sourceMeta.sourceName);
+    if (chainNameNorm) {
+      const namedChain = (savedChains || []).find((c) => normalizeName(c.name) === chainNameNorm);
+      if (namedChain) {
+        return {
+          tier: 'name_match',
+          targetType: 'chain',
+          targetId: namedChain.id,
+          targetChain: namedChain,
+          displayLabel: namedChain.name,
+        };
+      }
+    }
+    const label = `"${sourceMeta.sourceName || sourceMeta.sourceId}"`;
+    return {
+      tier: 'unmatched',
+      reason: `Target chain ${label} was not found in the active workspace.`,
+    };
+  }
+
   // Tier 1: Exact sourceId match
   if (sourceMeta.sourceId) {
     for (const col of collections || []) {
@@ -877,5 +1128,64 @@ export function bindImportedFunctionalReport(
     importedAt: Date.now(),
     ...(options?.filename ? { importedFilename: options.filename } : {}),
     steps: (report.steps || []).map((s) => ({ ...s, hasCapturedExchange: false })),
+  };
+}
+
+export function bindImportedChainedReport(
+  report: ChainedRunReport,
+  target:
+    | {
+      mode: 'attached';
+      targetType: 'collection' | 'folder' | 'request' | 'chain';
+      targetId: string;
+      targetCollection?: Collection;
+      targetChain?: SavedChain;
+      targetName: string;
+    }
+    | { mode: 'session_only' },
+  options?: { filename?: string; forceNewId?: boolean }
+): ChainedRunReport {
+  const nextId = options?.forceNewId ? makeUniqueReportId() : report.id;
+  const cleanSteps = (report.steps || []).map((s) => ({ ...s, hasCapturedExchange: false }));
+  if (target.mode === 'attached') {
+    if (target.targetType === 'chain' && target.targetChain) {
+      return {
+        ...report,
+        id: nextId,
+        sourceType: 'chain',
+        sourceId: target.targetChain.id,
+        chainId: target.targetChain.id,
+        sourceName: target.targetChain.name,
+        tabId: makePerformanceTabId('chain', target.targetChain.id),
+        imported: true,
+        importedAt: Date.now(),
+        ...(options?.filename ? { importedFilename: options.filename } : {}),
+        steps: cleanSteps,
+      };
+    }
+    const nextCollection = target.targetCollection;
+    const { chainId: _dropChainId, ...withoutChainId } = report;
+    return {
+      ...withoutChainId,
+      id: nextId,
+      sourceType: target.targetType,
+      sourceId: target.targetId,
+      ...(nextCollection ? { sourceCollectionId: nextCollection.id, sourceCollectionName: nextCollection.name } : {}),
+      sourceName: target.targetName,
+      tabId: makePerformanceTabId(target.targetType, target.targetId),
+      imported: true,
+      importedAt: Date.now(),
+      ...(options?.filename ? { importedFilename: options.filename } : {}),
+      steps: cleanSteps,
+    };
+  }
+  return {
+    ...report,
+    id: nextId,
+    tabId: makePerformanceTabId('imported', nextId),
+    imported: true,
+    importedAt: Date.now(),
+    ...(options?.filename ? { importedFilename: options.filename } : {}),
+    steps: cleanSteps,
   };
 }

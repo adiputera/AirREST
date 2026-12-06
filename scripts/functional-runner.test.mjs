@@ -630,7 +630,7 @@ test('functionalRunner handles failOnHttpError toggle, 3xx warning when followRe
 });
 
 test('functionalRunner skips keepVariableValues on manual Stop, supports session-backed Re-run Failed with onlyIterations, and caps stored steps while prioritizing failures', async () => {
-  const { functionalRunner, functionalSessionStore } = loadFunctionalModules();
+  const { functionalRunner, functionalSessionStore, perfLaunch } = loadFunctionalModules();
 
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
@@ -889,6 +889,64 @@ test('functionalRunner skips keepVariableValues on manual Stop, supports session
     const errSnapshot = functionalSessionStore.getFunctionalRunVariablesSnapshot(errFallbackReport.id);
     assert.equal(errSnapshot?.vars?.fallbackVar, 'preserved-global-42');
     assert.equal(errSnapshot?.vars?.seedVar, 'seed-1');
+
+    // FUNC-01: functionalSessionStore evicts oldest run buckets per tab beyond MAX_FUNCTIONAL_RUNS_PER_TAB
+    functionalSessionStore.clearAllFunctionalSessions();
+    for (let i = 1; i <= 5; i++) {
+      functionalSessionStore.captureFunctionalExchange(`f_run_${i}`, 'tab_f_cap', 's1', {
+        requestMethod: 'GET',
+        requestUrl: 'https://example.com',
+        requestHeaders: {},
+        responseHeaders: {},
+        responseBody: `body_${i}`,
+      });
+    }
+    assert.equal(functionalSessionStore.getFunctionalCapturedExchange('f_run_1', 's1'), undefined);
+    assert.equal(functionalSessionStore.getFunctionalCapturedExchange('f_run_2', 's1'), undefined);
+    assert.equal(functionalSessionStore.getFunctionalCapturedExchange('f_run_5', 's1')?.responseBody, 'body_5');
+
+    // FUNC-02: stopOnError after a forward setNextRequest jump marks bypassed unexecuted steps as skipped
+    const jumpStopReport = await new Promise((resolve) => {
+      void functionalRunner.startFunctionalRun({
+        tabId: 'func:jump-stop',
+        title: 'Jump Stop Run',
+        sourceType: 'collection',
+        sourceId: 'c1',
+        items: [
+          makeDescriptor('js1', 'Jump Step 1', 'GET', `${baseUrl}/login`, { postResponseScript: 'JUMP_TO_3' }),
+          makeDescriptor('js2', 'Bypassed Step 2', 'GET', `${baseUrl}/login`),
+          makeDescriptor('js3', 'Fail Step 3', 'GET', `${baseUrl}/err-fail`, { postResponseScript: 'FAIL_STEP' }),
+        ],
+        config: {
+          ...perfLaunch.createDefaultFunctionalRunnerConfig(),
+          stopOnError: 'failed_test',
+          persistResponses: false,
+        },
+        initialVariables: {},
+        adapter: {
+          ...mockAdapter,
+          scriptExecutor: {
+            execute: async (input) => {
+              if (input.script === 'JUMP_TO_3') {
+                return { success: true, environment: input.environment, variables: input.variables, nextRequest: 'Fail Step 3', testResults: [] };
+              }
+              return {
+                success: true,
+                environment: input.environment,
+                variables: input.variables,
+                testResults: [{ name: 'must fail', passed: false, error: 'boom' }],
+              };
+            },
+            dispose: () => {},
+          },
+        },
+        onUpdate: () => {},
+        onFinish: resolve,
+      });
+    });
+    assert.equal(jumpStopReport.status, 'failed');
+    assert.equal(jumpStopReport.requestsSkipped, 1);
+    assert.equal(jumpStopReport.steps.find((s) => s.itemId === 'js2')?.status, 'skipped');
   } finally {
     server.close();
   }

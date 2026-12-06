@@ -4,6 +4,7 @@ import { registerFunctionalSessionCleanup } from './examples';
 export const MAX_FUNCTIONAL_CAPTURED_STEPS = 500;
 export const MAX_FUNCTIONAL_BODY_BYTES = 128 * 1024; // 128 KiB per request or response body
 export const MAX_FUNCTIONAL_SESSION_BYTES = 16 * 1024 * 1024; // 16 MiB total budget per run
+export const MAX_FUNCTIONAL_RUNS_PER_TAB = 3;
 
 interface RunCaptureBucket {
   tabId: string;
@@ -20,6 +21,24 @@ interface RunEnvSnapshotEntry {
 
 const sessionCaptures = new Map<string, RunCaptureBucket>();
 const sessionEnvSnapshots = new Map<string, RunEnvSnapshotEntry>();
+
+function pruneOldRunsForTab<T extends { tabId: string }>(
+  store: Map<string, T>,
+  tabId: string,
+  keepRunId: string
+): void {
+  if (!tabId) return;
+  const matchingKeys: string[] = [];
+  for (const [id, bucket] of store.entries()) {
+    if (bucket.tabId === tabId) matchingKeys.push(id);
+  }
+  while (matchingKeys.length > MAX_FUNCTIONAL_RUNS_PER_TAB) {
+    const oldestIdx = matchingKeys.findIndex((id) => id !== keepRunId);
+    if (oldestIdx < 0) break;
+    const [evicted] = matchingKeys.splice(oldestIdx, 1);
+    store.delete(evicted);
+  }
+}
 
 function utf8ByteLength(str: string): number {
   return new TextEncoder().encode(str).length;
@@ -62,6 +81,7 @@ export function captureFunctionalExchange(
       exchanges: new Map(),
     };
     sessionCaptures.set(runId, bucket);
+    pruneOldRunsForTab(sessionCaptures, tabId, runId);
   }
 
   if (bucket.capturedCount >= MAX_FUNCTIONAL_CAPTURED_STEPS) {
@@ -128,6 +148,7 @@ export function saveFunctionalRunEnvSnapshot(
 ): void {
   if (!runId) return;
   sessionEnvSnapshots.set(runId, { tabId, env: { ...env }, vars: { ...vars } });
+  pruneOldRunsForTab(sessionEnvSnapshots, tabId, runId);
 }
 
 export function getFunctionalRunEnvSnapshot(runId: string): Record<string, string> | undefined {

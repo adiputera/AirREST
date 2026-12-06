@@ -4,6 +4,7 @@ import { registerChainedSessionCleanup } from './examples';
 export const MAX_CHAINED_CAPTURED_STEPS = 500;
 export const MAX_CHAINED_BODY_BYTES = 128 * 1024; // 128 KiB per request or response body
 export const MAX_CHAINED_SESSION_BYTES = 16 * 1024 * 1024; // 16 MiB total budget per run
+export const MAX_CHAINED_RUNS_PER_TAB = 3;
 
 interface ChainedRunCaptureBucket {
   tabId: string;
@@ -32,6 +33,24 @@ interface ChainedSnapshotBucket {
 
 const chainedCaptures = new Map<string, ChainedRunCaptureBucket>();
 const chainedSnapshots = new Map<string, ChainedSnapshotBucket>();
+
+function pruneOldRunsForTab<T extends { tabId: string }>(
+  store: Map<string, T>,
+  tabId: string,
+  keepRunId: string
+): void {
+  if (!tabId) return;
+  const matchingKeys: string[] = [];
+  for (const [id, bucket] of store.entries()) {
+    if (bucket.tabId === tabId) matchingKeys.push(id);
+  }
+  while (matchingKeys.length > MAX_CHAINED_RUNS_PER_TAB) {
+    const oldestIdx = matchingKeys.findIndex((id) => id !== keepRunId);
+    if (oldestIdx < 0) break;
+    const [evicted] = matchingKeys.splice(oldestIdx, 1);
+    store.delete(evicted);
+  }
+}
 
 function utf8ByteLength(str: string): number {
   return new TextEncoder().encode(str).length;
@@ -79,6 +98,7 @@ export function captureChainedExchange(
       stepSecrets: new Map(),
     };
     chainedCaptures.set(runId, bucket);
+    pruneOldRunsForTab(chainedCaptures, tabId, runId);
   }
 
   if (bucket.capturedCount >= MAX_CHAINED_CAPTURED_STEPS) {
@@ -142,9 +162,15 @@ export function saveChainedStepSecrets(
       stepSecrets: new Map(),
     };
     chainedCaptures.set(runId, bucket);
+    pruneOldRunsForTab(chainedCaptures, tabId, runId);
   }
   const existing = bucket.stepSecrets.get(stepResultId) || {};
-  bucket.stepSecrets.set(stepResultId, { ...existing, ...secrets });
+  const nextSecrets = { ...existing, ...secrets };
+  const addedBytes = utf8ByteLength(JSON.stringify(secrets));
+  if (bucket.totalBytes + addedBytes <= MAX_CHAINED_SESSION_BYTES) {
+    bucket.totalBytes += addedBytes;
+    bucket.stepSecrets.set(stepResultId, nextSecrets);
+  }
 }
 
 export function getChainedSessionSecret(
@@ -171,6 +197,7 @@ export function saveChainedStepVarSnapshot(
       afterStep: new Map(),
     };
     chainedSnapshots.set(runId, bucket);
+    pruneOldRunsForTab(chainedSnapshots, tabId, runId);
   }
   const cloned = cloneSnapshot(snapshot);
   if (phase === 'before') {

@@ -15,16 +15,16 @@ export type ReportResolveChoice =
 export type ReportResolvePrompt =
   | {
       type: 'name_match';
-      kind: 'performance' | 'functional';
+      kind: 'performance' | 'functional' | 'chained';
       reportTitle: string;
-      targetType: 'collection' | 'folder' | 'request';
+      targetType: 'collection' | 'folder' | 'request' | 'chain';
       collectionName: string;
       displayLabel: string;
       filename?: string;
     }
   | {
       type: 'duplicate_id';
-      kind: 'performance' | 'functional';
+      kind: 'performance' | 'functional' | 'chained';
       reportTitle: string;
       displayLabel: string;
       existingStartedAt?: number;
@@ -77,11 +77,18 @@ export const ReportImportResolveModal: React.FC<ReportImportResolveModalProps> =
             <div>
               <h3 className="text-sm font-semibold text-tx-primary">
                 {prompt.type === 'name_match'
-                  ? 'Matching Collection Found by Name'
+                  ? prompt.targetType === 'chain'
+                    ? 'Matching Saved Chain Found by Name'
+                    : 'Matching Collection Found by Name'
                   : 'Report Already Exists in History'}
               </h3>
               <p className="mt-0.5 text-xs text-tx-muted">
-                {prompt.kind === 'functional' ? 'Functional' : 'Performance'} report:{' '}
+                {prompt.kind === 'functional'
+                  ? 'Functional'
+                  : prompt.kind === 'chained'
+                    ? 'Chained'
+                    : 'Performance'}{' '}
+                report:{' '}
                 <span className="font-medium text-tx-secondary">{prompt.reportTitle}</span>
               </p>
             </div>

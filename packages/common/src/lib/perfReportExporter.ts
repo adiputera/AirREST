@@ -406,6 +406,28 @@ export function exportPerformanceReportHtml(
     .swatch { width: 12px; height: 2px; display: inline-block; }
     .err-card { border-left: 3px solid var(--rose); padding: 10px 12px; background: rgba(244, 63, 94, 0.06); border-radius: 6px; margin-bottom: 8px; }
     pre { white-space: pre-wrap; word-break: break-word; background: #09090b; padding: 8px; border-radius: 6px; font-size: 11px; color: #d4d4d8; margin: 6px 0 0; }
+    @media print {
+      @page { margin: 12mm; }
+      :root {
+        color-scheme: light;
+        --bg: #ffffff;
+        --card: #ffffff;
+        --elem: #f1f5f9;
+        --border: #cbd5e1;
+        --text: #0f172a;
+        --muted: #475569;
+        --accent: #0284c7;
+        --amber: #b45309;
+        --rose: #be123c;
+        --emerald: #047857;
+      }
+      body { padding: 0; background: #ffffff; color: #0f172a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .card, .kpi, .err-card, tr { break-inside: avoid; }
+      .toolbar select, .toolbar input, .toolbar button { display: none !important; }
+      .badge { border: 1px solid #94a3b8; }
+      pre { background: #f8fafc; color: #0f172a; border: 1px solid #cbd5e1; }
+      svg text { fill: #334155 !important; }
+    }
   </style>
 </head>
 <body>
@@ -696,4 +718,107 @@ export function exportPerformanceReportHtml(
   </script>
 </body>
 </html>`;
+}
+
+function mdCell(raw: unknown): string {
+  return String(raw ?? '')
+    .replaceAll('|', '\\|')
+    .replace(/\r?\n+/g, ' ')
+    .trim();
+}
+
+const MAX_MARKDOWN_FAILURE_ROWS = 20;
+
+/**
+ * Generates a concise, PR/Slack-ready Markdown summary for a PerformanceRunReport.
+ */
+export function exportPerformanceReportMarkdown(
+  report: PerformanceRunReport,
+  baselineReport?: PerformanceRunReport | null
+): string {
+  const safeReport = sanitizePerformanceReportForShare(report);
+  const safeBaseline = baselineReport ? sanitizePerformanceReportForShare(baselineReport) : null;
+  const durationSec = ((Number(safeReport.durationMs) || 0) / 1000).toFixed(1);
+  const s = safeReport.summary || ({} as PerformanceRunReport['summary']);
+  const statusLabel = safeReport.autoAborted
+    ? 'STOPPED (AUTO-ABORTED)'
+    : String(safeReport.status || 'completed').toUpperCase();
+  const comp = safeBaseline ? computePerformanceComparison(safeReport, safeBaseline) : null;
+
+  const lines: string[] = [
+    `## AirREST Performance Report: ${safeReport.title}`,
+    '',
+    `- **Status**: \`${statusLabel}\`${safeReport.failureReason ? ` (${safeReport.failureReason})` : ''}`,
+    `- **Started**: \`${safeIsoString(safeReport.startedAt)}\` | **Duration**: \`${durationSec}s\` | **Profile**: \`${safeReport.configSnapshot.loadProfile.profile}\` (\`${safeReport.configSnapshot.loadProfile.virtualUsers} VUs\`) | **Engine**: \`${safeReport.engineMode}\``,
+  ];
+
+  if (safeReport.slaResult) {
+    lines.push(
+      `- **SLA**: \`${safeReport.slaResult.status.toUpperCase()}\` (${safeReport.slaResult.passedCount}/${safeReport.slaResult.totalCount} passed)`
+    );
+  }
+  if (safeBaseline) {
+    lines.push(
+      `- **Baseline**: ${safeBaseline.title} (\`${safeIsoString(safeBaseline.startedAt)}\`)`
+    );
+  }
+
+  lines.push('', '### Key Metrics', '');
+  if (comp) {
+    lines.push('| Metric | Value | Baseline Delta |');
+    lines.push('| --- | ---: | ---: |');
+    lines.push(`| Total Requests | ${Number(s.totalRequests || 0).toLocaleString()} | ${formatDeltaCompact(comp.kpis.totalRequests, 0)} |`);
+    lines.push(`| Throughput | ${Number(s.requestsPerSec || 0).toFixed(2)} req/s | ${formatDeltaCompact(comp.kpis.requestsPerSec, 2)} |`);
+    lines.push(`| Max Req/s | ${Number(s.maxRequestsPerSec || 0).toLocaleString()} | ${formatDeltaCompact(comp.kpis.maxRequestsPerSec, 0)} |`);
+    lines.push(`| Error Rate | ${Number(s.errorRatePct || 0).toFixed(2)}% | ${formatDeltaCompact(comp.kpis.errorRatePct, 2, '%')} |`);
+    lines.push(`| Avg Latency | ${Number(s.avgMs || 0)} ms | ${formatDeltaCompact(comp.kpis.avgMs, 0, 'ms')} |`);
+    lines.push(`| P90 / P95 / P99 | ${Number(s.p90Ms || 0)} / ${Number(s.p95Ms || 0)} / ${Number(s.p99Ms || 0)} ms | ${formatDeltaCompact(comp.kpis.p95Ms, 0, 'ms')} (P95) |`);
+  } else {
+    lines.push('| Metric | Value |');
+    lines.push('| --- | ---: |');
+    lines.push(`| Total Requests | ${Number(s.totalRequests || 0).toLocaleString()} |`);
+    lines.push(`| Throughput | ${Number(s.requestsPerSec || 0).toFixed(2)} req/s |`);
+    lines.push(`| Max Req/s | ${Number(s.maxRequestsPerSec || 0).toLocaleString()} |`);
+    lines.push(`| Error Rate | ${Number(s.errorRatePct || 0).toFixed(2)}% |`);
+    lines.push(`| Avg Latency | ${Number(s.avgMs || 0)} ms |`);
+    lines.push(`| P90 / P95 / P99 | ${Number(s.p90Ms || 0)} / ${Number(s.p95Ms || 0)} / ${Number(s.p99Ms || 0)} ms |`);
+  }
+
+  if (safeReport.slaResult && safeReport.slaResult.results.length > 0) {
+    lines.push('', '### SLA Thresholds', '', '| Target | Rule | Actual | Result |', '| --- | --- | ---: | --- |');
+    for (const r of safeReport.slaResult.results) {
+      const outcome = r.notEvaluated ? 'NOT EVALUATED' : r.passed ? 'PASSED' : r.triggeredAbort ? 'ABORTED' : 'FAILED';
+      lines.push(
+        `| ${mdCell(r.targetLabel)} | ${mdCell(formatThresholdRuleExpression(r))} | ${r.notEvaluated ? '-' : mdCell(r.actual)} | ${outcome} |`
+      );
+    }
+  }
+
+  const failingEndpoints = (safeReport.endpoints || []).filter((ep) => Number(ep.errorCount || 0) > 0);
+  if (failingEndpoints.length > 0) {
+    lines.push('', '### Endpoints With Errors', '', '| Endpoint | Errors | Error Rate | P95 |', '| --- | ---: | ---: | ---: |');
+    for (const ep of failingEndpoints.slice(0, MAX_MARKDOWN_FAILURE_ROWS)) {
+      lines.push(
+        `| \`${mdCell(ep.method)}\` ${mdCell(ep.name)} | ${ep.errorCount} / ${ep.totalRequests} | ${Number(ep.errorRatePct || 0).toFixed(2)}% | ${ep.p95Ms} ms |`
+      );
+    }
+    if (failingEndpoints.length > MAX_MARKDOWN_FAILURE_ROWS) {
+      lines.push('', `_...and ${failingEndpoints.length - MAX_MARKDOWN_FAILURE_ROWS} more failing endpoints._`);
+    }
+  }
+
+  const errs = safeReport.errorSamples || [];
+  if (errs.length > 0) {
+    lines.push('', '### Sample Errors', '', '| Request | HTTP | Error |', '| --- | ---: | --- |');
+    for (const err of errs.slice(0, MAX_MARKDOWN_FAILURE_ROWS)) {
+      lines.push(
+        `| \`${mdCell(err.method)}\` ${mdCell(err.requestName)} | ${err.status > 0 ? err.status : '-'} | ${mdCell(err.message)} |`
+      );
+    }
+    if (errs.length > MAX_MARKDOWN_FAILURE_ROWS) {
+      lines.push('', `_...and ${errs.length - MAX_MARKDOWN_FAILURE_ROWS} more error samples._`);
+    }
+  }
+
+  return `${lines.join('\n')}\n`;
 }

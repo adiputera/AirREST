@@ -138,7 +138,7 @@ export function buildCloudReportUploadPayload(params: {
     sanitized = sanitizeChainedReportForStorageOrExport(chain);
     sourceCollectionId = findCollectionIdForSource(chain.sourceType, chain.sourceId, collections);
     chainId = chain.chainId || undefined;
-    imported = false;
+    imported = Boolean(chain.imported);
   }
 
   const startedAtMs = typeof sanitized.startedAt === 'number' && Number.isFinite(sanitized.startedAt)

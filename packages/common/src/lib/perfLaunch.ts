@@ -1,5 +1,6 @@
 import type {
   ApiRequest,
+  ChainedRunScopeMode,
   ChainedRunnerConfig,
   ChainStepDefinition,
   Collection,
@@ -11,6 +12,7 @@ import type {
   RunnerMode,
   SavedChain,
 } from '../types/api';
+import { applyChainStepOverride, resolveLiveChainStepRequest } from './chainOverrides';
 import {
   computeDefaultPerformanceTimeoutMs,
   createDefaultLoadProfileConfig,
@@ -491,6 +493,15 @@ export interface SyncRunnerTabItemsResult {
   removedNames: string[];
 }
 
+function requestsDiffer(a: ApiRequest, b: ApiRequest): boolean {
+  if (a === b) return false;
+  try {
+    return JSON.stringify(a) !== JSON.stringify(b);
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Re-syncs runner tab items against live collections / open request drafts before execution
  * while preserving custom row ordering, checkbox selections, and Pre-run Setup assignments.
@@ -619,6 +630,7 @@ export function syncRunnerTabItemsFromSource(
   const seenIds = new Set<string>();
   const removedNames: string[] = [];
   let syncedCount = 0;
+  let updatedCount = 0;
 
   for (const prev of existingItems) {
     const fresh = liveById.get(prev.id) || liveById.get(prev.itemId);
@@ -628,6 +640,14 @@ export function syncRunnerTabItemsFromSource(
     }
     seenIds.add(fresh.id);
     syncedCount += 1;
+    if (
+      prev.name !== fresh.name ||
+      prev.method !== fresh.method ||
+      prev.path !== fresh.path ||
+      requestsDiffer(prev.request, fresh.request)
+    ) {
+      updatedCount += 1;
+    }
     syncedItems.push({
       ...fresh,
       selected: prev.selected,
@@ -652,7 +672,7 @@ export function syncRunnerTabItemsFromSource(
   }
   const nextSetupIds = existingSetupIds.filter((id) => validIdSet.has(id));
   const setupChanged = nextSetupIds.length !== existingSetupIds.length;
-  const changed = removedNames.length > 0 || addedCount > 0 || setupChanged || syncedCount > 0;
+  const changed = removedNames.length > 0 || addedCount > 0 || setupChanged || updatedCount > 0;
 
   return {
     items: syncedItems,
@@ -678,37 +698,29 @@ export interface RunnerPreflightValidationResult {
   error?: string;
 }
 
-/**
- * Fail-fast pre-flight check before executing a Performance or Functional run.
- * Blocks silent runs when a Data File's RAM rows or a binary/form-data Blob handle was lost across reload.
- */
-export function validateRunnerPreflight(
-  params: RunnerPreflightValidationParams
-): RunnerPreflightValidationResult {
-  if (params.dataFile && (!params.dataRows || params.dataRows.length === 0)) {
+function isBlobLike(val: unknown): boolean {
+  if (!val || typeof val !== 'object') return false;
+  if (typeof Blob !== 'undefined' && val instanceof Blob) return true;
+  return typeof (val as { arrayBuffer?: unknown }).arrayBuffer === 'function';
+}
+
+function validateDataFilePreflight(
+  dataFile?: PerformanceDataFileMeta,
+  dataRows?: Array<Record<string, string>>
+): RunnerPreflightValidationResult | null {
+  if (dataFile && (!dataRows || dataRows.length === 0)) {
     return {
       ok: false,
-      error: `Data file "${params.dataFile.filename}" is not loaded in session memory (cleared on reload). Re-select the file or click Clear to continue.`,
+      error: `Data file "${dataFile.filename}" is not loaded in session memory (cleared on reload). Re-select the file or click Clear to continue.`,
     };
   }
+  return null;
+}
 
-  const onlySet = params.onlyItemIds ? new Set(params.onlyItemIds) : null;
-  const setupSet = new Set(params.executionMode === 'pre_run_setup' ? params.setupItemIds || [] : []);
-
-  const activeItems = (params.items || []).filter((it) => {
-    if (setupSet.has(it.id)) return true;
-    if (!it.selected) return false;
-    if (onlySet && !onlySet.has(it.id) && !onlySet.has(it.itemId)) return false;
-    return true;
-  });
-
-  const isBlobLike = (val: unknown): boolean => {
-    if (!val || typeof val !== 'object') return false;
-    if (typeof Blob !== 'undefined' && val instanceof Blob) return true;
-    return typeof (val as { arrayBuffer?: unknown }).arrayBuffer === 'function';
-  };
-
-  for (const item of activeItems) {
+function validateRequestAttachmentsPreflight(
+  items: Array<{ name: string; request?: ApiRequest }>
+): RunnerPreflightValidationResult {
+  for (const item of items) {
     const req = item.request;
     if (!req || req.method === 'GET' || req.method === 'HEAD') continue;
 
@@ -731,6 +743,72 @@ export function validateRunnerPreflight(
       }
     }
   }
-
   return { ok: true };
+}
+
+/**
+ * Fail-fast pre-flight check before executing a Performance or Functional run.
+ * Blocks silent runs when a Data File's RAM rows or a binary/form-data Blob handle was lost across reload.
+ */
+export function validateRunnerPreflight(
+  params: RunnerPreflightValidationParams
+): RunnerPreflightValidationResult {
+  const dataErr = validateDataFilePreflight(params.dataFile, params.dataRows);
+  if (dataErr) return dataErr;
+
+  const onlySet = params.onlyItemIds ? new Set(params.onlyItemIds) : null;
+  const setupSet = new Set(params.executionMode === 'pre_run_setup' ? params.setupItemIds || [] : []);
+
+  const activeItems = (params.items || []).filter((it) => {
+    if (setupSet.has(it.id)) return true;
+    if (!it.selected) return false;
+    if (onlySet && !onlySet.has(it.id) && !onlySet.has(it.itemId)) return false;
+    return true;
+  });
+
+  return validateRequestAttachmentsPreflight(activeItems);
+}
+
+export interface ChainedPreflightValidationParams {
+  steps: ChainStepDefinition[];
+  collections: Collection[];
+  openRequestDrafts?: ApiRequest[];
+  runMode?: ChainedRunScopeMode;
+  anchorStepId?: string;
+  dataFile?: PerformanceDataFileMeta;
+  dataRows?: Array<Record<string, string>>;
+}
+
+/**
+ * Fail-fast pre-flight check before executing a Chained run.
+ * Validates session Data File rows and binary/form-data Blob handles on resolved step requests.
+ */
+export function validateChainedRunnerPreflight(
+  params: ChainedPreflightValidationParams
+): RunnerPreflightValidationResult {
+  const dataErr = validateDataFilePreflight(params.dataFile, params.dataRows);
+  if (dataErr) return dataErr;
+
+  const enabledSteps = (params.steps || []).filter((s) => s && s.enabled);
+  const runMode = params.runMode || 'all';
+  let executionSteps = enabledSteps;
+  if (runMode === 'up_to' && params.anchorStepId) {
+    const idx = enabledSteps.findIndex((s) => s.stepId === params.anchorStepId);
+    if (idx >= 0) executionSteps = enabledSteps.slice(0, idx + 1);
+  } else if (runMode === 'from' && params.anchorStepId) {
+    const idx = enabledSteps.findIndex((s) => s.stepId === params.anchorStepId);
+    if (idx >= 0) executionSteps = enabledSteps.slice(idx);
+  }
+
+  const resolvedRequests: Array<{ name: string; request?: ApiRequest }> = [];
+  for (const step of executionSteps) {
+    const live = resolveLiveChainStepRequest(step, params.collections, params.openRequestDrafts);
+    if (!live.found || !live.request) continue;
+    resolvedRequests.push({
+      name: live.liveName,
+      request: applyChainStepOverride(live.request, step.override),
+    });
+  }
+
+  return validateRequestAttachmentsPreflight(resolvedRequests);
 }

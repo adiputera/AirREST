@@ -187,6 +187,22 @@ export function exportFunctionalReportHtml(report: FunctionalRunReport): string 
     .test-fail { color: #fb7185; margin-bottom: 4px; }
     .err-detail { margin-top: 4px; padding: 6px 8px; border-radius: 6px; background: rgba(244, 63, 94, 0.12); color: #fda4af; font-family: ui-monospace, monospace; font-size: 11px; white-space: pre-wrap; }
     .warn-detail { margin-top: 4px; padding: 6px 8px; border-radius: 6px; background: rgba(245, 158, 11, 0.12); color: #fcd34d; font-family: ui-monospace, monospace; font-size: 11px; white-space: pre-wrap; }
+    @media print {
+      @page { margin: 12mm; }
+      body { background: #ffffff; color: #0f172a; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      header { border-bottom-color: #cbd5e1; }
+      h1, .req-name, .kpi-val { color: #0f172a; }
+      .meta, .kpi-label, th, .req-url { color: #475569; }
+      .kpi, .iter-section { background: #ffffff; border-color: #cbd5e1; }
+      .iter-section h3 { background: #f1f5f9; color: #0f172a; border-bottom-color: #cbd5e1; }
+      th, td { border-bottom-color: #e2e8f0; }
+      .kpi, .iter-section, tr { break-inside: avoid; }
+      .method { color: #0369a1; }
+      .test-pass { color: #047857; }
+      .test-fail { color: #be123c; }
+      .err-detail { background: #fff1f2; color: #9f1239; border: 1px solid #fecdd3; }
+      .warn-detail { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
+    }
   </style>
 </head>
 <body>
@@ -314,4 +330,65 @@ export function exportFunctionalReportJunitXml(report: FunctionalRunReport): str
   }
 
   return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="${escapeXml(safeReport.title)}" tests="${totalTests}" failures="${totalFailures}" errors="${totalErrors}" skipped="${totalSkipped}" time="${((Number(safeReport.durationMs) || 0) / 1000).toFixed(3)}">\n${suiteXmlBlocks.join('\n')}\n</testsuites>\n`;
+}
+
+function mdCell(raw: unknown): string {
+  return String(raw ?? '')
+    .replaceAll('|', '\\|')
+    .replace(/\r?\n+/g, ' ')
+    .trim();
+}
+
+const MAX_MARKDOWN_FAILURE_ROWS = 20;
+
+/**
+ * Generates a concise, PR/Slack-ready Markdown summary for a FunctionalRunReport.
+ */
+export function exportFunctionalReportMarkdown(report: FunctionalRunReport): string {
+  const safeReport = sanitizeFunctionalReportForShare(report);
+  const overallPassed =
+    safeReport.requestsErrored === 0 && safeReport.testsFailed === 0 && safeReport.requestsFailed === 0;
+  const durationSec = ((Number(safeReport.durationMs) || 0) / 1000).toFixed(2);
+  const failedSteps = (safeReport.steps || []).filter(
+    (s) => s.status === 'failed' || s.status === 'error'
+  );
+
+  const lines: string[] = [
+    `## AirREST Functional Report: ${safeReport.title}`,
+    '',
+    `- **Outcome**: \`${overallPassed ? 'ALL PASSED' : 'FAILURES DETECTED'}\` (Run Status: \`${String(safeReport.status).toUpperCase()}\`)`,
+    `- **Started**: \`${safeIsoTimestamp(safeReport.startedAt)}\` | **Duration**: \`${durationSec}s\` | **Iterations**: \`${safeReport.completedIterations}/${safeReport.plannedIterations}\``,
+    '',
+    '### Summary',
+    '',
+    '| Metric | Value |',
+    '| --- | ---: |',
+    `| Requests Executed | ${safeReport.totalRequestsExecuted} |`,
+    `| Passed / Failed / Errored / Skipped | ${safeReport.requestsPassed} / ${safeReport.requestsFailed} / ${safeReport.requestsErrored} / ${safeReport.requestsSkipped} |`,
+    `| Assertions Passed / Failed | ${safeReport.testsPassed} / ${safeReport.testsFailed} |`,
+    `| Avg Response Time | ${safeReport.avgResponseTimeMs} ms |`,
+  ];
+
+  if (failedSteps.length === 0) {
+    lines.push('', 'No failed or errored steps.');
+  } else {
+    lines.push('', '### Failed & Errored Steps', '', '| Iter | Request | Outcome | HTTP | Details |', '| ---: | --- | --- | ---: | --- |');
+    for (const step of failedSteps.slice(0, MAX_MARKDOWN_FAILURE_ROWS)) {
+      const failedTests = (step.testResults || [])
+        .filter((t) => !t.passed)
+        .map((t) => (t.error ? `${t.name}: ${t.error}` : t.name));
+      const detail =
+        step.scriptError ||
+        step.errorMessage ||
+        (failedTests.length > 0 ? failedTests.join('; ') : step.statusText || step.status);
+      lines.push(
+        `| ${step.iteration} | \`${mdCell(step.method)}\` ${mdCell(step.name)} | ${formatStepStatusLabel(step.status)} | ${step.httpStatus > 0 ? step.httpStatus : '-'} | ${mdCell(detail)} |`
+      );
+    }
+    if (failedSteps.length > MAX_MARKDOWN_FAILURE_ROWS) {
+      lines.push('', `_...and ${failedSteps.length - MAX_MARKDOWN_FAILURE_ROWS} more failed/errored steps._`);
+    }
+  }
+
+  return `${lines.join('\n')}\n`;
 }

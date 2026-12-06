@@ -6,11 +6,14 @@ import type {
   ChainStepConditionConfig,
   ChainedRunnerConfig,
   ChainStepDefinition,
+  ChainStepOverride,
   ChainStepRetryConfig,
   ChainVariableExtractor,
   HttpMethod,
+  KeyValuePair,
   SavedChain,
 } from '../types/api';
+import { normalizeItemAuth } from './authHeaders';
 import { isSensitiveVariableName } from './chainExtractor';
 import { registerOfflineChainsCleanup, sanitizeJsonValue } from './examples';
 import { makeScopedStorageKey } from './perfStorage';
@@ -297,6 +300,54 @@ function normalizeStepRetry(raw: unknown): ChainStepRetryConfig | undefined {
   };
 }
 
+const VALID_BODY_TYPES = new Set(['none', 'json', 'form-data', 'x-www-form-urlencoded', 'raw', 'binary', 'graphql']);
+const VALID_RAW_TYPES = new Set(['text', 'json', 'xml', 'html', 'javascript']);
+
+function normalizeKeyValueArray(raw: unknown, prefix: string): KeyValuePair[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: KeyValuePair[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    out.push({
+      id: typeof obj.id === 'string' && obj.id ? obj.id : makeChainId(`${prefix}_${i}`),
+      key: typeof obj.key === 'string' ? obj.key : String(obj.key ?? ''),
+      value: typeof obj.value === 'string' ? obj.value : String(obj.value ?? ''),
+      enabled: obj.enabled !== false,
+    });
+  }
+  return out;
+}
+
+function normalizeStepOverride(raw: unknown): ChainStepOverride | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const override: ChainStepOverride = {};
+  if (typeof obj.url === 'string') override.url = obj.url;
+  const params = normalizeKeyValueArray(obj.params, 'ovr_p');
+  if (params) override.params = params;
+  const pathVariables = normalizeKeyValueArray(obj.pathVariables, 'ovr_pv');
+  if (pathVariables) override.pathVariables = pathVariables;
+  const headers = normalizeKeyValueArray(obj.headers, 'ovr_h');
+  if (headers) override.headers = headers;
+  if (obj.auth && typeof obj.auth === 'object' && !Array.isArray(obj.auth)) {
+    override.auth = normalizeItemAuth(obj.auth as ChainStepOverride['auth'], 'none');
+  }
+  if (typeof obj.bodyType === 'string' && VALID_BODY_TYPES.has(obj.bodyType)) {
+    override.bodyType = obj.bodyType as ChainStepOverride['bodyType'];
+  }
+  if (typeof obj.rawType === 'string' && VALID_RAW_TYPES.has(obj.rawType)) {
+    override.rawType = obj.rawType as ChainStepOverride['rawType'];
+  }
+  if (typeof obj.bodyContent === 'string') override.bodyContent = obj.bodyContent;
+  if (typeof obj.graphqlQuery === 'string') override.graphqlQuery = obj.graphqlQuery;
+  if (typeof obj.graphqlVariables === 'string') override.graphqlVariables = obj.graphqlVariables;
+  const bodyUrlEncoded = normalizeKeyValueArray(obj.bodyUrlEncoded, 'ovr_u');
+  if (bodyUrlEncoded) override.bodyUrlEncoded = bodyUrlEncoded;
+  return Object.keys(override).length > 0 ? override : undefined;
+}
+
 export function parseImportedChainJson(
   rawJson: string
 ): { ok: true; chain: SavedChain } | { ok: false; error: string } {
@@ -371,9 +422,7 @@ export function parseImportedChainJson(
         ? { delayAfterMs: Math.min(60_000, Math.round(stepObj.delayAfterMs)) }
         : {}),
       extractors,
-      ...(stepObj.override && typeof stepObj.override === 'object' && !Array.isArray(stepObj.override)
-        ? { override: stepObj.override as ChainStepDefinition['override'] }
-        : {}),
+      ...(normalizeStepOverride(stepObj.override) ? { override: normalizeStepOverride(stepObj.override) } : {}),
       ...(normalizeStepCondition(stepObj.condition) ? { condition: normalizeStepCondition(stepObj.condition) } : {}),
       ...(normalizeStepRetry(stepObj.retry) ? { retry: normalizeStepRetry(stepObj.retry) } : {}),
     });

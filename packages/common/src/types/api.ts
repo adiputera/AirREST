@@ -1059,6 +1059,9 @@ export interface ChainedRunReport {
   title: string;
   sourceType: 'collection' | 'folder' | 'request' | 'chain';
   sourceId: string;
+  sourceCollectionId?: string;
+  sourceCollectionName?: string;
+  sourceName?: string;
   status: FunctionalRunStatus;
   runScope?: {
     mode: ChainedRunScopeMode;
@@ -1089,6 +1092,9 @@ export interface ChainedRunReport {
   stopReason?: string;
   earlyExitReason?: string;
   captureBudgetExhausted?: boolean;
+  imported?: boolean;
+  importedAt?: number;
+  importedFilename?: string;
   cloudReportId?: string;
   syncedAt?: number;
   syncedByUserId?: string;

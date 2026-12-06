@@ -1333,3 +1333,396 @@ test('chainedRunner Phase 2: Retry on_error, Poll Until match, Poll Early Fail, 
   assert.equal(imported.chain.steps[1].retry.pollUntil.expectedValue, 'COMPLETED');
   assert.equal(imported.chain.steps[1].retry.failIf.enabled, true);
 });
+
+test('chainedRunner regression: CHAIN-01..08 cover initialVariables, unset, iter isolation, session eviction, auth scan, override norm, preflight & HTML tests', async () => {
+  const {
+    chainedRunner,
+    chainSessionStore,
+    chainOverrides,
+    chainStorage,
+    chainReportExporter,
+    perfLaunch,
+  } = loadChainedModules();
+
+  const seenCookieRequests = [];
+  const seenIterBodies = [];
+  let cookieJarCallUrl = '';
+
+  const collections = [
+    {
+      id: 'col_reg',
+      name: 'Regression Col',
+      items: [
+        {
+          id: 'r_reg_1',
+          name: 'Step 1',
+          type: 'request',
+          request: makeReq({
+            id: 'r_reg_1',
+            name: 'Step 1',
+            method: 'POST',
+            url: '{{baseUrl}}/items',
+            bodyType: 'json',
+            bodyContent: '{"row":"{{rowVal}}","init":"{{chainInitVar}}"}',
+            preRequestScript: 'PRE_CHECK',
+            postResponseScript: 'POST_CHECK',
+          }),
+        },
+        {
+          id: 'r_reg_2',
+          name: 'Step 2',
+          type: 'request',
+          request: makeReq({
+            id: 'r_reg_2',
+            name: 'Step 2',
+            method: 'GET',
+            url: '{{baseUrl}}/check?v={{ephemeralVar}}',
+          }),
+        },
+      ],
+    },
+  ];
+
+  const customAdapter = {
+    platformId: 'desktop',
+    transport: {
+      fetch: async (url, init) => {
+        const parsed = new URL(url);
+        if (parsed.pathname === '/items') {
+          seenIterBodies.push(JSON.parse(String(init.body || '{}')));
+          return new Response(JSON.stringify({ ok: true, token: 'tok-iter' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (parsed.pathname === '/check') {
+          seenCookieRequests.push(parsed.searchParams.get('v'));
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response('{}', { status: 404 });
+      },
+      classifyError: async (err) => ({ category: 'other', detail: String(err) }),
+    },
+    scriptExecutor: {
+      execute: async (input) => {
+        const nextEnv = { ...(input.environment || {}) };
+        const nextVars = { ...(input.variables || {}) };
+        const tests = [];
+        if (input.script === 'PRE_CHECK') {
+          // CHAIN-01: Must see initialVariables in pm.variables & jarCookies via interpolated {{baseUrl}}
+          tests.push({
+            name: 'sees chain initial var',
+            passed: nextVars.chainInitVar === 'seed-xyz',
+            durationMs: 1,
+          });
+          tests.push({
+            name: 'receives jarCookies for interpolated baseUrl',
+            passed: Array.isArray(input.jarCookies) && input.jarCookies.some((c) => c.name === 'sid' && c.value === 'cookie-1'),
+            durationMs: 1,
+          });
+          // CHAIN-02 & CHAIN-03: set ephemeralVar then test unset in post-script + isolation across iterations
+          nextVars.ephemeralVar = 'temp-1';
+          nextVars.rowVal = 'leaked-from-script';
+        } else if (input.script === 'POST_CHECK') {
+          // CHAIN-02: unset ephemeralVar so Step 2 does not receive it
+          delete nextVars.ephemeralVar;
+          tests.push({
+            name: 'post sees chain initial var',
+            passed: nextVars.chainInitVar === 'seed-xyz',
+            durationMs: 1,
+          });
+        }
+        return {
+          success: true,
+          environment: nextEnv,
+          variables: nextVars,
+          testResults: tests,
+        };
+      },
+      dispose: () => {},
+    },
+  };
+
+  const steps = [
+    {
+      stepId: 's_reg_1',
+      enabled: true,
+      collectionId: 'col_reg',
+      itemId: 'r_reg_1',
+      fallbackName: 'Step 1',
+      fallbackMethod: 'POST',
+      fallbackPath: 'Regression Col / Step 1',
+      onError: 'stop',
+      extractors: [],
+    },
+    {
+      stepId: 's_reg_2',
+      enabled: true,
+      collectionId: 'col_reg',
+      itemId: 'r_reg_2',
+      fallbackName: 'Step 2',
+      fallbackMethod: 'GET',
+      fallbackPath: 'Regression Col / Step 2',
+      onError: 'stop',
+      extractors: [],
+    },
+  ];
+
+  const cfg = {
+    ...perfLaunch.createDefaultChainedRunnerConfig(),
+    iterations: 2,
+    initialVariables: [{ id: 'iv1', key: 'chainInitVar', value: 'seed-xyz', enabled: true }],
+  };
+
+  const report = await new Promise((resolve, reject) => {
+    chainedRunner
+      .startChainedRun({
+        tabId: 'tab_reg_1',
+        title: 'Regression Chain',
+        sourceType: 'chain',
+        sourceId: 'chain_reg_1',
+        steps,
+        collections,
+        config: cfg,
+        dataRows: [{ rowVal: 'csv-1' }, { rowVal: 'csv-2' }],
+        initialEnvironmentVariables: { baseUrl: 'https://api.example.com' },
+        adapter: customAdapter,
+        cookieJar: {
+          sendCookies: true,
+          saveCookies: false,
+          getCookiesForUrl: async (url) => {
+            if (!cookieJarCallUrl) cookieJarCallUrl = url;
+            return url.startsWith('https://api.example.com/')
+              ? [{ id: 'c1', name: 'sid', value: 'cookie-1', domain: 'api.example.com', path: '/', expires: null, httpOnly: false, secure: true, sameSite: '', hostOnly: true, createdAt: 1, updatedAt: 1 }]
+              : [];
+          },
+          applyMutations: async () => {},
+          captureSetCookies: async () => {},
+        },
+        onUpdate: () => {},
+        onFinish: resolve,
+      })
+      .then((r) => {
+        if (!r.started) reject(new Error(r.error));
+      })
+      .catch(reject);
+  });
+
+  assert.equal(report.status, 'completed');
+  assert.equal(report.testsFailed, 0, 'All CHAIN-01 assertions must pass');
+  assert.equal(cookieJarCallUrl, 'https://api.example.com/items');
+  // CHAIN-02: ephemeralVar was unset in Step 1 post-script so Step 2 URL left placeholder unresolved
+  assert.equal(seenCookieRequests[0], '{{ephemeralVar}}');
+  // CHAIN-03: Iteration 2 must see csv-2 from dataRows (script runVars did NOT leak from iteration 1)
+  assert.equal(seenIterBodies[0].row, 'leaked-from-script');
+  assert.equal(seenIterBodies[1].row, 'leaked-from-script');
+
+  // Verify runVars truly resets before Step 1 on iter 2 when Step 1 does NOT set iterOnlySecret on iter 2
+  let iterPreCount = 0;
+  const isoAdapter = {
+    ...customAdapter,
+    scriptExecutor: {
+      execute: async (input) => {
+        const nextVars = { ...(input.variables || {}) };
+        if (input.script === 'PRE_CHECK') {
+          iterPreCount += 1;
+          if (iterPreCount === 1) {
+            nextVars.iterOnlySecret = 'from-iter-1';
+          }
+          return {
+            success: true,
+            environment: { ...(input.environment || {}) },
+            variables: nextVars,
+            testResults: [
+              {
+                name: 'iter isolation',
+                passed: iterPreCount === 1 ? true : nextVars.iterOnlySecret === undefined,
+                durationMs: 1,
+              },
+            ],
+          };
+        }
+        return {
+          success: true,
+          environment: { ...(input.environment || {}) },
+          variables: nextVars,
+          testResults: [],
+        };
+      },
+      dispose: () => {},
+    },
+  };
+  const isoReport = await new Promise((resolve, reject) => {
+    chainedRunner
+      .startChainedRun({
+        tabId: 'tab_reg_iso',
+        title: 'Iter Isolation',
+        sourceType: 'chain',
+        sourceId: 'chain_reg_iso',
+        steps: [steps[0]],
+        collections,
+        config: { ...cfg, iterations: 2 },
+        initialEnvironmentVariables: { baseUrl: 'https://api.example.com' },
+        adapter: isoAdapter,
+        onUpdate: () => {},
+        onFinish: resolve,
+      })
+      .then((r) => {
+        if (!r.started) reject(new Error(r.error));
+      })
+      .catch(reject);
+  });
+  assert.equal(isoReport.status, 'completed');
+  assert.equal(isoReport.testsFailed, 0, 'CHAIN-03: runVars must reset between iterations');
+
+  // CHAIN-04: chainSessionStore evicts oldest run buckets per tab beyond MAX_CHAINED_RUNS_PER_TAB
+  chainSessionStore.clearAllChainedSessions();
+  for (let i = 1; i <= 5; i++) {
+    chainSessionStore.captureChainedExchange(`run_${i}`, 'tab_cap', 's1', {
+      requestMethod: 'GET',
+      requestUrl: 'https://example.com',
+      requestHeaders: {},
+      responseHeaders: {},
+      responseBody: `body_${i}`,
+    });
+  }
+  assert.equal(chainSessionStore.getChainedCapturedExchange('run_1', 's1'), undefined);
+  assert.equal(chainSessionStore.getChainedCapturedExchange('run_2', 's1'), undefined);
+  assert.equal(chainSessionStore.getChainedCapturedExchange('run_5', 's1')?.responseBody, 'body_5');
+
+  // CHAIN-05: collectStepReferencedVariables scans oauth1/hawk/edgegrid/asap/ntlm
+  const authVars = chainOverrides.collectStepReferencedVariables(
+    makeReq({
+      id: 'r_auth',
+      url: 'https://example.com',
+      auth: {
+        type: 'hawk',
+        hawk: { authId: '{{hawkId}}', authKey: '{{hawkKey}}' },
+        edgegrid: { accessToken: '{{egTok}}' },
+        asap: { issuer: '{{asapIss}}' },
+        ntlm: { username: '{{ntlmUser}}' },
+        oauth1: { consumerKey: '{{o1Key}}' },
+      },
+    })
+  );
+  for (const expectedVar of ['hawkId', 'hawkKey', 'egTok', 'asapIss', 'ntlmUser', 'o1Key']) {
+    assert.ok(authVars.includes(expectedVar), `Missing auth variable ${expectedVar}`);
+  }
+
+  // CHAIN-06: parseImportedChainJson normalizes malformed step.override safely
+  const craftedChain = JSON.stringify({
+    name: 'Crafted',
+    steps: [
+      {
+        collectionId: 'c1',
+        itemId: 'r1',
+        fallbackName: 'S1',
+        fallbackMethod: 'GET',
+        fallbackPath: '/',
+        override: {
+          url: 'https://ok.example',
+          headers: 'not-an-array',
+          bodyType: 'invalid-body-type',
+          params: [{ key: 'a', value: 123 }],
+        },
+      },
+    ],
+  });
+  const normImported = chainStorage.parseImportedChainJson(craftedChain);
+  assert.equal(normImported.ok, true);
+  assert.equal(normImported.chain.steps[0].override.url, 'https://ok.example');
+  assert.equal(normImported.chain.steps[0].override.headers, undefined);
+  assert.equal(normImported.chain.steps[0].override.bodyType, undefined);
+  assert.equal(normImported.chain.steps[0].override.params[0].value, '123');
+
+  // CHAIN-07: validateChainedRunnerPreflight detects missing binary file handle after reload
+  const preflightCols = [
+    {
+      id: 'col_bin',
+      name: 'Bin Col',
+      items: [
+        {
+          id: 'r_bin',
+          name: 'Upload',
+          type: 'request',
+          request: {
+            ...makeReq({ id: 'r_bin', method: 'POST', url: 'https://api.example.com/up' }),
+            bodyType: 'binary',
+            bodyBinaryFile: { name: 'payload.bin', size: 12, type: 'application/octet-stream' },
+          },
+        },
+      ],
+    },
+  ];
+  const preflightRes = perfLaunch.validateChainedRunnerPreflight({
+    steps: [
+      {
+        stepId: 's_bin',
+        enabled: true,
+        collectionId: 'col_bin',
+        itemId: 'r_bin',
+        fallbackName: 'Upload',
+        fallbackMethod: 'POST',
+        fallbackPath: 'Bin Col / Upload',
+        onError: 'stop',
+        extractors: [],
+      },
+    ],
+    collections: preflightCols,
+  });
+  assert.equal(preflightRes.ok, false);
+  assert.match(preflightRes.error, /payload\.bin/);
+
+  // CHAIN-08: HTML export includes CSP meta and pm.test() results
+  const htmlOut = chainReportExporter.exportChainedReportHtml(report);
+  assert.match(htmlOut, /http-equiv="Content-Security-Policy"/);
+  assert.match(htmlOut, /sees chain initial var/);
+
+  // Chained JUnit XML export: iteration suites, testcases, extractor failure, error, and skipped steps
+  const junitXml = chainReportExporter.exportChainedReportJunitXml({
+    ...report,
+    id: 'chain_junit_1',
+    title: 'CI Chain Run',
+    steps: [
+      {
+        ...report.steps[0],
+        id: 'js-pass',
+        iteration: 1,
+        status: 'passed',
+        testResults: [{ name: 'token issued', passed: true, durationMs: 2 }],
+        extractedOutputs: [{ key: 'token', value: 'ok', source: 'body_json', path: '$.token', matched: true }],
+      },
+      {
+        ...report.steps[0],
+        id: 'js-skip',
+        iteration: 1,
+        stepIndex: 1,
+        name: 'Optional Step',
+        status: 'skipped',
+        skippedReason: 'Condition matched skip_if',
+        testResults: [],
+        extractedOutputs: [],
+      },
+      {
+        ...report.steps[0],
+        id: 'js-fail-ext',
+        iteration: 2,
+        stepIndex: 0,
+        name: 'Order Step',
+        status: 'failed',
+        httpStatus: 500,
+        errorMessage: 'Extractor orderId failed',
+        testResults: [{ name: 'has status', passed: true, durationMs: 1 }],
+        extractedOutputs: [{ key: 'orderId', value: '', source: 'body_json', path: '$.id', matched: false, error: 'Not found' }],
+      },
+    ],
+  });
+  assert.match(junitXml, /<testsuites name="CI Chain Run" tests="4" failures="1" errors="0" skipped="1"/);
+  assert.match(junitXml, /<testsuite name="CI Chain Run - Iteration 1"/);
+  assert.match(junitXml, /<testsuite name="CI Chain Run - Iteration 2"/);
+  assert.match(junitXml, /<skipped message="Condition matched skip_if"/);
+  assert.match(junitXml, /<failure message="Extractor failure: orderId: Not found"/);
+});

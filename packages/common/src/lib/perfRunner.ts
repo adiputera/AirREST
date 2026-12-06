@@ -64,6 +64,7 @@ import { resolveOrderedSetupItems } from './perfLaunch';
 import { createAutoStopTracker, evaluatePerformanceThresholds } from './perfThresholds';
 import { executePostResponseScript, executePreRequestScript } from './scriptRunner';
 import { authConfigToScriptAuth, createHostSendRequestHandler, scriptAuthToAuthConfig } from './scriptAuth';
+import { sanitizeUrlSecrets } from './reportShare';
 import type { ScriptMutatedRequest } from '../types/platform';
 
 const MAX_ERROR_SAMPLES = 50;
@@ -1082,12 +1083,17 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
     requestTimeoutMs: clampPerformanceTimeoutMs(params.network.requestTimeoutMs, effectiveDurationSec),
   };
 
+  const preflightVars: Record<string, string> = {
+    ...(params.initialCollectionVariables || {}),
+    ...params.initialVariables,
+  };
+
   // Pre-flight host permissions for browser extension
   if (adapter && platformId === 'extension') {
     const candidateItems = [...setupItems, ...loopItems];
     const requestedOrigins = new Set<string>();
     for (const item of candidateItems) {
-      const resolvedUrl = interpolateVariables((item.request.url || '').trim(), params.initialVariables);
+      const resolvedUrl = interpolateVariables((item.request.url || '').trim(), preflightVars);
       const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//i.test(resolvedUrl)
         ? resolvedUrl
         : `https://${resolvedUrl}`;
@@ -1141,7 +1147,7 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
     if (it.request.auth?.type !== 'oauth1') return false;
     const rawMethod = interpolateVariables(
       String(it.request.auth.oauth1?.signatureMethod ?? 'HMAC-SHA1'),
-      params.initialVariables
+      preflightVars
     )
       .trim()
       .toUpperCase();
@@ -1502,7 +1508,12 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
       // Materialize OAuth 2.0 (and asymmetric JWTs when targeting Native Rust fast path)
       // into concrete headers/query params before loop execution
       const workingOAuth2Tokens: Record<string, StoredOAuth2Token> = { ...(params.oauth2Tokens || {}) };
+      const handleOAuth2TokenRefreshed = (tok: StoredOAuth2Token) => {
+        workingOAuth2Tokens[tok.id] = tok;
+        params.onOAuth2TokenRefreshed?.(tok);
+      };
       let warnedAsymmetricNativeJwt = false;
+      let warnedNativeOAuth2WithSetupRefresh = false;
       const materializeDescriptorOAuth2 = async (
         itemsList: PerformanceRequestDescriptor[],
         varsMap: Record<string, string>
@@ -1584,12 +1595,26 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
             localTokensById: workingOAuth2Tokens,
             adapter,
             signal: abortController.signal,
-            onTokenRefreshed: (tok) => {
-              workingOAuth2Tokens[tok.id] = tok;
-              params.onOAuth2TokenRefreshed?.(tok);
-            },
+            onTokenRefreshed: handleOAuth2TokenRefreshed,
           });
           if (abortController.signal.aborted) break;
+          if (fresh.refreshError) {
+            throw new Error(`OAuth 2.0 token refresh failed for "${item.name}": ${fresh.refreshError}`);
+          }
+          if (!canUseNativeFastPath) {
+            // Keep OAuth 2.0 auth intact in JS/Hybrid engine so mid-run expiry & 401 retry can refresh dynamically.
+            out.push({
+              ...item,
+              request: withEffectiveAuth(item.request, fresh.auth),
+            });
+            continue;
+          }
+          if (canRefreshSetup && !warnedNativeOAuth2WithSetupRefresh) {
+            warnedNativeOAuth2WithSetupRefresh = true;
+            warnings.push(
+              'Endpoints using OAuth 2.0 auth directly are materialized once at run start in Native Rust mode; use {{variable}} auth headers if relying on Pre-run Setup Token Refresh.'
+            );
+          }
           const concrete = materializeAuthForTransport(fresh.auth, workingOAuth2Tokens, interpolateFn);
           out.push({
             ...item,
@@ -1714,6 +1739,11 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
         dataReadMode,
         dataRows: safeDataRows,
         useInLoopScripts,
+        oauth2Context: {
+          scopeKey: params.oauth2ScopeKey,
+          localTokensById: workingOAuth2Tokens,
+          onTokenRefreshed: handleOAuth2TokenRefreshed,
+        },
         adapter,
         signal: abortController.signal,
         stoppedByUser: () => stoppedByUser || Boolean(autoAbortMeta),
@@ -1754,6 +1784,11 @@ async function runJsPerformanceEngine(params: {
   dataReadMode: PerformanceDataFileReadMode;
   dataRows?: Array<Record<string, string>>;
   useInLoopScripts: boolean;
+  oauth2Context?: {
+    scopeKey?: string;
+    localTokensById: Record<string, StoredOAuth2Token>;
+    onTokenRefreshed?: (token: StoredOAuth2Token) => void;
+  };
   adapter?: PlatformAdapter;
   signal: AbortSignal;
   stoppedByUser: () => boolean;
@@ -1768,6 +1803,7 @@ async function runJsPerformanceEngine(params: {
     dataReadMode,
     dataRows,
     useInLoopScripts,
+    oauth2Context,
     adapter,
     signal,
   } = params;
@@ -1911,8 +1947,6 @@ async function runJsPerformanceEngine(params: {
 
   const spawnVu = () => {
     const vuCtrl = new AbortController();
-    const onRunAbort = () => vuCtrl.abort();
-    signal.addEventListener('abort', onRunAbort, { once: true });
     activeVus.push(vuCtrl);
 
     const vuIndex = nextVuIndex++;
@@ -1969,7 +2003,7 @@ async function runJsPerformanceEngine(params: {
                 statusText: 'Script Error',
                 category: 'script_error',
                 message: preRes.error || 'Pre-request script error',
-                url: reqToRun.url,
+                url: sanitizeUrlSecrets(reqToRun.url),
               });
               continue;
             }
@@ -1979,7 +2013,17 @@ async function runJsPerformanceEngine(params: {
           const mergedVars = iterationRow
             ? { ...vuColVars, ...vuEnv, ...iterationRow, ...vuVars }
             : { ...vuColVars, ...vuEnv, ...vuVars };
-          const res = await executePerfHttpStep(reqToRun, mergedVars, vuCtrl.signal, adapter, network, hasPost);
+          const res = await executePerfHttpStepWithOAuth2Retry({
+            request: reqToRun,
+            variables: mergedVars,
+            signal: vuCtrl.signal,
+            adapter,
+            network,
+            needTextBody: hasPost,
+            oauth2ScopeKey: oauth2Context?.scopeKey,
+            localTokensById: oauth2Context?.localTokensById,
+            onTokenRefreshed: oauth2Context?.onTokenRefreshed,
+          });
 
           if (vuCtrl.signal.aborted && res.errorCategory === 'cancelled') {
             break;
@@ -2002,7 +2046,7 @@ async function runJsPerformanceEngine(params: {
                 category: res.errorCategory,
                 message: res.errorMessage,
                 snippet: res.errorSnippet,
-                url: res.finalUrl,
+                url: sanitizeUrlSecrets(res.finalUrl),
               }
               : undefined;
 
@@ -2038,7 +2082,7 @@ async function runJsPerformanceEngine(params: {
                 statusText: 'Script Assertion Failed',
                 category: 'script_error',
                 message: postRes.error || 'Post-response script failed',
-                url: res.finalUrl,
+                url: sanitizeUrlSecrets(res.finalUrl),
               };
             }
           }
@@ -2067,9 +2111,7 @@ async function runJsPerformanceEngine(params: {
           });
         }
       }
-    })().finally(() => {
-      signal.removeEventListener('abort', onRunAbort);
-    });
+    })();
 
     vuPromises.push(promise);
   };
@@ -2096,14 +2138,22 @@ async function runJsPerformanceEngine(params: {
 
   await new Promise<void>((resolveLoop) => {
     let lastTickSec = -1;
+    let settled = false;
+    const stopLoop = () => {
+      if (settled) return;
+      settled = true;
+      clearInterval(schedulerTimer);
+      signal.removeEventListener('abort', stopLoop);
+      while (activeVus.length > 0) {
+        activeVus.pop()?.abort();
+      }
+      resolveLoop();
+    };
+
     const schedulerTimer = setInterval(() => {
       const elapsedMs = performance.now() - runStartPerf;
       if (signal.aborted || elapsedMs >= durationSec * 1000) {
-        clearInterval(schedulerTimer);
-        while (activeVus.length > 0) {
-          activeVus.pop()?.abort();
-        }
-        resolveLoop();
+        stopLoop();
         return;
       }
 
@@ -2124,17 +2174,11 @@ async function runJsPerformanceEngine(params: {
       }
     }, 250);
 
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearInterval(schedulerTimer);
-        while (activeVus.length > 0) {
-          activeVus.pop()?.abort();
-        }
-        resolveLoop();
-      },
-      { once: true }
-    );
+    if (signal.aborted) {
+      stopLoop();
+      return;
+    }
+    signal.addEventListener('abort', stopLoop, { once: true });
   });
 
   await Promise.allSettled(vuPromises);

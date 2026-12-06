@@ -91,6 +91,19 @@ export function exportChainedReportHtml(report: ChainedRunReport): string {
                   .join('')}
                 </tbody></table></div>`
               : '';
+          const testsHtml =
+            (step.testResults || []).length > 0
+              ? `<div class="kv-section" style="display:block;"><strong>Tests (${step.testsPassed}/${step.testsPassed + step.testsFailed}):</strong><ul class="tests-list">${step.testResults
+                  .map(
+                    (t) =>
+                      `<li class="${t.passed ? 'test-pass' : 'test-fail'}"><strong>${
+                        t.passed ? 'PASS' : 'FAIL'
+                      }</strong> ${escapeHtml(t.name)}${
+                        t.error ? `<div class="err-box" style="margin-top:4px;">${escapeHtml(t.error)}</div>` : ''
+                      }</li>`
+                  )
+                  .join('')}</ul></div>`
+              : '';
           const errorHtml =
             step.errorMessage || step.scriptError
               ? `<div class="err-box">${escapeHtml(step.errorMessage || step.scriptError)}</div>`
@@ -109,6 +122,7 @@ export function exportChainedReportHtml(report: ChainedRunReport): string {
             ${inputsHtml}
             ${outputsHtml}
             ${attemptsTableHtml}
+            ${testsHtml}
             ${errorHtml}
           </div>`;
         })
@@ -122,6 +136,7 @@ export function exportChainedReportHtml(report: ChainedRunReport): string {
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>AirREST Chained Run Report — ${escapeHtml(safe.title)}</title>
 <style>
@@ -155,6 +170,24 @@ export function exportChainedReportHtml(report: ChainedRunReport): string {
   .att-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-family: monospace; font-size: 11px; }
   .att-table th, .att-table td { border: 1px solid #334155; padding: 4px 6px; text-align: left; }
   .att-table th { background: #0f172a; color: #94a3b8; }
+  .tests-list { margin: 6px 0 0; padding-left: 16px; }
+  .test-pass { color: #34d399; margin-bottom: 2px; }
+  .test-fail { color: #fb7185; margin-bottom: 4px; }
+  @media print {
+    @page { margin: 12mm; }
+    body { background: #ffffff; color: #0f172a; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    h1, .stat .val { color: #0f172a; }
+    h2 { color: #0f172a; border-bottom-color: #cbd5e1; }
+    .sub, .stat .label, .meta, .url, .att-table th { color: #475569; }
+    .stat, .step-card { background: #ffffff; border-color: #cbd5e1; break-inside: avoid; }
+    .chip, .att-table th { background: #f8fafc; border-color: #cbd5e1; color: #0f172a; }
+    .att-table td { border-color: #cbd5e1; }
+    .method { color: #6d28d9; }
+    .test-pass { color: #047857; }
+    .test-fail { color: #be123c; }
+    .err-box { background: #fff1f2; color: #9f1239; border-color: #fecdd3; }
+    .info-box { background: #f0f9ff; color: #075985; border-color: #bae6fd; }
+  }
 </style>
 </head>
 <body>
@@ -173,4 +206,239 @@ export function exportChainedReportHtml(report: ChainedRunReport): string {
   </div>
 </body>
 </html>`;
+}
+
+function stripInvalidXmlChars(raw: string): string {
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      if (i + 1 < raw.length) {
+        const low = raw.charCodeAt(i + 1);
+        if (low >= 0xdc00 && low <= 0xdfff) {
+          out += raw[i] + raw[i + 1];
+          i += 1;
+        }
+      }
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      continue;
+    }
+    if (
+      code === 0x9 ||
+      code === 0xa ||
+      code === 0xd ||
+      (code >= 0x20 && code <= 0xd7ff) ||
+      (code >= 0xe000 && code <= 0xfffd)
+    ) {
+      out += raw[i];
+    }
+  }
+  return out;
+}
+
+function escapeXml(raw: unknown): string {
+  return stripInvalidXmlChars(String(raw ?? ''))
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function mdCell(raw: unknown): string {
+  return String(raw ?? '')
+    .replaceAll('|', '\\|')
+    .replace(/\r?\n+/g, ' ')
+    .trim();
+}
+
+const MAX_MARKDOWN_FAILURE_ROWS = 20;
+
+export function exportChainedReportJunitXml(report: ChainedRunReport): string {
+  const safe = sanitizeChainedReportForStorageOrExport(report);
+  const byIter = new Map<number, ChainedStepResult[]>();
+  for (const step of safe.steps || []) {
+    const arr = byIter.get(step.iteration) || [];
+    arr.push(step);
+    byIter.set(step.iteration, arr);
+  }
+
+  let totalTests = 0;
+  let totalFailures = 0;
+  let totalErrors = 0;
+  let totalSkipped = 0;
+  const suiteXmlBlocks: string[] = [];
+
+  for (const [iterNum, steps] of Array.from(byIter.entries()).sort((a, b) => a[0] - b[0])) {
+    let suiteTests = 0;
+    let suiteFailures = 0;
+    let suiteErrors = 0;
+    let suiteSkipped = 0;
+    let suiteTimeSec = 0;
+    const cases: string[] = [];
+
+    for (const step of steps) {
+      const classname = `${step.method} ${step.name}`;
+      const stepTimeSec = (step.totalAttemptDurationMs ?? step.timeMs ?? 0) / 1000;
+      suiteTimeSec += stepTimeSec;
+      const tests = step.testResults || [];
+      const failedExtractors = (step.extractedOutputs || [])
+        .filter((o) => !o.matched)
+        .map((o) => `${o.key}: ${o.error || 'missing'}`);
+
+      if (step.status === 'skipped') {
+        suiteTests += 1;
+        suiteSkipped += 1;
+        cases.push(
+          `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(step.name)}" time="0"><skipped message="${escapeXml(step.skippedReason || step.errorMessage || 'Skipped')}" /></testcase>`
+        );
+        continue;
+      }
+
+      if (tests.length === 0) {
+        suiteTests += 1;
+        if (step.status === 'error') {
+          suiteErrors += 1;
+          const msg = step.scriptError || step.errorMessage || 'Step execution error';
+          cases.push(
+            `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(step.name)}" time="${stepTimeSec.toFixed(3)}"><error message="${escapeXml(msg)}">${escapeXml(msg)}</error></testcase>`
+          );
+        } else if (step.status === 'failed') {
+          suiteFailures += 1;
+          const msg =
+            step.errorMessage ||
+            (failedExtractors.length > 0
+              ? `Extractor failure: ${failedExtractors.join('; ')}`
+              : `HTTP ${step.httpStatus || 0} ${step.statusText || 'Step failed'}`.trim());
+          cases.push(
+            `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(`${step.name} (${step.httpStatus || 0})`)}" time="${stepTimeSec.toFixed(3)}"><failure message="${escapeXml(msg)}">${escapeXml(msg)}</failure></testcase>`
+          );
+        } else {
+          cases.push(
+            `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(`${step.name} (${step.httpStatus || 0})`)}" time="${stepTimeSec.toFixed(3)}" />`
+          );
+        }
+        continue;
+      }
+
+      for (const t of tests) {
+        suiteTests += 1;
+        const tTime = ((t.durationMs ?? 0) / 1000).toFixed(3);
+        if (t.passed) {
+          cases.push(
+            `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(t.name)}" time="${tTime}" />`
+          );
+        } else {
+          suiteFailures += 1;
+          const msg = t.error || 'Assertion failed';
+          cases.push(
+            `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(t.name)}" time="${tTime}"><failure message="${escapeXml(msg)}">${escapeXml(msg)}</failure></testcase>`
+          );
+        }
+      }
+
+      if (step.status === 'error') {
+        suiteTests += 1;
+        suiteErrors += 1;
+        const msg = step.scriptError || step.errorMessage || 'Script/request error';
+        cases.push(
+          `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(`${step.name} (step error)`)}" time="${stepTimeSec.toFixed(3)}"><error message="${escapeXml(msg)}">${escapeXml(msg)}</error></testcase>`
+        );
+      } else if (step.status === 'failed' && (failedExtractors.length > 0 || step.errorMessage)) {
+        const anyFailedTest = tests.some((t) => !t.passed);
+        if (!anyFailedTest || failedExtractors.length > 0) {
+          suiteTests += 1;
+          suiteFailures += 1;
+          const msg =
+            failedExtractors.length > 0
+              ? `Extractor failure: ${failedExtractors.join('; ')}`
+              : step.errorMessage || 'Step failed';
+          cases.push(
+            `    <testcase classname="${escapeXml(classname)}" name="${escapeXml(`${step.name} (${failedExtractors.length > 0 ? 'extractor' : 'step'})`)}" time="${stepTimeSec.toFixed(3)}"><failure message="${escapeXml(msg)}">${escapeXml(msg)}</failure></testcase>`
+          );
+        }
+      }
+    }
+
+    totalTests += suiteTests;
+    totalFailures += suiteFailures;
+    totalErrors += suiteErrors;
+    totalSkipped += suiteSkipped;
+
+    suiteXmlBlocks.push(
+      `  <testsuite name="${escapeXml(`${safe.title} - Iteration ${iterNum}`)}" tests="${suiteTests}" failures="${suiteFailures}" errors="${suiteErrors}" skipped="${suiteSkipped}" time="${suiteTimeSec.toFixed(3)}" timestamp="${escapeXml(safeIsoTimestamp(safe.startedAt))}">\n${cases.join('\n')}\n  </testsuite>`
+    );
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="${escapeXml(safe.title)}" tests="${totalTests}" failures="${totalFailures}" errors="${totalErrors}" skipped="${totalSkipped}" time="${((Number(safe.durationMs) || 0) / 1000).toFixed(3)}">\n${suiteXmlBlocks.join('\n')}\n</testsuites>\n`;
+}
+
+/**
+ * Generates a concise, PR/Slack-ready Markdown summary for a ChainedRunReport.
+ */
+export function exportChainedReportMarkdown(report: ChainedRunReport): string {
+  const safe = sanitizeChainedReportForStorageOrExport(report);
+  const overallPassed =
+    safe.stepsErrored === 0 && safe.stepsFailed === 0 && safe.testsFailed === 0;
+  const durationSec = ((Number(safe.durationMs) || 0) / 1000).toFixed(2);
+  const failedSteps = (safe.steps || []).filter(
+    (s) => s.status === 'failed' || s.status === 'error'
+  );
+
+  const lines: string[] = [
+    `## AirREST Chained Run Report: ${safe.title}`,
+    '',
+    `- **Outcome**: \`${overallPassed ? 'ALL PASSED' : 'FAILURES DETECTED'}\` (Status: \`${String(safe.status).toUpperCase()}\`)`,
+    `- **Started**: \`${safeIsoTimestamp(safe.startedAt)}\` | **Duration**: \`${durationSec}s\` | **Iterations**: \`${safe.completedIterations}/${safe.plannedIterations}\``,
+  ];
+  if (safe.earlyExitReason) {
+    lines.push(`- **Early Exit**: ${safe.earlyExitReason}`);
+  }
+  if (safe.stopReason) {
+    lines.push(`- **Stop Reason**: ${safe.stopReason}`);
+  }
+
+  lines.push(
+    '',
+    '### Summary',
+    '',
+    '| Metric | Value |',
+    '| --- | ---: |',
+    `| Steps Executed | ${safe.totalStepsExecuted} |`,
+    `| Passed / Warned / Failed / Errored / Skipped | ${safe.stepsPassed} / ${safe.stepsWarned} / ${safe.stepsFailed} / ${safe.stepsErrored} / ${safe.stepsSkipped} |`,
+    `| Assertions Passed / Failed | ${safe.testsPassed} / ${safe.testsFailed} |`,
+    `| Avg Response Time | ${safe.avgResponseTimeMs} ms |`
+  );
+
+  if (failedSteps.length === 0) {
+    lines.push('', 'No failed or errored steps.');
+  } else {
+    lines.push('', '### Failed & Errored Steps', '', '| Iter | Step | Outcome | HTTP | Details |', '| ---: | --- | --- | ---: | --- |');
+    for (const step of failedSteps.slice(0, MAX_MARKDOWN_FAILURE_ROWS)) {
+      const failedExtractors = (step.extractedOutputs || [])
+        .filter((o) => !o.matched)
+        .map((o) => `${o.key}: ${o.error || 'missing'}`);
+      const failedTests = (step.testResults || [])
+        .filter((t) => !t.passed)
+        .map((t) => (t.error ? `${t.name}: ${t.error}` : t.name));
+      const detail =
+        step.scriptError ||
+        step.errorMessage ||
+        (failedExtractors.length > 0
+          ? `Extractors: ${failedExtractors.join('; ')}`
+          : failedTests.length > 0
+            ? failedTests.join('; ')
+            : step.statusText || step.status);
+      lines.push(
+        `| ${step.iteration} | \`${mdCell(step.method)}\` ${mdCell(step.name)} | ${String(step.status).toUpperCase()} | ${step.httpStatus > 0 ? step.httpStatus : '-'} | ${mdCell(detail)} |`
+      );
+    }
+    if (failedSteps.length > MAX_MARKDOWN_FAILURE_ROWS) {
+      lines.push('', `_...and ${failedSteps.length - MAX_MARKDOWN_FAILURE_ROWS} more failed/errored steps._`);
+    }
+  }
+
+  return `${lines.join('\n')}\n`;
 }

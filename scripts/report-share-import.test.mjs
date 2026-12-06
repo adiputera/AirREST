@@ -706,4 +706,269 @@ test('RUN-01/RUN-02/RUN-04: redacts authority/fragment/JSON secrets and sanitize
   assert.equal(parsedFunc.kind, 'functional');
   assert.deepEqual(Array.from(parsedFunc.funcReport.failedItemIds), ['req-1']);
   assert.deepEqual(Array.from(parsedFunc.funcReport.failedIterations), [2, 3]);
+
+  // FUNC-03: fallbackReportSourceMeta strips "— Functional" and "— Chain" suffixes
+  const funcMeta = reportShare.fallbackReportSourceMeta({
+    sourceType: 'collection',
+    sourceId: 'unknown-col',
+    title: 'Orders API — Functional',
+  });
+  assert.equal(funcMeta.sourceName, 'Orders API');
+  const chainMeta = reportShare.fallbackReportSourceMeta({
+    sourceType: 'collection',
+    sourceId: 'unknown-col',
+    title: 'Checkout Flow — Chain',
+  });
+  assert.equal(chainMeta.sourceName, 'Checkout Flow');
+});
+
+test('Chained report sharing, 3-tier Saved Chain matching, Markdown summaries, and @media print CSS', () => {
+  const { perfReportExporter, functionalReportExporter, chainReportExporter } = (() => {
+    const cache = new Map();
+    const load = (relPath) => {
+      const absPath = path.resolve(ROOT, relPath);
+      if (cache.has(absPath)) return cache.get(absPath);
+      const exports = {};
+      cache.set(absPath, exports);
+      const source = fs.readFileSync(absPath, 'utf8');
+      const compiled = ts.transpileModule(source, {
+        fileName: absPath,
+        compilerOptions: {
+          module: ts.ModuleKind.CommonJS,
+          target: ts.ScriptTarget.ES2022,
+          esModuleInterop: true,
+        },
+      }).outputText;
+      const localRequire = (id) => {
+        if (!id.startsWith('.')) return require(id);
+        const base = path.resolve(path.dirname(absPath), id);
+        const resolved = [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')].find((c) => {
+          try {
+            return fs.statSync(c).isFile();
+          } catch {
+            return false;
+          }
+        });
+        return load(path.relative(ROOT, resolved));
+      };
+      vm.runInNewContext(
+        compiled,
+        {
+          console,
+          URL,
+          URLSearchParams,
+          Date,
+          Math,
+          JSON,
+          Object,
+          Array,
+          Map,
+          Set,
+          RegExp,
+          Error,
+          Number,
+          String,
+          Boolean,
+          TextEncoder,
+          crypto: globalThis.crypto,
+          exports,
+          require: localRequire,
+        },
+        { filename: absPath }
+      );
+      return exports;
+    };
+    return {
+      perfReportExporter: load('packages/common/src/lib/perfReportExporter.ts'),
+      functionalReportExporter: load('packages/common/src/lib/functionalReportExporter.ts'),
+      chainReportExporter: load('packages/common/src/lib/chainReportExporter.ts'),
+    };
+  })();
+
+  const sampleChain = {
+    id: 'chain-auth-flow',
+    name: 'Auth Checkout Flow',
+    steps: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const makeChainedReport = () => ({
+    id: 'chain-run-1',
+    tabId: 'perf:chain:chain-auth-flow',
+    chainId: 'chain-auth-flow',
+    title: 'Auth Checkout Flow — Chain',
+    sourceType: 'chain',
+    sourceId: 'chain-auth-flow',
+    status: 'failed',
+    startedAt: 1732600000000,
+    finishedAt: 1732600005000,
+    durationMs: 5000,
+    config: {
+      iterations: 1,
+      delayMs: 0,
+      persistResponses: false,
+      keepVariableValues: false,
+      failOnHttpError: true,
+      requestTimeoutMs: 10000,
+      followRedirects: true,
+      ignoreSslErrors: false,
+    },
+    plannedIterations: 1,
+    completedIterations: 1,
+    totalStepsExecuted: 2,
+    stepsPassed: 1,
+    stepsWarned: 0,
+    stepsFailed: 1,
+    stepsErrored: 0,
+    stepsSkipped: 0,
+    totalTests: 2,
+    testsPassed: 1,
+    testsFailed: 1,
+    avgResponseTimeMs: 44,
+    steps: [
+      {
+        id: 'cs-1',
+        stepId: 's1',
+        collectionId: 'col-1',
+        itemId: 'req-1',
+        iteration: 1,
+        stepIndex: 0,
+        name: 'Login',
+        method: 'POST',
+        url: 'https://api.example.com/login?api_key=raw-secret-key',
+        status: 'passed',
+        httpStatus: 200,
+        statusText: 'OK',
+        timeMs: 32,
+        sizeBytes: 120,
+        resolvedInputs: [{ key: 'apiToken', value: 'raw-secret-tok', source: 'initial' }],
+        extractedOutputs: [{ key: 'token', value: 'jwt-value', source: 'body_json', path: '$.token', matched: true }],
+        testResults: [{ name: 'status 200', passed: true, durationMs: 1 }],
+        testsPassed: 1,
+        testsFailed: 0,
+        hasCapturedExchange: true,
+        timestamp: 1732600000100,
+      },
+      {
+        id: 'cs-2',
+        stepId: 's2',
+        collectionId: 'col-1',
+        itemId: 'req-2',
+        iteration: 1,
+        stepIndex: 1,
+        name: 'Checkout',
+        method: 'POST',
+        url: 'https://api.example.com/checkout?token=tok_123',
+        status: 'failed',
+        httpStatus: 500,
+        statusText: 'Server Error',
+        timeMs: 56,
+        sizeBytes: 64,
+        resolvedInputs: [],
+        extractedOutputs: [{ key: 'orderId', value: '', source: 'body_json', path: '$.id', matched: false, error: 'Missing $.id' }],
+        testResults: [{ name: 'status < 500', passed: false, error: 'got 500' }],
+        testsPassed: 0,
+        testsFailed: 1,
+        errorMessage: 'HTTP 500 at https://api.example.com/checkout?secret=leak123',
+        hasCapturedExchange: false,
+        timestamp: 1732600000200,
+      },
+    ],
+  });
+
+  // 1. Export & parse shareable Chained bundle + raw export round-trip with redaction
+  const sourceMeta = reportShare.buildSourceMetaFromContext(makeChainedReport(), SAMPLE_COLLECTIONS, [sampleChain]);
+  assert.equal(sourceMeta.sourceType, 'chain');
+  assert.equal(sourceMeta.sourceName, 'Auth Checkout Flow');
+
+  const chainedBundleJson = reportShare.exportShareableChainedReport(makeChainedReport(), sourceMeta);
+  assert.doesNotMatch(chainedBundleJson, /raw-secret-key|tok_123|leak123/);
+
+  const parsedChained = reportShare.parseShareableReportJson(chainedBundleJson);
+  assert.equal(parsedChained.kind, 'chained');
+  assert.equal(parsedChained.chainedReport.steps[0].hasCapturedExchange, false);
+  assert.equal(parsedChained.chainedReport.steps[1].errorMessage?.includes('leak123'), false);
+
+  const rawExport = chainReportExporter.exportChainedReportJson(makeChainedReport());
+  const parsedRawChained = reportShare.parseShareableReportJson(rawExport);
+  assert.equal(parsedRawChained.kind, 'chained');
+
+  // 2. 3-tier SavedChain source resolution + binding
+  const exactRes = reportShare.resolveReportSourceTarget(parsedChained.sourceMeta, [], [sampleChain]);
+  assert.equal(exactRes.tier, 'exact_id');
+  assert.equal(exactRes.targetType, 'chain');
+  assert.equal(exactRes.targetChain.id, 'chain-auth-flow');
+
+  const nameRes = reportShare.resolveReportSourceTarget(
+    { ...parsedChained.sourceMeta, sourceId: 'foreign-id' },
+    [],
+    [{ ...sampleChain, id: 'local-cloned-chain' }]
+  );
+  assert.equal(nameRes.tier, 'name_match');
+  assert.equal(nameRes.targetChain.id, 'local-cloned-chain');
+
+  const unmatchedRes = reportShare.resolveReportSourceTarget(parsedChained.sourceMeta, [], []);
+  assert.equal(unmatchedRes.tier, 'unmatched');
+
+  const attachedChain = reportShare.bindImportedChainedReport(
+    parsedChained.chainedReport,
+    {
+      mode: 'attached',
+      targetType: 'chain',
+      targetId: 'local-cloned-chain',
+      targetChain: { ...sampleChain, id: 'local-cloned-chain' },
+      targetName: 'Auth Checkout Flow',
+    },
+    { forceNewId: true }
+  );
+  assert.equal(attachedChain.tabId, 'perf:chain:local-cloned-chain');
+  assert.equal(attachedChain.imported, true);
+
+  // 3. Batch parser classifies chained_report cleanly
+  const batchRes = importBatch.parseImportBatchFiles(
+    [{ filename: 'auth.airrest-report.json', content: chainedBundleJson }],
+    { existingCollections: [], existingEnvironments: [], canWriteCollection: false, canWriteEnvironment: false }
+  );
+  assert.equal(batchRes.length, 1);
+  assert.equal(batchRes[0].type, 'chained_report');
+
+  // 4. @media print CSS exists in all 3 HTML exporters
+  const perfHtml = perfReportExporter.exportPerformanceReportHtml(makePerfReport());
+  const funcHtml = functionalReportExporter.exportFunctionalReportHtml(makeFuncReport());
+  const chainHtml = chainReportExporter.exportChainedReportHtml(makeChainedReport());
+  for (const html of [perfHtml, funcHtml, chainHtml]) {
+    assert.match(html, /@media print/);
+    assert.match(html, /#ffffff/);
+    assert.match(html, /break-inside:\s*avoid/);
+  }
+  assert.match(chainHtml, /http-equiv="Content-Security-Policy"/);
+
+  // 5. Markdown summaries include KPI metrics, baseline delta (Perf), and truncate > 20 failure rows cleanly
+  const perfMd = perfReportExporter.exportPerformanceReportMarkdown(makePerfReport(), {
+    ...makePerfReport(),
+    id: 'perf-base',
+    summary: { ...makePerfReport().summary, p95Ms: 120, errorRatePct: 2.5 },
+  });
+  assert.match(perfMd, /Baseline Delta/);
+  assert.match(perfMd, /P90 \/ P95 \/ P99/);
+
+  const manyFuncSteps = Array.from({ length: 24 }, (_, idx) => ({
+    ...makeFuncReport().steps[0],
+    id: `fs-${idx}`,
+    name: `Fail Step ${idx + 1}`,
+    status: 'failed',
+    httpStatus: 500,
+    errorMessage: 'HTTP 500',
+  }));
+  const funcMd = functionalReportExporter.exportFunctionalReportMarkdown({
+    ...makeFuncReport(),
+    requestsFailed: 24,
+    steps: manyFuncSteps,
+  });
+  assert.match(funcMd, /## AirREST Functional Report/);
+  assert.match(funcMd, /\.\.\.and 4 more failed\/errored steps/);
+
+  const chainMd = chainReportExporter.exportChainedReportMarkdown(makeChainedReport());
+  assert.match(chainMd, /## AirREST Chained Run Report/);
+  assert.match(chainMd, /Extractors: orderId: Missing \$\.id|HTTP 500/);
 });

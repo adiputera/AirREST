@@ -1,30 +1,44 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Check, Link2 } from 'lucide-react';
-import type { Collection } from '../../types/api';
+import type { Collection, SavedChain } from '../../types/api';
 
 interface SessionOnlyReportBannerProps {
   reason?: string;
   availableCollections: Collection[];
   onAttachToCollection?: (collection: Collection) => void;
+  availableChains?: SavedChain[];
+  onAttachToChain?: (chain: SavedChain) => void;
 }
 
 export const SessionOnlyReportBanner: React.FC<SessionOnlyReportBannerProps> = ({
   reason,
   availableCollections,
   onAttachToCollection,
+  availableChains = [],
+  onAttachToChain,
 }) => {
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [selectedCollectionId, setSelectedCollectionId] = useState<string>(
-    () => availableCollections[0]?.id || ''
+  const attachTargets = [
+    ...(onAttachToChain
+      ? availableChains.map((ch) => ({ value: `chain:${ch.id}`, label: `Chain: ${ch.name}`, kind: 'chain' as const, chain: ch }))
+      : []),
+    ...(onAttachToCollection
+      ? availableCollections.map((c) => ({ value: `col:${c.id}`, label: availableChains.length > 0 && onAttachToChain ? `Collection: ${c.name}` : c.name, kind: 'col' as const, col: c }))
+      : []),
+  ];
+  const [selectedTargetValue, setSelectedTargetValue] = useState<string>(
+    () => attachTargets[0]?.value || ''
   );
 
   const handleConfirmAttach = () => {
-    if (!onAttachToCollection) return;
-    const chosen =
-      availableCollections.find((c) => c.id === selectedCollectionId) || availableCollections[0];
+    const chosen = attachTargets.find((t) => t.value === selectedTargetValue) || attachTargets[0];
     if (!chosen) return;
     setPickerOpen(false);
-    onAttachToCollection(chosen);
+    if (chosen.kind === 'chain' && onAttachToChain) {
+      onAttachToChain(chosen.chain);
+    } else if (chosen.kind === 'col' && onAttachToCollection) {
+      onAttachToCollection(chosen.col);
+    }
   };
 
   return (
@@ -44,31 +58,31 @@ export const SessionOnlyReportBanner: React.FC<SessionOnlyReportBannerProps> = (
           </div>
         </div>
 
-        {onAttachToCollection && availableCollections.length > 0 && (
+        {attachTargets.length > 0 && (
           <div className="shrink-0">
             {!pickerOpen ? (
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedCollectionId(availableCollections[0]?.id || '');
+                  setSelectedTargetValue(attachTargets[0]?.value || '');
                   setPickerOpen(true);
                 }}
                 className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-amber-500/45 bg-surface px-2.5 text-[11px] font-semibold text-amber-700 dark:text-amber-200 hover:bg-amber-500/15 transition"
               >
                 <Link2 className="h-3.5 w-3.5" />
-                <span>Attach to Collection...</span>
+                <span>{onAttachToChain && availableChains.length > 0 ? 'Attach to Chain / Collection...' : 'Attach to Collection...'}</span>
               </button>
             ) : (
               <div className="flex flex-wrap items-center gap-1.5">
                 <select
-                  value={selectedCollectionId || availableCollections[0]?.id || ''}
-                  onChange={(e) => setSelectedCollectionId(e.target.value)}
-                  className="h-7 max-w-[200px] rounded-lg border border-amber-500/45 bg-surface px-2 text-[11px] text-tx-primary focus:outline-none focus:ring-1 focus:ring-amber-500"
-                  aria-label="Choose target collection"
+                  value={selectedTargetValue || attachTargets[0]?.value || ''}
+                  onChange={(e) => setSelectedTargetValue(e.target.value)}
+                  className="h-7 max-w-[220px] rounded-lg border border-amber-500/45 bg-surface px-2 text-[11px] text-tx-primary focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  aria-label="Choose target"
                 >
-                  {availableCollections.map((col) => (
-                    <option key={col.id} value={col.id}>
-                      {col.name}
+                  {attachTargets.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
                     </option>
                   ))}
                 </select>

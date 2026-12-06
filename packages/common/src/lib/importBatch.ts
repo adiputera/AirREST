@@ -1,4 +1,5 @@
 import {
+  ChainedRunReport,
   Collection,
   CollectionItem,
   Environment,
@@ -32,6 +33,7 @@ export type ImportBatchItemType =
   | 'environment'
   | 'performance_report'
   | 'functional_report'
+  | 'chained_report'
   | 'invalid';
 export type ImportBatchItemOutcome = 'imported' | 'skipped' | 'failed';
 
@@ -80,6 +82,7 @@ export interface ImportBatchItem {
   parsedEnvironment?: Environment;
   parsedPerfReport?: PerformanceRunReport;
   parsedFuncReport?: FunctionalRunReport;
+  parsedChainedReport?: ChainedRunReport;
   reportSourceMeta?: AirRESTReportSourceMeta;
 }
 
@@ -336,6 +339,24 @@ export function parseImportBatchFiles(
               hasConflict: false,
               itemCountLabel: `${funcReport.totalTests} tests • Functional`,
               parsedFuncReport: funcReport,
+              reportSourceMeta: parsedReport.sourceMeta,
+            },
+          ];
+        }
+        if (!parsedReport.error && parsedReport.chainedReport) {
+          const chainedReport = parsedReport.chainedReport;
+          return [
+            {
+              id: generateBatchItemId(),
+              filename,
+              name: chainedReport.title || 'Chained Report',
+              type: 'chained_report',
+              sourceFormat: 'airrest-report',
+              checked: true,
+              disabled: false,
+              hasConflict: false,
+              itemCountLabel: `${chainedReport.totalStepsExecuted} steps • Chained`,
+              parsedChainedReport: chainedReport,
               reportSourceMeta: parsedReport.sourceMeta,
             },
           ];

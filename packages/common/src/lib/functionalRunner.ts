@@ -27,6 +27,7 @@ import {
 } from './examples';
 import { executePostResponseScript, executePreRequestScript } from './scriptRunner';
 import { createHostSendRequestHandler } from './scriptAuth';
+import { sanitizeUrlSecrets } from './reportShare';
 
 export const MAX_FUNCTIONAL_STORED_STEPS = 5_000;
 const FUNCTIONAL_UI_THROTTLE_MS = 200;
@@ -177,9 +178,15 @@ export async function startFunctionalRun(
 
   // Extension host permissions pre-flight
   if (params.adapter && platformId === 'extension') {
+    const preflightVars: Record<string, string> = {
+      ...(params.initialCollectionVariables || {}),
+      ...params.initialVariables,
+      ...(params.initialLocalVariables || {}),
+      ...(params.dataRows?.[0] || {}),
+    };
     const requestedOrigins = new Set<string>();
     for (const item of selectedItems) {
-      const resolvedUrl = interpolateVariables((item.request.url || '').trim(), params.initialVariables);
+      const resolvedUrl = interpolateVariables((item.request.url || '').trim(), preflightVars);
       const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//i.test(resolvedUrl)
         ? resolvedUrl
         : `https://${resolvedUrl}`;
@@ -412,9 +419,9 @@ export async function startFunctionalRun(
 
         const markRemainingSkipped = (reasonText: string) => {
           let skipOffset = 1;
-          for (let rem = cursor + 1; rem < selectedItems.length; rem++) {
+          for (let rem = 0; rem < selectedItems.length; rem++) {
             const remItem = selectedItems[rem];
-            // Never mark already-executed steps as skipped when setNextRequest() jumped backwards
+            // Never mark already-executed steps as skipped when setNextRequest() jumped
             if (executedInIteration.has(remItem.id)) continue;
             recordStep({
               id: `${runId}_i${iterationNum}_skip_${rem}`,
@@ -423,7 +430,7 @@ export async function startFunctionalRun(
               itemId: remItem.itemId,
               name: remItem.name,
               method: remItem.request.method,
-              url: remItem.request.url || '',
+              url: sanitizeUrlSecrets(remItem.request.url || ''),
               status: 'skipped',
               httpStatus: 0,
               statusText: 'Skipped',
@@ -517,7 +524,7 @@ export async function startFunctionalRun(
               itemId: item.itemId,
               name: item.name,
               method: item.request.method,
-              url: reqToRun.url || '',
+              url: sanitizeUrlSecrets(reqToRun.url || ''),
               status: 'error',
               httpStatus: 0,
               statusText: 'Pre-request Script Error',
@@ -678,7 +685,7 @@ export async function startFunctionalRun(
             itemId: item.itemId,
             name: item.name,
             method: reqToRun.method,
-            url: httpRes.finalUrl,
+            url: sanitizeUrlSecrets(httpRes.finalUrl),
             status: stepStatus,
             httpStatus: httpRes.status,
             statusText: httpRes.statusText,

@@ -1119,23 +1119,20 @@ struct DigestRetryState {
     had_manual_nonce: bool,
 }
 
-fn prepare_reqwest(
-    client: &Client,
-    item: &NativeRequestItemInput,
-    attachments: &DecodedAttachments,
+fn normalize_url_and_path(
+    raw_url: &str,
+    path_vars: &[KeyValuePairInput],
     vars: &HashMap<String, String>,
-    digest_cache: &DigestNonceCache,
-) -> Result<(reqwest::RequestBuilder, String, Option<String>, Option<DigestRetryState>), String> {
-    let req = &item.request;
-    let mut raw_url = interpolate_variables(req.url.trim(), vars);
-    raw_url = substitute_path_vars(&raw_url, &req.path_variables, vars);
+) -> String {
+    let mut url = interpolate_variables(raw_url.trim(), vars);
+    url = substitute_path_vars(&url, path_vars, vars);
 
-    let has_scheme = raw_url
+    let has_scheme = url
         .split_once("://")
         .map(|(s, _)| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c)))
         .unwrap_or(false);
     if !has_scheme {
-        let lower = raw_url.to_ascii_lowercase();
+        let lower = url.to_ascii_lowercase();
         let is_local = lower.starts_with("localhost")
             || lower.starts_with("127.")
             || lower.starts_with("10.")
@@ -1147,12 +1144,151 @@ fn prepare_reqwest(
                     .and_then(|oct| oct.parse::<u8>().ok())
                     .map(|n| (16..=31).contains(&n))
                     .unwrap_or(false));
-        raw_url = if is_local {
-            format!("http://{}", raw_url)
+        url = if is_local {
+            format!("http://{}", url)
         } else {
-            format!("https://{}", raw_url)
+            format!("https://{}", url)
         };
     }
+    url
+}
+
+fn is_sensitive_param_key(normalized_key: &str) -> bool {
+    matches!(
+        normalized_key,
+        "token"
+            | "access_token"
+            | "accesstoken"
+            | "refresh_token"
+            | "refreshtoken"
+            | "id_token"
+            | "idtoken"
+            | "api_key"
+            | "apikey"
+            | "x-api-key"
+            | "key"
+            | "secret"
+            | "client_secret"
+            | "clientsecret"
+            | "password"
+            | "passwd"
+            | "pwd"
+            | "pass"
+            | "code"
+            | "oauth_code"
+            | "auth_code"
+            | "access_code"
+            | "cookie"
+            | "auth"
+            | "authorization"
+            | "sig"
+            | "signature"
+            | "session"
+            | "session_id"
+            | "sessionid"
+            | "jwt"
+            | "bearer"
+    ) || normalized_key.ends_with("_pass")
+        || normalized_key.ends_with("-pass")
+        || normalized_key.contains("token")
+        || normalized_key.contains("secret")
+        || normalized_key.contains("password")
+        || normalized_key.contains("api_key")
+        || normalized_key.contains("api-key")
+        || normalized_key.contains("apikey")
+}
+
+fn redact_query_string_params(query_part: &str) -> String {
+    if query_part.is_empty() {
+        return String::new();
+    }
+    query_part
+        .split('&')
+        .map(|pair| {
+            let Some((raw_key, raw_val)) = pair.split_once('=') else {
+                return pair.to_string();
+            };
+            let decoded_key = url::form_urlencoded::parse(raw_key.as_bytes())
+                .next()
+                .map(|(k, _)| k.into_owned())
+                .unwrap_or_else(|| raw_key.to_string());
+            let normalized = decoded_key.trim().to_ascii_lowercase();
+            let val_trim = raw_val.trim();
+            if (val_trim.starts_with("{{") && val_trim.ends_with("}}"))
+                || (val_trim.to_ascii_lowercase().starts_with("%7b%7b")
+                    && val_trim.to_ascii_lowercase().ends_with("%7d%7d"))
+            {
+                return pair.to_string();
+            }
+            if is_sensitive_param_key(&normalized) {
+                format!("{raw_key}=[REDACTED]")
+            } else {
+                pair.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn sanitize_url_secrets(raw_url: &str) -> String {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let (without_hash, hash_raw) = match trimmed.find('#') {
+        Some(idx) => (&trimmed[..idx], &trimmed[idx..]),
+        None => (trimmed, ""),
+    };
+    let (base_part_raw, query_part_raw) = match without_hash.find('?') {
+        Some(idx) => (&without_hash[..idx], &without_hash[idx + 1..]),
+        None => (without_hash, ""),
+    };
+
+    let base_part = if let Some((scheme, rest)) = base_part_raw.split_once("://") {
+        let (auth, path_part) = match rest.find('/') {
+            Some(idx) => (&rest[..idx], &rest[idx..]),
+            None => (rest, ""),
+        };
+        if let Some(at_idx) = auth.rfind('@') {
+            format!("{scheme}://[REDACTED]@{}{path_part}", &auth[at_idx + 1..])
+        } else {
+            base_part_raw.to_string()
+        }
+    } else {
+        base_part_raw.to_string()
+    };
+
+    let sanitized_hash = if hash_raw.len() > 1 && hash_raw.contains('=') {
+        let hash_body = &hash_raw[1..];
+        if let Some((prefix, q)) = hash_body.split_once('?') {
+            format!("#{prefix}?{}", redact_query_string_params(q))
+        } else {
+            format!("#{}", redact_query_string_params(hash_body))
+        }
+    } else {
+        hash_raw.to_string()
+    };
+
+    if query_part_raw.is_empty() {
+        format!("{base_part}{sanitized_hash}")
+    } else {
+        format!(
+            "{base_part}?{}{sanitized_hash}",
+            redact_query_string_params(query_part_raw)
+        )
+    }
+}
+
+fn prepare_reqwest(
+    client: &Client,
+    item: &NativeRequestItemInput,
+    attachments: &DecodedAttachments,
+    vars: &HashMap<String, String>,
+    digest_cache: &DigestNonceCache,
+    follow_redirects: bool,
+) -> Result<(reqwest::RequestBuilder, String, Option<String>, Option<DigestRetryState>), String> {
+    let req = &item.request;
+    let raw_url = normalize_url_and_path(&req.url, &req.path_variables, vars);
 
     let mut parsed_url = url::Url::parse(&raw_url).map_err(|e| format!("Invalid URL \"{}\": {}", raw_url, e))?;
     if parsed_url.scheme() != "http" && parsed_url.scheme() != "https" {
@@ -1432,7 +1568,7 @@ fn prepare_reqwest(
                 raw_body_bytes = Some(interpolate_variables(&req.body_content, vars).into_bytes());
             }
         } else if body_type == "form-data" {
-            if need_raw_body_bytes {
+            if need_raw_body_bytes || follow_redirects {
                 let mut text_storage: Vec<(String, String)> = Vec::new();
                 let mut file_indices: Vec<(String, String, String, &Vec<u8>)> = Vec::new();
                 for f in &req.body_form_data {
@@ -2037,7 +2173,7 @@ pub async fn start_performance_run(
     });
     let seq_row_counter = Arc::new(AtomicUsize::new(0));
     let digest_cache = Arc::new(DigestNonceCache::new());
-    let peak_vus_usize = (peak_vus as usize).max(1);
+    let effective_max_vus_usize = (effective_max_vus as usize).max(1);
     let follow_redirects = input.network.follow_redirects;
     let profile = input.load_profile.clone();
     let mut run_warnings = warnings.clone();
@@ -2108,7 +2244,7 @@ pub async fn start_performance_run(
                                     &d_mode,
                                     rows.len(),
                                     vu_idx,
-                                    peak_vus_usize,
+                                    effective_max_vus_usize,
                                     vu_iteration,
                                     &d_seq,
                                 );
@@ -2123,7 +2259,11 @@ pub async fn start_performance_run(
                                 break;
                             }
                             let req_start = Instant::now();
-                            let approx_url = interpolate_variables(&item.request.url, iter_vars.as_ref());
+                            let approx_url = normalize_url_and_path(
+                                &item.request.url,
+                                &item.request.path_variables,
+                                iter_vars.as_ref(),
+                            );
                             let matched_cert_rules: Vec<ClientCertificateInput> = cert_clients_local
                                 .iter()
                                 .map(|(r, _)| r.clone())
@@ -2138,18 +2278,20 @@ pub async fn start_performance_run(
                                 att,
                                 iter_vars.as_ref(),
                                 d_cache.as_ref(),
+                                follow_redirects,
                             );
                             match built {
                                 Err(err_msg) => {
                                     let t_ms = req_start.elapsed().as_millis() as u64;
                                     let sec = run_start.elapsed().as_secs() as u32;
+                                    let safe_url = sanitize_url_secrets(&approx_url);
                                     if let Ok(mut guard) = m.lock() {
                                         guard.record(
                                             sec,
                                             &item.id,
                                             &item.name,
                                             &item.request.method,
-                                            &item.request.url,
+                                            &safe_url,
                                             t_ms,
                                             0,
                                             0,
@@ -2296,13 +2438,14 @@ pub async fn start_performance_run(
                                                     } else {
                                                         String::new()
                                                     };
+                                                    let safe_url = sanitize_url_secrets(&final_url);
                                                     if let Ok(mut guard) = m.lock() {
                                                         guard.record(
                                                             sec,
                                                             &item.id,
                                                             &item.name,
                                                             &item.request.method,
-                                                            &final_url,
+                                                            &safe_url,
                                                             t_ms,
                                                             bytes_received,
                                                             code,
@@ -2321,13 +2464,14 @@ pub async fn start_performance_run(
                                                         MAX_PERF_RESPONSE_BYTES / (1024 * 1024),
                                                         limit_bytes
                                                     );
+                                                    let safe_url = sanitize_url_secrets(&final_url);
                                                     if let Ok(mut guard) = m.lock() {
                                                         guard.record(
                                                             sec,
                                                             &item.id,
                                                             &item.name,
                                                             &item.request.method,
-                                                            &final_url,
+                                                            &safe_url,
                                                             t_ms,
                                                             limit_bytes,
                                                             0,
@@ -2342,13 +2486,14 @@ pub async fn start_performance_run(
                                                 }
                                                 Err(PerfBodyReadError::Reqwest(err)) => {
                                                     let (cat, st_text) = classify_reqwest_error(&err);
+                                                    let safe_url = sanitize_url_secrets(&final_url);
                                                     if let Ok(mut guard) = m.lock() {
                                                         guard.record(
                                                             sec,
                                                             &item.id,
                                                             &item.name,
                                                             &item.request.method,
-                                                            &final_url,
+                                                            &safe_url,
                                                             t_ms,
                                                             0,
                                                             0,
@@ -2398,15 +2543,20 @@ pub async fn start_performance_run(
             let cur_sec = elapsed.as_secs() as i64;
             if cur_sec > last_tick_sec {
                 last_tick_sec = cur_sec;
-                let emit_sec = if cur_sec > 0 { (cur_sec - 1) as u32 } else { 0 };
                 if let Ok(guard) = metrics.lock() {
+                    let bucket = if cur_sec > 0 {
+                        let emit_sec = (cur_sec - 1) as u32;
+                        guard.buckets.get(&emit_sec).map(PerfRunMetrics::export_bucket)
+                    } else {
+                        None
+                    };
                     let tick = PerfTickEvent {
                         run_id: run_id.clone(),
                         elapsed_ms: elapsed.as_millis() as u64,
                         active_vus: active_vu_txs.len() as u32,
                         unauthorized_count: guard.unauthorized_count,
                         summary: guard.snapshot_summary(elapsed_sec),
-                        bucket: guard.buckets.get(&emit_sec).map(PerfRunMetrics::export_bucket),
+                        bucket,
                         endpoints: guard.export_endpoints(elapsed_sec),
                         error_groups: guard.export_error_groups(),
                         error_samples: guard.error_samples.clone(),
@@ -2700,5 +2850,29 @@ mod tests {
         assert!(!headers.contains_key("x-api-key"));
         assert!(!headers.contains_key("x-custom-secret-hdr"));
         assert_eq!(headers.get("x-trace-id").unwrap(), "keep-me");
+    }
+
+    #[test]
+    fn normalizes_schemeless_url_and_path_vars_before_cert_match() {
+        let mut vars = HashMap::new();
+        vars.insert("host".to_string(), "mtls.internal.example".to_string());
+        vars.insert("id".to_string(), "42".to_string());
+        let pvs = vec![KeyValuePairInput {
+            id: "pv1".to_string(),
+            key: "id".to_string(),
+            value: "{{id}}".to_string(),
+            enabled: true,
+        }];
+        let normalized = normalize_url_and_path("{{host}}/orders/:id", &pvs, &vars);
+        assert_eq!(normalized, "https://mtls.internal.example/orders/42");
+    }
+
+    #[test]
+    fn sanitizes_sensitive_url_secrets_while_keeping_templates() {
+        let out = sanitize_url_secrets("https://alice:s3cr3t@api.example.com/v1/items?token=abc123&page=2&tpl={{apiToken}}");
+        assert_eq!(
+            out,
+            "https://[REDACTED]@api.example.com/v1/items?token=[REDACTED]&page=2&tpl={{apiToken}}"
+        );
     }
 }

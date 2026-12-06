@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.18.0] - 2026-12-06
+
+### Added
+- **Chained Report Sharing & Import (`.airrest-report.json`, Extension & Desktop)**: Added sanitized share-bundle export and multi-file/paste import for **Chained Run** reports with 3-tier **Saved Chain** (`chain`) and Collection/Folder/Request source resolution, temporary read-only `Session-Only` previews when matching sources are absent, and one-click **Attach to Chain / Collection** binding into local history.
+- **Chained JUnit XML, Markdown Summaries, & PDF Print Styling (Extension & Desktop)**:
+  - Added CI-ready **JUnit XML** export for **Chained Run** reports mapping iteration test suites, individual `pm.test()` testcases, extractor/HTTP failures, step errors, and skipped steps cleanly.
+  - Added both **Copy Markdown Summary** (clipboard) and **Markdown Report (`.md`)** export across **Performance** (including optional baseline delta comparison), **Functional**, and **Chained** reports with concise KPI tables and capped failure summaries ready for PRs, Slack, or Jira.
+  - Added print-friendly light-mode `@media print` stylesheets across all exported HTML reports so **Print → Save as PDF** renders cleanly without breaking cards or tables.
+
+### Fixed
+- **Chained Runner Reliability & Exports (Extension & Desktop)**: Made Chain Initial Variables available inside pre-request scripts and cookie jar URL resolution, honored `pm.variables.unset(...)` cleanly within a run iteration, and isolated temporary script variables between iterations so CSV/JSON Data File rows and initial values are never overwritten on subsequent passes. Expanded variable scanning to cover OAuth 1.0, Hawk, Akamai EdgeGrid, Atlassian ASAP, and NTLM authorization fields, normalized imported chain overrides, checked Collection and Data File variables during Extension host-permission preflight, bounded in-memory response capture pools per runner tab, added strict Data File and attachment preflight validation, and hardened exported HTML reports with a Content-Security-Policy header and per-step test assertion tables.
+- **Performance Runner Accuracy & Auth Continuity (Extension & Desktop)**: Enforced fail-fast handling when Pre-run Setup OAuth 2.0 token refreshes fail while keeping runtime `401` token refresh active in JavaScript/Hybrid mode (with an explicit notice when paired with Native Desktop runs), fixed Desktop Native mTLS client-certificate host matching on schemeless or templated URLs, made multipart form-data request signing deterministic across Native redirects, aligned Per-VU Data File partitioning with effective VU limits, removed duplicate initial-second throughput buckets, eliminated `AbortSignal` listener accumulation under high concurrency, and included collection variables in Extension host-permission preflight.
+- **Functional Runner & Runner Studio Lifecycle (Extension & Desktop)**: Marked bypassed requests accurately as skipped when `Stop run on error` halts after forward `setNextRequest` jumps, capped per-tab in-memory response capture pools, cleaned up `— Chain` tab/report suffixes cleanly when sharing or switching runner modes, preserved unsaved Chain step configurations when re-opening runner tabs, ensured manually stopped runs still save to their origin workspace history after switching workspaces or projects, enabled returning to Chain Setup from read-only cloud Chain reports, and skipped redundant tab updates when synced collection requests are unchanged.
+
+### Security
+- **Runner URL & Persisted Report Secret Redaction (Extension & Desktop)**: Redacted sensitive query parameters and embedded URL credentials at record time across Performance error samples, Functional step logs, and skipped Chained steps, and sanitized Performance and Functional reports automatically before persisting them to IndexedDB.
+
 ## [1.17.1] - 2026-12-04
 
 ### Changed

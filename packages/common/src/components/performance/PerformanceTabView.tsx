@@ -63,6 +63,7 @@ import {
   createDefaultFunctionalRunnerConfig,
   replaceRunnerTabTitleMode,
   syncRunnerTabItemsFromSource,
+  validateChainedRunnerPreflight,
   validateRunnerPreflight,
 } from '../../lib/perfLaunch';
 import { getFunctionalRunVariablesSnapshot } from '../../lib/functionalSessionStore';
@@ -72,6 +73,8 @@ import { resolveLiveChainStepRequest } from '../../lib/chainOverrides';
 import {
   exportChainedReportHtml,
   exportChainedReportJson,
+  exportChainedReportJunitXml,
+  exportChainedReportMarkdown,
 } from '../../lib/chainReportExporter';
 import {
   clearPerformanceTabDataRows,
@@ -83,6 +86,7 @@ import { captureImportTarget, isImportTargetMatching, MAX_IMPORT_FILE_BYTES } fr
 import {
   AIRREST_REPORT_FILE_EXTENSION,
   buildSourceMetaFromContext,
+  exportShareableChainedReport,
   exportShareableFunctionalReport,
   exportShareablePerformanceReport,
 } from '../../lib/reportShare';
@@ -90,11 +94,13 @@ import {
   exportFunctionalReportHtml,
   exportFunctionalReportJson,
   exportFunctionalReportJunitXml,
+  exportFunctionalReportMarkdown,
 } from '../../lib/functionalReportExporter';
 import {
   exportPerformanceEndpointsCsv,
   exportPerformanceReportHtml,
   exportPerformanceReportJson,
+  exportPerformanceReportMarkdown,
   exportPerformanceTimeSeriesCsv,
 } from '../../lib/perfReportExporter';
 import { getPlatformPerformanceLimits } from '../../lib/loadProfileMath';
@@ -178,7 +184,7 @@ export const PerformanceTabView: React.FC = () => {
   const [recentReports, setRecentReports] = useState<PerformanceRunReport[]>([]);
   const [recentFunctionalReports, setRecentFunctionalReports] = useState<FunctionalRunReport[]>([]);
   const [recentChainedReports, setRecentChainedReports] = useState<ChainedRunReport[]>([]);
-  const [startError, setStartError] = useState<string | null>(null);
+  const [startErrorByTab, setStartErrorByTab] = useState<Record<string, string | null>>({});
   const [selectedChainStepByTab, setSelectedChainStepByTab] = useState<Record<string, string | null>>({});
   const [chainSaveFeedback, setChainSaveFeedback] = useState<string | null>(null);
   const [isSavingAsChain, setIsSavingAsChain] = useState(false);
@@ -483,6 +489,11 @@ export const PerformanceTabView: React.FC = () => {
 
   if (!tab) return null;
 
+  const startError = startErrorByTab[tab.id] || null;
+  const setTabStartError = (msg: string | null, targetTabId = tab.id) => {
+    setStartErrorByTab((prev) => ({ ...prev, [targetTabId]: msg }));
+  };
+
   const runnerMode: RunnerMode = tab.runnerMode || 'performance';
   const isFunctionalMode = runnerMode === 'functional';
   const isChainedMode = runnerMode === 'chained';
@@ -629,15 +640,49 @@ export const PerformanceTabView: React.FC = () => {
     };
   };
 
+  const isSameSessionOwner = (targetBinding: ReturnType<typeof captureImportTarget>) => {
+    const s = activeStore.getState();
+    const liveGen =
+      typeof s.getCloudSessionGeneration === 'function'
+        ? s.getCloudSessionGeneration()
+        : targetBinding.sessionGeneration;
+    if (targetBinding.workspaceMode === 'offline') {
+      return s.workspaceMode !== 'cloud';
+    }
+    return (
+      s.workspaceMode === 'cloud' &&
+      Boolean(s.cloudConfig?.token) &&
+      liveGen === targetBinding.sessionGeneration &&
+      s.cloudConfig?.user?.id === targetBinding.cloudUserId &&
+      s.cloudConfig?.apiUrl === targetBinding.cloudApiUrl
+    );
+  };
+
+  const makeOAuth2TokenRefreshHandler = (
+    targetBinding: ReturnType<typeof captureImportTarget>,
+    capturedScopeKey: string
+  ) => {
+    return (tok: import('../../types/api').StoredOAuth2Token) => {
+      if (!isImportTargetMatching(activeStore.getState(), targetBinding)) return;
+      if (activeStore.getState().getActiveOAuth2ScopeKey() === capturedScopeKey) {
+        activeStore.setState((s) => ({
+          oauth2Tokens: { ...(s.oauth2Tokens || {}), [tok.id]: tok },
+          oauth2TokensScopeKey: capturedScopeKey,
+        }));
+      }
+    };
+  };
+
   const handleStartRun = async () => {
     if (tab.isSessionOnlyImported || tab.sourceType === 'imported' || tab.sourceType === 'chain') return;
-    setStartError(null);
+    const capturedTabId = tab.id;
+    setTabStartError(null, capturedTabId);
 
     const synced = syncRunnerTabItemsFromSource(tab, collections, openTabs);
     const effectiveItems = synced.items;
     const effectiveSetupIds = synced.setupItemIds;
     if (synced.changed) {
-      updatePerformanceTab(tab.id, {
+      updatePerformanceTab(capturedTabId, {
         items: effectiveItems,
         setupItemIds: effectiveSetupIds,
       });
@@ -651,7 +696,7 @@ export const PerformanceTabView: React.FC = () => {
       dataRows: dataRowsInMemory,
     });
     if (!preflight.ok) {
-      setStartError(preflight.error || 'Pre-flight check failed.');
+      setTabStartError(preflight.error || 'Pre-flight check failed.', capturedTabId);
       return;
     }
 
@@ -659,19 +704,10 @@ export const PerformanceTabView: React.FC = () => {
     const { collectionVariables: initialCollectionVariables } = resolveCollectionContext();
     const targetBinding = captureImportTarget(activeStore.getState());
     const capturedScopeKey = scopeKey;
-    const capturedTabId = tab.id;
     const isRunStillBound = () => isImportTargetMatching(activeStore.getState(), targetBinding);
     const hasOpenRunnerTab = () =>
       (activeStore.getState().openPerformanceTabs || []).some((p) => p.id === capturedTabId);
-    const handleOAuth2TokenRefreshed = (tok: import('../../types/api').StoredOAuth2Token) => {
-      if (!isRunStillBound()) return;
-      if (activeStore.getState().getActiveOAuth2ScopeKey() === capturedScopeKey) {
-        activeStore.setState((s) => ({
-          oauth2Tokens: { ...(s.oauth2Tokens || {}), [tok.id]: tok },
-          oauth2TokensScopeKey: capturedScopeKey,
-        }));
-      }
-    };
+    const handleOAuth2TokenRefreshed = makeOAuth2TokenRefreshHandler(targetBinding, capturedScopeKey);
 
     const runTitle = replaceRunnerTabTitleMode(tab.title, 'performance');
     const res = await startPerformanceTest({
@@ -700,8 +736,8 @@ export const PerformanceTabView: React.FC = () => {
         setPerformanceReport(liveReport);
       },
       onFinish: (finalReport) => {
-        if (!isRunStillBound()) return;
-        if (hasOpenRunnerTab()) {
+        const bound = isRunStillBound();
+        if (bound && hasOpenRunnerTab()) {
           setPerformanceReport(finalReport);
           updatePerformanceTab(capturedTabId, {
             viewMode: 'report',
@@ -709,19 +745,21 @@ export const PerformanceTabView: React.FC = () => {
             viewingReportId: finalReport.id,
           });
         }
-        void savePerfReport(capturedScopeKey, finalReport).then(() => {
-          if (!isRunStillBound()) return;
-          void listPerfReports(capturedScopeKey).then((list) => {
-            if (isRunStillBound()) {
-              setRecentReports(list);
-            }
+        if (bound || isSameSessionOwner(targetBinding)) {
+          void savePerfReport(capturedScopeKey, finalReport).then(() => {
+            if (!isRunStillBound()) return;
+            void listPerfReports(capturedScopeKey).then((list) => {
+              if (isRunStillBound()) {
+                setRecentReports(list);
+              }
+            });
           });
-        });
+        }
       },
     });
 
     if (!res.started || !res.runId) {
-      setStartError(res.error || 'Could not start performance test.');
+      setTabStartError(res.error || 'Could not start performance test.', capturedTabId);
       return;
     }
 
@@ -740,13 +778,14 @@ export const PerformanceTabView: React.FC = () => {
     options?: { sourceReportId?: string; onlyIterations?: number[] }
   ) => {
     if (tab.isSessionOnlyImported || tab.sourceType === 'imported' || tab.sourceType === 'chain') return;
-    setStartError(null);
+    const capturedTabId = tab.id;
+    setTabStartError(null, capturedTabId);
 
     const synced = syncRunnerTabItemsFromSource(tab, collections, openTabs);
     const effectiveItems = synced.items;
     const effectiveSetupIds = synced.setupItemIds;
     if (synced.changed) {
-      updatePerformanceTab(tab.id, {
+      updatePerformanceTab(capturedTabId, {
         items: effectiveItems,
         setupItemIds: effectiveSetupIds,
       });
@@ -759,7 +798,7 @@ export const PerformanceTabView: React.FC = () => {
       dataRows: dataRowsInMemory,
     });
     if (!preflight.ok) {
-      setStartError(preflight.error || 'Pre-flight check failed.');
+      setTabStartError(preflight.error || 'Pre-flight check failed.', capturedTabId);
       return;
     }
 
@@ -775,19 +814,10 @@ export const PerformanceTabView: React.FC = () => {
     const targetBinding = captureImportTarget(activeStore.getState());
     const capturedScopeKey = scopeKey;
     const capturedEnvId = activeEnvironmentId;
-    const capturedTabId = tab.id;
     const isRunStillBound = () => isImportTargetMatching(activeStore.getState(), targetBinding);
     const hasOpenRunnerTab = () =>
       (activeStore.getState().openPerformanceTabs || []).some((p) => p.id === capturedTabId);
-    const handleOAuth2TokenRefreshed = (tok: import('../../types/api').StoredOAuth2Token) => {
-      if (!isRunStillBound()) return;
-      if (activeStore.getState().getActiveOAuth2ScopeKey() === capturedScopeKey) {
-        activeStore.setState((s) => ({
-          oauth2Tokens: { ...(s.oauth2Tokens || {}), [tok.id]: tok },
-          oauth2TokensScopeKey: capturedScopeKey,
-        }));
-      }
-    };
+    const handleOAuth2TokenRefreshed = makeOAuth2TokenRefreshHandler(targetBinding, capturedScopeKey);
 
     const runTitle = replaceRunnerTabTitleMode(tab.title, 'functional');
     const res = await startFunctionalRun({
@@ -828,8 +858,8 @@ export const PerformanceTabView: React.FC = () => {
         setFunctionalReport(liveReport);
       },
       onFinish: (finalReport) => {
-        if (!isRunStillBound()) return;
-        if (hasOpenRunnerTab()) {
+        const bound = isRunStillBound();
+        if (bound && hasOpenRunnerTab()) {
           setFunctionalReport(finalReport);
           updatePerformanceTab(capturedTabId, {
             viewMode: 'report',
@@ -837,19 +867,21 @@ export const PerformanceTabView: React.FC = () => {
             viewingFunctionalReportId: finalReport.id,
           });
         }
-        void saveFunctionalReport(capturedScopeKey, finalReport).then(() => {
-          if (!isRunStillBound()) return;
-          void listFunctionalReports(capturedScopeKey).then((list) => {
-            if (isRunStillBound()) {
-              setRecentFunctionalReports(list);
-            }
+        if (bound || isSameSessionOwner(targetBinding)) {
+          void saveFunctionalReport(capturedScopeKey, finalReport).then(() => {
+            if (!isRunStillBound()) return;
+            void listFunctionalReports(capturedScopeKey).then((list) => {
+              if (isRunStillBound()) {
+                setRecentFunctionalReports(list);
+              }
+            });
           });
-        });
+        }
       },
     });
 
     if (!res.started || !res.runId) {
-      setStartError(res.error || 'Could not start functional collection run.');
+      setTabStartError(res.error || 'Could not start functional collection run.', capturedTabId);
       return;
     }
 
@@ -870,12 +902,20 @@ export const PerformanceTabView: React.FC = () => {
     sourceReportId?: string;
   }) => {
     if (tab.isSessionOnlyImported || tab.sourceType === 'imported') return;
-    setStartError(null);
+    const capturedTabId = tab.id;
+    setTabStartError(null, capturedTabId);
 
-    if (tab.dataFile && (!dataRowsInMemory || dataRowsInMemory.length === 0)) {
-      setStartError(
-        `Data file "${tab.dataFile.filename}" is not loaded in session memory (cleared on reload). Re-select the file or click Clear to continue.`
-      );
+    const preflight = validateChainedRunnerPreflight({
+      steps: chainSteps,
+      collections,
+      openRequestDrafts: openTabs,
+      runMode: options?.runMode || 'all',
+      anchorStepId: options?.anchorStepId,
+      dataFile: tab.dataFile,
+      dataRows: dataRowsInMemory,
+    });
+    if (!preflight.ok) {
+      setTabStartError(preflight.error || 'Pre-flight check failed.', capturedTabId);
       return;
     }
 
@@ -884,19 +924,10 @@ export const PerformanceTabView: React.FC = () => {
     const targetBinding = captureImportTarget(activeStore.getState());
     const capturedScopeKey = scopeKey;
     const capturedEnvId = activeEnvironmentId;
-    const capturedTabId = tab.id;
     const isRunStillBound = () => isImportTargetMatching(activeStore.getState(), targetBinding);
     const hasOpenRunnerTab = () =>
       (activeStore.getState().openPerformanceTabs || []).some((p) => p.id === capturedTabId);
-    const handleOAuth2TokenRefreshed = (tok: import('../../types/api').StoredOAuth2Token) => {
-      if (!isRunStillBound()) return;
-      if (activeStore.getState().getActiveOAuth2ScopeKey() === capturedScopeKey) {
-        activeStore.setState((s) => ({
-          oauth2Tokens: { ...(s.oauth2Tokens || {}), [tok.id]: tok },
-          oauth2TokensScopeKey: capturedScopeKey,
-        }));
-      }
-    };
+    const handleOAuth2TokenRefreshed = makeOAuth2TokenRefreshHandler(targetBinding, capturedScopeKey);
 
     const runTitle = isSavedChainTab ? tab.title : replaceRunnerTabTitleMode(tab.title, 'chained');
     const res = await startChainedRun({
@@ -940,8 +971,8 @@ export const PerformanceTabView: React.FC = () => {
         setChainedReport(liveReport);
       },
       onFinish: (finalReport) => {
-        if (!isRunStillBound()) return;
-        if (hasOpenRunnerTab()) {
+        const bound = isRunStillBound();
+        if (bound && hasOpenRunnerTab()) {
           setChainedReport(finalReport);
           updatePerformanceTab(capturedTabId, {
             viewMode: 'report',
@@ -949,19 +980,21 @@ export const PerformanceTabView: React.FC = () => {
             viewingChainedReportId: finalReport.id,
           });
         }
-        void saveChainedReport(capturedScopeKey, finalReport).then(() => {
-          if (!isRunStillBound()) return;
-          void listChainedReports(capturedScopeKey).then((list) => {
-            if (isRunStillBound()) {
-              setRecentChainedReports(list);
-            }
+        if (bound || isSameSessionOwner(targetBinding)) {
+          void saveChainedReport(capturedScopeKey, finalReport).then(() => {
+            if (!isRunStillBound()) return;
+            void listChainedReports(capturedScopeKey).then((list) => {
+              if (isRunStillBound()) {
+                setRecentChainedReports(list);
+              }
+            });
           });
-        });
+        }
       },
     });
 
     if (!res.started || !res.runId) {
-      setStartError(res.error || 'Could not start chained run.');
+      setTabStartError(res.error || 'Could not start chained run.', capturedTabId);
       return;
     }
 
@@ -1036,7 +1069,7 @@ export const PerformanceTabView: React.FC = () => {
 
   const downloadExportArtifact = async (
     report: Pick<PerformanceRunReport, 'title' | 'startedAt'>,
-    ext: 'html' | 'json' | 'csv' | 'xml',
+    ext: 'html' | 'json' | 'csv' | 'xml' | 'md',
     suffix: string,
     content: string,
     filterName: string,
@@ -1061,18 +1094,26 @@ export const PerformanceTabView: React.FC = () => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const copyMarkdownSummary = async (markdown: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(markdown);
+    }
+  };
+
   const downloadShareBundle = async (
-    report: PerformanceRunReport | FunctionalRunReport,
-    kind: 'performance' | 'functional'
+    report: PerformanceRunReport | FunctionalRunReport | ChainedRunReport,
+    kind: 'performance' | 'functional' | 'chained'
   ) => {
     const slug = (report.title || `${kind}-report`).toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const dateTag = safeReportDateTag(report.startedAt);
     const filename = `${slug}-${dateTag}${AIRREST_REPORT_FILE_EXTENSION}`;
-    const sourceMeta = buildSourceMetaFromContext(report, collections);
+    const sourceMeta = buildSourceMetaFromContext(report, collections, savedChains || []);
     const content =
       kind === 'functional'
         ? exportShareableFunctionalReport(report as FunctionalRunReport, sourceMeta)
-        : exportShareablePerformanceReport(report as PerformanceRunReport, sourceMeta);
+        : kind === 'chained'
+          ? exportShareableChainedReport(report as ChainedRunReport, sourceMeta)
+          : exportShareablePerformanceReport(report as PerformanceRunReport, sourceMeta);
 
     if (adapter?.saveFile) {
       await adapter.saveFile(filename, content, {
@@ -1091,11 +1132,11 @@ export const PerformanceTabView: React.FC = () => {
   };
 
   const handleImportReportFromRunner = async () => {
-    setStartError(null);
+    setTabStartError(null);
     const picked = await reportImporter.pickReportFileContent();
     if (!picked) return;
     if (picked.error) {
-      setStartError(picked.error);
+      setTabStartError(picked.error);
       return;
     }
     const res = await reportImporter.importReportContent(picked.content, {
@@ -1103,7 +1144,7 @@ export const PerformanceTabView: React.FC = () => {
       onAttachedSaved: refreshSavedReports,
     });
     if (!res.ok && !res.cancelled && res.error) {
-      setStartError(res.error);
+      setTabStartError(res.error);
     }
   };
 
@@ -1529,6 +1570,10 @@ export const PerformanceTabView: React.FC = () => {
           report={viewingChainedReport}
           recentReports={tabRecentChainedReports}
           isAnotherRunActive={isAnotherRunActive}
+          isSessionOnlyImported={Boolean(tab.isSessionOnlyImported)}
+          sessionOnlyReason={tab.sessionOnlyReason}
+          availableCollections={collections}
+          availableChains={savedChains || []}
           isReadOnlyCloudReport={isViewingForeignCloudChainReport}
           cloudSync={buildCloudSyncProps('chained', viewingChainedReport, mergedChainHistoryItems)}
           allScopeChainItems={
@@ -1563,6 +1608,8 @@ export const PerformanceTabView: React.FC = () => {
             updatePerformanceTab(tab.id, {
               viewMode: 'report',
               viewingChainedReportId: selected.id,
+              isSessionOnlyImported: false,
+              sessionOnlyReason: '',
             });
           }}
           onDeleteHistoryReport={(reportId) => {
@@ -1591,6 +1638,50 @@ export const PerformanceTabView: React.FC = () => {
               'application/json'
             )
           }
+          onExportJunitXml={(r) =>
+            void downloadExportArtifact(
+              r,
+              'xml',
+              'chained-junit',
+              exportChainedReportJunitXml(r),
+              'JUnit XML Report',
+              'application/xml'
+            )
+          }
+          onExportMarkdown={(r) =>
+            void downloadExportArtifact(
+              r,
+              'md',
+              'chained',
+              exportChainedReportMarkdown(r),
+              'Markdown Report',
+              'text/markdown'
+            )
+          }
+          onCopyMarkdown={(r) => copyMarkdownSummary(exportChainedReportMarkdown(r))}
+          onShareReport={(r) => void downloadShareBundle(r, 'chained')}
+          onImportReportFile={() => void handleImportReportFromRunner()}
+          onAttachToCollection={(col) =>
+            void reportImporter.attachSessionReportToCollection({
+              kind: 'chained',
+              chainedReport: viewingChainedReport,
+              collection: col,
+              currentTabId: tab.id,
+              onAttachedSaved: refreshSavedReports,
+            })
+          }
+          onAttachToChain={(chain) =>
+            void reportImporter.attachSessionReportToChain({
+              chainedReport: viewingChainedReport,
+              chain,
+              currentTabId: tab.id,
+              onAttachedSaved: refreshSavedReports,
+            })
+          }
+        />
+        <ReportImportResolveModal
+          prompt={reportImporter.resolvePrompt}
+          onResolve={reportImporter.handleResolveChoice}
         />
         {deleteModalElement}
       </>
@@ -1666,6 +1757,17 @@ export const PerformanceTabView: React.FC = () => {
               'application/xml'
             )
           }
+          onExportMarkdown={(r) =>
+            void downloadExportArtifact(
+              r,
+              'md',
+              'functional',
+              exportFunctionalReportMarkdown(r),
+              'Markdown Report',
+              'text/markdown'
+            )
+          }
+          onCopyMarkdown={(r) => copyMarkdownSummary(exportFunctionalReportMarkdown(r))}
           onShareReport={(r) => void downloadShareBundle(r, 'functional')}
           onImportReportFile={() => void handleImportReportFromRunner()}
           onAttachToCollection={(col) =>
@@ -1687,7 +1789,7 @@ export const PerformanceTabView: React.FC = () => {
     );
   }
 
-  if ((tab.viewMode === 'running' || tab.viewMode === 'report') && !isFunctionalMode && viewingReport) {
+  if ((tab.viewMode === 'running' || tab.viewMode === 'report') && !isFunctionalMode && !isChainedMode && viewingReport) {
     return (
       <>
         <input
@@ -1774,6 +1876,17 @@ export const PerformanceTabView: React.FC = () => {
               'text/csv'
             )
           }
+          onExportMarkdown={(r, baseline) =>
+            void downloadExportArtifact(
+              r,
+              'md',
+              baseline ? 'compare' : '',
+              exportPerformanceReportMarkdown(r, baseline),
+              'Markdown Report',
+              'text/markdown'
+            )
+          }
+          onCopyMarkdown={(r, baseline) => copyMarkdownSummary(exportPerformanceReportMarkdown(r, baseline))}
           onShareReport={(r) => void downloadShareBundle(r, 'performance')}
           onImportReportFile={() => void handleImportReportFromRunner()}
           onAttachToCollection={(col) =>
@@ -1798,24 +1911,34 @@ export const PerformanceTabView: React.FC = () => {
   const handleSwitchRunnerMode = (nextMode: RunnerMode) => {
     if (isThisTabRunning || nextMode === runnerMode) return;
     if (isSavedChainTab && nextMode !== 'chained') return;
-    setStartError(null);
-    const shouldSyncIterations =
+    setTabStartError(null);
+    const shouldSyncFuncIterations =
       nextMode === 'functional' &&
       tab.dataFile &&
       tab.dataFile.rowCount > 0 &&
       functionalConfig.iterations === 1;
+    const shouldSyncChainedIterations =
+      nextMode === 'chained' &&
+      tab.dataFile &&
+      tab.dataFile.rowCount > 0 &&
+      chainedConfig.iterations === 1;
     const shouldSeedChainSteps =
       nextMode === 'chained' && (!tab.chainSteps || tab.chainSteps.length === 0) && tab.items.length > 0;
+    const nextChainedConfig =
+      nextMode === 'chained' && (shouldSeedChainSteps || shouldSyncChainedIterations)
+        ? {
+            ...(tab.chainedConfig || createDefaultChainedRunnerConfig()),
+            ...(shouldSyncChainedIterations ? { iterations: tab.dataFile!.rowCount } : {}),
+          }
+        : undefined;
     updatePerformanceTab(tab.id, {
       runnerMode: nextMode,
       title: replaceRunnerTabTitleMode(tab.title, nextMode),
       ...(shouldSeedChainSteps
-        ? {
-            chainSteps: buildChainStepsFromDescriptors(tab.items, tab.collectionId || ''),
-            chainedConfig: tab.chainedConfig || createDefaultChainedRunnerConfig(),
-          }
+        ? { chainSteps: buildChainStepsFromDescriptors(tab.items, tab.collectionId || '') }
         : {}),
-      ...(shouldSyncIterations
+      ...(nextChainedConfig ? { chainedConfig: nextChainedConfig } : {}),
+      ...(shouldSyncFuncIterations
         ? {
             functionalConfig: {
               ...functionalConfig,

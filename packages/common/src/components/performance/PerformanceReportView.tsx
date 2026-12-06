@@ -3,11 +3,14 @@ import {
   Activity,
   AlertCircle,
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
+  Copy,
   Download,
   FileCode2,
   FileSpreadsheet,
+  FileText,
   GitCompareArrows,
   History,
   KeyRound,
@@ -63,6 +66,8 @@ interface PerformanceReportViewProps {
   onExportJson: (report: PerformanceRunReport) => void;
   onExportEndpointsCsv: (report: PerformanceRunReport) => void;
   onExportTimeSeriesCsv: (report: PerformanceRunReport) => void;
+  onExportMarkdown?: (report: PerformanceRunReport, baseline?: PerformanceRunReport | null) => void;
+  onCopyMarkdown?: (report: PerformanceRunReport, baseline?: PerformanceRunReport | null) => void | Promise<void>;
   onShareReport?: (report: PerformanceRunReport) => void;
   onImportReportFile?: () => void;
   onAttachToCollection?: (collection: Collection) => void;
@@ -144,6 +149,8 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
   onExportJson,
   onExportEndpointsCsv,
   onExportTimeSeriesCsv,
+  onExportMarkdown,
+  onCopyMarkdown,
   onShareReport,
   onImportReportFile,
   onAttachToCollection,
@@ -157,6 +164,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [historyMenuOpen, setHistoryMenuOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [compareMenuOpen, setCompareMenuOpen] = useState(false);
   const [compareShowAllWorkspace, setCompareShowAllWorkspace] = useState(false);
   const [baselineReport, setBaselineReport] = useState<PerformanceRunReport | null>(null);
@@ -794,6 +802,12 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
               </div>
 
               {/* Unified Export Dropdown */}
+              {copiedMarkdown && (
+                <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Markdown copied</span>
+                </span>
+              )}
               <div className="relative">
                 <button
                   type="button"
@@ -870,6 +884,35 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                         <FileSpreadsheet className="h-3.5 w-3.5 text-violet-500" />
                         <span>CSV — Time-Series (1s)</span>
                       </button>
+                      {onExportMarkdown && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExportMenuOpen(false);
+                            onExportMarkdown(report, activeBaseline);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
+                        >
+                          <FileText className="h-3.5 w-3.5 text-violet-500" />
+                          <span>Markdown (.md){activeBaseline ? ' (+ Compare)' : ''}</span>
+                        </button>
+                      )}
+                      {onCopyMarkdown && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExportMenuOpen(false);
+                            void Promise.resolve(onCopyMarkdown(report, activeBaseline)).then(() => {
+                              setCopiedMarkdown(true);
+                              setTimeout(() => setCopiedMarkdown(false), 2000);
+                            });
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
+                        >
+                          <Copy className="h-3.5 w-3.5 text-violet-500" />
+                          <span>Copy Markdown Summary</span>
+                        </button>
+                      )}
                     </div>
                   </>
                 )}

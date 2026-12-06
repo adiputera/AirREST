@@ -1,5 +1,6 @@
 import type { ChainedRunReport, CloudReportSyncMeta, FunctionalRunReport, PerformanceRunReport } from '../types/api';
 import { sanitizeChainedReportForStorageOrExport } from './chainExtractor';
+import { sanitizeFunctionalReportForShare, sanitizePerformanceReportForShare } from './reportShare';
 import { registerCloudPerfCleanup, registerOfflinePerfCleanup } from './examples';
 
 const PERF_DB_NAME = 'airrest-perf-runs';
@@ -364,7 +365,8 @@ async function hasReportInScopedStore<T extends { id: string; startedAt: number 
 }
 
 export async function savePerfReport(scopeKey: string, report: PerformanceRunReport): Promise<void> {
-  return saveScopedReport(PERF_STORE_NAME, memoryFallback, scopeKey, report);
+  const sanitized = sanitizePerformanceReportForShare(report);
+  return saveScopedReport(PERF_STORE_NAME, memoryFallback, scopeKey, sanitized);
 }
 
 export async function listPerfReports(scopeKey: string): Promise<PerformanceRunReport[]> {
@@ -387,9 +389,10 @@ export async function deletePerfReport(reportId: string, scopeKey?: string): Pro
 }
 
 export async function saveFunctionalReport(scopeKey: string, report: FunctionalRunReport): Promise<void> {
+  const sanitized = sanitizeFunctionalReportForShare(report);
   const lightweight: FunctionalRunReport = {
-    ...report,
-    steps: report.steps.map((s) => ({
+    ...sanitized,
+    steps: sanitized.steps.map((s) => ({
       ...s,
       hasCapturedExchange: false,
     })),
@@ -430,6 +433,10 @@ export async function getChainedReportById(
   scopeKey?: string
 ): Promise<ChainedRunReport | null> {
   return getScopedReportById(CHAINED_STORE_NAME, chainedMemoryFallback, reportId, scopeKey);
+}
+
+export async function hasChainedReportInScope(scopeKey: string, reportId: string): Promise<boolean> {
+  return hasReportInScopedStore(CHAINED_STORE_NAME, chainedMemoryFallback, scopeKey, reportId);
 }
 
 export async function deleteChainedReport(reportId: string, scopeKey?: string): Promise<void> {

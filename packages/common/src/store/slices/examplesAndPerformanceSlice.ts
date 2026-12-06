@@ -964,17 +964,46 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
           };
         }
         const nextRunnerMode = config.runnerMode || existing?.runnerMode || 'performance';
+        const mergedExistingItems = (() => {
+          if (!existing) return config.items;
+          if (!existing.items || existing.items.length === 0) return config.items;
+          const liveById = new Map((config.items || []).map((it) => [it.id, it]));
+          const seen = new Set<string>();
+          const out: typeof config.items = [];
+          for (const prev of existing.items) {
+            const fresh = liveById.get(prev.id) || liveById.get(prev.itemId);
+            if (!fresh) continue;
+            seen.add(fresh.id);
+            out.push({ ...fresh, selected: prev.selected });
+          }
+          for (const fresh of config.items || []) {
+            if (!seen.has(fresh.id)) out.push({ ...fresh });
+          }
+          return out;
+        })();
+        const preservedChainSteps = existing
+          ? existing.chainSteps &&
+            existing.chainSteps.length > 0 &&
+            (existing.chainDirty || config.sourceType !== 'chain')
+            ? existing.chainSteps
+            : config.chainSteps !== undefined
+              ? config.chainSteps
+              : existing.chainSteps
+          : config.chainSteps;
         const nextTab: OpenPerformanceTab = existing
           ? {
             ...existing,
             title: config.title,
             runnerMode: nextRunnerMode,
-            items: config.items,
+            items: mergedExistingItems,
             collectionId: config.collectionId ?? existing.collectionId,
             ...(config.chainId !== undefined ? { chainId: config.chainId } : {}),
-            ...(config.chainSteps !== undefined ? { chainSteps: config.chainSteps } : {}),
+            ...(preservedChainSteps !== undefined ? { chainSteps: preservedChainSteps } : {}),
             functionalConfig: existing.functionalConfig || config.functionalConfig,
-            chainedConfig: config.chainedConfig || existing.chainedConfig,
+            chainedConfig:
+              existing.chainDirty || (existing.chainedConfig && config.sourceType !== 'chain')
+                ? existing.chainedConfig
+                : config.chainedConfig || existing.chainedConfig,
             ...(config.viewingReportId !== undefined ? { viewingReportId: config.viewingReportId } : {}),
             ...(config.viewingFunctionalReportId !== undefined
               ? { viewingFunctionalReportId: config.viewingFunctionalReportId }

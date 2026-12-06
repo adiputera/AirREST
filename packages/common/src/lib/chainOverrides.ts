@@ -284,6 +284,57 @@ export function collectStepReferencedVariables(request: ApiRequest): string[] {
         scanTemplatePlaceholders(field, vars);
       }
     }
+    if (request.auth.oauth1) {
+      const o1 = request.auth.oauth1;
+      for (const field of [
+        o1.signatureMethod,
+        o1.consumerKey,
+        o1.consumerSecret,
+        o1.token,
+        o1.tokenSecret,
+        o1.privateKey,
+        o1.callback,
+        o1.verifier,
+        o1.timestamp,
+        o1.nonce,
+        o1.version,
+        o1.realm,
+      ]) {
+        scanTemplatePlaceholders(field, vars);
+      }
+    }
+    if (request.auth.hawk) {
+      const h = request.auth.hawk;
+      for (const field of [h.authId, h.authKey, h.user, h.nonce, h.timestamp, h.ext, h.app, h.dlg]) {
+        scanTemplatePlaceholders(field, vars);
+      }
+    }
+    if (request.auth.edgegrid) {
+      const eg = request.auth.edgegrid;
+      for (const field of [
+        eg.accessToken,
+        eg.clientToken,
+        eg.clientSecret,
+        eg.nonce,
+        eg.timestamp,
+        eg.baseURL,
+        eg.headersToSign,
+      ]) {
+        scanTemplatePlaceholders(field, vars);
+      }
+    }
+    if (request.auth.asap) {
+      const a = request.auth.asap;
+      for (const field of [a.issuer, a.audience, a.subject, a.kid, a.privateKey, a.privateKeyPassphrase, a.claims]) {
+        scanTemplatePlaceholders(field, vars);
+      }
+    }
+    if (request.auth.ntlm) {
+      const n = request.auth.ntlm;
+      for (const field of [n.username, n.password, n.domain, n.workstation]) {
+        scanTemplatePlaceholders(field, vars);
+      }
+    }
   }
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {
