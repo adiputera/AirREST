@@ -118,6 +118,9 @@ const perfLaunch = compileTsModule('../packages/common/src/lib/perfLaunch.ts', {
     getPlatformPerformanceLimits: () => ({ maxVUs: 50, maxDurationSec: 300 }),
     computeDefaultPerformanceTimeoutMs: () => 30000,
   },
+  './stressTestMath': {
+    createDefaultStressTestConfig: () => ({}),
+  },
 });
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
