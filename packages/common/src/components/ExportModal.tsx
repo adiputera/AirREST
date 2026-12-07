@@ -89,6 +89,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
   const [includeFolders, setIncludeFolders] = useState(true);
   const [includeDescriptions, setIncludeDescriptions] = useState(false);
   const [exportAllEnvs, setExportAllEnvs] = useState(false);
+  const [redactSecrets, setRedactSecrets] = useState(false);
   const [copied, setCopied] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -100,6 +101,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
     setCopied(false);
     setErrorMsg(null);
     setIsSaving(false);
+    setRedactSecrets(false);
     if (target.kind === 'collection') {
       setCollectionFormat('postman');
     } else if (target.kind === 'environment') {
@@ -144,7 +146,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
       if (target.kind === 'collection') {
         const slug = sanitizeSlug(target.collection.name, 'collection');
         if (collectionFormat === 'postman') {
-          const json = exportPostmanCollection(target.collection);
+          const json = exportPostmanCollection(target.collection, { redactSecrets });
           return {
             content: json,
             filename: `${slug}-postman-v2.1.json`,
@@ -158,6 +160,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
           includeVariables,
           includeFolders,
           includeDescriptions,
+          redactSecrets,
         });
         return {
           content: httpText,
@@ -180,6 +183,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
           includeDescriptions,
           collectionVariables: target.collection?.variables,
           inheritedAuth: resolvedFolderAuth,
+          redactSecrets,
         });
         return {
           content: httpText,
@@ -197,7 +201,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
         const resolvedReqAuth = resolveEffectiveRequestAuth(target.request, collections).effectiveAuth;
         const httpText = exportRequestAsHttp(
           { ...target.request, name: reqName },
-          { includeDescriptions, includeSeparator: false, inheritedAuth: resolvedReqAuth }
+          { includeDescriptions, includeSeparator: false, inheritedAuth: resolvedReqAuth, redactSecrets }
         );
         return {
           content: httpText,
@@ -212,7 +216,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
       // kind === 'environment'
       const slug = sanitizeSlug(target.environment.name, 'environment');
       if (envFormat === 'postman-env') {
-        const json = exportPostmanEnvironment(target.environment);
+        const json = exportPostmanEnvironment(target.environment, { redactSecrets });
         return {
           content: json,
           filename: `${slug}-postman-environment.json`,
@@ -227,7 +231,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
         exportAllEnvs && target.allEnvironments && target.allEnvironments.length > 0
           ? target.allEnvironments
           : [target.environment];
-      const httpEnvJson = exportHttpClientEnvironments(envList);
+      const httpEnvJson = exportHttpClientEnvironments(envList, { redactSecrets });
       return {
         content: httpEnvJson,
         filename: 'http-client.env.json',
@@ -256,6 +260,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
     includeFolders,
     includeDescriptions,
     exportAllEnvs,
+    redactSecrets,
   ]);
 
   if (!isOpen || !target) return null;
@@ -479,6 +484,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
                 </label>
               </div>
             )}
+
+          <div className="flex flex-wrap items-center gap-4 text-xs">
+            <label className="inline-flex items-center gap-1.5 text-tx-secondary cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={redactSecrets}
+                onChange={(e) => setRedactSecrets(e.target.checked)}
+                className="rounded border-line-strong text-sky-500 focus:ring-sky-500"
+              />
+              <span>
+                Redact secrets (<code className="font-mono text-[11px]">&lt;REDACTED&gt;</code>)
+              </span>
+            </label>
+          </div>
 
           {((target.kind === 'environment' && envFormat === 'http-env') ||
             ((target.kind === 'collection' || target.kind === 'folder') &&

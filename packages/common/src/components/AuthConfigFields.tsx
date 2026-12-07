@@ -1,9 +1,22 @@
 'use client';
 
-import React from 'react';
-import { ArrowUpRight, Folder, KeyRound, Layers, ShieldOff } from 'lucide-react';
-import type { AuthConfig, ItemAuthType } from '../types/api';
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  KeyRound,
+  Layers,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldOff,
+} from 'lucide-react';
+import type { AuthConfig, ItemAuthType, KeyValuePair, StoredOAuth2Token } from '../types/api';
 import { formatAuthTypeLabel, type ResolvedInheritedAuth } from '../lib/authHeaders';
+import { evaluateAuthHealth } from '../lib/authHealth';
+import { scanAuthForSecretLeaks } from '../lib/secretRedaction';
 import { AsapConfigPanel } from './AsapConfigPanel';
 import { AwsV4ConfigPanel } from './AwsV4ConfigPanel';
 import { DigestConfigPanel } from './DigestConfigPanel';
@@ -27,6 +40,11 @@ export interface AuthConfigFieldsProps {
   resolvedInherit?: ResolvedInheritedAuth;
   onOpenInheritSource?: () => void;
   detachedNotice?: string;
+  effectiveVariables?: Record<string, string>;
+  requestHeaders?: readonly KeyValuePair[];
+  requestParams?: readonly KeyValuePair[];
+  oauth2Tokens?: Record<string, StoredOAuth2Token>;
+  isTeamScope?: boolean;
 }
 
 function authButtonLabel(type: ItemAuthType): string {
@@ -74,9 +92,37 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
   resolvedInherit,
   onOpenInheritSource,
   detachedNotice,
+  effectiveVariables,
+  requestHeaders,
+  requestParams,
+  oauth2Tokens,
+  isTeamScope = false,
 }) => {
   const activeType: ItemAuthType = auth?.type || (entityKind === 'collection' ? 'none' : 'none');
   const disabledSet = new Set(disabledTypes);
+  const [showHealthDetails, setShowHealthDetails] = useState(true);
+
+  const effectiveAuthForDiagnostics: AuthConfig =
+    activeType === 'inherit'
+      ? resolvedInherit?.effectiveAuth ?? { type: 'none' }
+      : auth || { type: 'none' };
+
+  const healthReport = useMemo(
+    () =>
+      evaluateAuthHealth({
+        effectiveAuth: effectiveAuthForDiagnostics,
+        effectiveVariables,
+        requestHeaders,
+        requestParams,
+        oauth2Tokens,
+      }),
+    [effectiveAuthForDiagnostics, effectiveVariables, requestHeaders, requestParams, oauth2Tokens]
+  );
+
+  const secretLeaks = useMemo(
+    () => (activeType === 'inherit' ? [] : scanAuthForSecretLeaks(auth)),
+    [activeType, auth]
+  );
 
   const renderInheritPanel = () => {
     if (detachedNotice) {
@@ -425,6 +471,110 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
           maskResetKey={maskResetKey}
           readOnly={readOnly}
         />
+      )}
+
+      {secretLeaks.length > 0 && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300 flex items-start gap-2">
+          <ShieldAlert className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-500" />
+          <div className="space-y-0.5">
+            <div className="font-semibold">
+              {isTeamScope
+                ? 'Secret Leak Guard (Team / Cloud Project)'
+                : 'Secret Leak Guard'}
+            </div>
+            <p className="leading-relaxed">
+              {secretLeaks.map((l) => l.field).join(', ')} contain{secretLeaks.length === 1 ? 's' : ''} a hardcoded literal value instead of a{' '}
+              <code className="font-mono">{'{{variable}}'}</code> placeholder
+              {isTeamScope
+                ? ' — literal credentials in Team Projects are synced with collaborators.'
+                : ' — consider storing secrets in local Environment current values.'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {(healthReport.issues.length > 0 || healthReport.jwtInspections.length > 0) && (
+        <div className="rounded-lg border border-line bg-surface/60 p-2.5 space-y-2">
+          <button
+            type="button"
+            onClick={() => setShowHealthDetails((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 text-left text-[11px] font-semibold text-tx-secondary hover:text-tx-primary transition cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              {healthReport.hasAttention ? (
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+              ) : (
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+              )}
+              <span>Pre-Flight Auth Health &amp; JWT Inspector</span>
+              {healthReport.issues.length > 0 && (
+                <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.2 text-[10px] text-amber-600 dark:text-amber-400">
+                  {healthReport.issues.length}
+                </span>
+              )}
+            </span>
+            {showHealthDetails ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+          </button>
+
+          {showHealthDetails && (
+            <div className="space-y-2 pt-1 border-t border-line/60">
+              {healthReport.issues.map((issue) => (
+                <div
+                  key={issue.id}
+                  className={`rounded-md border px-2.5 py-1.5 text-[11px] leading-snug ${
+                    issue.severity === 'error'
+                      ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                      : issue.severity === 'warning'
+                        ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                        : 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                  }`}
+                >
+                  <div className="font-semibold">{issue.title}</div>
+                  <div className="opacity-90">{issue.detail}</div>
+                </div>
+              ))}
+
+              {healthReport.jwtInspections.map((jwt, idx) => (
+                <div
+                  key={`${jwt.sourceLabel}:${idx}`}
+                  className="rounded-md border border-line bg-card/60 px-2.5 py-2 text-[11px] space-y-1"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-tx-primary">{jwt.sourceLabel}</span>
+                    <div className="flex items-center gap-1.5">
+                      {jwt.alg && (
+                        <span className="rounded bg-element px-1.5 py-0.5 font-mono text-[10px] text-tx-secondary">
+                          {jwt.alg}
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                          jwt.status === 'expired'
+                            ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                            : jwt.status === 'not_yet_valid'
+                              ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                              : jwt.status === 'valid'
+                                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                : 'border-line bg-element text-tx-muted'
+                        }`}
+                      >
+                        {jwt.ttlLabel || 'No exp claim'}
+                      </span>
+                    </div>
+                  </div>
+                  {(jwt.iss || jwt.sub || jwt.aud || jwt.kid) && (
+                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-tx-muted">
+                      {jwt.iss && <span>iss={jwt.iss}</span>}
+                      {jwt.sub && <span>sub={jwt.sub}</span>}
+                      {jwt.aud && <span>aud={jwt.aud}</span>}
+                      {jwt.kid && <span>kid={jwt.kid}</span>}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

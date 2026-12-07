@@ -55,11 +55,13 @@ const fetcher = loadModule('../packages/common/src/lib/fetcher.ts', {
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '' },
 });
+const secretRedaction = loadModule('../packages/common/src/lib/secretRedaction.ts');
 const curl = loadModule('../packages/common/src/lib/curl.ts', {
   './authHeaders': authHeaders,
   './urlParams': urlParams,
   './formatters': formatters,
   './fetcher': fetcher,
+  './secretRedaction': secretRedaction,
 });
 
 const baseRequest = {

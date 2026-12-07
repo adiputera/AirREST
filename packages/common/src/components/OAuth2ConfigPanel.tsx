@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Copy,
   Check,
+  Compass,
   KeyRound,
   Loader2,
   Plus,
@@ -42,6 +43,12 @@ import {
   pollDeviceAccessToken,
   requestDeviceAuthorization,
 } from '../lib/oauth2Client';
+import {
+  buildOidcDiscoveryUrl,
+  computeOidcAutoFillPatch,
+  fetchOidcDiscoveryDocument,
+  type OidcDiscoveryDocument,
+} from '../lib/oidcDiscovery';
 import { JWT_ALGORITHMS, isHmacJwtAlgorithm } from '../lib/jwtSigner';
 import { isOAuth2TokenExpired } from '../lib/oauth2Storage';
 import { interpolateVariables } from '../lib/fetcher';
@@ -164,6 +171,14 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
   const [deviceCountdownSec, setDeviceCountdownSec] = useState<number>(0);
   const [copiedUserCode, setCopiedUserCode] = useState(false);
   const [isManageOpen, setIsManageOpen] = useState(false);
+  const [oidcIssuerInput, setOidcIssuerInput] = useState('');
+  const [isDiscoveringOidc, setIsDiscoveringOidc] = useState(false);
+  const [oidcStatus, setOidcStatus] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [oidcDiscoveredDoc, setOidcDiscoveredDoc] = useState<OidcDiscoveryDocument | null>(null);
+  const [pendingOidcOverwrite, setPendingOidcOverwrite] = useState<{
+    doc: OidcDiscoveryDocument;
+    conflicts: Array<{ label: string; currentValue: string; discoveredValue: string }>;
+  } | null>(null);
   const [manualModalState, setManualModalState] = useState<{
     isOpen: boolean;
     grantType: OAuth2GrantType;
@@ -184,6 +199,9 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
   useEffect(() => {
     setStatusMessage(null);
     setDevicePrompt(null);
+    setOidcStatus(null);
+    setPendingOidcOverwrite(null);
+    setOidcDiscoveredDoc(null);
   }, [maskResetKey]);
 
   useEffect(() => {
@@ -214,6 +232,73 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
     grantType === 'authorization_code_with_pkce' ||
     grantType === 'implicit';
   const usesTokenEndpoint = grantType !== 'implicit';
+
+  const handleOidcDiscover = async () => {
+    if (readOnly || isDiscoveringOidc) return;
+    const resolvedIssuer = interpolate(oidcIssuerInput).trim();
+    if (!resolvedIssuer) {
+      setOidcStatus({ kind: 'error', text: 'Enter an OIDC Issuer URL or .well-known URL first.' });
+      return;
+    }
+    setIsDiscoveringOidc(true);
+    setOidcStatus(null);
+    setPendingOidcOverwrite(null);
+    try {
+      const { discoveryUrl, document } = await fetchOidcDiscoveryDocument(resolvedIssuer, {
+        adapter: runtimeAdapter || undefined,
+      });
+      setOidcDiscoveredDoc(document);
+      const result = computeOidcAutoFillPatch(document, oauth2, { overwriteExisting: false });
+      if (Object.keys(result.patch).length > 0) {
+        updateOAuth2(result.patch);
+      }
+      if (result.conflicts.length > 0) {
+        setPendingOidcOverwrite({
+          doc: document,
+          conflicts: result.conflicts.map((c) => ({
+            label: c.label,
+            currentValue: c.currentValue,
+            discoveredValue: c.discoveredValue,
+          })),
+        });
+      }
+      const appliedText =
+        result.appliedFields.length > 0
+          ? `Populated ${result.appliedFields.join(', ')} from ${discoveryUrl}.`
+          : `Discovered ${discoveryUrl} (existing fields kept).`;
+      setOidcStatus({ kind: 'success', text: appliedText });
+    } catch (err) {
+      setOidcStatus({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'OIDC discovery failed.',
+      });
+    } finally {
+      setIsDiscoveringOidc(false);
+    }
+  };
+
+  const handleApplyOidcOverwrite = () => {
+    if (!pendingOidcOverwrite || readOnly) return;
+    const result = computeOidcAutoFillPatch(pendingOidcOverwrite.doc, oauth2, {
+      overwriteExisting: true,
+    });
+    if (Object.keys(result.patch).length > 0) {
+      updateOAuth2(result.patch);
+    }
+    setPendingOidcOverwrite(null);
+    setOidcStatus({ kind: 'success', text: 'Updated existing OAuth 2.0 fields from OIDC discovery.' });
+  };
+
+  const toggleSuggestedScope = (scopeName: string) => {
+    if (readOnly) return;
+    const currentTokens = String(oauth2.scope ?? '')
+      .split(/\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const exists = currentTokens.includes(scopeName);
+    const next = exists ? currentTokens.filter((s) => s !== scopeName) : [...currentTokens, scopeName];
+    updateOAuth2({ scope: next.join(' ') });
+  };
 
   const handleCopyCallback = async () => {
     const val = oauth2.callbackUrl?.trim() || defaultCallbackSuggestion(runtimeAdapter?.platformId);
@@ -760,6 +845,90 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           <span className="text-xs font-semibold text-tx-primary">Configure New Token</span>
         </div>
 
+        {/* OIDC Discovery Auto-Fill */}
+        <div className="rounded-lg border border-line bg-card/50 p-2.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-tx-secondary">
+              <Compass className="h-3.5 w-3.5 text-sky-500" />
+              <span>OIDC Discovery Auto-Fill</span>
+            </label>
+            <span className="text-[10px] text-tx-muted font-mono">
+              /.well-known/openid-configuration
+            </span>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="flex-1 min-w-0">
+              <VariableInput
+                value={oidcIssuerInput}
+                onChange={setOidcIssuerInput}
+                placeholder="https://issuer.example.com or {{oidc_issuer}}"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={readOnly || isDiscoveringOidc}
+              onClick={() => void handleOidcDiscover()}
+              title={
+                oidcIssuerInput.trim()
+                  ? (() => {
+                      try {
+                        return `Fetch ${buildOidcDiscoveryUrl(interpolate(oidcIssuerInput))}`;
+                      } catch {
+                        return 'Fetch OIDC discovery document';
+                      }
+                    })()
+                  : 'Fetch OIDC discovery document'
+              }
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition shrink-0 cursor-pointer"
+            >
+              {isDiscoveringOidc ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Compass className="h-3.5 w-3.5" />
+              )}
+              <span>{isDiscoveringOidc ? 'Discovering...' : 'Discover'}</span>
+            </button>
+          </div>
+          {oidcStatus && (
+            <div
+              className={`text-[11px] leading-snug ${
+                oidcStatus.kind === 'error'
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-emerald-600 dark:text-emerald-400'
+              }`}
+            >
+              {oidcStatus.text}
+            </div>
+          )}
+          {pendingOidcOverwrite && (
+            <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-700 dark:text-amber-300 space-y-1.5">
+              <div>
+                Existing values differ for{' '}
+                <span className="font-semibold">
+                  {pendingOidcOverwrite.conflicts.map((c) => c.label).join(', ')}
+                </span>
+                . Overwrite with discovered values?
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleApplyOidcOverwrite}
+                  className="rounded border border-amber-500/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold hover:bg-amber-500/30 transition cursor-pointer"
+                >
+                  Overwrite Existing
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingOidcOverwrite(null)}
+                  className="rounded border border-line bg-card px-2 py-0.5 text-[10px] text-tx-secondary hover:text-tx-primary transition cursor-pointer"
+                >
+                  Keep Existing
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
             <label className="text-[11px] font-medium text-tx-secondary">Token Name</label>
@@ -1109,6 +1278,30 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               onChange={(scope) => updateOAuth2({ scope })}
               placeholder="e.g. read write openid"
             />
+            {oidcDiscoveredDoc && oidcDiscoveredDoc.scopesSupported.length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-1">
+                {oidcDiscoveredDoc.scopesSupported.slice(0, 12).map((sc) => {
+                  const active = String(oauth2.scope ?? '')
+                    .split(/\s+/)
+                    .includes(sc);
+                  return (
+                    <button
+                      key={sc}
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => toggleSuggestedScope(sc)}
+                      className={`rounded-full border px-1.5 py-0.5 text-[10px] font-mono transition cursor-pointer ${
+                        active
+                          ? 'border-sky-500/40 bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                          : 'border-line bg-card text-tx-muted hover:text-tx-primary'
+                      }`}
+                    >
+                      {active ? `✓ ${sc}` : `+ ${sc}`}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {usesAuthEndpoint && (

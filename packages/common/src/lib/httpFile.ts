@@ -17,6 +17,14 @@ import {
   resolveEffectiveAuthQueryParam,
   withEffectiveAuth,
 } from './authHeaders';
+import {
+  REDACTED_PLACEHOLDER,
+  detectInlineSecretPatterns,
+  isSensitiveVariableKey,
+  redactAuthConfig,
+  redactExportUrlSecrets,
+  redactHeaderValue,
+} from './secretRedaction';
 import { parsePathVariablesFromUrl, parseQueryParamsFromUrl } from './urlParams';
 
 const MAX_HTTP_FILE_REQUESTS = 5000;
@@ -50,6 +58,7 @@ export interface HttpFileExportOptions {
   includeFolders?: boolean;
   includeDescriptions?: boolean;
   folderPathPrefix?: string;
+  redactSecrets?: boolean;
 }
 
 function defaultGenerateId(): string {
@@ -978,8 +987,11 @@ function serializeRequestBlock(
     folderPath?: string;
     includeDescriptions: boolean;
     includeSeparator: boolean;
+    redactSecrets?: boolean;
   },
 ): string {
+  const redactSecrets = options.redactSecrets === true;
+  const effectiveReqAuth = redactSecrets ? redactAuthConfig(request.auth) : request.auth;
   const lines: string[] = [];
 
   if (options.includeSeparator) {
@@ -1028,11 +1040,16 @@ function serializeRequestBlock(
 
   let effectiveUrl = String(request.url || '').trim() || 'https://example.com';
   // Inject API key or manual/variable OAuth 2.0 query auth if present and not already appended
-  const authQueryParam = resolveEffectiveAuthQueryParam(request.auth);
+  const extraSensitiveQueryKeys: string[] = [];
+  const authQueryParam = resolveEffectiveAuthQueryParam(effectiveReqAuth);
   if (authQueryParam) {
+    extraSensitiveQueryKeys.push(authQueryParam.key);
     if (!effectiveUrl.includes(`${authQueryParam.key}=`)) {
       effectiveUrl += (effectiveUrl.includes('?') ? '&' : '?') + `${authQueryParam.key}=${authQueryParam.value}`;
     }
+  }
+  if (redactSecrets) {
+    effectiveUrl = redactExportUrlSecrets(effectiveUrl, extraSensitiveQueryKeys);
   }
 
   lines.push(`${(request.method || 'GET').toUpperCase()} ${effectiveUrl}`);
@@ -1044,9 +1061,12 @@ function serializeRequestBlock(
   };
 
   // Auth header (resolved safely preserving {{variables}})
-  const authHeader = resolveEffectiveAuthHeader(request.auth);
+  const authHeader = resolveEffectiveAuthHeader(effectiveReqAuth);
   if (authHeader) {
-    addHeaderLine(authHeader.key, authHeader.value);
+    const val = redactSecrets
+      ? redactHeaderValue(authHeader.key, authHeader.value, [authHeader.key])
+      : authHeader.value;
+    addHeaderLine(authHeader.key, val);
   }
 
   // Manual enabled headers (skipping duplicates colliding with Auth header)
@@ -1055,7 +1075,8 @@ function serializeRequestBlock(
     const k = String(h.key || '').trim();
     if (!k) continue;
     if (emittedHeaders.has(k.toLowerCase())) continue;
-    addHeaderLine(k, String(h.value ?? ''));
+    const rawVal = String(h.value ?? '');
+    addHeaderLine(k, redactSecrets ? redactHeaderValue(k, rawVal) : rawVal);
   }
 
   // GraphQL directive header & default Content-Type when omitted
@@ -1154,6 +1175,7 @@ function collectExportBlocksFromItems(
   includeDescriptions: boolean,
   blocksOut: string[],
   inheritedAuth: AuthConfig = { type: 'none' },
+  redactSecrets: boolean = false,
 ): void {
   for (const item of items) {
     if (!item) continue;
@@ -1167,6 +1189,7 @@ function collectExportBlocksFromItems(
         includeDescriptions,
         blocksOut,
         folderEffectiveAuth,
+        redactSecrets,
       );
     } else if (item.type === 'request' && item.request) {
       const effectiveAuth =
@@ -1178,6 +1201,7 @@ function collectExportBlocksFromItems(
           folderPath: includeFolders && parentFolderPath ? parentFolderPath : undefined,
           includeDescriptions,
           includeSeparator: true,
+          redactSecrets,
         }),
       );
     }
@@ -1195,6 +1219,7 @@ export function exportCollectionAsHttp(
   const includeVariables = options.includeVariables !== false;
   const includeFolders = options.includeFolders !== false;
   const includeDescriptions = options.includeDescriptions !== false;
+  const redactSecrets = options.redactSecrets === true;
 
   const preamble: string[] = [];
   if (collection.name?.trim()) {
@@ -1211,7 +1236,10 @@ export function exportCollectionAsHttp(
       const key = String(v.key ?? '').trim();
       if (!key) continue;
       // SECURITY INVARIANT: Export only Initial Value, NEVER Current Value
-      const initVal = String(v.initialValue ?? v.value ?? '');
+      let initVal = String(v.initialValue ?? v.value ?? '');
+      if (redactSecrets && initVal && (isSensitiveVariableKey(key) || detectInlineSecretPatterns(initVal))) {
+        initVal = REDACTED_PLACEHOLDER;
+      }
       if (v.enabled === false) {
         varLines.push(`# @${key} = ${initVal}`);
       } else {
@@ -1233,6 +1261,7 @@ export function exportCollectionAsHttp(
     includeDescriptions,
     requestBlocks,
     rootAuth,
+    redactSecrets,
   );
 
   const sections: string[] = [];
@@ -1273,7 +1302,7 @@ export function exportFolderAsHttp(
  */
 export function exportRequestAsHttp(
   request: NonNullable<CollectionItem['request']>,
-  options: { includeDescriptions?: boolean; includeSeparator?: boolean; inheritedAuth?: AuthConfig } = {},
+  options: { includeDescriptions?: boolean; includeSeparator?: boolean; inheritedAuth?: AuthConfig; redactSecrets?: boolean } = {},
 ): string {
   const effectiveAuth =
     request.auth?.type === 'inherit'
@@ -1282,5 +1311,6 @@ export function exportRequestAsHttp(
   return `${serializeRequestBlock(withEffectiveAuth(request, effectiveAuth), {
     includeDescriptions: options.includeDescriptions !== false,
     includeSeparator: options.includeSeparator === true,
+    redactSecrets: options.redactSecrets === true,
   })}\n`;
 }

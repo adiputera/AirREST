@@ -33,6 +33,7 @@ import {
 } from '../lib/requestDiff';
 import { DuplicateActionResult, Environment } from '../types/api';
 import { hasScopePermission, canModifyEnvironment, canModifyMinRole, getRoleFromJwt } from '../lib/jwt';
+import { detectInlineSecretPatterns, isSensitiveVariableKey } from '../lib/secretRedaction';
 import { ConfirmModal } from './ConfirmModal';
 import { DuplicateEnvironmentModal } from './DuplicateEnvironmentModal';
 import { EnvironmentConflictModal } from './EnvironmentConflictModal';
@@ -1057,6 +1058,14 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                       const isKeyDirty = draftKey !== undefined && draftKey !== savedKey;
                       const isInitialDirty = draftInitial !== undefined && draftInitial !== savedInitial;
                       const isRowDirty = isKeyDirty || isInitialDirty;
+                      const isTeamCloudEnv =
+                        workspaceMode === 'cloud' && cloudConfig.activeScope?.type === 'project';
+                      const inlineLeakLabel = detectInlineSecretPatterns(displayedInitialVal);
+                      const showInitialSecretWarning = Boolean(
+                        displayedInitialVal.trim() &&
+                          !/^\{\{[^{}]+\}\}$/.test(displayedInitialVal.trim()) &&
+                          (inlineLeakLabel || (isTeamCloudEnv && isSensitiveVariableKey(displayedKey)))
+                      );
 
                       return (
                         <tr key={v.id} className="group hover:bg-hover transition">
@@ -1158,6 +1167,13 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                                 </button>
                               </div>
                             </div>
+                            {showInitialSecretWarning && (
+                              <div className="mt-1 px-2 text-[10px] leading-snug text-amber-600 dark:text-amber-400">
+                                {inlineLeakLabel
+                                  ? `Hardcoded ${inlineLeakLabel} in Initial Value may sync/export — keep secrets in Current Value.`
+                                  : 'Sensitive key in Team Initial Value syncs with collaborators — keep personal secrets in Current Value.'}
+                              </div>
+                            )}
                           </td>
                           <td className="px-2 py-1.5">
                             <input

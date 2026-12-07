@@ -31,6 +31,7 @@ import { MethodBadge } from './MethodBadge';
 import { MarkdownDescriptionPanel } from './MarkdownDescriptionPanel';
 import { OverviewMetadataCard } from './OverviewMetadataCard';
 import { AuthConfigFields } from './AuthConfigFields';
+import { buildVariableMap, resolveEffectiveVariables } from '../lib/variables';
 import {
   areAuthConfigsEqual,
   normalizeCollectionAuth,
@@ -98,6 +99,9 @@ function filterTreeItems(items: CollectionItem[] = [], query: string): Collectio
 
 export const ContainerTabView: React.FC = () => {
   const collections = useApiStore((state) => state.collections);
+  const environments = useApiStore((state) => state.environments);
+  const activeEnvironmentId = useApiStore((state) => state.activeEnvironmentId);
+  const oauth2Tokens = useApiStore((state) => state.oauth2Tokens);
   const openContainerTabs = useApiStore((state) => state.openContainerTabs);
   const selectedContainerTabId = useApiStore((state) => state.selectedContainerTabId);
   const containerDescriptionDrafts = useApiStore((state) => state.containerDescriptionDrafts);
@@ -222,6 +226,12 @@ export const ContainerTabView: React.FC = () => {
   const resolvedFolderAuth = isFolder && folderItem
     ? resolveEffectiveFolderAuth({ ...folderItem, auth: currentAuth }, collection)
     : undefined;
+  const activeEnv = (environments || []).find((e) => e.id === activeEnvironmentId);
+  const containerEffectiveVars = resolveEffectiveVariables({
+    collectionVariables: buildVariableMap(collection.variables),
+    environmentVariables: buildVariableMap(activeEnv?.variables),
+  });
+  const isTeamScope = workspaceMode === 'cloud' && cloudConfig.activeScope?.type === 'project';
 
   const rawSection = (containerActiveSectionById || {})[containerTab.id] || 'description';
   const activeSection: 'description' | 'requests' | 'variables' | 'auth' =
@@ -690,6 +700,9 @@ export const ContainerTabView: React.FC = () => {
               readOnly={!canEdit}
               entityKind={isFolder ? 'folder' : 'collection'}
               resolvedInherit={resolvedFolderAuth}
+              effectiveVariables={containerEffectiveVars}
+              oauth2Tokens={oauth2Tokens}
+              isTeamScope={isTeamScope}
               onOpenInheritSource={
                 resolvedFolderAuth?.source.kind === 'folder' && resolvedFolderAuth.source.collectionId && resolvedFolderAuth.source.folderId
                   ? () => openFolderTab(resolvedFolderAuth.source.collectionId!, resolvedFolderAuth.source.folderId!, 'auth')

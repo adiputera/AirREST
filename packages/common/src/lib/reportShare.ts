@@ -11,6 +11,9 @@ import type {
 import { sanitizeChainedReportForStorageOrExport } from './chainExtractor';
 import { makePerformanceTabId, sanitizeJsonValue } from './examples';
 import { parseImportedPerformanceReport } from './perfComparison';
+import { sanitizeUrlSecrets } from './secretRedaction';
+
+export { sanitizeUrlSecrets };
 
 export const AIRREST_REPORT_BUNDLE_FORMAT = 'airrest-report-v1' as const;
 export const AIRREST_REPORT_FILE_EXTENSION = '.airrest-report.json' as const;
@@ -57,41 +60,6 @@ export type AirRESTReportBundle =
     report: ChainedRunReport;
   };
 
-const SENSITIVE_QUERY_KEYS = new Set([
-  'token',
-  'access_token',
-  'accesstoken',
-  'refresh_token',
-  'refreshtoken',
-  'id_token',
-  'idtoken',
-  'api_key',
-  'apikey',
-  'x-api-key',
-  'key',
-  'secret',
-  'client_secret',
-  'clientsecret',
-  'password',
-  'passwd',
-  'pwd',
-  'pass',
-  'code',
-  'oauth_code',
-  'auth_code',
-  'access_code',
-  'cookie',
-  'auth',
-  'authorization',
-  'sig',
-  'signature',
-  'session',
-  'session_id',
-  'sessionid',
-  'jwt',
-  'bearer',
-]);
-
 function makeUniqueReportId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -101,85 +69,6 @@ function makeUniqueReportId(): string {
 
 function normalizeName(raw: string | undefined | null): string {
   return String(raw || '').trim().toLowerCase();
-}
-
-function isSensitiveParamKey(normalizedKey: string): boolean {
-  if (SENSITIVE_QUERY_KEYS.has(normalizedKey)) return true;
-  return /(?:^|[_-])(token|secret|password|passwd|pwd|cookie|oauth[_-]?code|auth[_-]?code|access[_-]?code|api[_-]?key|auth|signature|sig|session|jwt|bearer|credential|private[_-]?key)(?:$|[_-])/i.test(
-    normalizedKey
-  ) || /[_-]pass$/i.test(normalizedKey);
-}
-
-function redactQueryStringParams(queryPartRaw: string): string {
-  if (!queryPartRaw) return queryPartRaw;
-  return queryPartRaw
-    .split('&')
-    .map((pair) => {
-      const eqIdx = pair.indexOf('=');
-      if (eqIdx < 0) return pair;
-      const rawKey = pair.slice(0, eqIdx);
-      const rawVal = pair.slice(eqIdx + 1);
-      let decodedKey = rawKey;
-      try {
-        decodedKey = decodeURIComponent(rawKey);
-      } catch {
-        // keep rawKey
-      }
-      const normalizedKey = decodedKey.trim().toLowerCase();
-      // Keep Postman/AirREST variable templates unredacted even for sensitive parameter names
-      if (/^(?:\{\{[^}]+\}\}|%7B%7B[^%]+%7D%7D)$/i.test(rawVal.trim())) {
-        return pair;
-      }
-      if (isSensitiveParamKey(normalizedKey)) {
-        return `${rawKey}=[REDACTED]`;
-      }
-      return pair;
-    })
-    .join('&');
-}
-
-/**
- * Redacts embedded authority credentials (user:pass@host) and sensitive query/fragment parameter values
- * while keeping non-sensitive params and {{template}} placeholders intact.
- */
-export function sanitizeUrlSecrets(rawUrl: string): string {
-  if (!rawUrl || typeof rawUrl !== 'string') return rawUrl;
-  const trimmed = rawUrl.trim();
-
-  const hashIdx = trimmed.indexOf('#');
-  const hashRaw = hashIdx >= 0 ? trimmed.slice(hashIdx) : '';
-  const withoutHash = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
-
-  const qIdx = withoutHash.indexOf('?');
-  const basePartRaw = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
-  const queryPartRaw = qIdx >= 0 ? withoutHash.slice(qIdx + 1) : '';
-
-  // Redact user:pass@ up to the last '@' inside the URL authority (before path/query/fragment)
-  const basePart = basePartRaw.replace(
-    /^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^/?#]+)(?=[/?#]|$)/,
-    (_full, scheme: string, authority: string) => {
-      const atIdx = authority.lastIndexOf('@');
-      if (atIdx < 0) return `${scheme}${authority}`;
-      return `${scheme}[REDACTED]@${authority.slice(atIdx + 1)}`;
-    }
-  );
-
-  let sanitizedHash = hashRaw;
-  if (hashRaw.length > 1 && hashRaw.includes('=')) {
-    const hashBody = hashRaw.slice(1);
-    const hashQIdx = hashBody.indexOf('?');
-    if (hashQIdx >= 0) {
-      sanitizedHash = `#${hashBody.slice(0, hashQIdx + 1)}${redactQueryStringParams(hashBody.slice(hashQIdx + 1))}`;
-    } else {
-      sanitizedHash = `#${redactQueryStringParams(hashBody)}`;
-    }
-  }
-
-  if (!queryPartRaw) {
-    return basePart + sanitizedHash;
-  }
-
-  return `${basePart}?${redactQueryStringParams(queryPartRaw)}${sanitizedHash}`;
 }
 
 export function redactInlineSecrets(text: string | undefined): string | undefined {

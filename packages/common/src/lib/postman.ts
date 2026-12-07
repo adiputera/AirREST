@@ -46,6 +46,15 @@ import {
   validateSavedExampleName,
 } from './examples';
 import { parseQueryParamsFromUrl, parsePathVariablesFromUrl } from './urlParams';
+import {
+  REDACTED_PLACEHOLDER,
+  detectInlineSecretPatterns,
+  isSensitiveVariableKey,
+  redactAuthConfig,
+  redactExportUrlSecrets,
+  redactHeaderValue,
+  redactLiteralSecret,
+} from './secretRedaction';
 
 export type PostmanDescription = string | { content?: string; type?: string };
 
@@ -2061,14 +2070,14 @@ export function importPostmanCollection(jsonString: string): Collection {
   return importPostmanCollectionWithSummary(jsonString).collection;
 }
 
-function itemToPostmanJson(item: CollectionItem): PostmanRawItem {
+function itemToPostmanJson(item: CollectionItem, redactSecrets: boolean = false): PostmanRawItem {
   if (item.type === 'folder') {
-    const folderAuth = authConfigToPostmanAuth(item.auth, false);
+    const folderAuth = authConfigToPostmanAuth(redactSecrets ? redactAuthConfig(item.auth) : item.auth, false);
     return {
       name: item.name,
       ...(item.description ? { description: item.description } : {}),
       ...(folderAuth ? { auth: folderAuth } : {}),
-      item: (item.items || []).map(itemToPostmanJson),
+      item: (item.items || []).map((child) => itemToPostmanJson(child, redactSecrets)),
     };
   }
 
@@ -2077,14 +2086,25 @@ function itemToPostmanJson(item: CollectionItem): PostmanRawItem {
     return { name: item.name };
   }
 
+  const extraSensitiveHeaders: string[] = [];
+  const extraSensitiveQueryKeys: string[] = [];
+  if (req.auth?.type === 'apikey' && req.auth.apiKeyKey?.trim()) {
+    if (req.auth.apiKeyIn === 'query') extraSensitiveQueryKeys.push(req.auth.apiKeyKey.trim());
+    else extraSensitiveHeaders.push(req.auth.apiKeyKey.trim());
+  }
+
   const headers: PostmanHeader[] = (req.headers || [])
     .filter((h) => h && (String(h.key ?? '').trim() !== '' || String(h.value ?? '').trim() !== ''))
-    .map((h) => ({
-      key: String(h?.key ?? ''),
-      value: String(h?.value ?? ''),
-      ...(h.enabled === false ? { disabled: true } : {}),
-      ...(h.description ? { description: h.description } : {}),
-    }));
+    .map((h) => {
+      const k = String(h?.key ?? '');
+      const v = String(h?.value ?? '');
+      return {
+        key: k,
+        value: redactSecrets ? redactHeaderValue(k, v, extraSensitiveHeaders) : v,
+        ...(h.enabled === false ? { disabled: true } : {}),
+        ...(h.description ? { description: h.description } : {}),
+      };
+    });
 
   let body: PostmanRequestBody | undefined = undefined;
   if (req.bodyType === 'json' || (req.bodyType === 'raw' && req.rawType === 'json')) {
@@ -2205,14 +2225,54 @@ function itemToPostmanJson(item: CollectionItem): PostmanRawItem {
   }
 
   // Export authorization (inherit -> omitted/undefined, none -> { type: 'noauth' })
-  const auth = authConfigToPostmanAuth(req.auth, false);
+  const auth = authConfigToPostmanAuth(redactSecrets ? redactAuthConfig(req.auth) : req.auth, false);
 
   if (item.examplesLoaded === false && (item.exampleCount ?? 0) > 0) {
     throw new Error(`Cannot export collection: saved examples for "${item.name}" are not fully loaded.`);
   }
 
-  const postmanUrl = buildPostmanUrl(req.url, req.params, req.pathVariables);
-  const exportedExamples = (item.examples || []).map(stripInternalExampleFieldsForPostman);
+  const effectiveExportUrl = redactSecrets
+    ? redactExportUrlSecrets(req.url || '', extraSensitiveQueryKeys)
+    : req.url;
+  const effectiveExportParams = redactSecrets
+    ? (req.params || []).map((p) => {
+        if (!p) return p;
+        const normKey = String(p.key ?? '').trim().toLowerCase();
+        const isSensitive =
+          isSensitiveVariableKey(normKey) ||
+          extraSensitiveQueryKeys.some((k) => k.toLowerCase() === normKey) ||
+          Boolean(detectInlineSecretPatterns(p.value));
+        return isSensitive ? { ...p, value: redactLiteralSecret(p.value) ?? '' } : p;
+      })
+    : req.params;
+  const postmanUrl = buildPostmanUrl(effectiveExportUrl, effectiveExportParams, req.pathVariables);
+  const exportedExamples = (item.examples || []).map((ex) => {
+    const cleaned = stripInternalExampleFieldsForPostman(ex);
+    if (!redactSecrets) return cleaned;
+    if (Array.isArray(cleaned.header)) {
+      cleaned.header = (cleaned.header as PostmanHeader[]).map((h) => ({
+        ...h,
+        value: redactHeaderValue(String(h?.key ?? ''), String(h?.value ?? ''), extraSensitiveHeaders),
+      }));
+    }
+    if (cleaned.originalRequest && typeof cleaned.originalRequest === 'object') {
+      const orig = { ...(cleaned.originalRequest as Record<string, unknown>) };
+      if (Array.isArray(orig.header)) {
+        orig.header = (orig.header as PostmanHeader[]).map((h) => ({
+          ...h,
+          value: redactHeaderValue(String(h?.key ?? ''), String(h?.value ?? ''), extraSensitiveHeaders),
+        }));
+      }
+      if (orig.url && typeof orig.url === 'object' && typeof (orig.url as { raw?: unknown }).raw === 'string') {
+        orig.url = {
+          ...(orig.url as Record<string, unknown>),
+          raw: redactExportUrlSecrets((orig.url as { raw: string }).raw, extraSensitiveQueryKeys),
+        };
+      }
+      cleaned.originalRequest = orig;
+    }
+    return cleaned;
+  });
 
   const exportedDescription = req.description ?? item.description ?? '';
 
@@ -2384,22 +2444,36 @@ export function buildPostmanUrl(
 /**
  * Exports an internal Collection object to standard Postman Collection v2.1.0 format.
  */
-export function exportPostmanCollection(collection: Collection): string {
+export function exportPostmanCollection(
+  collection: Collection,
+  options?: { redactSecrets?: boolean }
+): string {
+  const redactSecrets = options?.redactSecrets === true;
   if (hasUnloadedCollectionExamples(collection)) {
     throw new Error('Cannot export collection before all saved examples are loaded from cloud.');
   }
   const exportedVariables: PostmanVariableItem[] = (collection.variables || [])
     .filter((v) => v && String(v.key ?? '').trim() !== '')
-    .map((v) => ({
-      id: v.id,
-      key: String(v.key),
+    .map((v) => {
+      const key = String(v.key);
       // Only export shared Initial Value; never export local-session Current Value
-      value: String(v.initialValue ?? v.value ?? ''),
-      type: 'string',
-      ...(v.enabled === false ? { disabled: true } : {}),
-    }));
+      let val = String(v.initialValue ?? v.value ?? '');
+      if (redactSecrets && val && (isSensitiveVariableKey(key) || detectInlineSecretPatterns(val))) {
+        val = REDACTED_PLACEHOLDER;
+      }
+      return {
+        id: v.id,
+        key,
+        value: val,
+        type: 'string',
+        ...(v.enabled === false ? { disabled: true } : {}),
+      };
+    });
 
-  const collectionAuth = authConfigToPostmanAuth(collection.auth, true);
+  const collectionAuth = authConfigToPostmanAuth(
+    redactSecrets ? redactAuthConfig(collection.auth) : collection.auth,
+    true
+  );
 
   const postmanFormat: PostmanCollectionSchema = {
     info: {
@@ -2409,7 +2483,7 @@ export function exportPostmanCollection(collection: Collection): string {
       schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
     },
     ...(collectionAuth ? { auth: collectionAuth } : {}),
-    item: (collection.items || []).map(itemToPostmanJson),
+    item: (collection.items || []).map((item) => itemToPostmanJson(item, redactSecrets)),
     ...(exportedVariables.length > 0 ? { variable: exportedVariables } : {}),
   };
 
@@ -2528,21 +2602,31 @@ export function importPostmanEnvironment(jsonString: string): Environment {
 /**
  * Exports an Environment object to standard Postman Environment format.
  */
-export function exportPostmanEnvironment(env: Environment): string {
+export function exportPostmanEnvironment(
+  env: Environment,
+  options?: { redactSecrets?: boolean }
+): string {
+  const redactSecrets = options?.redactSecrets === true;
   const postmanFormat: PostmanEnvironmentSchema = {
     id: env.id,
     name: env.name,
     values: (env.variables || [])
       .filter((v) => v && v.key?.trim())
-      .map((v) => ({
-        key: v.key,
-        value: v.initialValue ?? v.value ?? '',
-        type: 'default',
-        enabled: v.enabled,
-      })),
+      .map((v) => {
+        let val = v.initialValue ?? v.value ?? '';
+        if (redactSecrets && val && (isSensitiveVariableKey(v.key) || detectInlineSecretPatterns(val))) {
+          val = REDACTED_PLACEHOLDER;
+        }
+        return {
+          key: v.key,
+          value: val,
+          type: 'default',
+          enabled: v.enabled,
+        };
+      }),
     _postman_variable_scope: 'environment',
     _postman_exported_at: new Date().toISOString(),
-    _postman_exported_using: 'AirREST/1.18.0',
+    _postman_exported_using: 'AirREST/1.19.0',
   };
 
   return JSON.stringify(postmanFormat, null, 2);

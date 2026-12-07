@@ -152,11 +152,21 @@ export function importHttpClientEnvironments(
   return result;
 }
 
+import {
+  REDACTED_PLACEHOLDER,
+  detectInlineSecretPatterns,
+  isSensitiveVariableKey,
+} from './secretRedaction';
+
 /**
  * Exports one or multiple AirREST environments to `http-client.env.json` format.
  * Security invariant: strictly exports `initialValue` (`value`) for enabled variables, NEVER `currentValue`.
  */
-export function exportHttpClientEnvironments(environments: readonly Environment[]): string {
+export function exportHttpClientEnvironments(
+  environments: readonly Environment[],
+  options?: { redactSecrets?: boolean }
+): string {
+  const redactSecrets = options?.redactSecrets === true;
   const out: Record<string, Record<string, string>> = {};
   for (const env of environments || []) {
     if (!env) continue;
@@ -173,7 +183,11 @@ export function exportHttpClientEnvironments(environments: readonly Environment[
       const key = String(v.key ?? '').trim();
       if (!key) continue;
       // Never leak local session currentValue
-      varsMap[key] = String(v.initialValue ?? v.value ?? '');
+      let val = String(v.initialValue ?? v.value ?? '');
+      if (redactSecrets && val && (isSensitiveVariableKey(key) || detectInlineSecretPatterns(val))) {
+        val = REDACTED_PLACEHOLDER;
+      }
+      varsMap[key] = val;
     }
     out[envKey] = varsMap;
   }

@@ -709,6 +709,7 @@ test('F01 & F02 ImportModal component harness: close/scope-switch cancellation, 
     './examples': examplesMod,
     './perfMetrics': perfMetricsMod,
   });
+  const secretRedactionMod = loadReal('packages/common/src/lib/secretRedaction.ts');
   const reportShareMod = {};
   const chainExtractorMod = loadReal('packages/common/src/lib/chainExtractor.ts', {
     './reportShare': reportShareMod,
@@ -719,17 +720,22 @@ test('F01 & F02 ImportModal component harness: close/scope-switch cancellation, 
       './chainExtractor': chainExtractorMod,
       './examples': examplesMod,
       './perfComparison': perfComparisonMod,
+      './secretRedaction': secretRedactionMod,
     })
   );
   const postmanMod = loadReal('packages/common/src/lib/postman.ts', {
     './urlParams': urlParamsMod,
     './examples': examplesMod,
+    './secretRedaction': secretRedactionMod,
   });
   const authHeadersMod = loadReal('packages/common/src/lib/authHeaders.ts');
-  const httpEnvMod = loadReal('packages/common/src/lib/httpEnv.ts');
+  const httpEnvMod = loadReal('packages/common/src/lib/httpEnv.ts', {
+    './secretRedaction': secretRedactionMod,
+  });
   const httpFileMod = loadReal('packages/common/src/lib/httpFile.ts', {
     './authHeaders': authHeadersMod,
     './urlParams': urlParamsMod,
+    './secretRedaction': secretRedactionMod,
   });
   const importBatchMod = loadReal('packages/common/src/lib/importBatch.ts', {
     './postman': postmanMod,

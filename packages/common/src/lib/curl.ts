@@ -18,6 +18,11 @@ import {
 import { interpolateVariables, prepareRequestAsync } from './fetcher';
 import { compileEffectiveJsonPayload } from './formatters';
 import {
+  REDACTED_PLACEHOLDER,
+  redactExportUrlSecrets,
+  redactHeaderValue,
+} from './secretRedaction';
+import {
   decodeQueryComponentPreservingTemplates,
   encodeQueryComponentPreservingTemplates,
   parsePathVariablesFromUrl,
@@ -1001,8 +1006,10 @@ export function generateCurlCommand(
   request: ApiRequest,
   variables: Record<string, string> = {},
   inheritedAuth?: AuthConfig,
-  localTokensById: Record<string, StoredOAuth2Token> = {}
+  localTokensById: Record<string, StoredOAuth2Token> = {},
+  options?: { redactSecrets?: boolean }
 ): string {
+  const redactSecrets = options?.redactSecrets === true;
   const effectiveRequestAuth: AuthConfig | undefined =
     request.auth?.type === 'inherit' && inheritedAuth
       ? inheritedAuth
@@ -1025,28 +1032,52 @@ export function generateCurlCommand(
   }
 
   // If API Key or OAuth 2.0 is configured in query parameters, attach it before any #fragment
+  const extraSensitiveQueryKeys: string[] = [];
   const effectiveAuthQuery = resolveEffectiveAuthQueryParam(effectiveRequestAuth, resolveVar, localTokensById);
   if (effectiveAuthQuery) {
+    extraSensitiveQueryKeys.push(effectiveAuthQuery.key);
     url = appendOrReplaceQueryParamsInUrl(
       url,
-      [{ id: 'auth-query-param', key: effectiveAuthQuery.key, value: effectiveAuthQuery.value, enabled: true }],
+      [{ id: 'auth-query-param', key: effectiveAuthQuery.key, value: redactSecrets ? REDACTED_PLACEHOLDER : effectiveAuthQuery.value, enabled: true }],
       {}
     );
   }
+  if (redactSecrets) {
+    url = redactExportUrlSecrets(url, extraSensitiveQueryKeys);
+  }
 
-  const effectiveAuth = resolveEffectiveAuthHeader(effectiveRequestAuth, resolveVar, localTokensById);
+  const rawEffectiveAuth = resolveEffectiveAuthHeader(effectiveRequestAuth, resolveVar, localTokensById);
+  const effectiveAuth =
+    redactSecrets && rawEffectiveAuth
+      ? {
+          ...rawEffectiveAuth,
+          value: redactHeaderValue(rawEffectiveAuth.key, rawEffectiveAuth.value, [rawEffectiveAuth.key]),
+          ...(rawEffectiveAuth.basicCredentials
+            ? {
+                basicCredentials: {
+                  username: rawEffectiveAuth.basicCredentials.username,
+                  password: rawEffectiveAuth.basicCredentials.password ? REDACTED_PLACEHOLDER : '',
+                },
+              }
+            : {}),
+        }
+      : rawEffectiveAuth;
   const digestCredentials =
     effectiveRequestAuth?.type === 'digest'
       ? {
           username: resolveVar(String(effectiveRequestAuth.digest?.username ?? '')),
-          password: resolveVar(String(effectiveRequestAuth.digest?.password ?? '')),
+          password: redactSecrets && effectiveRequestAuth.digest?.password
+            ? REDACTED_PLACEHOLDER
+            : resolveVar(String(effectiveRequestAuth.digest?.password ?? '')),
         }
       : undefined;
   const ntlmCredentials =
     effectiveRequestAuth?.type === 'ntlm'
       ? {
           username: resolveVar(String(effectiveRequestAuth.ntlm?.username ?? '')),
-          password: resolveVar(String(effectiveRequestAuth.ntlm?.password ?? '')),
+          password: redactSecrets && effectiveRequestAuth.ntlm?.password
+            ? REDACTED_PLACEHOLDER
+            : resolveVar(String(effectiveRequestAuth.ntlm?.password ?? '')),
           domain: resolveVar(String(effectiveRequestAuth.ntlm?.domain ?? '')).trim(),
         }
       : undefined;
@@ -1058,7 +1089,7 @@ export function generateCurlCommand(
       bodyContentType?.isManagedByRuntime ? 'content-type' : null,
     ],
     resolveVar
-  );
+  ).map((h) => (redactSecrets ? { ...h, value: redactHeaderValue(h.key, h.value) } : h));
 
   let hasContentType = effectiveAuth?.normalizedKey === 'content-type';
   for (const h of resolvedManualHeaders) {
@@ -1202,21 +1233,30 @@ export async function generateCurlCommandAsync(
   variables: Record<string, string> = {},
   inheritedAuth?: AuthConfig,
   localTokensById: Record<string, StoredOAuth2Token> = {},
-  options?: { now?: Date }
+  options?: { now?: Date; redactSecrets?: boolean }
 ): Promise<string> {
   const effectiveRequestAuth: AuthConfig | undefined =
     request.auth?.type === 'inherit' && inheritedAuth
       ? inheritedAuth
       : request.auth;
 
-  if (
-    effectiveRequestAuth?.type !== 'awsv4' &&
-    effectiveRequestAuth?.type !== 'jwt' &&
-    effectiveRequestAuth?.type !== 'oauth1' &&
-    effectiveRequestAuth?.type !== 'hawk' &&
-    effectiveRequestAuth?.type !== 'edgegrid' &&
-    effectiveRequestAuth?.type !== 'asap'
-  ) {
+  const isSignedScheme =
+    effectiveRequestAuth?.type === 'awsv4' ||
+    effectiveRequestAuth?.type === 'jwt' ||
+    effectiveRequestAuth?.type === 'oauth1' ||
+    effectiveRequestAuth?.type === 'hawk' ||
+    effectiveRequestAuth?.type === 'edgegrid' ||
+    effectiveRequestAuth?.type === 'asap';
+
+  if (options?.redactSecrets) {
+    const baseCmd = generateCurlCommand(request, variables, inheritedAuth, localTokensById, { redactSecrets: true });
+    if (isSignedScheme) {
+      return `# Note: Secrets redacted; generated cURL is unsigned.\n${baseCmd}`;
+    }
+    return baseCmd;
+  }
+
+  if (!isSignedScheme) {
     return generateCurlCommand(request, variables, inheritedAuth, localTokensById);
   }
 

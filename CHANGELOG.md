@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.19.0] - 2026-12-07
+
+### Added
+- **OIDC Discovery Auto-Fill for OAuth 2.0 (Extension & Desktop)**: Added a one-click **Discover** helper inside OAuth 2.0 configuration that fetches `/.well-known/openid-configuration` from an Issuer or discovery URL, populates empty Authorization, Token, Device Authorization, PKCE (`S256`/`plain`), and default OIDC scope fields safely (prompting before overwriting differing existing values), and renders discovered `scopes_supported` as quick-toggle chips.
+- **Pre-Flight Auth Health & Compact JWT Inspector (Extension & Desktop)**: Added a non-blocking **Pre-Flight Auth Health & JWT Inspector** card across Request, Folder, and Collection authorization views (plus an **Auth** tab attention dot on requests) to surface unresolved `{{variable}}` placeholders, manual header or query parameter overrides, and decoded JWT token metadata (`alg`, `iss`, `sub`, `aud`, `kid`, `exp`/`nbf` validity and remaining TTL).
+- **One-Click Auth Setup from `401 WWW-Authenticate` (Extension & Desktop)**: Added contextual quick-configure actions on HTTP `401` responses advertising `Bearer`, `Basic`, or `Digest` challenges (pre-filling Digest `realm`, `algorithm`, `qop`, `nonce`, and `opaque` parameters) and jumping directly to the Request **Auth** tab.
+- **Redact Secrets Toggle & Inline Secret Leak Guard (Extension & Desktop)**: Added opt-in **Redact** / **Redact Secrets** toggles (defaulting to off) across **Copy as cURL**, **Copy as `.http`**, and the **Export** dialog (Postman JSON, `.http`/`.rest`, and Environment exports) to replace literal credentials and sensitive URL/header/variable values with `<REDACTED>` while preserving `{{variable}}` templates, alongside non-blocking inline warnings when hardcoded secrets are detected in Request, Collection, or Environment initial values.
+
 ## [1.18.0] - 2026-12-06
 
 ### Added

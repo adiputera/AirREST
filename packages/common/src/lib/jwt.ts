@@ -8,6 +8,38 @@ export interface JwtClaims {
   [key: string]: any;
 }
 
+function decodeBase64UrlJson<T = Record<string, unknown>>(segment?: string): T | null {
+  if (!segment || typeof segment !== 'string') return null;
+  try {
+    const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = base64.length % 4;
+    const padded = pad ? base64 + '='.repeat(4 - pad) : base64;
+    const jsonText = decodeURIComponent(
+      atob(padded)
+        .split('')
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join('')
+    );
+    const parsed = JSON.parse(jsonText);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Decodes the header of a JWT without external dependencies.
+ *
+ * @param token The raw JWT string.
+ * @return The parsed header object, or null if invalid.
+ */
+export function parseJwtHeader(token?: string | null): Record<string, unknown> | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length < 2) return null;
+  return decodeBase64UrlJson<Record<string, unknown>>(parts[0]);
+}
+
 /**
  * Decodes the payload of a JWT without external dependencies.
  *
@@ -16,23 +48,9 @@ export interface JwtClaims {
  */
 export function parseJwt(token?: string | null): JwtClaims | null {
   if (!token || typeof token !== 'string') return null;
-  try {
-    const parts = token.split('.');
-    if (parts.length < 2) return null;
-    const base64Url = parts[1];
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const pad = base64.length % 4;
-    const padded = pad ? base64 + '='.repeat(4 - pad) : base64;
-    const jsonPayload = decodeURIComponent(
-      atob(padded)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
-    );
-    return JSON.parse(jsonPayload);
-  } catch {
-    return null;
-  }
+  const parts = token.split('.');
+  if (parts.length < 2) return null;
+  return decodeBase64UrlJson<JwtClaims>(parts[1]);
 }
 
 /**

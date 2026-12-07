@@ -103,19 +103,23 @@ const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '', createTrackedRawBody: () => '', getTrackedRawBody: () => undefined },
 });
+const secretRedaction = compileTsModule('../packages/common/src/lib/secretRedaction.ts');
 const curl = compileTsModule('../packages/common/src/lib/curl.ts', {
   './authHeaders': authHeaders,
   './fetcher': fetcher,
   './formatters': formatters,
+  './secretRedaction': secretRedaction,
   './urlParams': urlParams,
 });
 const httpFile = compileTsModule('../packages/common/src/lib/httpFile.ts', {
   './authHeaders': authHeaders,
+  './secretRedaction': secretRedaction,
   './urlParams': urlParams,
 });
 const postman = compileTsModule('../packages/common/src/lib/postman.ts', {
   './urlParams': urlParams,
   './examples': examples,
+  './secretRedaction': secretRedaction,
   './appVersion': { getAppVersion: () => '1.11.0' },
 });
 const duplicate = compileTsModule('../packages/common/src/lib/duplicate.ts', {

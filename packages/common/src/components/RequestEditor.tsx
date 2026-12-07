@@ -30,6 +30,7 @@ import {
   Redo2,
   Flame,
   Cookie,
+  Shield,
 } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';
 import { useStoreContext } from '../store/storeContext';
@@ -54,6 +55,8 @@ import {
   withEffectiveAuth,
 } from '../lib/authHeaders';
 import { AuthConfigFields } from './AuthConfigFields';
+import { evaluateAuthHealth } from '../lib/authHealth';
+import { scanKeyValueForSecretLeak } from '../lib/secretRedaction';
 import { buildVariableMap, findCollectionContainingItem, resolveEffectiveVariables } from '../lib/variables';
 import { beautifyXml, beautifyGraphQL, beautifyJson } from '../lib/formatters';
 import {
@@ -199,6 +202,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   const [copiedHttp, setCopiedHttp] = useState(false);
   const [copyHttpError, setCopyHttpError] = useState<string | null>(null);
   const copiedHttpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [redactCopySecrets, setRedactCopySecrets] = useState(false);
   const [isUrlEncodedBulkEdit, setIsUrlEncodedBulkEdit] = useState(false);
   const [urlEncodedBulkText, setUrlEncodedBulkText] = useState('');
   const [justSaved, setJustSaved] = useState(false);
@@ -237,7 +241,22 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
       }
     };
     window.addEventListener('airrest:curl-pasted', handleCurlPasted);
-    return () => window.removeEventListener('airrest:curl-pasted', handleCurlPasted);
+    const handleApplyAuthChallenge = (event: Event) => {
+      const detail = (event as CustomEvent<{ tabId?: string }>).detail;
+      if (!detail?.tabId) return;
+      setSectionsByRequestId((sections) => setRequestEditorSection(sections, detail.tabId!, 'auth'));
+      setIsConfigCollapsed(false);
+      try {
+        localStorage.setItem('airrest:request_config_collapsed', 'false');
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('airrest:apply-auth-challenge', handleApplyAuthChallenge);
+    return () => {
+      window.removeEventListener('airrest:curl-pasted', handleCurlPasted);
+      window.removeEventListener('airrest:apply-auth-challenge', handleApplyAuthChallenge);
+    };
   }, []);
 
   const workspaceMode = useApiStore((state) => state.workspaceMode);
@@ -467,6 +486,15 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   const staticVarResolver = (input: string) => interpolateStaticVariables(input, envVarsMap);
   const resolvedRequestAuth = resolveEffectiveRequestAuth(currentTab, collections, owningCollection?.id);
   const effectiveRequestAuth = resolvedRequestAuth.effectiveAuth;
+  const isTeamScope = workspaceMode === 'cloud' && cloudConfig.activeScope?.type === 'project';
+
+  const authHealthReport = evaluateAuthHealth({
+    effectiveAuth: effectiveRequestAuth,
+    effectiveVariables: envVarsMap,
+    requestHeaders: Array.isArray(currentTab?.headers) ? currentTab.headers : [],
+    requestParams: Array.isArray(currentTab?.params) ? currentTab.params : [],
+    oauth2Tokens,
+  });
 
   const headersAnalysis = analyzeHeadersForEditor(
     Array.isArray(currentTab?.headers) ? currentTab.headers : [],
@@ -517,12 +545,25 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
     });
   }
 
+  const headerRowWarnings: Record<string, string> = { ...headersAnalysis.warningsById };
+  for (const h of Array.isArray(currentTab?.headers) ? currentTab.headers : []) {
+    if (!h || h.enabled === false || headerRowWarnings[h.id]) continue;
+    const leakMsg = scanKeyValueForSecretLeak(h.key, h.value);
+    if (leakMsg) headerRowWarnings[h.id] = leakMsg;
+  }
+
   const queryParamsAnalysis = analyzeQueryParamsForEditor(
     Array.isArray(currentTab?.params) ? currentTab.params : [],
     effectiveRequestAuth,
     staticVarResolver,
     oauth2Tokens
   );
+  const queryRowWarnings: Record<string, string> = { ...queryParamsAnalysis.warningsById };
+  for (const p of Array.isArray(currentTab?.params) ? currentTab.params : []) {
+    if (!p || p.enabled === false || queryRowWarnings[p.id]) continue;
+    const leakMsg = scanKeyValueForSecretLeak(p.key, p.value);
+    if (leakMsg) queryRowWarnings[p.id] = leakMsg;
+  }
   const derivedQueryReadonlyRows: ReadonlyKeyValueRow[] = [];
   for (const queryPrev of queryParamsAnalysis.authPreviews) {
     derivedQueryReadonlyRows.push({
@@ -597,7 +638,9 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
     setCopyCurlError(null);
     setCopiedCurl(false);
     try {
-      const curlCmd = await generateCurlCommandAsync(currentTab, envVarsMap, effectiveRequestAuth, oauth2Tokens);
+      const curlCmd = await generateCurlCommandAsync(currentTab, envVarsMap, effectiveRequestAuth, oauth2Tokens, {
+        redactSecrets: redactCopySecrets,
+      });
       const copied = await copyTextWithFallback(curlCmd);
 
       if (copied) {
@@ -634,6 +677,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
       const httpSnippet = exportRequestAsHttp(currentTab, {
         includeSeparator: false,
         inheritedAuth: effectiveRequestAuth,
+        redactSecrets: redactCopySecrets,
       });
       const copied = await copyTextWithFallback(httpSnippet);
 
@@ -1028,6 +1072,25 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                   )}
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => setRedactCopySecrets((v) => !v)}
+                  aria-pressed={redactCopySecrets}
+                  className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium transition ${
+                    redactCopySecrets
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                      : 'border-line bg-card text-tx-muted hover:bg-hover hover:text-tx-primary'
+                  }`}
+                  title={
+                    redactCopySecrets
+                      ? 'Redact mode ON: cURL and .http copies replace secrets with <REDACTED>'
+                      : 'Redact mode OFF: click to replace secrets with <REDACTED> when copying cURL or .http'
+                  }
+                >
+                  <Shield className="h-3 w-3" />
+                  <span className="hidden sm:inline">Redact</span>
+                </button>
+
                 <div className="text-[11px] text-tx-muted font-mono hidden lg:block">
                   Press <kbd className="rounded border border-line bg-card px-1 py-0.5 text-tx-secondary">{shortcutLabels.send}</kbd> to send
                 </div>
@@ -1237,6 +1300,12 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             >
               <Lock className="h-3.5 w-3.5" />
               <span>Auth</span>
+              {authHealthReport.hasAttention && (
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0"
+                  title={authHealthReport.issues.map((i) => i.title).join('; ')}
+                />
+              )}
               {(currentTab?.auth?.type || 'none') === 'inherit' ? (
                 <span className={`rounded-full px-1.5 text-[10px] border ${
                   effectiveRequestAuth.type !== 'none'
@@ -1437,7 +1506,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     keyPlaceholder="Parameter name"
                     valuePlaceholder="Value or {{variable}}"
                     readonlyRows={derivedQueryReadonlyRows}
-                    rowWarnings={queryParamsAnalysis.warningsById}
+                    rowWarnings={queryRowWarnings}
                   />
                 </div>
 
@@ -1514,7 +1583,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 valuePlaceholder="Header value or {{token}}"
                 keyAutocompleteMode="header-name"
                 readonlyRows={derivedReadonlyRows}
-                rowWarnings={headersAnalysis.warningsById}
+                rowWarnings={headerRowWarnings}
               />
             )}
 
@@ -1531,6 +1600,11 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 maskResetKey={currentTab?.id || 'no-tab'}
                 entityKind="request"
                 resolvedInherit={resolvedRequestAuth}
+                effectiveVariables={envVarsMap}
+                requestHeaders={Array.isArray(currentTab?.headers) ? currentTab.headers : []}
+                requestParams={Array.isArray(currentTab?.params) ? currentTab.params : []}
+                oauth2Tokens={oauth2Tokens}
+                isTeamScope={isTeamScope}
                 detachedNotice={
                   !savedRequestInfo && currentTab?.auth?.type === 'inherit'
                     ? 'This request is not saved in a collection. Save it to a collection to inherit parent authorization, or choose Bearer, Basic, API Key, OAuth 2.0, AWS Signature, JWT Bearer, Digest Auth, or No Auth above.'

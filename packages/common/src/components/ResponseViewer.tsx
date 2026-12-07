@@ -37,6 +37,12 @@ import { useBackHandler } from '../lib/backNavigation';
 import { CodeEditor, CodeEditorHandle } from './editor/CodeEditor';
 import { SaveToCollectionModal } from './SaveToCollectionModal';
 import { findSavedRequestInCollections } from '../lib/requestDiff';
+import { resolveEffectiveRequestAuth } from '../lib/authHeaders';
+import {
+  buildAuthConfigFromChallenge,
+  select401AuthSuggestions,
+  type WwwAuthenticateChallenge,
+} from '../lib/wwwAuthenticate';
 import { canModifyCollection, hasScopePermission } from '../lib/jwt';
 import {
   buildDefaultExampleName,
@@ -300,7 +306,9 @@ export const ResponseViewer: React.FC = () => {
   const runtimeAdapter = usePlatformAdapter();
   const activeResponse = useApiStore((state) => state.activeResponse);
   const isLoading = useApiStore((state) => state.isLoading);
+  const activeTabId = useApiStore((state) => state.activeTabId);
   const updateActiveRequest = useApiStore((state) => state.updateActiveRequest);
+  const updateAuth = useApiStore((state) => state.updateAuth);
   const sendRequest = useApiStore((state) => state.sendRequest);
   const collections = useApiStore((state) => state.collections);
   const workspaceMode = useApiStore((state) => state.workspaceMode);
@@ -1052,6 +1060,63 @@ export const ResponseViewer: React.FC = () => {
             </div>
           )
         )}
+
+        {activeResponse &&
+          !isLoading &&
+          !activeResponse.signedAuthMeta?.digest?.corsChallengeBlocked &&
+          activeTabRequest && (() => {
+            const effectiveType = resolveEffectiveRequestAuth(activeTabRequest, collections).effectiveAuth.type;
+            const suggestions = select401AuthSuggestions(
+              activeResponse.status,
+              activeResponse.headers,
+              effectiveType
+            );
+            if (suggestions.length === 0) return null;
+            const handleApplyChallenge = (challenge: WwwAuthenticateChallenge) => {
+              if (!canWriteScope || (savedInfo && !canModifyCollection(savedInfo.collection.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role))) {
+                return;
+              }
+              updateAuth(buildAuthConfigFromChallenge(challenge, activeTabRequest.auth));
+              window.dispatchEvent(new CustomEvent('airrest:apply-auth-challenge', { detail: { tabId: activeTabId } }));
+            };
+            const isTabReadOnly =
+              !canWriteScope ||
+              Boolean(savedInfo && !canModifyCollection(savedInfo.collection.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role));
+
+            return (
+              <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-700 dark:text-sky-300">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="font-semibold">
+                    Server requested authentication via{' '}
+                    <code className="font-mono">WWW-Authenticate</code>
+                  </div>
+                  <div className="text-[11px] opacity-90 flex flex-wrap gap-x-2">
+                    {suggestions.map((s) => (
+                      <span key={s.scheme} className="font-mono">
+                        {s.scheme}
+                        {s.realm ? ` realm="${s.realm}"` : ''}
+                        {'scope' in s && s.scope ? ` scope="${s.scope}"` : ''}
+                        {'algorithm' in s && s.algorithm ? ` alg=${s.algorithm}` : ''}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {suggestions.map((s) => (
+                    <button
+                      key={s.scheme}
+                      type="button"
+                      disabled={isTabReadOnly}
+                      onClick={() => handleApplyChallenge(s)}
+                      className="rounded-lg border border-sky-500/40 bg-sky-500/20 px-2.5 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-200 hover:bg-sky-500/30 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+                    >
+                      Configure {s.scheme} Auth
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
         {isLoading ? (
           <div className="my-auto flex shrink-0 flex-col items-center justify-center space-y-3 py-6 text-center">

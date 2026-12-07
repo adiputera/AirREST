@@ -77,9 +77,11 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
     if (id.includes('examples')) return examples;
     return require(id);
   });
+  const secretRedaction = transpileRun('../packages/common/src/lib/secretRedaction.ts', (id) => require(id));
   const postman = transpileRun('../packages/common/src/lib/postman.ts', (id) => {
     if (id.includes('urlParams')) return urlParams;
     if (id.includes('examples')) return examples;
+    if (id.includes('secretRedaction')) return secretRedaction;
     return require(id);
   });
   const fetcher = transpileRun('../packages/common/src/lib/fetcher.ts', (id) => {
