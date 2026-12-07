@@ -164,7 +164,7 @@ jobs:
         run: |
           shopt -s nullglob globstar
           node scripts/fix-linux-deb.mjs
-          debs=(apps/native/src-tauri/target/**/release/bundle/deb/*.deb)
+          debs=("$PWD"/apps/native/src-tauri/target/**/release/bundle/deb/*.deb)
           for deb in "${debs[@]}"; do
             if [ "$UPDATER_ENABLED" = "true" ]; then
               rm -f "${deb}.sig"
