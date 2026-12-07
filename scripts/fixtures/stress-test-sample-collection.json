@@ -1,0 +1,279 @@
+{
+  "info": {
+    "_postman_id": "airrest-stress-sample-collection-v1",
+    "name": "AirREST Stress Test Lab (Local Mock)",
+    "description": "Sample collection designed to test AirREST Stress Test flows against `npm run mock:stress` (`http://127.0.0.1:8788`).\n\nIncludes:\n1. Multi-step e-commerce journey (Pre-run Setup token + Catalog List + Catalog Detail + Order Write)\n2. Single-endpoint lab scenarios for Latency Saturation (0% errors), Healthy Baseline (No Breaking Point), and Live Server Metrics/Reset.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "stress_base_url",
+      "value": "http://127.0.0.1:8788",
+      "type": "string"
+    },
+    {
+      "key": "stress_token",
+      "value": "demo-initial-token",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "E-Commerce Journey (Multi-Step Stress Flow)",
+      "description": "Select this folder in Performance -> Stress Test. Mark request #1 as Pre-run Setup (optional) and step from 10 -> 300 VUs to see `POST /api/orders` degrade first.",
+      "item": [
+        {
+          "name": "1. Auth - Issue Token (Pre-run Setup)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const data = pm.response.json();",
+                  "if (data && data.access_token) {",
+                  "  pm.collectionVariables.set('stress_token', data.access_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"grant_type\": \"client_credentials\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{stress_base_url}}/api/auth/token",
+              "host": [
+                "{{stress_base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "token"
+              ]
+            },
+            "description": "Fast auth endpoint (~8ms). Ideal as Pre-run Setup in Collection Stress Tests."
+          }
+        },
+        {
+          "name": "2. Catalog - List Items",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{stress_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{stress_base_url}}/api/catalog/items",
+              "host": [
+                "{{stress_base_url}}"
+              ],
+              "path": [
+                "api",
+                "catalog",
+                "items"
+              ]
+            },
+            "description": "Baseline ~12ms read endpoint; latency increases above softCap (default 40 concurrent), HTTP 503 starts above hardCap (default 120 concurrent)."
+          }
+        },
+        {
+          "name": "3. Catalog - Item Detail",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{stress_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{stress_base_url}}/api/catalog/items/item-42",
+              "host": [
+                "{{stress_base_url}}"
+              ],
+              "path": [
+                "api",
+                "catalog",
+                "items",
+                "item-42"
+              ]
+            },
+            "description": "Detail lookup (~15ms baseline)."
+          }
+        },
+        {
+          "name": "4. Orders - Create Order (Bottleneck)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{stress_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itemId\": \"item-42\",\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{stress_base_url}}/api/orders",
+              "host": [
+                "{{stress_base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "description": "Heavier write endpoint (1.6x delay, 0.8x capacity) so per-endpoint metrics visibly show it degrading first."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Lab Scenarios (Single Endpoint)",
+      "item": [
+        {
+          "name": "Saturation Only (Latency Spike, 0% Errors)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{stress_base_url}}/api/saturate",
+              "host": [
+                "{{stress_base_url}}"
+              ],
+              "path": [
+                "api",
+                "saturate"
+              ]
+            },
+            "description": "Simulates Saturation Detected: latency increases cleanly above softCap while returning 200 OK."
+          }
+        },
+        {
+          "name": "Healthy Baseline (No Breaking Point)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{stress_base_url}}/api/always-ok",
+              "host": [
+                "{{stress_base_url}}"
+              ],
+              "path": [
+                "api",
+                "always-ok"
+              ]
+            },
+            "description": "Always returns 200 OK in ~5ms to verify the 'No Breaking Point Reached' report outcome."
+          }
+        },
+        {
+          "name": "Server - Live Metrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{stress_base_url}}/_metrics",
+              "host": [
+                "{{stress_base_url}}"
+              ],
+              "path": [
+                "_metrics"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Server - Reset Counters",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{stress_base_url}}/_reset",
+              "host": [
+                "{{stress_base_url}}"
+              ],
+              "path": [
+                "_reset"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Server - Tune Thresholds",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"softCap\": 40,\n  \"hardCap\": 120,\n  \"baseDelayMs\": 12,\n  \"maxExtraDelayMs\": 380,\n  \"rpsLimit\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{stress_base_url}}/_control",
+              "host": [
+                "{{stress_base_url}}"
+              ],
+              "path": [
+                "_control"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

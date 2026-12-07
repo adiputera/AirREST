@@ -157,12 +157,22 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.release_meta.outputs.tag_name }}
+          RELEASE_VERSION: ${{ steps.release_meta.outputs.version }}
+          UPDATER_ENABLED: ${{ steps.updater_signing.outputs.enabled }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         run: |
           shopt -s nullglob globstar
           node scripts/fix-linux-deb.mjs
           debs=(apps/native/src-tauri/target/**/release/bundle/deb/*.deb)
           for deb in "${debs[@]}"; do
-            gh release upload "$RELEASE_TAG" "$deb" --clobber --repo "$GITHUB_REPOSITORY"
+            if [ "$UPDATER_ENABLED" = "true" ]; then
+              rm -f "${deb}.sig"
+              npm run --prefix apps/native tauri -- signer sign --app-version "$RELEASE_VERSION" "$deb"
+              gh release upload "$RELEASE_TAG" "$deb" "${deb}.sig" --clobber --repo "$GITHUB_REPOSITORY"
+            else
+              gh release upload "$RELEASE_TAG" "$deb" --clobber --repo "$GITHUB_REPOSITORY"
+            fi
           done
 
   publish-updater:

@@ -20,6 +20,7 @@ export type UpdateState =
   | 'ready'
   | 'installing'
   | 'dismissed'
+  | 'download_error'
   | 'error';
 
 export type DesktopPlatform = 'macos' | 'windows' | 'linux';
@@ -104,7 +105,19 @@ export function createUpdaterController(deps: UpdaterControllerDeps) {
         deps.onReleaseChange?.(updateRelease);
         deps.onStateChange('downloading');
 
-        await update.download(trackProgress());
+        try {
+          await update.download(trackProgress());
+        } catch (err) {
+          console.error('Failed to download or verify update:', err);
+          const failedUpdate = currentUpdate;
+          currentUpdate = null;
+          if (failedUpdate) await failedUpdate.close().catch(() => {});
+          if (!isDisposed) {
+            deps.onProgressChange(0);
+            deps.onStateChange('download_error');
+          }
+          return false;
+        }
         if (isDisposed) {
           await update.close().catch(() => {});
           return false;
@@ -221,6 +234,7 @@ export const DesktopUpdateBanner: React.FC = () => {
   const [installedUpdate, setInstalledUpdate] = useState<DesktopUpdateRelease | null>(readStartupUpdate);
   const [message, setMessage] = useState<string | null>(null);
   const controllerRef = useRef<ReturnType<typeof createUpdaterController> | null>(null);
+  const startUpdateRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     const platform = detectDesktopPlatform(
@@ -253,13 +267,13 @@ export const DesktopUpdateBanner: React.FC = () => {
     });
     controllerRef.current = controller;
 
-    const timer = setTimeout(async () => {
+    const runStart = async () => {
       if (!isMounted) return;
       const hasReadyUpdate = await controller.start();
       if (!isMounted || !hasReadyUpdate) return;
 
       // On Windows & Linux (or if macOS background stage was deferred), hook window close
-      if (controller.needsCloseHook()) {
+      if (controller.needsCloseHook() && !unlistenClose) {
         try {
           const currentWin = getCurrentWindow();
           unlistenClose = await currentWin.onCloseRequested(async () => {
@@ -269,10 +283,16 @@ export const DesktopUpdateBanner: React.FC = () => {
           console.warn('Window close hook unavailable:', err);
         }
       }
+    };
+    startUpdateRef.current = runStart;
+
+    const timer = setTimeout(() => {
+      void runStart();
     }, 3500);
 
     return () => {
       isMounted = false;
+      startUpdateRef.current = null;
       clearTimeout(timer);
       if (unlistenClose) unlistenClose();
       void controller.dispose();
@@ -281,6 +301,10 @@ export const DesktopUpdateBanner: React.FC = () => {
 
   const handleRestart = async () => {
     await controllerRef.current?.applyAndRestart();
+  };
+
+  const handleRetryDownload = async () => {
+    await startUpdateRef.current?.();
   };
 
   const handleDismiss = () => {
@@ -302,7 +326,7 @@ export const DesktopUpdateBanner: React.FC = () => {
   };
 
   const isUpdateInProgress = state === 'downloading' || state === 'ready' ||
-    state === 'installing' || state === 'error';
+    state === 'installing' || state === 'download_error' || state === 'error';
   if (!isUpdateInProgress && !installedUpdate) {
     return null;
   }
@@ -385,6 +409,39 @@ export const DesktopUpdateBanner: React.FC = () => {
             <p className="mt-1.5 text-xs text-sky-300">
               Installing update and restarting application...
             </p>
+          )}
+
+          {state === 'download_error' && (
+            <div className="mt-1.5">
+              <p className="text-xs text-amber-200">
+                Could not download or verify the update. You can retry or download it manually.
+              </p>
+              <div className="mt-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleRetryDownload()}
+                  className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-sky-500 active:scale-95 transition-all"
+                >
+                  Retry download
+                </button>
+                {shownReleaseUrl && (
+                  <button
+                    type="button"
+                    onClick={() => void handleViewChangelog(shownReleaseUrl)}
+                    className="px-2 py-1.5 text-xs font-medium text-sky-300 hover:text-sky-200"
+                  >
+                    Open release
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDismiss}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 active:scale-95 transition-all"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
           )}
 
           {state === 'error' && (

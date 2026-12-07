@@ -6,11 +6,13 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Copy,
   Download,
   FileCode2,
   FileSpreadsheet,
   FileText,
+  Flame,
   GitCompareArrows,
   History,
   KeyRound,
@@ -40,6 +42,7 @@ import {
   type MetricDelta,
 } from '../../lib/perfComparison';
 import { formatThresholdRuleExpression } from '../../lib/perfThresholds';
+import { analyzeStressReport } from '../../lib/stressTestMath';
 import { MethodBadge } from '../MethodBadge';
 import { SessionOnlyReportBanner } from './SessionOnlyReportBanner';
 import {
@@ -170,8 +173,16 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
   const [baselineReport, setBaselineReport] = useState<PerformanceRunReport | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
   const [loadingBaselineKey, setLoadingBaselineKey] = useState<string | null>(null);
+  const [stressStepsExpanded, setStressStepsExpanded] = useState(false);
 
   const isRunning = report.status === 'running';
+  const stressAnalysis = useMemo(
+    () =>
+      !isRunning && report.configSnapshot?.performanceSubMode === 'stress'
+        ? analyzeStressReport(report)
+        : null,
+    [isRunning, report]
+  );
   const activeBaseline = !isRunning && baselineReport && baselineReport.id !== report.id ? baselineReport : null;
 
   const peakMetrics = useMemo(() => computePeakRpsMetrics(report), [report]);
@@ -1164,6 +1175,125 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Stress Test Analysis Card */}
+          {stressAnalysis && (
+            <div className="rounded-xl border border-line bg-card p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-tx-primary">
+                  <Flame className="h-4 w-4 text-rose-500" />
+                  <span>Stress Test Analysis</span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                      stressAnalysis.outcome === 'breaking_point'
+                        ? 'border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-300'
+                        : stressAnalysis.outcome === 'saturation_detected'
+                          ? 'border-amber-500/35 bg-amber-500/10 text-amber-600 dark:text-amber-300'
+                          : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+                    }`}
+                  >
+                    {stressAnalysis.outcome === 'breaking_point'
+                      ? 'Breaking Point Reached'
+                      : stressAnalysis.outcome === 'saturation_detected'
+                        ? 'Saturation Detected'
+                        : 'No Breaking Point Reached'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-tx-secondary">
+                  <span>Max Sustainable: {stressAnalysis.maxSustainableVus.toLocaleString()} VUs</span>
+                  <span>• Peak: {stressAnalysis.peakRps} req/s</span>
+                </div>
+              </div>
+
+              <div className="text-xs font-medium text-tx-primary">{stressAnalysis.headline}</div>
+              <p className="text-[11px] leading-relaxed text-tx-muted">{stressAnalysis.detail}</p>
+
+              {stressAnalysis.recoveryNote && (
+                <div
+                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                    stressAnalysis.recoveryStatus === 'recovered'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                      : stressAnalysis.recoveryStatus === 'degraded'
+                        ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                        : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  <span className="font-semibold">Recovery Phase: </span>
+                  {stressAnalysis.recoveryNote}
+                </div>
+              )}
+
+              {stressAnalysis.steps.length > 0 && (
+                <div className="pt-1 border-t border-line/70">
+                  <button
+                    type="button"
+                    onClick={() => setStressStepsExpanded((v) => !v)}
+                    className="flex items-center gap-1.5 text-[11px] font-semibold text-tx-secondary hover:text-tx-primary transition cursor-pointer"
+                  >
+                    {stressStepsExpanded ? (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    )}
+                    <span>Per-VU Step Breakdown ({stressAnalysis.steps.length} steps)</span>
+                  </button>
+
+                  {stressStepsExpanded && (
+                    <div className="mt-2 overflow-x-auto rounded-lg border border-line">
+                      <table className="w-full text-left text-[11px]">
+                        <thead className="border-b border-line bg-element text-tx-muted">
+                          <tr>
+                            <th className="px-2.5 py-1.5">Step</th>
+                            <th className="px-2.5 py-1.5">Phase</th>
+                            <th className="px-2.5 py-1.5 text-right">VUs</th>
+                            <th className="px-2.5 py-1.5 text-right">Req/s</th>
+                            <th className="px-2.5 py-1.5 text-right">Error %</th>
+                            <th className="px-2.5 py-1.5 text-right">Avg</th>
+                            <th className="px-2.5 py-1.5 text-right">P95</th>
+                            <th className="px-2.5 py-1.5 text-right">P99</th>
+                            <th className="px-2.5 py-1.5">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line font-mono">
+                          {stressAnalysis.steps.map((st) => (
+                            <tr key={`${st.phase}-${st.stepNumber}`} className="hover:bg-hover/60">
+                              <td className="px-2.5 py-1">{st.stepNumber}</td>
+                              <td className="px-2.5 py-1 font-sans capitalize">{st.phase}</td>
+                              <td className="px-2.5 py-1 text-right">{st.virtualUsers.toLocaleString()}</td>
+                              <td className="px-2.5 py-1 text-right">{st.requestsPerSec.toFixed(2)}</td>
+                              <td
+                                className={`px-2.5 py-1 text-right ${
+                                  st.errorRatePct > 0 ? 'text-rose-500 font-semibold' : ''
+                                }`}
+                              >
+                                {st.errorRatePct.toFixed(2)}%
+                              </td>
+                              <td className="px-2.5 py-1 text-right">{st.avgMs} ms</td>
+                              <td className="px-2.5 py-1 text-right">{st.p95Ms} ms</td>
+                              <td className="px-2.5 py-1 text-right">{st.p99Ms} ms</td>
+                              <td className="px-2.5 py-1 font-sans">
+                                <span
+                                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                                    st.statusNote === 'breaking' || st.statusNote === 'recovery_degraded'
+                                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                                      : st.statusNote === 'saturated' || st.statusNote === 'degraded'
+                                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                                        : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                                  }`}
+                                >
+                                  {st.statusNote.replace('_', ' ')}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

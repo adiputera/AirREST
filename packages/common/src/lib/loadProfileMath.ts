@@ -2,6 +2,7 @@ import type { LoadProfileConfig, LoadProfileType, PerformanceDurationUnit, Stair
 
 export const MIN_STAIRCASE_STEP_SECONDS = 5;
 export const MAX_STAIRCASE_STEPS = 12;
+export const MAX_ENGINE_STAIRCASE_STEPS = 60;
 
 export interface PlatformPerformanceLimits {
   maxVUs: number;
@@ -126,9 +127,12 @@ export function getDurationSeconds(config: Pick<LoadProfileConfig, 'durationValu
   return Math.min(3600, Math.max(5, clamped));
 }
 
-export function getMaxStaircaseSteps(durationSec: number): number {
+export function getMaxStaircaseSteps(
+  durationSec: number,
+  maxStepsCap: number = MAX_STAIRCASE_STEPS
+): number {
   const safeDur = Math.max(MIN_STAIRCASE_STEP_SECONDS, Math.round(durationSec || MIN_STAIRCASE_STEP_SECONDS));
-  return Math.max(1, Math.min(MAX_STAIRCASE_STEPS, Math.floor(safeDur / MIN_STAIRCASE_STEP_SECONDS)));
+  return Math.max(1, Math.min(maxStepsCap, Math.floor(safeDur / MIN_STAIRCASE_STEP_SECONDS)));
 }
 
 export function createDefaultStaircaseSteps(
@@ -173,10 +177,11 @@ export function normalizeStaircaseSteps(
   rawSteps: readonly StaircaseStep[] | undefined,
   peakVu: number,
   baseVu: number,
-  durationSec: number
+  durationSec: number,
+  maxStepsCap: number = MAX_STAIRCASE_STEPS
 ): StaircaseStep[] {
   const peak = Math.max(1, Math.round(peakVu || 1));
-  const maxSteps = getMaxStaircaseSteps(durationSec);
+  const maxSteps = getMaxStaircaseSteps(durationSec, maxStepsCap);
   if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
     return createDefaultStaircaseSteps(peak, baseVu, durationSec);
   }
@@ -310,7 +315,11 @@ export function getLoadProfilePoints(config: LoadProfileConfig): LoadCurvePoint[
         { normX: 1, vu: base },
       ];
     case 'staircase': {
-      const steps = normalizeStaircaseSteps(config.staircaseSteps, peak, base, durationSec);
+      const cap =
+        Array.isArray(config.staircaseSteps) && config.staircaseSteps.length > MAX_STAIRCASE_STEPS
+          ? MAX_ENGINE_STAIRCASE_STEPS
+          : MAX_STAIRCASE_STEPS;
+      const steps = normalizeStaircaseSteps(config.staircaseSteps, peak, base, durationSec, cap);
       const pts: LoadCurvePoint[] = [];
       let prevEnd = 0;
       for (const step of steps) {
@@ -334,7 +343,11 @@ export function getTargetVusAtTime(config: LoadProfileConfig, elapsedSec: number
   if (config.profile === 'staircase') {
     const peak = Math.max(1, Math.round(config.virtualUsers || 1));
     const base = Math.max(0, Math.min(peak - 1, Math.round(config.baseLoad || 0)));
-    const steps = normalizeStaircaseSteps(config.staircaseSteps, peak, base, durationSec);
+    const cap =
+      Array.isArray(config.staircaseSteps) && config.staircaseSteps.length > MAX_STAIRCASE_STEPS
+        ? MAX_ENGINE_STAIRCASE_STEPS
+        : MAX_STAIRCASE_STEPS;
+    const steps = normalizeStaircaseSteps(config.staircaseSteps, peak, base, durationSec, cap);
     for (const step of steps) {
       if (norm <= step.endNorm + 1e-9) {
         return Math.max(0, Math.round(step.virtualUsers));
@@ -432,7 +445,11 @@ export function describeLoadProfile(config: LoadProfileConfig): string {
       return `${base} virtual users run for ${formatDurationCompact(d1)}, ramp to ${peak} over ${formatDurationCompact(d2)}, hold peak ${peak} for ${formatDurationCompact(d3)}, ramp down to ${base} over ${formatDurationCompact(d4)}, and maintain ${base} for ${formatDurationCompact(d5)}${thinkNote}`;
     }
     case 'staircase': {
-      const steps = normalizeStaircaseSteps(config.staircaseSteps, peak, base, totalSec);
+      const cap =
+        Array.isArray(config.staircaseSteps) && config.staircaseSteps.length > MAX_STAIRCASE_STEPS
+          ? MAX_ENGINE_STAIRCASE_STEPS
+          : MAX_STAIRCASE_STEPS;
+      const steps = normalizeStaircaseSteps(config.staircaseSteps, peak, base, totalSec, cap);
       let prevEnd = 0;
       const parts = steps.map((step, idx) => {
         const durSec = Math.round((step.endNorm - prevEnd) * totalSec);

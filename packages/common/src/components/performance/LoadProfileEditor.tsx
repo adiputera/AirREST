@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, Info, RotateCcw, Settings2 } from 'lucide-react';
+import { AlertTriangle, Info, RotateCcw } from 'lucide-react';
 import type {
   LoadProfileConfig,
   LoadProfileType,
@@ -18,13 +18,13 @@ import {
   getLoadProfilePoints,
   getMaxStaircaseSteps,
   getPlatformPerformanceLimits,
-  MIN_PERFORMANCE_TIMEOUT_MS,
   MIN_STAIRCASE_STEP_SECONDS,
   normalizeStaircaseSteps,
   resizeStaircaseSteps,
   sanitizeIntegerInput,
   validateLoadProfileInputs,
 } from '../../lib/loadProfileMath';
+import { PerformanceNetworkSettingsCard } from './PerformanceNetworkSettingsCard';
 
 interface LoadProfileEditorProps {
   loadProfile: LoadProfileConfig;
@@ -64,7 +64,6 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
   const limits = getPlatformPerformanceLimits(platformId);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [dragTarget, setDragTarget] = useState<DragTarget | null>(null);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const durationSec = getDurationSeconds(loadProfile);
   const peakVu = Math.max(1, Math.min(limits.maxVUs, Math.round(loadProfile.virtualUsers || 1)));
@@ -74,12 +73,6 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
   const staircaseSteps = isStaircase
     ? normalizeStaircaseSteps(loadProfile.staircaseSteps, peakVu, baseVu, durationSec)
     : [];
-  const maxTimeoutForDuration = Math.max(
-    MIN_PERFORMANCE_TIMEOUT_MS,
-    Math.min(300_000, durationSec * 1000)
-  );
-  const autoTimeoutMs = computeDefaultPerformanceTimeoutMs(durationSec);
-  const displayTimeoutMs = clampPerformanceTimeoutMs(network.requestTimeoutMs, durationSec);
   const normalizedThinkTimeMs = Math.max(0, Math.min(60000, Math.round(loadProfile.thinkTimeMs || 0)));
 
   const [vuInput, setVuInput] = useState<string>(() => String(peakVu));
@@ -87,14 +80,12 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
   const [stepsInput, setStepsInput] = useState<string>(() => String(staircaseSteps.length));
   const [baseLoadInput, setBaseLoadInput] = useState<string>(() => String(baseVu));
   const [thinkTimeInput, setThinkTimeInput] = useState<string>(() => String(normalizedThinkTimeMs));
-  const [timeoutInput, setTimeoutInput] = useState<string>(() => String(displayTimeoutMs));
 
   const lastCommittedVuRef = useRef(peakVu);
   const lastCommittedDurRef = useRef(loadProfile.durationValue);
   const lastCommittedStepsRef = useRef(staircaseSteps.length);
   const lastCommittedBaseRef = useRef(baseVu);
   const lastCommittedThinkRef = useRef(normalizedThinkTimeMs);
-  const lastCommittedTimeoutRef = useRef(displayTimeoutMs);
 
   useEffect(() => {
     if (peakVu !== lastCommittedVuRef.current) {
@@ -130,13 +121,6 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
       setThinkTimeInput(String(normalizedThinkTimeMs));
     }
   }, [normalizedThinkTimeMs]);
-
-  useEffect(() => {
-    if (displayTimeoutMs !== lastCommittedTimeoutRef.current) {
-      lastCommittedTimeoutRef.current = displayTimeoutMs;
-      setTimeoutInput(String(displayTimeoutMs));
-    }
-  }, [displayTimeoutMs]);
 
   const inputValidation = validateLoadProfileInputs({
     virtualUsersText: vuInput,
@@ -319,8 +303,6 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
         ? computeDefaultPerformanceTimeoutMs(nextDurSec)
         : clampPerformanceTimeoutMs(network.requestTimeoutMs, nextDurSec);
     if (nextTimeoutMs !== network.requestTimeoutMs) {
-      lastCommittedTimeoutRef.current = nextTimeoutMs;
-      setTimeoutInput(String(nextTimeoutMs));
       onChangeNetwork({
         ...network,
         requestTimeoutMs: nextTimeoutMs,
@@ -914,132 +896,12 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
         </div>
       </div>
 
-      {/* Advanced Network Settings Accordion */}
-      <div className="rounded-xl border border-line bg-card">
-        <button
-          type="button"
-          onClick={() => setAdvancedOpen((prev) => !prev)}
-          className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-tx-secondary hover:bg-hover transition rounded-xl"
-        >
-          <span className="flex items-center gap-2">
-            <Settings2 className="h-3.5 w-3.5 text-tx-muted" />
-            <span>Advanced Network Settings</span>
-          </span>
-          {advancedOpen ? (
-            <ChevronDown className="h-3.5 w-3.5 text-tx-muted" />
-          ) : (
-            <ChevronRight className="h-3.5 w-3.5 text-tx-muted" />
-          )}
-        </button>
-
-        {advancedOpen && (
-          <div className="space-y-3 border-t border-line px-3.5 py-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="font-medium text-tx-primary">Request timeout (ms)</div>
-                <div className="text-[11px] text-tx-muted">
-                  Auto default: {autoTimeoutMs.toLocaleString()} ms (min 1 min &amp; test duration; max{' '}
-                  {maxTimeoutForDuration.toLocaleString()} ms).
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {network.requestTimeoutAuto === false && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      lastCommittedTimeoutRef.current = autoTimeoutMs;
-                      setTimeoutInput(String(autoTimeoutMs));
-                      onChangeNetwork({
-                        ...network,
-                        requestTimeoutAuto: true,
-                        requestTimeoutMs: autoTimeoutMs,
-                      });
-                    }}
-                    className="rounded border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[10px] font-semibold text-sky-600 dark:text-sky-300 hover:bg-sky-500/20"
-                    title="Reset timeout to follow min(60s, test duration)"
-                  >
-                    Auto
-                  </button>
-                )}
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={timeoutInput}
-                  onChange={(e) => {
-                    const cleaned = sanitizeIntegerInput(e.target.value);
-                    if (cleaned === '') {
-                      setTimeoutInput('');
-                      return;
-                    }
-                    const parsed = Number(cleaned);
-                    const clampedMax = Math.min(maxTimeoutForDuration, parsed);
-                    setTimeoutInput(String(clampedMax));
-                    if (clampedMax >= MIN_PERFORMANCE_TIMEOUT_MS) {
-                      lastCommittedTimeoutRef.current = clampedMax;
-                      onChangeNetwork({
-                        ...network,
-                        requestTimeoutAuto: false,
-                        requestTimeoutMs: clampedMax,
-                      });
-                    }
-                  }}
-                  onBlur={() => {
-                    const fallback =
-                      timeoutInput === ''
-                        ? displayTimeoutMs
-                        : clampPerformanceTimeoutMs(Number(timeoutInput), durationSec);
-                    lastCommittedTimeoutRef.current = fallback;
-                    setTimeoutInput(String(fallback));
-                    if (fallback !== network.requestTimeoutMs || network.requestTimeoutAuto !== false) {
-                      onChangeNetwork({
-                        ...network,
-                        requestTimeoutAuto: false,
-                        requestTimeoutMs: fallback,
-                      });
-                    }
-                  }}
-                  className="h-8 w-28 rounded-lg border border-line-strong bg-element px-2.5 font-mono text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <label className="flex items-center justify-between gap-3 cursor-pointer">
-              <div>
-                <div className="font-medium text-tx-primary">Follow HTTP redirects</div>
-                <div className="text-[11px] text-tx-muted">Automatically follow 3xx redirect responses.</div>
-              </div>
-              <input
-                type="checkbox"
-                checked={network.followRedirects}
-                onChange={(e) => onChangeNetwork({ ...network, followRedirects: e.target.checked })}
-                className="h-4 w-4 accent-sky-500"
-              />
-            </label>
-
-            <label
-              className={`flex items-center justify-between gap-3 ${
-                limits.supportsIgnoreSslErrors ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'
-              }`}
-            >
-              <div>
-                <div className="font-medium text-tx-primary">Ignore SSL certificate errors</div>
-                <div className="text-[11px] text-tx-muted">
-                  {limits.supportsIgnoreSslErrors
-                    ? 'Allow self-signed / staging certificates during local load tests.'
-                    : 'Only supported on AirREST Desktop & Android.'}
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                disabled={!limits.supportsIgnoreSslErrors}
-                checked={limits.supportsIgnoreSslErrors && network.ignoreSslErrors}
-                onChange={(e) => onChangeNetwork({ ...network, ignoreSslErrors: e.target.checked })}
-                className="h-4 w-4 accent-sky-500"
-              />
-            </label>
-          </div>
-        )}
-      </div>
+      <PerformanceNetworkSettingsCard
+        network={network}
+        durationSec={durationSec}
+        supportsIgnoreSslErrors={limits.supportsIgnoreSslErrors}
+        onChangeNetwork={onChangeNetwork}
+      />
     </div>
   );
 };

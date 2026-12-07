@@ -19,6 +19,7 @@ import {
   getDurationSeconds,
   getPlatformPerformanceLimits,
 } from './loadProfileMath';
+import { createDefaultStressTestConfig } from './stressTestMath';
 import { flattenCollectionRequests } from './requestDiff';
 import {
   normalizeCollectionAuth,
@@ -304,6 +305,8 @@ export function buildCollectionPerformanceLaunchConfig(
     setupItemIds: [],
     runInLoopScripts: false,
     loadProfile,
+    performanceSubMode: 'load',
+    stressConfig: createDefaultStressTestConfig(limits.maxVUs),
     network: {
       requestTimeoutMs: defaultTimeoutMs,
       requestTimeoutAuto: true,
@@ -342,6 +345,8 @@ export function buildFolderPerformanceLaunchConfig(
     setupItemIds: [],
     runInLoopScripts: false,
     loadProfile,
+    performanceSubMode: 'load',
+    stressConfig: createDefaultStressTestConfig(limits.maxVUs),
     network: {
       requestTimeoutMs: defaultTimeoutMs,
       requestTimeoutAuto: true,
@@ -386,6 +391,8 @@ export function buildSingleRequestPerformanceLaunchConfig(
     setupItemIds: [],
     runInLoopScripts: false,
     loadProfile,
+    performanceSubMode: 'load',
+    stressConfig: createDefaultStressTestConfig(limits.maxVUs),
     network: {
       requestTimeoutMs: defaultTimeoutMs,
       requestTimeoutAuto: true,
@@ -438,6 +445,8 @@ export function buildSavedChainLaunchConfig(
     setupItemIds: [],
     runInLoopScripts: false,
     loadProfile,
+    performanceSubMode: 'load',
+    stressConfig: createDefaultStressTestConfig(limits.maxVUs),
     network: {
       requestTimeoutMs: defaultTimeoutMs,
       requestTimeoutAuto: true,

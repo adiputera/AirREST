@@ -6,6 +6,7 @@ import type {
   PerformanceThresholdMetric,
   PerformanceThresholdOperator,
   PerformanceThresholdRule,
+  StressTestConfig,
 } from '../types/api';
 import { computePeakRpsMetrics } from './perfMetrics';
 
@@ -248,6 +249,72 @@ export function createAutoStopTracker(config?: PerformanceThresholdConfig): {
             reason: `Auto-aborted after ${consecutiveRequired}s sustained breach on "${extracted.targetLabel}": ${expr} (actual ${Number(extracted.value.toFixed(2))}).`,
           };
         }
+      }
+
+      return { shouldAbort: false };
+    },
+  };
+}
+
+/**
+ * Evaluates Stress Test breaking-point criteria over a rolling `sustainedWindowSec` tail of
+ * `liveReport.timeSeries` buckets rather than cumulative run totals.
+ */
+export function createStressAutoStopTracker(stressConfig?: StressTestConfig): {
+  evaluateTick: (
+    liveReport: Pick<PerformanceRunReport, 'timeSeries'>,
+    elapsedSec: number
+  ) => AutoStopTickDecision;
+} {
+  if (!stressConfig || (!stressConfig.stopOnErrorEnabled && !stressConfig.stopOnLatencyEnabled)) {
+    return { evaluateTick: () => ({ shouldAbort: false }) };
+  }
+
+  const windowSec = Math.max(2, Math.min(30, Math.round(stressConfig.sustainedWindowSec || 5)));
+  const graceSec = Math.min(windowSec, Math.max(2, Math.round(stressConfig.holdSec || 5)));
+
+  return {
+    evaluateTick(liveReport, elapsedSec) {
+      if (elapsedSec < graceSec) {
+        return { shouldAbort: false };
+      }
+
+      const series = liveReport.timeSeries || [];
+      if (series.length < windowSec) {
+        return { shouldAbort: false };
+      }
+
+      const tail = series.slice(-windowSec);
+      let windowRequests = 0;
+      let windowErrors = 0;
+      let maxP95 = 0;
+      for (const b of tail) {
+        windowRequests += Math.max(0, b.totalRequests || 0);
+        windowErrors += Math.max(0, b.errorCount || 0);
+        if ((b.p95Ms || 0) > maxP95) {
+          maxP95 = b.p95Ms || 0;
+        }
+      }
+
+      if (windowRequests < 5) {
+        return { shouldAbort: false };
+      }
+
+      const windowErrorPct = (windowErrors / windowRequests) * 100;
+      if (stressConfig.stopOnErrorEnabled && windowErrorPct >= stressConfig.errorThresholdPct) {
+        return {
+          shouldAbort: true,
+          ruleId: 'stress:error',
+          reason: `Stress test stopped at ${tail[tail.length - 1]?.virtualUsers ?? 0} VUs: rolling ${windowSec}s error rate reached ${windowErrorPct.toFixed(1)}% (threshold ${stressConfig.errorThresholdPct}%).`,
+        };
+      }
+
+      if (stressConfig.stopOnLatencyEnabled && maxP95 >= stressConfig.p95ThresholdMs) {
+        return {
+          shouldAbort: true,
+          ruleId: 'stress:p95',
+          reason: `Stress test stopped at ${tail[tail.length - 1]?.virtualUsers ?? 0} VUs: rolling ${windowSec}s P95 latency reached ${Math.round(maxP95)} ms (threshold ${stressConfig.p95ThresholdMs} ms).`,
+        };
       }
 
       return { shouldAbort: false };

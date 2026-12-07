@@ -33,6 +33,7 @@ export * from './lib/oidcDiscovery';
 export * from './lib/authHealth';
 export * from './lib/wwwAuthenticate';
 export * from './lib/secretRedaction';
+export * from './lib/stressTestMath';
 export * from './lib/formatters';
 export * from './lib/editorHelper';
 export * from './lib/requestDiff';

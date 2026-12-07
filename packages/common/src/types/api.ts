@@ -735,6 +735,23 @@ export interface LoadProfileConfig {
 
 export type RunnerMode = 'functional' | 'chained' | 'performance';
 
+export type PerformanceSubMode = 'load' | 'stress';
+
+export interface StressTestConfig {
+  startVus: number;
+  stepVus: number;
+  holdSec: number;
+  maxVus: number;
+  thinkTimeMs: number;
+  includeRecoveryPhase: boolean;
+  recoverySec: number;
+  stopOnErrorEnabled: boolean;
+  errorThresholdPct: number;
+  stopOnLatencyEnabled: boolean;
+  p95ThresholdMs: number;
+  sustainedWindowSec: number;
+}
+
 export type FunctionalStopOnErrorMode = 'never' | 'request_or_script_error' | 'failed_test';
 
 export interface PerformanceNetworkOptions {
@@ -1211,6 +1228,8 @@ export interface OpenPerformanceTab {
   setupRefresh?: PerformanceSetupRefreshConfig;
   runInLoopScripts: boolean;
   loadProfile: LoadProfileConfig;
+  performanceSubMode?: PerformanceSubMode;
+  stressConfig?: StressTestConfig;
   network: PerformanceNetworkOptions;
   functionalConfig: FunctionalRunnerConfig;
   chainedConfig?: ChainedRunnerConfig;
@@ -1356,6 +1375,8 @@ export interface PerformanceRunReport {
   slaResult?: PerformanceSlaSummary;
   configSnapshot: {
     loadProfile: LoadProfileConfig;
+    performanceSubMode?: PerformanceSubMode;
+    stressConfig?: StressTestConfig;
     network: PerformanceNetworkOptions;
     requestCount: number;
     setupRequestCount: number;

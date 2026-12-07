@@ -5,7 +5,7 @@
  *
  * Usage:
  *   npm run mock:auth
- *   PORT=8787 node scripts/mock-auth-server.mjs
+ *   PORT=8787 node scripts/mock/mock-auth-server.mjs
  */
 
 import http from 'node:http';

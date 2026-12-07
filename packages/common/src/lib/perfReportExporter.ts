@@ -2,6 +2,7 @@ import type { PerformanceRunReport } from '../types/api';
 import { formatDateTimeOrFallback } from './dateFormat';
 import { computePerformanceComparison, formatDeltaCompact } from './perfComparison';
 import { formatThresholdRuleExpression } from './perfThresholds';
+import { analyzeStressReport } from './stressTestMath';
 import { sanitizePerformanceReportForShare } from './reportShare';
 
 function safeDateString(ms: unknown): string {
@@ -479,6 +480,29 @@ export function exportPerformanceReportHtml(
       </div>
     </div>
 
+    <div class="card" id="stressSection" style="display:none;">
+      <strong style="display:block;margin-bottom:6px;">Stress Test Analysis</strong>
+      <div id="stressSummary" style="margin-bottom:10px;font-size:12px;"></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Step</th>
+              <th>Phase</th>
+              <th class="num">VUs</th>
+              <th class="num">Req/s</th>
+              <th class="num">Error %</th>
+              <th class="num">Avg (ms)</th>
+              <th class="num">P95 (ms)</th>
+              <th class="num">P99 (ms)</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="stressStepsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
     <div class="card">
       <strong style="display:block;margin-bottom:10px;">Performance details for total duration</strong>
       <div style="overflow-x:auto;">
@@ -515,6 +539,9 @@ export function exportPerformanceReportHtml(
       const report = ${embeddedReportJson};
       const baseline = ${embeddedBaselineJson};
       const cmp = ${embeddedCompareJson};
+      const stressAnalysis = ${safeJsonEmbed(
+        safeReport.configSnapshot?.performanceSubMode === 'stress' ? analyzeStressReport(safeReport) : null
+      )};
       function esc(v) {
         return String(v === null || v === undefined ? '' : v)
           .replace(/&/g, '&amp;')
@@ -705,6 +732,27 @@ export function exportPerformanceReportHtml(
         '</tr>';
       }).join('');
 
+      if (stressAnalysis) {
+        document.getElementById('stressSection').style.display = 'block';
+        document.getElementById('stressSummary').innerHTML =
+          '<div><strong>' + esc(stressAnalysis.headline) + '</strong></div>' +
+          '<div style="color:var(--muted);margin-top:4px;">' + esc(stressAnalysis.detail) + '</div>' +
+          (stressAnalysis.recoveryNote ? '<div style="margin-top:4px;">Recovery: ' + esc(stressAnalysis.recoveryNote) + '</div>' : '');
+        document.getElementById('stressStepsBody').innerHTML = (stressAnalysis.steps || []).map(st =>
+          '<tr>' +
+            '<td>' + esc(st.stepNumber) + '</td>' +
+            '<td>' + esc(st.phase) + '</td>' +
+            '<td class="num">' + num(st.virtualUsers).toLocaleString() + '</td>' +
+            '<td class="num">' + num(st.requestsPerSec).toFixed(2) + '</td>' +
+            '<td class="num">' + num(st.errorRatePct).toFixed(2) + '%</td>' +
+            '<td class="num">' + num(st.avgMs) + '</td>' +
+            '<td class="num">' + num(st.p95Ms) + '</td>' +
+            '<td class="num">' + num(st.p99Ms) + '</td>' +
+            '<td>' + esc(st.statusNote) + '</td>' +
+          '</tr>'
+        ).join('');
+      }
+
       if ((report.errorSamples || []).length > 0) {
         document.getElementById('errorsSection').style.display = 'block';
         document.getElementById('errorsList').innerHTML = report.errorSamples.map(err =>
@@ -757,6 +805,14 @@ export function exportPerformanceReportMarkdown(
       `- **SLA**: \`${safeReport.slaResult.status.toUpperCase()}\` (${safeReport.slaResult.passedCount}/${safeReport.slaResult.totalCount} passed)`
     );
   }
+  const stressAnalysis =
+    safeReport.configSnapshot?.performanceSubMode === 'stress' ? analyzeStressReport(safeReport) : null;
+  if (stressAnalysis) {
+    lines.push(`- **Stress Test Outcome**: **${mdCell(stressAnalysis.headline)}** — ${mdCell(stressAnalysis.detail)}`);
+    if (stressAnalysis.recoveryNote) {
+      lines.push(`- **Recovery Phase**: ${mdCell(stressAnalysis.recoveryNote)}`);
+    }
+  }
   if (safeBaseline) {
     lines.push(
       `- **Baseline**: ${safeBaseline.title} (\`${safeIsoString(safeBaseline.startedAt)}\`)`
@@ -790,6 +846,15 @@ export function exportPerformanceReportMarkdown(
       const outcome = r.notEvaluated ? 'NOT EVALUATED' : r.passed ? 'PASSED' : r.triggeredAbort ? 'ABORTED' : 'FAILED';
       lines.push(
         `| ${mdCell(r.targetLabel)} | ${mdCell(formatThresholdRuleExpression(r))} | ${r.notEvaluated ? '-' : mdCell(r.actual)} | ${outcome} |`
+      );
+    }
+  }
+
+  if (stressAnalysis && stressAnalysis.steps.length > 0) {
+    lines.push('', '### Stress Test Step Breakdown', '', '| Step | Phase | VUs | Req/s | Error % | Avg | P95 | P99 | Status |', '| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |');
+    for (const st of stressAnalysis.steps) {
+      lines.push(
+        `| ${st.stepNumber} | ${st.phase} | ${st.virtualUsers} | ${st.requestsPerSec.toFixed(2)} | ${st.errorRatePct.toFixed(2)}% | ${st.avgMs} ms | ${st.p95Ms} ms | ${st.p99Ms} ms | ${st.statusNote} |`
       );
     }
   }

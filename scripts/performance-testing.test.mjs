@@ -92,6 +92,7 @@ function loadCommonModules() {
   return {
     perfHistogram: load('packages/common/src/lib/perfHistogram.ts'),
     loadProfileMath: load('packages/common/src/lib/loadProfileMath.ts'),
+    stressTestMath: load('packages/common/src/lib/stressTestMath.ts'),
     perfMetrics: load('packages/common/src/lib/perfMetrics.ts'),
     perfDataFile: load('packages/common/src/lib/perfDataFile.ts'),
     perfThresholds: load('packages/common/src/lib/perfThresholds.ts'),
@@ -101,6 +102,7 @@ function loadCommonModules() {
     perfReportExporter: load('packages/common/src/lib/perfReportExporter.ts'),
     examples: load('packages/common/src/lib/examples.ts'),
     perfRunner: load('packages/common/src/lib/perfRunner.ts'),
+    postman: load('packages/common/src/lib/postman.ts'),
   };
 }
 
@@ -1888,4 +1890,281 @@ test('loadProfileMath integer input sanitization strips leading zeros and valida
   assert.equal(validMins.virtualUsersError, null);
   assert.equal(validMins.durationError, null);
   assert.equal(validMins.firstError, null);
+});
+
+test('stressTestMath validates >60 steps strictly, compiles up to 60 steps + recovery, and evaluates getTargetVusAtTime', () => {
+  const { loadProfileMath, stressTestMath } = loadCommonModules();
+
+  const defaults = stressTestMath.createDefaultStressTestConfig(10000);
+  assert.equal(defaults.startVus, 10);
+  assert.equal(defaults.stepVus, 50);
+  assert.equal(defaults.maxVus, 500);
+  assert.equal(defaults.sustainedWindowSec, 5);
+
+  const tooManySteps = stressTestMath.validateStressTestConfig(
+    { ...defaults, startVus: 100, stepVus: 50, holdSec: 10, maxVus: 10000 },
+    10000
+  );
+  assert.equal(tooManySteps.valid, false);
+  assert.match(tooManySteps.error, /exceeds max 60|max 60/i);
+  assert.ok(tooManySteps.suggestedMinStepVus >= 160);
+
+  const valid20Steps = stressTestMath.validateStressTestConfig(
+    {
+      ...defaults,
+      startVus: 50,
+      stepVus: 50,
+      holdSec: 5,
+      maxVus: 1000,
+      includeRecoveryPhase: true,
+      recoverySec: 10,
+    },
+    10000
+  );
+  assert.equal(valid20Steps.valid, true);
+  assert.equal(valid20Steps.rampStepCount, 20);
+  assert.equal(valid20Steps.totalStepCount, 21);
+  assert.equal(valid20Steps.totalDurationSec, 110);
+
+  const compiled = stressTestMath.compileStressConfigToLoadProfile({
+    ...defaults,
+    startVus: 50,
+    stepVus: 50,
+    holdSec: 5,
+    maxVus: 1000,
+    includeRecoveryPhase: true,
+    recoverySec: 10,
+  });
+  assert.equal(compiled.loadProfile.profile, 'staircase');
+  assert.equal(compiled.loadProfile.staircaseSteps.length, 21);
+  assert.equal(compiled.recoveryStepIndex, 20);
+  assert.equal(loadProfileMath.getTargetVusAtTime(compiled.loadProfile, 2), 50);
+  assert.equal(loadProfileMath.getTargetVusAtTime(compiled.loadProfile, 97), 1000);
+  assert.equal(loadProfileMath.getTargetVusAtTime(compiled.loadProfile, 105), 50);
+});
+
+test('createStressAutoStopTracker evaluates rolling 5s timeSeries window instead of cumulative averages', () => {
+  const { perfThresholds, stressTestMath } = loadCommonModules();
+  const cfg = {
+    ...stressTestMath.createDefaultStressTestConfig(1000),
+    stopOnErrorEnabled: true,
+    errorThresholdPct: 10,
+    sustainedWindowSec: 5,
+    holdSec: 5,
+  };
+  const tracker = perfThresholds.createStressAutoStopTracker(cfg);
+
+  // 10 early healthy seconds (1000 reqs, 0 errors), then 5 crashing seconds (50 reqs/s, 20 errors/s => 40% rolling error, ~16% cumulative)
+  const healthy = Array.from({ length: 10 }, (_, idx) => ({
+    second: idx + 1,
+    timestampMs: 1000 + idx * 1000,
+    virtualUsers: 50,
+    totalRequests: 100,
+    errorCount: 0,
+    errorRatePct: 0,
+    requestsPerSec: 100,
+    avgMs: 20,
+    minMs: 5,
+    maxMs: 40,
+    p90Ms: 30,
+    p95Ms: 35,
+    p99Ms: 39,
+  }));
+  assert.equal(tracker.evaluateTick({ timeSeries: healthy }, 10).shouldAbort, false);
+
+  const crashing = Array.from({ length: 5 }, (_, idx) => ({
+    second: 11 + idx,
+    timestampMs: 11000 + idx * 1000,
+    virtualUsers: 200,
+    totalRequests: 50,
+    errorCount: 20,
+    errorRatePct: 40,
+    requestsPerSec: 50,
+    avgMs: 250,
+    minMs: 40,
+    maxMs: 500,
+    p90Ms: 420,
+    p95Ms: 450,
+    p99Ms: 490,
+  }));
+  const decision = tracker.evaluateTick({ timeSeries: [...healthy, ...crashing] }, 15);
+  assert.equal(decision.shouldAbort, true);
+  assert.equal(decision.ruleId, 'stress:error');
+  assert.match(decision.reason, /rolling 5s error rate/i);
+});
+
+test('analyzeStressReport and perfReportExporter handle breaking_point, saturation_detected, no_breaking_point, and recovery', () => {
+  const { stressTestMath, perfReportExporter } = loadCommonModules();
+
+  const makeStepSeries = (steps) => {
+    const out = [];
+    let sec = 1;
+    for (const st of steps) {
+      for (let i = 0; i < st.hold; i++) {
+        out.push({
+          second: sec++,
+          timestampMs: 1_700_000_000_000 + sec * 1000,
+          virtualUsers: st.vu,
+          totalRequests: st.rps,
+          errorCount: st.errs,
+          errorRatePct: st.rps > 0 ? (st.errs / st.rps) * 100 : 0,
+          requestsPerSec: st.rps,
+          avgMs: st.p95 * 0.6,
+          minMs: 5,
+          maxMs: st.p95 * 1.2,
+          p90Ms: st.p95 * 0.9,
+          p95Ms: st.p95,
+          p99Ms: st.p95 * 1.1,
+        });
+      }
+    }
+    return out;
+  };
+
+  const baseReport = (stressConfig, timeSeries, autoAborted = false) => ({
+    id: 'rep-stress-1',
+    tabId: 'perf:1',
+    title: 'Stress API — Performance',
+    sourceType: 'request',
+    sourceId: 'r1',
+    startedAt: 1_700_000_000_000,
+    finishedAt: 1_700_000_030_000,
+    durationMs: 30000,
+    status: autoAborted ? 'stopped' : 'completed',
+    engineMode: 'rust_native',
+    platformId: 'desktop',
+    executionMode: 'sequential',
+    autoAborted,
+    configSnapshot: {
+      loadProfile: stressTestMath.compileStressConfigToLoadProfile(stressConfig).loadProfile,
+      performanceSubMode: 'stress',
+      stressConfig,
+      network: { requestTimeoutMs: 5000, followRedirects: true, ignoreSslErrors: false },
+      requestCount: 1,
+      setupRequestCount: 0,
+      runInLoopScripts: false,
+    },
+    summary: {
+      totalRequests: timeSeries.reduce((a, b) => a + b.totalRequests, 0),
+      errorCount: timeSeries.reduce((a, b) => a + b.errorCount, 0),
+      warningCount: 0,
+      errorRatePct: 0,
+      requestsPerSec: 100,
+      avgMs: 40,
+      minMs: 5,
+      maxMs: 200,
+      p90Ms: 80,
+      p95Ms: 100,
+      p99Ms: 150,
+      bytesReceived: 1024,
+    },
+    timeSeries,
+    endpoints: [],
+    errorGroups: [],
+    errorSamples: [],
+    warnings: [],
+  });
+
+  // 1. Breaking point + recovery_ok
+  const cfgBreak = {
+    ...stressTestMath.createDefaultStressTestConfig(10000),
+    startVus: 50,
+    stepVus: 50,
+    holdSec: 5,
+    maxVus: 150,
+    includeRecoveryPhase: true,
+    recoverySec: 5,
+    errorThresholdPct: 5,
+  };
+  const breakSeries = makeStepSeries([
+    { vu: 50, hold: 5, rps: 100, errs: 0, p95: 30 },
+    { vu: 100, hold: 5, rps: 180, errs: 0, p95: 45 },
+    { vu: 150, hold: 5, rps: 120, errs: 24, p95: 320 },
+    { vu: 50, hold: 5, rps: 100, errs: 0, p95: 35 },
+  ]);
+  const breakAnalysis = stressTestMath.analyzeStressReport(baseReport(cfgBreak, breakSeries, false));
+  assert.equal(breakAnalysis.outcome, 'breaking_point');
+  assert.equal(breakAnalysis.breakingVus, 150);
+  assert.equal(breakAnalysis.maxSustainableVus, 100);
+  assert.equal(breakAnalysis.recoveryStatus, 'recovered');
+
+  // 2. Saturation detected (RPS plateau across >=2 steps + P95 >=3x baseline) without errors
+  const cfgSat = {
+    ...stressTestMath.createDefaultStressTestConfig(10000),
+    startVus: 50,
+    stepVus: 50,
+    holdSec: 5,
+    maxVus: 200,
+  };
+  const satSeries = makeStepSeries([
+    { vu: 50, hold: 5, rps: 200, errs: 0, p95: 20 },
+    { vu: 100, hold: 5, rps: 202, errs: 0, p95: 45 },
+    { vu: 150, hold: 5, rps: 198, errs: 0, p95: 90 },
+    { vu: 200, hold: 5, rps: 195, errs: 0, p95: 150 },
+  ]);
+  const satAnalysis = stressTestMath.analyzeStressReport(baseReport(cfgSat, satSeries, false));
+  assert.equal(satAnalysis.outcome, 'saturation_detected');
+
+  // 3. No breaking point up to 10,000 VUs ceiling
+  const cfg10k = {
+    ...stressTestMath.createDefaultStressTestConfig(10000),
+    startVus: 5000,
+    stepVus: 5000,
+    holdSec: 5,
+    maxVus: 10000,
+  };
+  const series10k = makeStepSeries([
+    { vu: 5000, hold: 5, rps: 5000, errs: 0, p95: 25 },
+    { vu: 10000, hold: 5, rps: 9800, errs: 0, p95: 40 },
+  ]);
+  const rep10k = baseReport(cfg10k, series10k, false);
+  const analysis10k = stressTestMath.analyzeStressReport(rep10k);
+  assert.equal(analysis10k.outcome, 'no_breaking_point');
+  assert.equal(analysis10k.hitGeneratorCeiling, true);
+
+  const md = perfReportExporter.exportPerformanceReportMarkdown(rep10k);
+  assert.match(md, /### Stress Test Step Breakdown/);
+  assert.match(md, /No breaking point reached up to 10[.,]000 VUs/);
+  const html = perfReportExporter.exportPerformanceReportHtml(rep10k);
+  assert.match(html, /id="stressSection"/);
+  assert.match(html, /No breaking point reached up to 10[.,]000 VUs/);
+});
+
+test('stress-test-sample-collection fixture imports cleanly and mock-stress-server models saturation & overload', async () => {
+  const { postman } = loadCommonModules();
+  const fixturePath = path.resolve(ROOT, 'scripts/fixtures/stress-test-sample-collection.json');
+  const raw = fs.readFileSync(fixturePath, 'utf8');
+  const collection = postman.importPostmanCollection(raw);
+  assert.equal(collection.name, 'AirREST Stress Test Lab (Local Mock)');
+  assert.equal(collection.items.length, 2);
+  assert.equal(collection.items[0].items.length, 4);
+  assert.equal(collection.items[1].items.length, 5);
+  assert.ok(collection.variables.some((v) => v.key === 'stress_base_url' && v.value === 'http://127.0.0.1:8788'));
+
+  const { computeSimulatedBehavior } = await import('./mock/mock-stress-server.mjs');
+  const healthy = computeSimulatedBehavior({
+    currentInFlight: 10,
+    currentRps: 50,
+    softCap: 40,
+    hardCap: 120,
+    baseDelayMs: 12,
+    maxExtraDelayMs: 380,
+    rpsLimit: 0,
+  });
+  assert.equal(healthy.saturated, false);
+  assert.equal(healthy.shouldError, false);
+
+  const satOnly = computeSimulatedBehavior({
+    currentInFlight: 80,
+    currentRps: 200,
+    softCap: 40,
+    hardCap: 120,
+    baseDelayMs: 12,
+    maxExtraDelayMs: 380,
+    rpsLimit: 0,
+    allowErrors: false,
+  });
+  assert.equal(satOnly.saturated, true);
+  assert.equal(satOnly.shouldError, false);
+  assert.ok(satOnly.delayMs > 100);
 });

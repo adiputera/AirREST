@@ -966,7 +966,7 @@ pub fn get_target_vus_at_time(profile: &LoadProfileConfigInput, elapsed_sec: f64
 
     if profile.profile == "staircase" && !profile.staircase_steps.is_empty() {
         const MIN_STEP_SEC: f64 = 5.0;
-        const MAX_STEPS: usize = 12;
+        const MAX_STEPS: usize = 60;
         let safe_dur = duration_sec.max(MIN_STEP_SEC);
         let max_steps = ((safe_dur / MIN_STEP_SEC).floor() as usize).clamp(1, MAX_STEPS);
         let target_count = profile.staircase_steps.len().clamp(1, max_steps);
@@ -2677,6 +2677,29 @@ mod tests {
         assert_eq!(get_target_vus_at_time(&cfg, 4.0), 10);
         assert_eq!(get_target_vus_at_time(&cfg, 6.0), 50);
         assert_eq!(get_target_vus_at_time(&cfg, 16.0), 15);
+    }
+
+    #[test]
+    fn computes_high_step_count_stress_staircase_up_to_60_steps() {
+        let steps: Vec<StaircaseStepInput> = (1..=20)
+            .map(|idx| StaircaseStepInput {
+                end_norm: (idx as f64) / 20.0,
+                virtual_users: idx * 50,
+            })
+            .collect();
+        let cfg = LoadProfileConfigInput {
+            profile: "staircase".to_string(),
+            virtual_users: 1000,
+            base_load: 50,
+            duration_value: 100,
+            duration_unit: "seconds".to_string(),
+            handles: HashMap::new(),
+            staircase_steps: steps,
+            think_time_ms: 0,
+        };
+        assert_eq!(get_target_vus_at_time(&cfg, 2.0), 50);
+        assert_eq!(get_target_vus_at_time(&cfg, 52.0), 550);
+        assert_eq!(get_target_vus_at_time(&cfg, 97.0), 1000);
     }
 
     #[test]

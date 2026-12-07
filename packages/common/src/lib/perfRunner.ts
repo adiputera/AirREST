@@ -16,9 +16,11 @@ import type {
   PerformanceSetupRefreshConfig,
   PerformanceSetupRefreshStats,
   PerformanceSetupStepResult,
+  PerformanceSubMode,
   PerformanceThresholdConfig,
   PerformanceTimeBucket,
   StoredOAuth2Token,
+  StressTestConfig,
 } from '../types/api';
 import type {
   CookieEntry,
@@ -61,7 +63,7 @@ import {
 import { selectDataRowIndex } from './perfDataFile';
 import { PerfHistogram } from './perfHistogram';
 import { resolveOrderedSetupItems } from './perfLaunch';
-import { createAutoStopTracker, evaluatePerformanceThresholds } from './perfThresholds';
+import { createAutoStopTracker, createStressAutoStopTracker, evaluatePerformanceThresholds } from './perfThresholds';
 import { executePostResponseScript, executePreRequestScript } from './scriptRunner';
 import { authConfigToScriptAuth, createHostSendRequestHandler, scriptAuthToAuthConfig } from './scriptAuth';
 import { sanitizeUrlSecrets } from './reportShare';
@@ -1004,6 +1006,8 @@ export interface StartPerformanceRunParams {
   setupRefresh?: PerformanceSetupRefreshConfig;
   runInLoopScripts: boolean;
   loadProfile: LoadProfileConfig;
+  performanceSubMode?: PerformanceSubMode;
+  stressConfig?: StressTestConfig;
   network: PerformanceNetworkOptions;
   dataFileMeta?: PerformanceDataFileMeta;
   dataRows?: Array<Record<string, string>>;
@@ -1214,6 +1218,8 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
     setupResults: [],
     configSnapshot: {
       loadProfile: effectiveProfile,
+      ...(params.performanceSubMode ? { performanceSubMode: params.performanceSubMode } : {}),
+      ...(params.stressConfig ? { stressConfig: params.stressConfig } : {}),
       network: effectiveNetwork,
       requestCount: loopItems.length,
       setupRequestCount: setupItems.length,
@@ -1357,6 +1363,8 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
         version: 0,
       };
       const autoStopTracker = createAutoStopTracker(params.thresholds);
+      const stressAutoStopTracker =
+        params.performanceSubMode === 'stress' ? createStressAutoStopTracker(params.stressConfig) : null;
       let autoAbortMeta: { ruleId: string; reason: string } | undefined;
       let unauthorizedSeen = 0;
       let isRefreshingSetup = false;
@@ -1471,6 +1479,13 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
             autoAbortMeta = { ruleId: decision.ruleId, reason: decision.reason };
             if (!warnings.includes(decision.reason)) warnings.push(decision.reason);
             void abortExecution(false);
+          } else if (stressAutoStopTracker) {
+            const stressDecision = stressAutoStopTracker.evaluateTick(liveReport, elapsedMs / 1000);
+            if (stressDecision.shouldAbort && stressDecision.ruleId && stressDecision.reason) {
+              autoAbortMeta = { ruleId: stressDecision.ruleId, reason: stressDecision.reason };
+              if (!warnings.includes(stressDecision.reason)) warnings.push(stressDecision.reason);
+              void abortExecution(false);
+            }
           }
         }
 
@@ -1780,6 +1795,8 @@ async function runJsPerformanceEngine(params: {
     version: number;
   };
   loadProfile: LoadProfileConfig;
+  performanceSubMode?: PerformanceSubMode;
+  stressConfig?: StressTestConfig;
   network: PerformanceNetworkOptions;
   dataReadMode: PerformanceDataFileReadMode;
   dataRows?: Array<Record<string, string>>;

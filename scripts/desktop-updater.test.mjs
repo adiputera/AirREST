@@ -299,6 +299,9 @@ test('T-UPDATER-7: Tauri config, capabilities, and GitHub workflow contracts are
   assert.ok(workflow.includes('includeUpdaterJson: false'));
   assert.ok(!workflow.includes('includeUpdaterJson: true'));
   assert.ok(workflow.includes('node scripts/generate-updater-manifest.mjs'));
+  assert.ok(workflow.includes('node scripts/fix-linux-deb.mjs'));
+  assert.ok(workflow.includes('signer sign --app-version "$RELEASE_VERSION" "$deb"'));
+  assert.ok(workflow.includes('gh release upload "$RELEASE_TAG" "$deb" "${deb}.sig" --clobber'));
 });
 
 test('T-UPDATER-8: Desktop update banner preserves compact floating toast layout without viewport height stretch', () => {
@@ -346,4 +349,67 @@ test('T-UPDATER-9: release metadata is exposed and saved once before an install 
   const expected = [{ version: '1.4.0', releaseUrl: 'https://github.com/example/airrest/releases/tag/v1.4.0' }];
   assert.equal(JSON.stringify(releases), JSON.stringify(expected));
   assert.equal(JSON.stringify(installs), JSON.stringify(expected));
+});
+
+test('T-UPDATER-10: download or signature verification errors surface download_error and close the resource, while check errors stay silent', async () => {
+  const originalWarn = console.warn;
+  const originalError = console.error;
+  console.warn = () => {};
+  console.error = () => {};
+  try {
+    // Case A: checkUpdate() network failure stays silent (idle)
+    {
+      const states = [];
+      const controller = createUpdaterController({
+        platform: 'linux',
+        checkUpdate: async () => {
+          throw new Error('network offline');
+        },
+        relaunchApp: async () => {},
+        onStateChange: (s) => states.push(s),
+        onVersionChange: () => {},
+        onProgressChange: () => {},
+      });
+
+      const ready = await controller.start();
+      assert.equal(ready, false);
+      assert.deepEqual(states, ['checking', 'idle']);
+    }
+
+    // Case B: download()/verify() failure surfaces download_error, closes handle, and supports retry
+    {
+      const { calls, update } = createMockUpdate('1.18.0');
+      let attempts = 0;
+      const states = [];
+      const controller = createUpdaterController({
+        platform: 'linux',
+        checkUpdate: async () => ({
+          ...update,
+          async download(onEvent) {
+            attempts += 1;
+            await update.download(onEvent);
+            if (attempts === 1) {
+              throw new Error('signature verification failed');
+            }
+          },
+        }),
+        relaunchApp: async () => {},
+        onStateChange: (s) => states.push(s),
+        onVersionChange: () => {},
+        onProgressChange: () => {},
+      });
+
+      const firstAttempt = await controller.start();
+      assert.equal(firstAttempt, false);
+      assert.equal(calls.close, 1, 'Failed download must close the Update resource');
+      assert.deepEqual(states, ['checking', 'downloading', 'download_error']);
+
+      const retryAttempt = await controller.start();
+      assert.equal(retryAttempt, true);
+      assert.deepEqual(states, ['checking', 'downloading', 'download_error', 'checking', 'downloading', 'ready']);
+    }
+  } finally {
+    console.warn = originalWarn;
+    console.error = originalError;
+  }
 });

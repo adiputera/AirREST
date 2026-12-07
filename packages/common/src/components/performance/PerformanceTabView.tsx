@@ -11,6 +11,7 @@ import type {
   MergedReportHistoryItem,
   OpenPerformanceTab,
   PerformanceRunReport,
+  PerformanceSubMode,
   ProjectRole,
   RunnerMode,
   SavedChain,
@@ -104,9 +105,11 @@ import {
   exportPerformanceTimeSeriesCsv,
 } from '../../lib/perfReportExporter';
 import { getPlatformPerformanceLimits } from '../../lib/loadProfileMath';
+import { compileStressConfigToLoadProfile, createDefaultStressTestConfig } from '../../lib/stressTestMath';
 import { buildVariableMap, findCollectionContainingItem } from '../../lib/variables';
 import { RunSequencePanel } from './RunSequencePanel';
 import { LoadProfileEditor } from './LoadProfileEditor';
+import { StressTestConfigPanel } from './StressTestConfigPanel';
 import { FunctionalConfigPanel } from './FunctionalConfigPanel';
 import { ChainStepPipelinePanel } from './ChainStepPipelinePanel';
 import { ChainStepConfigPanel, type ChainConditionVariableOption } from './ChainStepConfigPanel';
@@ -498,6 +501,8 @@ export const PerformanceTabView: React.FC = () => {
   const runnerMode: RunnerMode = tab.runnerMode || 'performance';
   const isFunctionalMode = runnerMode === 'functional';
   const isChainedMode = runnerMode === 'chained';
+  const performanceSubMode: PerformanceSubMode = tab.performanceSubMode === 'stress' ? 'stress' : 'load';
+  const stressConfig = tab.stressConfig || createDefaultStressTestConfig(limits.maxVUs);
   const activeConfigValidationError =
     tab.viewMode === 'setup' ? configValidationErrorByTab[tab.id] || null : null;
   const isSavedChainTab = tab.sourceType === 'chain';
@@ -719,6 +724,10 @@ export const PerformanceTabView: React.FC = () => {
     const handleOAuth2TokenRefreshed = makeOAuth2TokenRefreshHandler(targetBinding, capturedScopeKey);
 
     const runTitle = replaceRunnerTabTitleMode(tab.title, 'performance');
+    const effectiveLoadProfile =
+      performanceSubMode === 'stress'
+        ? compileStressConfigToLoadProfile(stressConfig).loadProfile
+        : tab.loadProfile;
     const res = await startPerformanceTest({
       tabId: capturedTabId,
       title: runTitle,
@@ -729,7 +738,9 @@ export const PerformanceTabView: React.FC = () => {
       setupItemIds: effectiveSetupIds,
       setupRefresh: tab.setupRefresh,
       runInLoopScripts: tab.runInLoopScripts,
-      loadProfile: tab.loadProfile,
+      loadProfile: effectiveLoadProfile,
+      performanceSubMode,
+      ...(performanceSubMode === 'stress' ? { stressConfig } : {}),
       network: tab.network,
       dataFileMeta: tab.dataFile,
       dataRows: dataRowsInMemory,
@@ -2195,11 +2206,21 @@ export const PerformanceTabView: React.FC = () => {
                     ? 'Run Chained Workflow'
                     : isFunctionalMode
                       ? 'Start Functional Collection Run'
-                      : 'Start Performance Test'
+                      : performanceSubMode === 'stress'
+                        ? 'Start Stress Test'
+                        : 'Start Performance / Load Test'
             }
           >
             <Play className="h-3.5 w-3.5 fill-current" />
-            <span>{isChainedMode ? 'Run Chain' : isFunctionalMode ? 'Run Collection' : 'Run'}</span>
+            <span>
+              {isChainedMode
+                ? 'Run Chain'
+                : isFunctionalMode
+                  ? 'Run Collection'
+                  : performanceSubMode === 'stress'
+                    ? 'Run Stress Test'
+                    : 'Run'}
+            </span>
           </button>
         </div>
       </div>
@@ -2322,19 +2343,79 @@ export const PerformanceTabView: React.FC = () => {
               }
             />
           ) : (
-            <LoadProfileEditor
-              key={tab.id}
-              loadProfile={tab.loadProfile}
-              network={tab.network}
-              platformId={platformId}
-              onChangeLoadProfile={(loadProfile) => updatePerformanceTab(tab.id, { loadProfile })}
-              onChangeNetwork={(network) => updatePerformanceTab(tab.id, { network })}
-              onValidationChange={(err) =>
-                setConfigValidationErrorByTab((prev) =>
-                  (prev[tab.id] || null) === err ? prev : { ...prev, [tab.id]: err }
-                )
-              }
-            />
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-card px-3.5 py-2">
+                <div className="text-xs font-semibold text-tx-primary">Test Mode</div>
+                <div className="flex rounded-lg border border-line bg-element p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    disabled={isThisTabRunning}
+                    onClick={() =>
+                      updatePerformanceTab(tab.id, {
+                        performanceSubMode: 'load',
+                        stressConfig,
+                      })
+                    }
+                    className={`rounded-md px-2.5 py-0.5 font-semibold transition cursor-pointer ${
+                      performanceSubMode === 'load'
+                        ? 'bg-amber-500 text-white shadow-xs'
+                        : 'text-tx-muted hover:text-tx-primary'
+                    }`}
+                  >
+                    Load Test
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isThisTabRunning}
+                    onClick={() =>
+                      updatePerformanceTab(tab.id, {
+                        performanceSubMode: 'stress',
+                        stressConfig,
+                      })
+                    }
+                    className={`rounded-md px-2.5 py-0.5 font-semibold transition cursor-pointer ${
+                      performanceSubMode === 'stress'
+                        ? 'bg-rose-500 text-white shadow-xs'
+                        : 'text-tx-muted hover:text-tx-primary'
+                    }`}
+                  >
+                    Stress Test
+                  </button>
+                </div>
+              </div>
+
+              {performanceSubMode === 'stress' ? (
+                <StressTestConfigPanel
+                  key={`${tab.id}:stress`}
+                  config={stressConfig}
+                  network={tab.network}
+                  platformId={platformId}
+                  onChangeConfig={(nextStress) =>
+                    updatePerformanceTab(tab.id, { stressConfig: nextStress })
+                  }
+                  onChangeNetwork={(network) => updatePerformanceTab(tab.id, { network })}
+                  onValidationChange={(err) =>
+                    setConfigValidationErrorByTab((prev) =>
+                      (prev[tab.id] || null) === err ? prev : { ...prev, [tab.id]: err }
+                    )
+                  }
+                />
+              ) : (
+                <LoadProfileEditor
+                  key={`${tab.id}:load`}
+                  loadProfile={tab.loadProfile}
+                  network={tab.network}
+                  platformId={platformId}
+                  onChangeLoadProfile={(loadProfile) => updatePerformanceTab(tab.id, { loadProfile })}
+                  onChangeNetwork={(network) => updatePerformanceTab(tab.id, { network })}
+                  onValidationChange={(err) =>
+                    setConfigValidationErrorByTab((prev) =>
+                      (prev[tab.id] || null) === err ? prev : { ...prev, [tab.id]: err }
+                    )
+                  }
+                />
+              )}
+            </div>
           )}
 
           <DataFilePanel

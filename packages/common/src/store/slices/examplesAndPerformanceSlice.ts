@@ -1000,6 +1000,8 @@ export function createExamplesAndPerformanceSlice(ctx: StoreSliceContext): Examp
             ...(config.chainId !== undefined ? { chainId: config.chainId } : {}),
             ...(preservedChainSteps !== undefined ? { chainSteps: preservedChainSteps } : {}),
             functionalConfig: existing.functionalConfig || config.functionalConfig,
+            performanceSubMode: config.performanceSubMode ?? existing.performanceSubMode ?? 'load',
+            stressConfig: existing.stressConfig || config.stressConfig,
             chainedConfig:
               existing.chainDirty || (existing.chainedConfig && config.sourceType !== 'chain')
                 ? existing.chainedConfig
