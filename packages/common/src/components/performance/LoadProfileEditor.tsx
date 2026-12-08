@@ -25,6 +25,7 @@ import {
   validateLoadProfileInputs,
 } from '../../lib/loadProfileMath';
 import { PerformanceNetworkSettingsCard } from './PerformanceNetworkSettingsCard';
+import { PlatformGuardrailBanner } from './PlatformGuardrailBanner';
 
 interface LoadProfileEditorProps {
   loadProfile: LoadProfileConfig;
@@ -346,24 +347,7 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
       </div>
 
       {/* Platform / Resource Guardrail Banners */}
-      {limits.isBoundedJsOnly && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-xs text-sky-700 dark:text-sky-300">
-          <Info className="mt-0.5 h-4 w-4 shrink-0" />
-          <div>
-            <span className="font-semibold">
-              {platformId === 'extension'
-                ? `Browser Extension Guardrail (Max ${limits.maxVUs} VUs)`
-                : platformId === 'android'
-                  ? `Android Smoke Mode (Max ${limits.maxVUs} VUs)`
-                  : `Web Guardrail (Max ${limits.maxVUs} VUs)`}
-              :
-            </span>{' '}
-            {platformId === 'extension'
-              ? `Chromium caps HTTP/1.1 to ${limits.http1ConnectionLimit || 6} concurrent sockets per host. For true high-load testing up to 10,000 VUs, use AirREST Desktop.`
-              : 'Mobile/Web runtimes cap virtual users for stability. Use AirREST Desktop for up to 10,000 VUs.'}
-          </div>
-        </div>
-      )}
+      <PlatformGuardrailBanner platformId={platformId} limits={limits} />
 
       {showStrongResourceWarning && (
         <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">

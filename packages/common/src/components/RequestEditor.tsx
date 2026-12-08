@@ -31,6 +31,7 @@ import {
   Flame,
   Cookie,
   Shield,
+  MoreHorizontal,
 } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';
 import { useStoreContext } from '../store/storeContext';
@@ -211,12 +212,15 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   );
   const [isEditingNameOnMobile, setIsEditingNameOnMobile] = useState(false);
   const [isSaveMenuOpen, setIsSaveMenuOpen] = useState(false);
+  const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
   const [isMethodMenuOpen, setIsMethodMenuOpen] = useState(false);
   const saveMenuRef = useRef<HTMLDivElement>(null);
+  const actionsMenuRef = useRef<HTMLDivElement>(null);
   const methodMenuRef = useRef<HTMLDivElement>(null);
   const mobileInputRef = useRef<HTMLInputElement>(null);
 
   useBackHandler(isMethodMenuOpen, () => setIsMethodMenuOpen(false), 20);
+  useBackHandler(isActionsMenuOpen, () => setIsActionsMenuOpen(false), 20);
 
   const currentTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
   const isDirty = currentTab ? isRequestModified(currentTab, collections) : false;
@@ -372,6 +376,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   useEffect(() => {
     setIsEditingNameOnMobile(false);
     setIsSaveMenuOpen(false);
+    setIsActionsMenuOpen(false);
     setIsMethodMenuOpen(false);
   }, [activeTabId]);
 
@@ -396,6 +401,28 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isMethodMenuOpen]);
+
+  useEffect(() => {
+    if (!isActionsMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
+      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
+        setIsActionsMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsActionsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isActionsMenuOpen]);
 
   useEffect(() => {
     if (!isSaveMenuOpen) return;
@@ -704,6 +731,20 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
     }
   };
 
+  const handleOpenRunnerTab = useCallback(
+    (mode: 'functional' | 'performance') => {
+      if (!currentTab) return;
+      const config = buildSingleRequestPerformanceLaunchConfig(
+        withEffectiveAuth(currentTab, effectiveRequestAuth),
+        savedRequestInfo?.collection.id,
+        runtimeAdapter?.platformId,
+        mode
+      );
+      openPerformanceTestTab(config);
+    },
+    [currentTab, effectiveRequestAuth, savedRequestInfo, runtimeAdapter?.platformId, openPerformanceTestTab]
+  );
+
   const handleBeautifyJson = () => {
     if (!currentTab?.bodyContent?.trim()) return;
     const res = beautifyJson(currentTab.bodyContent);
@@ -830,7 +871,10 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 {isNarrowScreen ? (
                   <button
                     type="button"
-                    onClick={() => setIsEditingNameOnMobile(true)}
+                    onClick={() => {
+                      setIsActionsMenuOpen(false);
+                      setIsEditingNameOnMobile(true);
+                    }}
                     className="flex items-center justify-center h-6 w-6 rounded-md border border-line bg-card text-tx-muted hover:text-sky-500 hover:border-line-strong transition shrink-0"
                     title="Edit request name"
                   >
@@ -858,8 +902,8 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 {/* Collection Folder Badge */}
                 {savedRequestInfo && (
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] bg-card border border-line text-tx-muted shrink-0 truncate ${
-                      isNarrowScreen ? 'max-w-[100px]' : 'max-w-[160px]'
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] bg-card border border-line text-tx-muted min-w-0 shrink truncate ${
+                      isNarrowScreen ? 'max-w-[90px]' : 'max-w-[160px]'
                     }`}
                     title={`Saved in collection: ${savedRequestInfo.collection.name}`}
                   >
@@ -980,116 +1024,245 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!currentTab) return;
-                    const config = buildSingleRequestPerformanceLaunchConfig(
-                      withEffectiveAuth(currentTab, effectiveRequestAuth),
-                      savedRequestInfo?.collection.id,
-                      runtimeAdapter?.platformId,
-                      'functional'
-                    );
-                    openPerformanceTestTab(config);
-                  }}
-                  disabled={!currentTab?.url?.trim()}
-                  className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
-                  title="Open Functional Runner for this request"
-                >
-                  <PlayCircle className="h-3 w-3 text-emerald-500" />
-                  <span className="hidden sm:inline">Run</span>
-                </button>
+                <div className="hidden sm:flex sm:items-center sm:gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenRunnerTab('functional')}
+                    disabled={!currentTab?.url?.trim()}
+                    className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                    title="Open Functional Runner for this request"
+                  >
+                    <PlayCircle className="h-3 w-3 text-emerald-500" />
+                    <span>Run</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!currentTab) return;
-                    const config = buildSingleRequestPerformanceLaunchConfig(
-                      withEffectiveAuth(currentTab, effectiveRequestAuth),
-                      savedRequestInfo?.collection.id,
-                      runtimeAdapter?.platformId,
-                      'performance'
-                    );
-                    openPerformanceTestTab(config);
-                  }}
-                  disabled={!currentTab?.url?.trim()}
-                  className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-amber-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
-                  title="Open Performance / Load Test for this request"
-                >
-                  <Flame className="h-3 w-3 text-amber-500" />
-                  <span className="hidden sm:inline">Load Test</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenRunnerTab('performance')}
+                    disabled={!currentTab?.url?.trim()}
+                    className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-amber-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                    title="Open Performance / Load Test for this request"
+                  >
+                    <Flame className="h-3 w-3 text-amber-500" />
+                    <span>Load Test</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    void handleCopyCurl();
-                  }}
-                  className="flex items-center gap-1.5 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                  title={copyCurlError || 'Copy active request as cURL command'}
-                >
-                  {copiedCurl ? (
-                    <>
-                      <Check className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
-                      <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
-                    </>
-                  ) : copyCurlError ? (
-                    <>
-                      <AlertCircle className="h-3 w-3 text-rose-500 dark:text-rose-400" />
-                      <span className="text-rose-600 dark:text-rose-400">{copyCurlError}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-                      <span>cURL</span>
-                    </>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleCopyCurl();
+                    }}
+                    className="flex items-center gap-1.5 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                    title={copyCurlError || 'Copy active request as cURL command'}
+                  >
+                    {copiedCurl ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
+                        <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
+                      </>
+                    ) : copyCurlError ? (
+                      <>
+                        <AlertCircle className="h-3 w-3 text-rose-500 dark:text-rose-400" />
+                        <span className="text-rose-600 dark:text-rose-400">{copyCurlError}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3 text-sky-500 dark:text-sky-400" />
+                        <span>cURL</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleCopyHttp();
+                    }}
+                    className="flex items-center gap-1.5 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                    title={copyHttpError || 'Copy active request as .http snippet'}
+                  >
+                    {copiedHttp ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
+                        <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
+                      </>
+                    ) : copyHttpError ? (
+                      <>
+                        <AlertCircle className="h-3 w-3 text-rose-500 dark:text-rose-400" />
+                        <span className="text-rose-600 dark:text-rose-400">{copyHttpError}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Code2 className="h-3 w-3 text-sky-500 dark:text-sky-400" />
+                        <span>.http</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setRedactCopySecrets((v) => !v)}
+                    aria-pressed={redactCopySecrets}
+                    className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium transition ${
+                      redactCopySecrets
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                        : 'border-line bg-card text-tx-muted hover:bg-hover hover:text-tx-primary'
+                    }`}
+                    title={
+                      redactCopySecrets
+                        ? 'Redact mode ON: cURL and .http copies replace secrets with <REDACTED>'
+                        : 'Redact mode OFF: click to replace secrets with <REDACTED> when copying cURL or .http'
+                    }
+                  >
+                    <Shield className="h-3 w-3" />
+                    <span>Redact</span>
+                  </button>
+                </div>
+
+                {/* Mobile Actions Overflow Menu (< sm) */}
+                <div ref={actionsMenuRef} className="relative sm:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setIsActionsMenuOpen((prev) => !prev)}
+                    aria-expanded={isActionsMenuOpen}
+                    aria-haspopup="menu"
+                    aria-label="More request actions"
+                    className={`relative flex items-center justify-center h-6 w-7 rounded-md border transition ${
+                      isActionsMenuOpen
+                        ? 'border-sky-500/50 bg-hover text-tx-primary'
+                        : redactCopySecrets
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300'
+                          : 'border-line bg-card text-tx-secondary hover:bg-hover hover:text-tx-primary'
+                    }`}
+                    title="More actions (Run, Load Test, cURL, .http, Redact)"
+                  >
+                    <MoreHorizontal className="h-3.5 w-3.5" />
+                    {redactCopySecrets && (
+                      <span
+                        className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+
+                  {isActionsMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Request actions"
+                      className="absolute right-0 top-full mt-1 z-30 min-w-[190px] rounded-lg border border-line bg-surface/95 py-1 text-xs shadow-xl backdrop-blur-md animate-in fade-in duration-100"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsActionsMenuOpen(false);
+                          handleOpenRunnerTab('functional');
+                        }}
+                        disabled={!currentTab?.url?.trim()}
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-tx-secondary hover:bg-hover hover:text-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                      >
+                        <PlayCircle className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                        <span>Run</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsActionsMenuOpen(false);
+                          handleOpenRunnerTab('performance');
+                        }}
+                        disabled={!currentTab?.url?.trim()}
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-tx-secondary hover:bg-hover hover:text-amber-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                      >
+                        <Flame className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                        <span>Load Test</span>
+                      </button>
+
+                      <div className="my-1 border-t border-line" />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          void handleCopyCurl();
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                      >
+                        {copiedCurl ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500 dark:text-emerald-400" />
+                            <span className="text-emerald-600 dark:text-emerald-400 font-medium">Copied cURL!</span>
+                          </>
+                        ) : copyCurlError ? (
+                          <>
+                            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-500 dark:text-rose-400" />
+                            <span className="text-rose-600 dark:text-rose-400">{copyCurlError}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-400" />
+                            <span>Copy as cURL</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          void handleCopyHttp();
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                      >
+                        {copiedHttp ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500 dark:text-emerald-400" />
+                            <span className="text-emerald-600 dark:text-emerald-400 font-medium">Copied .http!</span>
+                          </>
+                        ) : copyHttpError ? (
+                          <>
+                            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-500 dark:text-rose-400" />
+                            <span className="text-rose-600 dark:text-rose-400">{copyHttpError}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Code2 className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-400" />
+                            <span>Copy as .http</span>
+                          </>
+                        )}
+                      </button>
+
+                      <div className="my-1 border-t border-line" />
+
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={redactCopySecrets}
+                        onClick={() => setRedactCopySecrets((v) => !v)}
+                        className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Shield
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              redactCopySecrets ? 'text-amber-500 dark:text-amber-400' : 'text-tx-muted'
+                            }`}
+                          />
+                          <span>Redact secrets</span>
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            redactCopySecrets
+                              ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                              : 'bg-element text-tx-muted'
+                          }`}
+                        >
+                          {redactCopySecrets ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+                    </div>
                   )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    void handleCopyHttp();
-                  }}
-                  className="flex items-center gap-1.5 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                  title={copyHttpError || 'Copy active request as .http snippet'}
-                >
-                  {copiedHttp ? (
-                    <>
-                      <Check className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
-                      <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
-                    </>
-                  ) : copyHttpError ? (
-                    <>
-                      <AlertCircle className="h-3 w-3 text-rose-500 dark:text-rose-400" />
-                      <span className="text-rose-600 dark:text-rose-400">{copyHttpError}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Code2 className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-                      <span>.http</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRedactCopySecrets((v) => !v)}
-                  aria-pressed={redactCopySecrets}
-                  className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium transition ${
-                    redactCopySecrets
-                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                      : 'border-line bg-card text-tx-muted hover:bg-hover hover:text-tx-primary'
-                  }`}
-                  title={
-                    redactCopySecrets
-                      ? 'Redact mode ON: cURL and .http copies replace secrets with <REDACTED>'
-                      : 'Redact mode OFF: click to replace secrets with <REDACTED> when copying cURL or .http'
-                  }
-                >
-                  <Shield className="h-3 w-3" />
-                  <span className="hidden sm:inline">Redact</span>
-                </button>
+                </div>
 
                 <div className="text-[11px] text-tx-muted font-mono hidden lg:block">
                   Press <kbd className="rounded border border-line bg-card px-1 py-0.5 text-tx-secondary">{shortcutLabels.send}</kbd> to send

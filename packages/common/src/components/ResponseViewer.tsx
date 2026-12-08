@@ -355,6 +355,7 @@ export const ResponseViewer: React.FC = () => {
     }
     return 400;
   });
+  const [isBodyFolded, setIsBodyFolded] = useState(false);
 
   const isResizingResponseRef = React.useRef(false);
   const startResponseYRef = React.useRef(0);
@@ -570,8 +571,21 @@ export const ResponseViewer: React.FC = () => {
   useEffect(() => {
     setImgDimensions(null);
     setDownloadError(null);
+    setIsBodyFolded(false);
     setActiveTab(activeResponse?.scriptErrorStage === 'pre-request' ? 'scripts' : 'body');
   }, [activeResponse]);
+
+  const handleToggleBodyFold = () => {
+    if (isBodyFolded) {
+      responseEditorRef.current?.unfoldAll();
+      modalResponseEditorRef.current?.unfoldAll();
+      setIsBodyFolded(false);
+    } else {
+      responseEditorRef.current?.foldAll();
+      modalResponseEditorRef.current?.foldAll();
+      setIsBodyFolded(true);
+    }
+  };
 
   const handleCopy = () => {
     if (!activeResponse?.data) return;
@@ -758,10 +772,10 @@ export const ResponseViewer: React.FC = () => {
         </div>
 
         {activeResponse && !isLoading && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               onClick={handleCopy}
-              className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+              className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-card px-2 sm:px-2.5 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
               title="Copy to clipboard"
             >
               {copied ? (
@@ -813,7 +827,7 @@ export const ResponseViewer: React.FC = () => {
                 type="button"
                 onClick={handleOpenSaveExample}
                 disabled={Boolean(saveExampleDisabledReason) || isSavingExample}
-                className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-tx-secondary"
+                className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-card px-2 sm:px-2.5 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-tx-secondary"
                 title={saveExampleDisabledReason || 'Save this response as a reusable Postman example'}
               >
                 <BookmarkPlus className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
@@ -825,7 +839,7 @@ export const ResponseViewer: React.FC = () => {
               type="button"
               onClick={handleDownload}
               disabled={isSyntheticError}
-              className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-tx-secondary"
+              className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-card px-2 sm:px-2.5 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-tx-secondary"
               title={isSyntheticError ? 'No server response body to download' : 'Download response'}
             >
               <Download className="h-3.5 w-3.5 text-tx-muted" />
@@ -835,11 +849,11 @@ export const ResponseViewer: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsExpandedModalOpen(true)}
-              className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-              title="Expand response to modal pop-up (Maximize)"
+              className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-card px-2 sm:px-2.5 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
+              title="Maximize response in modal pop-up"
             >
               <Maximize2 className="h-3.5 w-3.5 text-tx-muted hover:text-sky-500" />
-              <span>Expand</span>
+              <span>Maximize</span>
             </button>
           </div>
         )}
@@ -863,11 +877,14 @@ export const ResponseViewer: React.FC = () => {
 
       {/* Subtabs (Body vs Headers) when response exists */}
       {activeResponse && !isLoading && (
-        <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2">
-          <div className="flex gap-4 text-xs font-medium text-tx-muted">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-3 sm:px-4 py-2">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs font-medium text-tx-muted">
             <button
-              onClick={() => setActiveTab('body')}
-              className={`flex items-center gap-1.5 pb-1 border-b-2 transition ${
+              onClick={() => {
+                setIsBodyFolded(false);
+                setActiveTab('body');
+              }}
+              className={`flex items-center gap-1.5 whitespace-nowrap pb-1 border-b-2 transition ${
                 activeTab === 'body'
                   ? 'border-sky-500 text-tx-primary font-semibold'
                   : 'border-transparent hover:text-tx-secondary'
@@ -889,7 +906,7 @@ export const ResponseViewer: React.FC = () => {
 
             <button
               onClick={() => setActiveTab('headers')}
-              className={`flex items-center gap-1.5 pb-1 border-b-2 transition ${
+              className={`flex items-center gap-1.5 whitespace-nowrap pb-1 border-b-2 transition ${
                 activeTab === 'headers'
                   ? 'border-sky-500 text-tx-primary font-semibold'
                   : 'border-transparent hover:text-tx-secondary'
@@ -909,7 +926,7 @@ export const ResponseViewer: React.FC = () => {
               return (
                 <button
                   onClick={() => setActiveTab('tests')}
-                  className={`flex items-center gap-1.5 pb-1 border-b-2 transition ${
+                  className={`flex items-center gap-1.5 whitespace-nowrap pb-1 border-b-2 transition ${
                     activeTab === 'tests'
                       ? 'border-sky-500 text-tx-primary font-semibold'
                       : 'border-transparent hover:text-tx-secondary'
@@ -932,11 +949,14 @@ export const ResponseViewer: React.FC = () => {
           </div>
 
           {activeTab === 'body' && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 ml-auto">
               {isJson && (
                 <div className="flex rounded-lg border border-line bg-element p-0.5 text-xs">
                   <button
-                    onClick={() => setViewMode('pretty')}
+                    onClick={() => {
+                      setIsBodyFolded(false);
+                      setViewMode('pretty');
+                    }}
                     className={`rounded px-2 py-0.5 transition ${
                       viewMode === 'pretty'
                         ? 'bg-card text-sky-600 dark:text-sky-400 font-semibold shadow-sm'
@@ -946,7 +966,10 @@ export const ResponseViewer: React.FC = () => {
                     Pretty
                   </button>
                   <button
-                    onClick={() => setViewMode('raw')}
+                    onClick={() => {
+                      setIsBodyFolded(false);
+                      setViewMode('raw');
+                    }}
                     className={`rounded px-2 py-0.5 transition ${
                       viewMode === 'raw'
                         ? 'bg-card text-sky-600 dark:text-sky-400 font-semibold shadow-sm'
@@ -959,27 +982,24 @@ export const ResponseViewer: React.FC = () => {
               )}
               <button
                 type="button"
-                onClick={() => {
-                  responseEditorRef.current?.foldAll();
-                  modalResponseEditorRef.current?.foldAll();
-                }}
-                className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-xs text-tx-muted hover:text-tx-primary hover:bg-hover transition cursor-pointer"
-                title="Collapse all objects and lists"
+                onClick={handleToggleBodyFold}
+                className="flex items-center gap-1 whitespace-nowrap rounded-md border border-line bg-card px-2 py-0.5 text-xs text-tx-muted hover:text-tx-primary hover:bg-hover transition cursor-pointer"
+                title={isBodyFolded ? 'Expand all objects and lists' : 'Collapse all objects and lists'}
+                aria-label={isBodyFolded ? 'Expand All' : 'Collapse All'}
               >
-                <Minimize2 className="h-3 w-3" />
-                <span>Collapse All</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  responseEditorRef.current?.unfoldAll();
-                  modalResponseEditorRef.current?.unfoldAll();
-                }}
-                className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-xs text-tx-muted hover:text-tx-primary hover:bg-hover transition cursor-pointer"
-                title="Expand all objects and lists"
-              >
-                <Maximize2 className="h-3 w-3" />
-                <span>Expand All</span>
+                {isBodyFolded ? (
+                  <>
+                    <Maximize2 className="h-3 w-3 shrink-0" />
+                    <span className="hidden sm:inline">Expand All</span>
+                    <span className="sm:hidden">Expand</span>
+                  </>
+                ) : (
+                  <>
+                    <Minimize2 className="h-3 w-3 shrink-0" />
+                    <span className="hidden sm:inline">Collapse All</span>
+                    <span className="sm:hidden">Collapse</span>
+                  </>
+                )}
               </button>
             </div>
           )}
@@ -1904,10 +1924,10 @@ export const ResponseViewer: React.FC = () => {
                   type="button"
                   onClick={() => setIsExpandedModalOpen(false)}
                   className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-semibold text-tx-primary hover:bg-hover transition cursor-pointer ml-1"
-                  title="Collapse modal (Esc)"
+                  title="Minimize modal (Esc)"
                 >
                   <Minimize2 className="h-3.5 w-3.5 text-tx-muted" />
-                  <span>Collapse</span>
+                  <span>Minimize</span>
                 </button>
               </div>
             </div>

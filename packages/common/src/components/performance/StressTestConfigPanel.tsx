@@ -16,6 +16,7 @@ import {
 } from '../../lib/stressTestMath';
 import { NumericIntegerInput } from './NumericIntegerInput';
 import { PerformanceNetworkSettingsCard } from './PerformanceNetworkSettingsCard';
+import { PlatformGuardrailBanner } from './PlatformGuardrailBanner';
 
 interface StressTestConfigPanelProps {
   config: StressTestConfig;
@@ -108,6 +109,26 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
 
   return (
     <div className="space-y-4">
+      <div>
+        <h3 className="text-sm font-semibold text-tx-primary">Set up your stress test</h3>
+        <p className="mt-0.5 text-xs text-tx-muted">
+          Ramp virtual users in controlled steps to detect latency degradation, saturation, and breaking points.
+        </p>
+      </div>
+
+      {/* Platform / Engine Ceiling Guardrail Banner */}
+      <PlatformGuardrailBanner platformId={platformId} limits={limits} goalLabel="high-load stress testing" />
+
+      {platformId === 'desktop' && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-xs text-sky-700 dark:text-sky-300">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <span className="font-semibold">Desktop Engine Ceiling (Max 10,000 VUs):</span>{' '}
+            Desktop single-machine stress ceiling is 10,000 VUs (bounded by OS file descriptors &amp; ephemeral ports). If your API sustains Max VUs without errors, the report still analyzes latency degradation and throughput saturation.
+          </div>
+        </div>
+      )}
+
       <div className="rounded-xl border border-line bg-card p-3.5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-tx-primary">
@@ -324,16 +345,6 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
               </div>
             )}
           </div>
-        </div>
-
-        {/* Explicit Engine Ceiling Note */}
-        <div className="flex items-start gap-2 rounded-lg border border-sky-500/25 bg-sky-500/5 px-3 py-2 text-[11px] text-sky-700 dark:text-sky-300 leading-relaxed">
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>
-            {platformId === 'desktop'
-              ? 'Desktop single-machine stress ceiling is 10,000 VUs (bounded by OS file descriptors & ephemeral ports). If your API sustains Max VUs without errors, the report still analyzes latency degradation and throughput saturation.'
-              : `This platform caps concurrent VUs at ${limits.maxVUs}. Use AirREST Desktop to stress-test up to 10,000 VUs.`}
-          </span>
         </div>
       </div>
 

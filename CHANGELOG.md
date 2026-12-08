@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.19.2] - 2026-12-08
+
+### Fixed
+- **Mobile Request & Response Studio Layout (Extension & Desktop)**:
+  - **Mobile Request Toolbar Overflow Menu**: Moved secondary request actions (`Run`, `Load Test`, `Copy as cURL`, `Copy as .http`, and the `Redact secrets` toggle) into a compact `•••` overflow menu on narrow screens while keeping request name editing, collection badge, `Save`, `Undo`, and `Redo` directly accessible without overlapping controls.
+  - **Response Viewer Subtabs & Single Fold Toggle**: Combined **Collapse All** and **Expand All** into a single **Collapse** / **Expand** toggle button in the Response Viewer body toolbar, renamed the response pop-out modal trigger/close actions to **Maximize** and **Minimize** to distinguish them from body folding, and enabled clean wrapping across response action and subtab controls so buttons no longer clip or wrap awkwardly on mobile viewports.
+  - **Stress Test & Android Guardrail Banner (Extension, Desktop & Android)**: Added the setup heading and moved the platform VU cap / engine ceiling banner to the top of the **Stress Test** setup panel to match the **Load Test** layout, and clarified in the **Android Smoke Mode** notice that mobile runs are meant only for previewing rather than real performance testing.
+
 ## [1.19.1] - 2026-12-07
 
 ### Fixed
