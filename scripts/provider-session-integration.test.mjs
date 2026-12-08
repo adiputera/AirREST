@@ -58,7 +58,7 @@ function renderLogin(load, globals, runtime) {
     '../lib/cloudApi': load(path.join(root, 'lib/cloudApi.ts')), '../lib/jwt': load(path.join(root, 'lib/jwt.ts')),
     '../workspace/cloudSession': load(path.join(root, 'workspace/cloudSession.ts')),
     '../context': { useAuthProvider: () => runtime.authProvider, useCloudClient: () => runtime.cloudClient,
-      useProductPolicy: () => runtime.productPolicy, usePlatformAdapter: () => runtime.adapter },
+      useProductPolicy: () => runtime.productPolicy, usePlatformAdapter: () => runtime.adapter, useBackendConfig: () => runtime.backendConfig },
   };
   const exports = {};
   vm.runInNewContext(compiled, { ...globals, exports, require: (id) => {

@@ -8,18 +8,28 @@ import { tauriAdapter } from './adapters/tauriAdapter';
 import { DesktopUpdateBanner } from './components/DesktopUpdateBanner';
 import { AndroidUpdateBanner } from './components/AndroidUpdateBanner';
 import { nativeDistributionConfig } from './distributionConfig';
+import { nativeExtensions } from './extensions/nativeExtensions';
 import './index.css';
 
 initEarlyTheme();
 
 const androidReleaseRepository = nativeDistributionConfig.updates.androidReleaseRepository;
-if (androidReleaseRepository === undefined) {
-  throw new Error('Native Android builds require an Android release repository.');
+const androidUpdateEndpoint = nativeDistributionConfig.updates.androidUpdateEndpoint;
+if (androidReleaseRepository === undefined && androidUpdateEndpoint === undefined) {
+  throw new Error('Native Android builds require an Android release repository or update endpoint.');
 }
 
-const runtime = createAirrestRuntime({
-  adapter: __AIRREST_ANDROID__ ? { ...tauriAdapter, platformId: 'android' } : tauriAdapter,
+const effectiveAdapter = __AIRREST_ANDROID__ ? { ...tauriAdapter, platformId: 'android' as const } : tauriAdapter;
+const authProvider = nativeExtensions.createAuthProvider?.({
+  adapter: effectiveAdapter,
   distributionConfig: nativeDistributionConfig,
+  isAndroid: __AIRREST_ANDROID__,
+});
+
+const runtime = createAirrestRuntime({
+  adapter: effectiveAdapter,
+  distributionConfig: nativeDistributionConfig,
+  ...(authProvider ? { authProvider } : {}),
 });
 
 window.addEventListener('beforeunload', () => {
@@ -78,7 +88,11 @@ void runtime.credentialReady.finally(() => {
   ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <React.StrictMode>
       <AirrestProvider runtime={runtime}>
-        {__AIRREST_ANDROID__ ? <AndroidUpdateBanner repo={androidReleaseRepository} /> : <DesktopUpdateBanner />}
+        {__AIRREST_ANDROID__ ? (
+          <AndroidUpdateBanner repo={androidReleaseRepository} endpoint={androidUpdateEndpoint} />
+        ) : (
+          <DesktopUpdateBanner />
+        )}
         <App />
       </AirrestProvider>
     </React.StrictMode>,

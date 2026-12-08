@@ -29,6 +29,8 @@ function load(file, overrides = {}, globals = {}) {
     require: (id) => id in overrides ? overrides[id]
       : (id === '../lib/permissions' || id === './lib/permissions') ? load('apps/hub/src/lib/permissions.ts', {}, globals)
       : (id === '../lib/userDirectory' || id === './lib/userDirectory') ? load('apps/hub/src/lib/userDirectory.ts', {}, globals)
+      : (id === '../extensions/hubExtensions' || id === './extensions/hubExtensions') ? load('apps/hub/src/extensions/hubExtensions.ts', {}, globals)
+      : (id === '../lib/routes' || id === './lib/routes') ? load('apps/hub/src/lib/routes.ts', {}, globals)
       : id === '@airrest/common/cloud' ? load('packages/common/src/lib/cloudApi.ts', {}, globals)
         : id === '@airrest/common/date' ? load('packages/common/src/lib/dateFormat.ts', {}, globals)
           : id === '@airrest/common/configuration' ? load('packages/common/src/distributionConfig.ts', {
@@ -40,12 +42,14 @@ function load(file, overrides = {}, globals = {}) {
   return exports;
 }
 
-function session(fetch, env = {}, persisted = null) {
+function session(fetch, env = {}, persisted = null, customExtensions = null) {
   const api = load('apps/hub/src/lib/api.ts', {}, { fetch, VITE_ENV: env });
   const permissions = load('apps/hub/src/lib/permissions.ts');
+  const extensions = customExtensions ?? load('apps/hub/src/extensions/hubExtensions.ts');
   const { useHubStore: store } = load('apps/hub/src/store/useHubStore.ts', {
     '../lib/api': api,
     '../lib/permissions': permissions,
+    '../extensions/hubExtensions': extensions,
   }, {
     VITE_ENV: env,
     localStorage: { getItem: () => persisted, setItem() { }, removeItem() { } },
@@ -70,7 +74,7 @@ test('changing servers clears credentials, selection, and navigation before the 
   login(store);
   store.getState().setSelectedTeamId('team');
   store.getState().setSelectedProjectId('project');
-  store.getState().setActiveTab('superadmin');
+  store.getState().setActiveTab('users');
   store.getState().setApiUrl('https://example.com/');
   assert.equal(store.getState().token, null);
   assert.equal(store.getState().refreshToken, null);
@@ -212,19 +216,19 @@ test('a new session refresh is independent of an old pending refresh', async () 
   assert.equal(store.getState().token, 'renewed-new');
 });
 
-test('logout and ordinary-user login reset and reject superadmin navigation', () => {
+test('logout and ordinary-user login reset and reject users navigation', () => {
   const { store } = session(() => assert.fail('unexpected fetch'));
   login(store);
-  store.getState().setActiveTab('superadmin');
+  store.getState().setActiveTab('users');
   store.getState().logout();
   store.getState().setAuth({ ...user, role: 'user' }, 'access', 'refresh', 'future');
   assert.equal(store.getState().activeTab, 'teams');
-  store.getState().setActiveTab('superadmin');
+  store.getState().setActiveTab('users');
   assert.equal(store.getState().activeTab, 'teams');
 });
 
 // Named hook state avoids brittle numeric hook indexes while exercising the actual components.
-function component(file, exportName, initialState = {}, api = {}) {
+function component(file, exportName, initialState = {}, api = {}, extraOverrides = {}, globals = {}) {
   const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const names = [];
   function visit(node) {
@@ -244,6 +248,7 @@ function component(file, exportName, initialState = {}, api = {}) {
     setFeaturePolicy(policy, fetchedAt = Date.now()) { store.featurePolicy = policy; store.featurePolicyFetchedAt = policy ? fetchedAt : null; },
     setSelectedTeamId(id) { store.selectedTeamId = id; store.selectedProjectId = null; },
     setSelectedProjectId(id) { store.selectedProjectId = id; },
+    setActiveTab(tab) { store.activeTab = tab; },
     setApiUrl(url) { store.apiUrl = url; },
     setAuth(user, token, refreshToken, tokenExpiresAt) { store.user = user; store.token = token; store.refreshToken = refreshToken; store.tokenExpiresAt = tokenExpiresAt; },
     applyAuthSession(nextUser, token, refreshToken, tokenExpiresAt) { store.user = nextUser; store.token = token; store.refreshToken = refreshToken; store.tokenExpiresAt = tokenExpiresAt; },
@@ -256,7 +261,7 @@ function component(file, exportName, initialState = {}, api = {}) {
     ...React,
     useState(initial) {
       const name = names[index++];
-      if (!(name in state)) state[name] = initial;
+      if (!(name in state)) state[name] = typeof initial === 'function' ? initial() : initial;
       return [state[name], (value) => { state[name] = typeof value === 'function' ? value(state[name]) : value; }];
     },
     useEffect(effect) { effects.push(effect); },
@@ -264,9 +269,13 @@ function component(file, exportName, initialState = {}, api = {}) {
   };
   reactOverride.default = reactOverride;
   const apiWithDefaults = {
+    ALLOW_CUSTOM_API_URL: true,
+    DEFAULT_API_URL: 'https://example.com',
     validateHubApiUrl: (raw) => String(raw || '').trim(),
     ...api,
   };
+  const extensions = load('apps/hub/src/extensions/hubExtensions.ts', {}, globals);
+  const routes = load('apps/hub/src/lib/routes.ts', {}, globals);
   const overrides = {
     react: reactOverride,
     '../store/useHubStore': { useHubStore }, './store/useHubStore': { useHubStore },
@@ -275,6 +284,10 @@ function component(file, exportName, initialState = {}, api = {}) {
     './lib/permissions': load('apps/hub/src/lib/permissions.ts'),
     '../lib/environmentVariables': load('apps/hub/src/lib/environmentVariables.ts'),
     '../lib/audit': load('apps/hub/src/lib/audit.ts'),
+    '../extensions/hubExtensions': extensions,
+    './extensions/hubExtensions': extensions,
+    '../lib/routes': routes,
+    './lib/routes': routes,
     '../components/AuditMetadataBanner': load('apps/hub/src/components/AuditMetadataBanner.tsx', {
       react: reactOverride,
       '../lib/audit': load('apps/hub/src/lib/audit.ts'),
@@ -283,20 +296,21 @@ function component(file, exportName, initialState = {}, api = {}) {
     './AccountModal': stub('AccountModal'),
   };
   for (const name of ['Navbar', 'Sidebar']) overrides[`./components/${name}`] = stub(name);
-  for (const name of ['LoginView', 'TeamsView', 'ProjectsView', 'SuperadminView', 'AuditLogsView']) overrides[`./pages/${name}`] = stub(name);
-  const exports = load(file, overrides);
+  for (const name of ['LoginView', 'TeamsView', 'ProjectsView', 'UsersView', 'FeaturePolicyView', 'AuditLogsView']) overrides[`./pages/${name}`] = stub(name);
+  Object.assign(overrides, extraOverrides);
+  const exports = load(file, overrides, globals);
   return { state, store, effects, render(props) { index = 0; effects.length = 0; return exports[exportName](props); } };
 }
 const base = { teams: [{ id: 't', name: 'Team' }], projects: [{ id: 'p', name: 'Project' }] };
 const projects = (state, api) => component('apps/hub/src/pages/ProjectsView.tsx', 'ProjectsView', { ...base, ...state }, api);
 
-test('App refuses a stale superadmin tab for an ordinary user', () => {
+test('App refuses a stale users tab for an ordinary user', () => {
   const h = component('apps/hub/src/App.tsx', 'App');
-  h.store.activeTab = 'superadmin';
+  h.store.activeTab = 'users';
   h.store.user = { ...user, role: 'user' };
   const html = renderToStaticMarkup(h.render());
   assert.match(html, /TeamsView/);
-  assert.doesNotMatch(html, /SuperadminView/);
+  assert.doesNotMatch(html, /UsersView/);
 });
 
 test('malformed environment variables do not crash rendering or filtering', () => {
@@ -450,9 +464,9 @@ function findElements(node, predicate, acc = []) {
   return acc;
 }
 
-test('SuperadminView resets provision form state on close, reopen, and submit', async () => {
+test('UsersView resets provision form state on close, reopen, and submit', async () => {
   let provisionCalls = 0;
-  const h = component('apps/hub/src/pages/SuperadminView.tsx', 'SuperadminView', {
+  const h = component('apps/hub/src/pages/UsersView.tsx', 'UsersView', {
     isProvisionOpen: true,
     newRole: 'superadmin',
     showNewPassword: true,
@@ -461,7 +475,6 @@ test('SuperadminView resets provision form state on close, reopen, and submit', 
     newName: 'Dirty Name',
   }, {
     apiListAllUsers: async () => [],
-    apiGetFeaturePolicy: async () => ({ revision: 1, flags: {} }),
     apiProvisionUser: async () => { provisionCalls++; return { id: 'new-user' }; },
   });
 
@@ -492,17 +505,16 @@ test('SuperadminView resets provision form state on close, reopen, and submit', 
   assert.equal(h.state.newEmail, '');
 });
 
-test('SuperadminView handles edit user modal and updates user name', async () => {
+test('UsersView handles edit user modal and updates user name', async () => {
   let updateCalls = 0;
   let updatedPayload = null;
   const targetUser = { id: 'u-1', name: 'Original Name', email: 'user@example.com', role: 'user' };
-  const h = component('apps/hub/src/pages/SuperadminView.tsx', 'SuperadminView', {
+  const h = component('apps/hub/src/pages/UsersView.tsx', 'UsersView', {
     users: [targetUser],
     editingUser: targetUser,
     editName: 'Updated Name',
   }, {
     apiListAllUsers: async () => [targetUser],
-    apiGetFeaturePolicy: async () => ({ revision: 1, flags: {} }),
     apiUpdateUser: async (_url, _token, id, name) => {
       updateCalls++;
       updatedPayload = { id, name };
@@ -781,14 +793,13 @@ test('handleSavePermission recovers from 409 Conflict by updating version and pa
   assert.match(h.state.errorMsg, /Conflict: Modified by another user\. Version updated to 5/);
 });
 
-test('SuperadminView renders Access Denied for user, gates Feature Policy/Role tab by capability, and consolidates Edit actions cleanly', () => {
-  const h = component('apps/hub/src/pages/SuperadminView.tsx', 'SuperadminView');
+test('UsersView renders Access Denied for user, gates Role tab by capability, and consolidates Edit actions cleanly', () => {
+  const h = component('apps/hub/src/pages/UsersView.tsx', 'UsersView');
   h.store.user = { id: 'u', name: 'Regular User', email: 'u@example.com', role: 'user' };
   const userHtml = renderToStaticMarkup(h.render());
   assert.match(userHtml, /Access Denied: Administrator privileges required/);
-  assert.doesNotMatch(userHtml, /Global Feature Controls/);
 
-  // Minimalist admin sees scoped Users console (read/create user only), without Feature Policy or mutations
+  // Minimalist admin sees scoped Users console (read/create user only), without mutations
   h.store.user = { id: 'adm-1', name: 'Admin A', email: 'admina@example.com', role: 'admin' };
   h.state.users = [
     { id: 'u-1', name: 'Standard User', email: 'std@example.com', role: 'user' },
@@ -799,7 +810,6 @@ test('SuperadminView renders Access Denied for user, gates Feature Policy/Role t
   ];
   const adminHtml = renderToStaticMarkup(h.render());
   assert.match(adminHtml, /User Administration Console/);
-  assert.doesNotMatch(adminHtml, /Global Feature Controls/);
   assert.doesNotMatch(adminHtml, />User ID</);
   assert.doesNotMatch(adminHtml, /Change Password/);
   assert.doesNotMatch(adminHtml, /Change Role/);
@@ -814,38 +824,79 @@ test('SuperadminView renders Access Denied for user, gates Feature Policy/Role t
   assert.doesNotMatch(adminModalHtml, />Password</);
   assert.doesNotMatch(adminModalHtml, />Role</);
 
-  // Access Manager sees Full UAM console without Global Feature Controls, with Role tab (without superadmin/auditor options), and superadmin + auditor rows locked
+  // Access Manager sees Full UAM console with Role tab (without superadmin/auditor options), and superadmin + auditor rows locked
   h.store.user = { id: 'uam-1', name: 'UAM Manager', email: 'uam@example.com', role: 'access_manager' };
   h.state.editModalTab = 'role';
   const uamHtml = renderToStaticMarkup(h.render());
   assert.match(uamHtml, /User &amp; Access Management Console/);
-  assert.doesNotMatch(uamHtml, /Global Feature Controls/);
   assert.match(uamHtml, />Role</);
   assert.doesNotMatch(uamHtml, /<option value="superadmin"/);
   assert.doesNotMatch(uamHtml, /<option value="auditor"/);
   assert.match(uamHtml, /Only Superadmin can modify Superadmin accounts/);
   assert.match(uamHtml, /Only Superadmin can modify Auditor accounts/);
 
-  // Auditor sees Compliance User Directory + Read-Only Global Feature Controls without Provision or Edit actions
+  // Auditor sees Compliance User Directory without Provision or Edit actions
   h.store.user = { id: 'aud-1', name: 'Compliance Auditor', email: 'auditor@example.com', role: 'auditor' };
-  h.state.featurePolicy = { revision: 3, updated_at: '2026-12-04T00:00:00Z', flags: { 'collection.move': true, 'collection.delete': false, 'collection.export': true } };
-  h.state.featureFlags = { 'collection.move': true, 'collection.delete': false, 'collection.export': true };
   const auditorHtml = renderToStaticMarkup(h.render());
   assert.match(auditorHtml, /Compliance User Directory/);
-  assert.match(auditorHtml, /Global Feature Controls/);
-  assert.match(auditorHtml, /Read-Only/);
   assert.doesNotMatch(auditorHtml, /Provision New User/);
-  assert.doesNotMatch(auditorHtml, /Save controls/);
 
-  // Superadmin sees Global Feature Controls (writable) and Role tab including superadmin + auditor options
+  // Superadmin sees Superadmin System Console and Role tab including superadmin + auditor options
   h.store.user = { id: 'sa-1', name: 'Root Super', email: 'root@example.com', role: 'superadmin' };
   const superHtml = renderToStaticMarkup(h.render());
   assert.match(superHtml, /Superadmin System Console/);
-  assert.match(superHtml, /Global Feature Controls/);
-  assert.match(superHtml, /Save controls/);
   assert.match(superHtml, />Role</);
   assert.match(superHtml, /<option value="superadmin"/);
   assert.match(superHtml, /<option value="auditor"/);
+});
+
+test('FeaturePolicyView and Sidebar enforce feature_policy:read and system:settings RBAC parity', () => {
+  const fp = component('apps/hub/src/pages/FeaturePolicyView.tsx', 'FeaturePolicyView', {
+    featurePolicy: { revision: 3, updated_at: '2026-12-04T00:00:00Z', flags: { 'collection.move': true, 'collection.delete': false, 'collection.export': true } },
+    featureFlags: { 'collection.move': true, 'collection.delete': false, 'collection.export': true },
+  });
+
+  // Ordinary user, admin, and access_manager are denied
+  for (const role of ['user', 'admin', 'access_manager']) {
+    fp.store.user = { id: `u-${role}`, name: role, email: `${role}@example.com`, role };
+    assert.match(renderToStaticMarkup(fp.render()), /Access Denied/);
+  }
+
+  // Auditor sees Read-Only Global Feature Controls without Save controls
+  fp.store.user = { id: 'aud-1', name: 'Compliance Auditor', email: 'auditor@example.com', role: 'auditor' };
+  const auditorFpHtml = renderToStaticMarkup(fp.render());
+  assert.match(auditorFpHtml, /Global Feature Controls/);
+  assert.match(auditorFpHtml, /Read-Only/);
+  assert.doesNotMatch(auditorFpHtml, /Save controls/);
+
+  // Superadmin sees writable Global Feature Controls with Save controls
+  fp.store.user = { id: 'sa-1', name: 'Root Super', email: 'root@example.com', role: 'superadmin' };
+  const superFpHtml = renderToStaticMarkup(fp.render());
+  assert.match(superFpHtml, /Global Feature Controls/);
+  assert.match(superFpHtml, /Save controls/);
+  assert.doesNotMatch(superFpHtml, /Read-Only/);
+
+  // Sidebar exposes Feature Policy only to auditor and superadmin
+  const sidebar = component('apps/hub/src/components/Sidebar.tsx', 'Sidebar', {});
+  sidebar.store.user = { id: 'adm-1', name: 'Admin', email: 'admin@example.com', role: 'admin' };
+  assert.doesNotMatch(renderToStaticMarkup(sidebar.render({})), />Feature Policy</);
+  sidebar.store.user = { id: 'uam-1', name: 'UAM', email: 'uam@example.com', role: 'access_manager' };
+  assert.doesNotMatch(renderToStaticMarkup(sidebar.render({})), />Feature Policy</);
+  sidebar.store.user = { id: 'aud-1', name: 'Auditor', email: 'auditor@example.com', role: 'auditor' };
+  assert.match(renderToStaticMarkup(sidebar.render({})), />Feature Policy</);
+  sidebar.store.user = { id: 'sa-1', name: 'Root', email: 'root@example.com', role: 'superadmin' };
+  assert.match(renderToStaticMarkup(sidebar.render({})), />Feature Policy</);
+
+  // App denies stale feature-policy tab for access_manager and allows auditor
+  const app = component('apps/hub/src/App.tsx', 'App');
+  app.store.activeTab = 'feature-policy';
+  app.store.user = { id: 'uam-1', name: 'UAM', email: 'uam@example.com', role: 'access_manager' };
+  const deniedHtml = renderToStaticMarkup(app.render());
+  assert.match(deniedHtml, /TeamsView/);
+  assert.doesNotMatch(deniedHtml, /FeaturePolicyView/);
+
+  app.store.user = { id: 'aud-1', name: 'Auditor', email: 'auditor@example.com', role: 'auditor' };
+  assert.match(renderToStaticMarkup(app.render()), /FeaturePolicyView/);
 });
 
 test('Sidebar and AuditLogsView expose Security Audit Logs navigation for superadmin and auditor (audit:read)', () => {
@@ -1326,11 +1377,11 @@ test('Superadmin user directory supports status filtering, deactivation copy, an
   assert.equal(requestsSeen[1].method, 'POST');
   assert.equal(requestsSeen[1].url, 'https://hub.example.com/api/v1/admin/users/u-1/reactivate');
 
-  const superadminSrc = read('apps/hub/src/pages/SuperadminView.tsx');
-  assert.match(superadminSrc, /Active Users/);
-  assert.match(superadminSrc, /Inactive Users/);
-  assert.match(superadminSrc, /Reactivate/);
-  assert.match(superadminSrc, /Deactivate User/);
+  const usersViewSrc = read('apps/hub/src/pages/UsersView.tsx');
+  assert.match(usersViewSrc, /Active Users/);
+  assert.match(usersViewSrc, /Inactive Users/);
+  assert.match(usersViewSrc, /Reactivate/);
+  assert.match(usersViewSrc, /Deactivate User/);
 });
 
 test('TeamsView and ProjectsView render Created and Last modified audit banner metadata with inactive badge', () => {
@@ -1572,7 +1623,7 @@ test('userDirectory helpers filter (AND rules), sort, and paginate users determi
   assert.equal(emptyPage.items.length, 0);
 });
 
-test('SuperadminView renders client-side pagination (10-50), sort controls, and collapsible advanced filter builder', () => {
+test('UsersView renders client-side pagination (10-50), sort controls, and collapsible advanced filter builder', () => {
   const users = Array.from({ length: 15 }, (_, idx) => ({
     id: `u-${idx + 1}`,
     name: `Member ${String(idx + 1).padStart(2, '0')}`,
@@ -1581,7 +1632,7 @@ test('SuperadminView renders client-side pagination (10-50), sort controls, and 
     created_at: `2026-01-${String(idx + 1).padStart(2, '0')}T10:00:00Z`,
   }));
 
-  const h = component('apps/hub/src/pages/SuperadminView.tsx', 'SuperadminView', {
+  const h = component('apps/hub/src/pages/UsersView.tsx', 'UsersView', {
     users,
     pageSize: 10,
     currentPage: 1,
@@ -1843,7 +1894,7 @@ test('applyAuthSession replaces tokens and invalidates in-flight session without
   login(store);
   store.getState().setSelectedTeamId('team-1');
   store.getState().setSelectedProjectId('proj-1');
-  store.getState().setActiveTab('superadmin');
+  store.getState().setActiveTab('users');
 
   const oldRequest = assert.rejects(request(api, store), /Session changed/);
   store.getState().applyAuthSession({ ...user, name: 'Renamed' }, 'rotated-access', 'rotated-refresh', '2030-01-01T00:00:00Z');
@@ -1855,7 +1906,7 @@ test('applyAuthSession replaces tokens and invalidates in-flight session without
   assert.equal(store.getState().user.name, 'Renamed');
   assert.equal(store.getState().selectedTeamId, 'team-1');
   assert.equal(store.getState().selectedProjectId, 'proj-1');
-  assert.equal(store.getState().activeTab, 'superadmin');
+  assert.equal(store.getState().activeTab, 'users');
 });
 
 function makeHubJwt(expSeconds) {
@@ -1950,4 +2001,160 @@ test('ProjectsView clears stale featurePolicy and locks Move/Delete on policy fe
   assert.doesNotMatch(html, />Move</);
   assert.doesNotMatch(html, />Delete</);
   assert.match(html, /Unable to verify feature policy with the server/i);
+});
+
+test('Hub routes helper handles per-menu paths, subpath /hub ingress, and query/hash preservation', () => {
+  function createMockWindow(initialUrl) {
+    const u = new URL(initialUrl, 'https://hub.example.com');
+    const listeners = new Map();
+    const historyCalls = [];
+    const win = {
+      location: { pathname: u.pathname, search: u.search, hash: u.hash },
+      history: {
+        pushState(_s, _t, next) {
+          historyCalls.push({ method: 'push', next });
+          const nextUrl = new URL(next, 'https://hub.example.com');
+          win.location.pathname = nextUrl.pathname;
+          win.location.search = nextUrl.search;
+          win.location.hash = nextUrl.hash;
+        },
+        replaceState(_s, _t, next) {
+          historyCalls.push({ method: 'replace', next });
+          const nextUrl = new URL(next, 'https://hub.example.com');
+          win.location.pathname = nextUrl.pathname;
+          win.location.search = nextUrl.search;
+          win.location.hash = nextUrl.hash;
+        },
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        listeners.get(type)?.delete(fn);
+      },
+      dispatchEvent(ev) {
+        for (const fn of listeners.get(ev.type) ?? []) fn(ev);
+      },
+    };
+    return { win, historyCalls };
+  }
+
+  const { win, historyCalls } = createMockWindow('/hub/teams?tab=1#top');
+  const routes = load('apps/hub/src/lib/routes.ts', {}, { window: win, CustomEvent: class { constructor(type) { this.type = type; } } });
+  assert.equal(routes.getCurrentLogicalPath(), '/teams');
+  assert.equal(routes.pathToTab('/users'), 'users');
+  assert.equal(routes.pathToTab('/feature-policy'), 'feature-policy');
+  assert.equal(routes.tabToPath('users'), '/users');
+
+  let notified = 0;
+  const unsub = routes.subscribeLocation(() => { notified++; });
+  routes.navigateTo('/feature-policy');
+  assert.equal(win.location.pathname, '/hub/feature-policy');
+  assert.equal(win.location.search, '');
+  assert.equal(notified, 1);
+
+  win.location.search = '?release=v1.8.0';
+  win.location.hash = '#notes';
+  routes.navigateTo('/login', { replace: true, preserveSearch: true, preserveHash: true });
+  assert.equal(win.location.pathname, '/hub/login');
+  assert.equal(win.location.search, '?release=v1.8.0');
+  assert.equal(win.location.hash, '#notes');
+  assert.equal(historyCalls.at(-1).method, 'replace');
+  unsub();
+});
+
+test('Hub extension slot supports LandingView, custom LoginView, extraTabs with RBAC, and extraRoutes', () => {
+  const customExtensions = {
+    hubExtensions: {
+      LandingView: ({ isAuthenticated }) => React.createElement('div', null, `CustomLanding:${isAuthenticated}`),
+      LoginView: ({ onBackToLanding }) => React.createElement('div', null, `CustomSSO:${Boolean(onBackToLanding)}`),
+      extraTabs: [
+        {
+          id: 'releases',
+          path: '/releases',
+          label: 'Releases',
+          icon: () => null,
+          requiredCapability: 'system:settings',
+          Component: () => React.createElement('div', null, 'ReleasesPanel'),
+        },
+      ],
+      extraRoutes: [
+        {
+          path: '/auth/callback',
+          Component: () => React.createElement('div', null, 'SSOCallbackView'),
+        },
+      ],
+    },
+  };
+
+  // 1. Store enforces requiredCapability on extraTabs
+  const { store } = session(() => assert.fail('unexpected fetch'), {}, null, customExtensions);
+  store.getState().setAuth({ id: 'adm-1', name: 'Admin', email: 'a@example.com', role: 'admin' }, 'tok', 'ref', '2030-01-01T00:00:00Z');
+  store.getState().setActiveTab('releases');
+  assert.equal(store.getState().activeTab, 'teams');
+  store.getState().setAuth({ id: 'sa-1', name: 'Root', email: 'r@example.com', role: 'superadmin' }, 'tok', 'ref', '2030-01-01T00:00:00Z');
+  store.getState().setActiveTab('releases');
+  assert.equal(store.getState().activeTab, 'releases');
+
+  // 2. App renders LandingView at '/', custom LoginView at '/login', extraRoute at '/auth/callback', and authorized extraTab at '/releases'
+  const mkWin = (pathname) => ({ location: { pathname, search: '', hash: '' }, history: { pushState() {}, replaceState() {} }, addEventListener() {}, removeEventListener() {} });
+
+  const landingApp = component('apps/hub/src/App.tsx', 'App', {}, {}, { '../extensions/hubExtensions': customExtensions, './extensions/hubExtensions': customExtensions }, { window: mkWin('/') });
+  landingApp.store.token = null;
+  assert.match(renderToStaticMarkup(landingApp.render()), /CustomLanding:false/);
+
+  const loginApp = component('apps/hub/src/App.tsx', 'App', {}, {}, { '../extensions/hubExtensions': customExtensions, './extensions/hubExtensions': customExtensions }, { window: mkWin('/login') });
+  loginApp.store.token = null;
+  assert.match(renderToStaticMarkup(loginApp.render()), /CustomSSO:true/);
+
+  const callbackApp = component('apps/hub/src/App.tsx', 'App', {}, {}, { '../extensions/hubExtensions': customExtensions, './extensions/hubExtensions': customExtensions }, { window: mkWin('/auth/callback') });
+  callbackApp.store.token = null;
+  assert.match(renderToStaticMarkup(callbackApp.render()), /SSOCallbackView/);
+
+  const releasesApp = component('apps/hub/src/App.tsx', 'App', {}, {}, { '../extensions/hubExtensions': customExtensions, './extensions/hubExtensions': customExtensions }, { window: mkWin('/releases') });
+  releasesApp.store.user = { id: 'sa-1', name: 'Root', email: 'r@example.com', role: 'superadmin' };
+  assert.match(renderToStaticMarkup(releasesApp.render()), /ReleasesPanel/);
+  releasesApp.store.user = { id: 'adm-1', name: 'Admin', email: 'a@example.com', role: 'admin' };
+  const unauthorizedReleasesHtml = renderToStaticMarkup(releasesApp.render());
+  assert.match(unauthorizedReleasesHtml, /TeamsView/);
+  assert.doesNotMatch(unauthorizedReleasesHtml, /ReleasesPanel/);
+
+  // 3. Sidebar renders authorized extraTabs only
+  const sidebar = component('apps/hub/src/components/Sidebar.tsx', 'Sidebar', {}, {}, { '../extensions/hubExtensions': customExtensions, './extensions/hubExtensions': customExtensions });
+  sidebar.store.user = { id: 'adm-1', name: 'Admin', email: 'a@example.com', role: 'admin' };
+  assert.doesNotMatch(renderToStaticMarkup(sidebar.render({})), />Releases</);
+  sidebar.store.user = { id: 'sa-1', name: 'Root', email: 'r@example.com', role: 'superadmin' };
+  assert.match(renderToStaticMarkup(sidebar.render({})), />Releases</);
+});
+
+test('Hub locks backend URL in api, store, LoginView, and Navbar when VITE_ALLOW_CUSTOM_URL is false', () => {
+  const env = { VITE_API_URL: 'https://locked.example.com', VITE_ALLOW_CUSTOM_URL: 'false' };
+  const stalePersisted = JSON.stringify({
+    state: { apiUrl: 'https://other.example.com', token: 'old-tok', refreshToken: 'old-ref', user },
+    version: 0,
+  });
+  const { api, store } = session(() => assert.fail('unexpected fetch'), env, stalePersisted);
+  assert.equal(api.ALLOW_CUSTOM_API_URL, false);
+  assert.equal(api.DEFAULT_API_URL, 'https://locked.example.com');
+  assert.equal(api.validateHubApiUrl('https://evil.example.com'), 'https://locked.example.com');
+  assert.equal(store.getState().apiUrl, 'https://locked.example.com');
+  assert.equal(store.getState().token, null);
+
+  login(store);
+  store.getState().setApiUrl('https://evil.example.com');
+  assert.equal(store.getState().apiUrl, 'https://locked.example.com');
+  assert.equal(store.getState().token, 'old-access');
+
+  const lockedApi = { ALLOW_CUSTOM_API_URL: false, DEFAULT_API_URL: 'https://locked.example.com' };
+  const loginView = component('apps/hub/src/pages/LoginView.tsx', 'LoginView', {}, lockedApi);
+  const loginHtml = renderToStaticMarkup(loginView.render());
+  assert.match(loginHtml, /https:\/\/locked\.example\.com/);
+  assert.doesNotMatch(loginHtml, /Hide Server Configuration/);
+  assert.doesNotMatch(loginHtml, /Server Endpoint/);
+
+  const navbar = component('apps/hub/src/components/Navbar.tsx', 'Navbar', {}, lockedApi);
+  const navbarHtml = renderToStaticMarkup(navbar.render({}));
+  assert.match(navbarHtml, /https:\/\/locked\.example\.com/);
+  assert.doesNotMatch(navbarHtml, /Configure Server Endpoint/);
 });

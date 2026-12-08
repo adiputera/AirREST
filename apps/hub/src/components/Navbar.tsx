@@ -1,19 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Cloud, Server, LogOut, User as UserIcon, Menu, ChevronDown, Pencil, KeyRound } from 'lucide-react';
+import { Cloud, Server, LogOut, User as UserIcon, Menu, ChevronDown, Pencil, KeyRound, Home } from 'lucide-react';
 import { useHubStore } from '../store/useHubStore';
-import { DEFAULT_API_URL, validateHubApiUrl } from '../lib/api';
+import { ALLOW_CUSTOM_API_URL, DEFAULT_API_URL, validateHubApiUrl } from '../lib/api';
+import { hubExtensions } from '../extensions/hubExtensions';
 import { AccountModal, AccountModalTab } from './AccountModal';
 
 export interface NavbarProps {
   onOpenSidebar?: () => void;
+  onNavigateLanding?: () => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar }) => {
+export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding }) => {
   const user = useHubStore((state) => state.user);
   const apiUrl = useHubStore((state) => state.apiUrl);
   const setApiUrl = useHubStore((state) => state.setApiUrl);
   const logout = useHubStore((state) => state.logout);
 
+  const allowCustomApiUrl = ALLOW_CUSTOM_API_URL !== false;
   const [isServerModalOpen, setIsServerModalOpen] = useState(false);
   const [tempUrl, setTempUrl] = useState(apiUrl);
   const [urlError, setUrlError] = useState<string | null>(null);
@@ -95,21 +98,43 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar }) => {
 
         {/* Right Actions */}
         <div className="flex items-center gap-2 sm:gap-3">
+          {hubExtensions.LandingView && onNavigateLanding && (
+            <button
+              type="button"
+              onClick={onNavigateLanding}
+              className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/90 px-2 sm:px-2.5 py-1.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+              title="Back to Downloads / Home"
+              aria-label="Back to Downloads / Home"
+            >
+              <Home className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+              <span className="hidden sm:inline">Downloads</span>
+            </button>
+          )}
 
           {/* Server Endpoint Indicator */}
-          <button
-            onClick={() => {
-              setTempUrl(apiUrl);
-              setUrlError(null);
-              setIsServerModalOpen(true);
-            }}
-            className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/90 px-2 sm:px-2.5 py-1.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white transition"
-            title="Configure Server Endpoint"
-            aria-label="Configure Server Endpoint"
-          >
-            <Server className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-            <span className="hidden sm:inline font-mono text-[11px] max-w-[120px] md:max-w-[150px] truncate">{apiUrl}</span>
-          </button>
+          {allowCustomApiUrl ? (
+            <button
+              onClick={() => {
+                setTempUrl(apiUrl);
+                setUrlError(null);
+                setIsServerModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/90 px-2 sm:px-2.5 py-1.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+              title="Configure Server Endpoint"
+              aria-label="Configure Server Endpoint"
+            >
+              <Server className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+              <span className="hidden sm:inline font-mono text-[11px] max-w-[120px] md:max-w-[150px] truncate">{apiUrl}</span>
+            </button>
+          ) : (
+            <div
+              className="flex items-center gap-1.5 rounded-lg border border-zinc-800/80 bg-zinc-900/60 px-2 sm:px-2.5 py-1.5 text-xs text-zinc-400"
+              title={`Connected Server: ${DEFAULT_API_URL}`}
+            >
+              <Server className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+              <span className="hidden sm:inline font-mono text-[11px] max-w-[120px] md:max-w-[150px] truncate">{DEFAULT_API_URL}</span>
+            </div>
+          )}
 
           {/* User Menu */}
           {user && (
@@ -257,7 +282,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar }) => {
       />
 
       {/* Server Configuration Modal */}
-      {isServerModalOpen && (
+      {allowCustomApiUrl && isServerModalOpen && (
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsServerModalOpen(false);

@@ -72,4 +72,58 @@ class UpdatePolicyTest {
             assertThrows(IllegalArgumentException::class.java) { UpdatePolicy.version(it) }
         }
     }
+
+    @Test fun validatesSelfHostedAllowlistModeAndRejectsUnsafeUrls() {
+        val releaseOrigins = UpdatePolicy.parseAllowedOrigins("https://hub.example.com:443")
+        val downloadOrigins = UpdatePolicy.parseAllowedOrigins("https://storage.example.com")
+        assertEquals(setOf("https://hub.example.com"), releaseOrigins)
+        assertEquals(setOf("https://storage.example.com"), downloadOrigins)
+
+        val validReleaseUrl = "https://hub.example.com/?release=v1.8.0"
+        assertEquals(validReleaseUrl, UpdatePolicy.validateReleaseUrl(validReleaseUrl, "v1.8.0", releaseOrigins))
+
+        val arm64Asset = UpdateAsset(
+            "airrest-1.8.0-android-arm64.apk",
+            "https://storage.example.com/releases/v1.8.0/airrest-1.8.0-android-arm64.apk?sv=2024&sig=abc",
+            2048,
+            "sha256:" + "a".repeat(64),
+        )
+        val armv7Asset = UpdateAsset(
+            "airrest-1.8.0-android-armeabi-v7a.apk",
+            "https://storage.example.com/releases/v1.8.0/airrest-1.8.0-android-armeabi-v7a.apk",
+            1024,
+            null,
+        )
+        assertEquals(
+            arm64Asset,
+            UpdatePolicy.selectAsset(listOf(armv7Asset, arm64Asset), "v1.8.0", listOf("arm64-v8a"), downloadOrigins),
+        )
+        assertEquals(
+            armv7Asset,
+            UpdatePolicy.selectAsset(listOf(armv7Asset, arm64Asset), "v1.8.0", listOf("armeabi-v7a"), downloadOrigins),
+        )
+
+        listOf(
+            "http://hub.example.com/?release=v1.8.0",
+            "https://evil.example.com/?release=v1.8.0",
+            "https://user@hub.example.com/?release=v1.8.0",
+            "https://hub.example.com/?release=v1.8.0#frag",
+        ).forEach { badRelease ->
+            assertThrows(IllegalArgumentException::class.java) {
+                UpdatePolicy.validateReleaseUrl(badRelease, "v1.8.0", releaseOrigins)
+            }
+        }
+
+        listOf(
+            arm64Asset.copy(url = "http://storage.example.com/releases/v1.8.0/airrest-1.8.0-android-arm64.apk"),
+            arm64Asset.copy(url = "https://evil.example.com/releases/v1.8.0/airrest-1.8.0-android-arm64.apk"),
+            arm64Asset.copy(url = "https://user@storage.example.com/releases/v1.8.0/airrest-1.8.0-android-arm64.apk"),
+            arm64Asset.copy(url = "https://storage.example.com/releases/v1.8.0/airrest-1.8.0-android-arm64.apk#frag"),
+            arm64Asset.copy(url = "https://storage.example.com/releases/../v1.8.0/airrest-1.8.0-android-arm64.apk"),
+        ).forEach { badAsset ->
+            assertThrows(IllegalArgumentException::class.java) {
+                UpdatePolicy.selectAsset(listOf(badAsset), "v1.8.0", listOf("arm64-v8a"), downloadOrigins)
+            }
+        }
+    }
 }

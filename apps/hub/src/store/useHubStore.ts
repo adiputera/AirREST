@@ -2,8 +2,10 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { isJwtExpired, SESSION_EXPIRED_MESSAGE } from '@airrest/common/cloud';
 import { User, FeaturePolicy } from '../types';
-import { hasSystemCapability } from '../lib/permissions';
+import { resolveAuthorizedTab } from '../lib/permissions';
+import { hubExtensions } from '../extensions/hubExtensions';
 import {
+  ALLOW_CUSTOM_API_URL,
   DEFAULT_API_URL,
   validateHubApiUrl,
   registerHubTokenRefresh,
@@ -12,12 +14,10 @@ import {
   invalidateHubSession,
 } from '../lib/api';
 
-export type HubTab = 'teams' | 'projects' | 'superadmin' | 'audit';
+export type HubTab = 'teams' | 'projects' | 'users' | 'feature-policy' | 'audit' | (string & {});
 
 function normalizeTabForUser(tab: HubTab, user: User | null): HubTab {
-  if (tab === 'superadmin' && !hasSystemCapability(user, 'users:read')) return 'teams';
-  if (tab === 'audit' && !hasSystemCapability(user, 'audit:read')) return 'teams';
-  return tab;
+  return resolveAuthorizedTab(tab, user, hubExtensions.extraTabs) as HubTab;
 }
 
 const signedOutState = {
@@ -137,7 +137,8 @@ export const useHubStore = create<HubStoreState>()(
         const isPersistedVercel = typeof persistedState?.apiUrl === 'string' && persistedState.apiUrl.includes('vercel.app');
         if (
           (import.meta.env.VITE_API_URL && persistedState?.apiUrl === 'http://localhost:8080' && DEFAULT_API_URL !== persistedState.apiUrl) ||
-          (DEFAULT_API_URL === 'http://localhost:8080' && isPersistedVercel)
+          (DEFAULT_API_URL === 'http://localhost:8080' && isPersistedVercel) ||
+          (ALLOW_CUSTOM_API_URL === false && persistedState?.apiUrl && persistedState.apiUrl !== DEFAULT_API_URL)
         ) {
           invalidateHubSession();
           return { ...merged, ...signedOutState, apiUrl: DEFAULT_API_URL };

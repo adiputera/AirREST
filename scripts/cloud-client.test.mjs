@@ -452,7 +452,7 @@ test('platform adapter selection follows the runtime context and retains the leg
   assert.equal(exports.usePlatformAdapter(), legacy);
 });
 
-function renderLoginModal({ authProvider, cloudClient, store, onClose = () => {}, hooks, platformAdapter = null, productPolicy = { workspace: { offline: true, cloud: true } } }) {
+function renderLoginModal({ authProvider, cloudClient, store, onClose = () => {}, hooks, platformAdapter = null, productPolicy = { workspace: { offline: true, cloud: true } }, backendConfig = { allowCustomUrl: true } }) {
   const source = fs.readFileSync(new URL('../packages/common/src/components/CloudAuthModal.tsx', import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
@@ -489,7 +489,7 @@ function renderLoginModal({ authProvider, cloudClient, store, onClose = () => {}
     },
     '../lib/jwt': { getRoleFromJwt: () => null },
     '../workspace/cloudSession': { isCloudSessionActive: (config) => Boolean(config.token || (config.sessionKind === 'provider' && config.user?.id)) },
-    '../context': { useAuthProvider: () => authProvider, useCloudClient: () => cloudClient, useProductPolicy: () => productPolicy, usePlatformAdapter: () => platformAdapter },
+    '../context': { useAuthProvider: () => authProvider, useCloudClient: () => cloudClient, useProductPolicy: () => productPolicy, usePlatformAdapter: () => platformAdapter, useBackendConfig: () => backendConfig },
   };
   const exports = {};
   vm.runInNewContext(compiled, { exports, require: (id) => modules[id], AbortController, console });
@@ -1053,4 +1053,47 @@ test('runtime startup and focus guard evicts expired refresh JWTs, keeps valid r
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(providerCase.getEvictCount(), 0);
   providerCase.runtime.dispose();
+});
+
+test('CloudAuthModal hides custom server input and locks sign-in to configured apiUrl when allowCustomUrl is false', async () => {
+  const seenApiUrls = [];
+  const authProvider = {
+    id: 'password',
+    capabilities: { passwordCredentials: true, editableProfile: true, passwordChange: true },
+    signIn: async ({ apiUrl }) => {
+      seenApiUrls.push(apiUrl);
+      return {
+        user: { id: 'u1', name: 'Locked User', email: 'u@example.com', role: 'user' },
+        accessToken: 'tok',
+        refreshToken: 'ref',
+        expiresAt: '2030-01-01T00:00:00Z',
+      };
+    },
+  };
+  const cloudClient = {
+    fetchUserWorkspaces: async () => [{ id: 'ws1', name: 'Default', is_default: true }],
+    fetchUserTeams: async () => [],
+    fetchTeamProjects: async () => [],
+  };
+  const store = createLoginStore();
+  const hooks = { states: [], refs: [] };
+  const tree = renderLoginModal({
+    authProvider,
+    cloudClient,
+    store,
+    hooks,
+    backendConfig: { apiUrl: 'https://locked.example.com', allowCustomUrl: false },
+  });
+
+  // No editable server URL input or accordion toggle when allowCustomUrl is false
+  const urlInput = findElement(tree, (n) => n?.type === 'input' && n.props?.type === 'url');
+  assert.equal(urlInput, null);
+  const toggleBtn = findElement(tree, (n) => n?.type === 'button' && JSON.stringify(n.children).includes('Server Configuration'));
+  assert.equal(toggleBtn, null);
+  assert.match(JSON.stringify(tree), /https:\/\/locked\.example\.com/);
+
+  const form = findElement(tree, (n) => n?.type === 'form');
+  assert.ok(form);
+  await form.props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(seenApiUrls, ['https://locked.example.com']);
 });

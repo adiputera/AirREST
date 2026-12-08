@@ -18,6 +18,7 @@ COPY apps/hub ./apps/hub
 
 # Optional build-time overrides (if omitted, Vite reads apps/hub/.env if present or falls back to defaults)
 ARG VITE_API_URL
+ARG VITE_ALLOW_CUSTOM_URL
 ARG VITE_BASE_PATH
 
 RUN npm run build:hub

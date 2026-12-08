@@ -38,6 +38,10 @@ export function useProductPolicy(): ProductPolicy {
   return useContext(AirrestContext)?.productPolicy ?? defaultProductPolicy;
 }
 
+export function useBackendConfig(): Readonly<{ apiUrl?: string; allowCustomUrl: boolean }> {
+  return useContext(AirrestContext)?.backendConfig ?? { allowCustomUrl: true };
+}
+
 export function useAuthProvider(): AuthProvider {
   return useContext(AirrestContext)?.authProvider ?? passwordAuthProvider;
 }

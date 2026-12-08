@@ -4,6 +4,13 @@ import tailwindcss from "@tailwindcss/vite";
 import process from "node:process";
 import pkg from "./package.json" with { type: "json" };
 const host = process.env.TAURI_DEV_HOST;
+const androidUpdateEndpoint = (process.env.AIRREST_ANDROID_UPDATE_ENDPOINT || '').trim();
+const releasePageUrl = (process.env.AIRREST_RELEASE_PAGE_URL || '').trim();
+const apiUrl = (process.env.AIRREST_API_URL || '').trim();
+const allowCustomUrl = process.env.AIRREST_ALLOW_CUSTOM_URL !== 'false';
+const androidReleaseRepository = process.env.AIRREST_ANDROID_RELEASE_REPOSITORY !== undefined
+  ? process.env.AIRREST_ANDROID_RELEASE_REPOSITORY.trim()
+  : (androidUpdateEndpoint ? '' : 'adiputera/AirREST');
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
@@ -14,7 +21,11 @@ export default defineConfig(() => ({
   define: {
     __AIRREST_ANDROID__: JSON.stringify(process.env.TAURI_ENV_PLATFORM === 'android'),
     __AIRREST_VERSION__: JSON.stringify(pkg.version),
-    __AIRREST_ANDROID_RELEASE_REPOSITORY__: JSON.stringify(process.env.AIRREST_ANDROID_RELEASE_REPOSITORY || 'adiputera/AirREST'),
+    __AIRREST_API_URL__: JSON.stringify(apiUrl),
+    __AIRREST_ALLOW_CUSTOM_URL__: JSON.stringify(allowCustomUrl),
+    __AIRREST_ANDROID_RELEASE_REPOSITORY__: JSON.stringify(androidReleaseRepository),
+    __AIRREST_ANDROID_UPDATE_ENDPOINT__: JSON.stringify(androidUpdateEndpoint),
+    __AIRREST_RELEASE_PAGE_URL__: JSON.stringify(releasePageUrl),
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`

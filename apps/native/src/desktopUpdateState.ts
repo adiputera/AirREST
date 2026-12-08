@@ -24,17 +24,49 @@ function isGitHubName(value: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(value);
 }
 
-function parseReleaseUrl(value: unknown): string | null {
+function normalizeAllowedOrigins(allowedReleaseOrigins?: readonly string[]): Set<string> {
+  const origins = new Set<string>();
+  if (!allowedReleaseOrigins) return origins;
+  for (const raw of allowedReleaseOrigins) {
+    if (typeof raw !== 'string' || !raw.trim()) continue;
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) {
+        origins.add(parsed.origin.toLowerCase());
+      }
+    } catch {
+      // Ignore malformed origin entries.
+    }
+  }
+  return origins;
+}
+
+function parseReleaseUrl(value: unknown, allowedReleaseOrigins?: readonly string[]): string | null {
   if (typeof value !== 'string' || value.length > 2048) return null;
   try {
     const url = new URL(value);
-    const parts = url.pathname.split('/').filter(Boolean);
-    if (url.protocol !== 'https:' || url.hostname !== 'github.com' || url.username || url.password ||
-        url.port || url.search || url.hash || parts.length !== 5 || parts[2] !== 'releases' ||
-        parts[3] !== 'tag' || !isGitHubName(parts[0]) || !isGitHubName(parts[1]) || !parts[4]) {
+    if (url.protocol !== 'https:' || url.username || url.password || url.hash) {
       return null;
     }
-    return url.toString();
+    const parts = url.pathname.split('/').filter(Boolean);
+    if (
+      url.hostname === 'github.com' &&
+      !url.port &&
+      !url.search &&
+      parts.length === 5 &&
+      parts[2] === 'releases' &&
+      parts[3] === 'tag' &&
+      isGitHubName(parts[0]) &&
+      isGitHubName(parts[1]) &&
+      Boolean(parts[4])
+    ) {
+      return url.toString();
+    }
+    const allowedOrigins = normalizeAllowedOrigins(allowedReleaseOrigins);
+    if (allowedOrigins.size > 0 && allowedOrigins.has(url.origin.toLowerCase())) {
+      return url.toString();
+    }
+    return null;
   } catch {
     return null;
   }
@@ -58,8 +90,11 @@ function releaseUrlFromDownloadUrl(value: unknown): string | null {
   }
 }
 
-export function readReleaseUrl(rawJson: Record<string, unknown>): string | null {
-  const explicit = parseReleaseUrl(rawJson.release_url);
+export function readReleaseUrl(
+  rawJson: Record<string, unknown>,
+  allowedReleaseOrigins?: readonly string[],
+): string | null {
+  const explicit = parseReleaseUrl(rawJson.release_url, allowedReleaseOrigins);
   if (explicit) return explicit;
   const platforms = rawJson.platforms;
   if (!platforms || typeof platforms !== 'object' || Array.isArray(platforms)) return null;
@@ -71,13 +106,13 @@ export function readReleaseUrl(rawJson: Record<string, unknown>): string | null 
   return null;
 }
 
-function parseRelease(value: string | null): DesktopUpdateRelease | null {
+function parseRelease(value: string | null, allowedReleaseOrigins?: readonly string[]): DesktopUpdateRelease | null {
   try {
     const parsed: unknown = JSON.parse(value ?? 'null');
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     const record = parsed as Record<string, unknown>;
     const version = typeof record.version === 'string' ? normalizeVersion(record.version) : null;
-    const releaseUrl = parseReleaseUrl(record.releaseUrl);
+    const releaseUrl = parseReleaseUrl(record.releaseUrl, allowedReleaseOrigins);
     return version && releaseUrl ? { version, releaseUrl } : null;
   } catch {
     return null;
@@ -109,26 +144,38 @@ function removeValue(storage: UpdateStorage, key: string): void {
   }
 }
 
-export function rememberPendingUpdate(release: DesktopUpdateRelease, storage: UpdateStorage): boolean {
+export function rememberPendingUpdate(
+  release: DesktopUpdateRelease,
+  storage: UpdateStorage,
+  allowedReleaseOrigins?: readonly string[],
+): boolean {
   const version = normalizeVersion(release.version);
-  const releaseUrl = parseReleaseUrl(release.releaseUrl);
+  const releaseUrl = parseReleaseUrl(release.releaseUrl, allowedReleaseOrigins);
   return version && releaseUrl
     ? writeValue(storage, PENDING_UPDATE_KEY, JSON.stringify({ version, releaseUrl }))
     : false;
 }
 
-export function reconcileInstalledUpdate(runningVersion: string, storage: UpdateStorage): DesktopUpdateRelease | null {
+export function reconcileInstalledUpdate(
+  runningVersion: string,
+  storage: UpdateStorage,
+  allowedReleaseOrigins?: readonly string[],
+): DesktopUpdateRelease | null {
   const running = normalizeVersion(runningVersion);
-  const pending = parseRelease(readValue(storage, PENDING_UPDATE_KEY));
+  const pending = parseRelease(readValue(storage, PENDING_UPDATE_KEY), allowedReleaseOrigins);
   if (!running || !pending || pending.version !== running) return null;
   if (!writeValue(storage, INSTALLED_UPDATE_KEY, JSON.stringify(pending))) return null;
   removeValue(storage, PENDING_UPDATE_KEY);
   return pending;
 }
 
-export function readInstalledUpdate(runningVersion: string, storage: UpdateStorage): DesktopUpdateRelease | null {
+export function readInstalledUpdate(
+  runningVersion: string,
+  storage: UpdateStorage,
+  allowedReleaseOrigins?: readonly string[],
+): DesktopUpdateRelease | null {
   const running = normalizeVersion(runningVersion);
-  const installed = parseRelease(readValue(storage, INSTALLED_UPDATE_KEY));
+  const installed = parseRelease(readValue(storage, INSTALLED_UPDATE_KEY), allowedReleaseOrigins);
   if (!running || !installed || installed.version !== running) return null;
   return readValue(storage, DISMISSED_UPDATE_VERSION_KEY) === installed.version ? null : installed;
 }

@@ -6,24 +6,32 @@ import {
   isNewerVersion,
   nativeAndroidUpdater,
   parseRelease,
+  parseSelfHostedRelease,
   readCachedRelease,
   updateError,
-  type GitHubRelease,
+  type AndroidRelease,
 } from '../androidUpdater';
 
 export function AndroidUpdateBanner({
   repo,
+  endpoint,
   currentVersion = typeof __AIRREST_VERSION__ !== 'undefined' ? __AIRREST_VERSION__ : '0.0.0',
 }: {
-  repo: string;
+  repo?: string;
+  endpoint?: string;
   currentVersion?: string;
 }) {
-  const [release, setRelease] = useState<GitHubRelease | null>(null);
+  const [release, setRelease] = useState<AndroidRelease | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const busyRef = useRef(false);
+
+  const activeEndpoint = endpoint?.trim() || undefined;
+  const activeRepo = !activeEndpoint ? (repo?.trim() || undefined) : undefined;
+  const sourceKey = activeEndpoint ?? activeRepo ?? '';
+  const sourceMode: 'endpoint' | 'github' = activeEndpoint ? 'endpoint' : 'github';
 
   useEffect(() => {
     mountedRef.current = true;
@@ -33,24 +41,54 @@ export function AndroidUpdateBanner({
   }, []);
 
   useEffect(() => {
+    if (!sourceKey) return;
     let mounted = true;
     const abort = new AbortController();
     const timeout = setTimeout(() => abort.abort(), 6000);
-    const showRelease = (candidate: GitHubRelease) => {
+    const showRelease = (candidate: AndroidRelease) => {
       if (!mounted) return;
       setRelease(isNewerVersion(candidate.tag_name, currentVersion) ? candidate : null);
       setDismissed(localStorage.getItem(DISMISSED_VERSION_KEY) === candidate.tag_name);
     };
+    const clearCachedRelease = () => {
+      try {
+        localStorage.removeItem?.(RELEASE_CACHE_KEY);
+      } catch {
+        // Storage removal may be unavailable in restricted environments.
+      }
+    };
 
     async function check() {
       try {
-        const cached = readCachedRelease(localStorage.getItem(RELEASE_CACHE_KEY), repo);
+        const cached = readCachedRelease(localStorage.getItem(RELEASE_CACHE_KEY), sourceKey, sourceMode);
         if (cached) {
           showRelease(cached.release);
           const age = Date.now() - cached.checkedAt;
           if (age >= 0 && age < CHECK_INTERVAL_MS) return;
         }
-        const response = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+        if (sourceMode === 'endpoint' && activeEndpoint) {
+          const response = await fetch(activeEndpoint, {
+            signal: abort.signal,
+            headers: { Accept: 'application/json' },
+          });
+          if (!response.ok) return;
+          const parsed = parseSelfHostedRelease(await response.json());
+          if (!mounted || !parsed) return;
+          if (parsed.kind === 'empty') {
+            setRelease(null);
+            setDismissed(false);
+            clearCachedRelease();
+            return;
+          }
+          showRelease(parsed.release);
+          localStorage.setItem(
+            RELEASE_CACHE_KEY,
+            JSON.stringify({ sourceKey, checkedAt: Date.now(), release: parsed.release }),
+          );
+          return;
+        }
+
+        const response = await fetch(`https://api.github.com/repos/${activeRepo}/releases/latest`, {
           signal: abort.signal,
           headers: { Accept: 'application/vnd.github+json' },
         });
@@ -58,7 +96,10 @@ export function AndroidUpdateBanner({
         const candidate = parseRelease(await response.json());
         if (!mounted || !candidate) return;
         showRelease(candidate);
-        localStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify({ repo, checkedAt: Date.now(), release: candidate }));
+        localStorage.setItem(
+          RELEASE_CACHE_KEY,
+          JSON.stringify({ repo: activeRepo, sourceKey, checkedAt: Date.now(), release: candidate }),
+        );
       } catch (error) {
         if (mounted && !abort.signal.aborted) {
           // Keep the cached release visible; a failed background check must not disrupt the app.
@@ -75,7 +116,7 @@ export function AndroidUpdateBanner({
       abort.abort();
       clearTimeout(timeout);
     };
-  }, [repo, currentVersion]);
+  }, [sourceKey, sourceMode, activeEndpoint, activeRepo, currentVersion]);
 
   if (!release || dismissed) return null;
 

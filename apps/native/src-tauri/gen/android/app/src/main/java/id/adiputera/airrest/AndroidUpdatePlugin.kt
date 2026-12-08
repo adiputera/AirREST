@@ -19,6 +19,8 @@ import java.io.File
 @TauriPlugin
 class AndroidUpdatePlugin(private val activity: Activity) : Plugin(activity) {
     private val context = activity.applicationContext
+    private val allowedReleaseOrigins = UpdatePolicy.parseAllowedOrigins(BuildConfig.ANDROID_UPDATE_ALLOWED_RELEASE_ORIGINS)
+    private val allowedDownloadOrigins = UpdatePolicy.parseAllowedOrigins(BuildConfig.ANDROID_UPDATE_ALLOWED_DOWNLOAD_ORIGINS)
 
     override fun load(webView: WebView) {
         // Best-effort cleanup of staged APKs and preferences left by legacy in-app updater builds.
@@ -80,7 +82,7 @@ class AndroidUpdatePlugin(private val activity: Activity) : Plugin(activity) {
             require(UpdatePolicy.versionCode(version) > installedVersionCode()) {
                 "This version is already installed."
             }
-            val validatedReleaseUrl = UpdatePolicy.validateReleaseUrl(htmlUrl, release)
+            val validatedReleaseUrl = UpdatePolicy.validateReleaseUrl(htmlUrl, release, allowedReleaseOrigins)
             val list = args.getJSONArray("assets")
             val assets = (0 until list.length()).map { index ->
                 val asset = list.getJSONObject(index)
@@ -91,7 +93,12 @@ class AndroidUpdatePlugin(private val activity: Activity) : Plugin(activity) {
                     if (asset.isNull("digest")) null else asset.getString("digest"),
                 )
             }
-            val asset = UpdatePolicy.selectAssetOrNull(assets, release, Build.SUPPORTED_ABIS.toList())
+            val asset = UpdatePolicy.selectAssetOrNull(
+                assets,
+                release,
+                Build.SUPPORTED_ABIS.toList(),
+                allowedDownloadOrigins,
+            )
             val targetUrl = asset?.url ?: validatedReleaseUrl
             val targetKind = if (asset != null) "apk" else "releasePage"
             openInExternalBrowser(targetUrl) { result ->
@@ -116,7 +123,7 @@ class AndroidUpdatePlugin(private val activity: Activity) : Plugin(activity) {
             val args = invoke.getArgs()
             val release = args.getString("version")
             val url = args.getString("url")
-            val validatedUrl = UpdatePolicy.validateReleaseUrl(url, release)
+            val validatedUrl = UpdatePolicy.validateReleaseUrl(url, release, allowedReleaseOrigins)
             openInExternalBrowser(validatedUrl) { result ->
                 result.fold(
                     onSuccess = {

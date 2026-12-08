@@ -1,9 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Lock, Mail, Server, AlertCircle, Loader2, Eye, EyeOff } from 'lucide-react';
+import { Lock, Mail, Server, AlertCircle, Loader2, Eye, EyeOff, ArrowLeft } from 'lucide-react';
 import { useHubStore } from '../store/useHubStore';
-import { apiLogin, DEFAULT_API_URL, validateHubApiUrl } from '../lib/api';
+import { ALLOW_CUSTOM_API_URL, apiLogin, DEFAULT_API_URL, validateHubApiUrl } from '../lib/api';
 
-export const LoginView: React.FC = () => {
+export interface LoginViewProps {
+  onBackToLanding?: () => void;
+}
+
+export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding } = {}) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -11,13 +15,14 @@ export const LoginView: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showServerConfig, setShowServerConfig] = useState(true);
 
+  const allowCustomApiUrl = ALLOW_CUSTOM_API_URL !== false;
   const apiUrl = useHubStore((state) => state.apiUrl);
   const setApiUrl = useHubStore((state) => state.setApiUrl);
   const setAuth = useHubStore((state) => state.setAuth);
   const authNotice = useHubStore((state) => state.authNotice);
   const setAuthNotice = useHubStore((state) => state.setAuthNotice);
 
-  const [inputUrl, setInputUrl] = useState(apiUrl);
+  const [inputUrl, setInputUrl] = useState(allowCustomApiUrl ? apiUrl : DEFAULT_API_URL);
 
   useEffect(() => {
     setPassword('');
@@ -31,7 +36,7 @@ export const LoginView: React.FC = () => {
     setAuthNotice?.(null);
 
     try {
-      const cleanUrl = validateHubApiUrl(inputUrl);
+      const cleanUrl = allowCustomApiUrl ? validateHubApiUrl(inputUrl) : DEFAULT_API_URL;
       setInputUrl(cleanUrl);
       setApiUrl(cleanUrl);
 
@@ -117,31 +122,38 @@ export const LoginView: React.FC = () => {
           </div>
 
           {/* Server Config Toggle */}
-          <div className="pt-1">
-            <button
-              type="button"
-              onClick={() => setShowServerConfig(!showServerConfig)}
-              className="flex items-center gap-1.5 text-[11px] text-zinc-400 hover:text-sky-400 transition"
-            >
-              <Server className="h-3 w-3" />
-              <span>{showServerConfig ? 'Hide Server Configuration' : `Server (${inputUrl})`}</span>
-            </button>
+          {allowCustomApiUrl ? (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setShowServerConfig(!showServerConfig)}
+                className="flex items-center gap-1.5 text-[11px] text-zinc-400 hover:text-sky-400 transition"
+              >
+                <Server className="h-3 w-3" />
+                <span>{showServerConfig ? 'Hide Server Configuration' : `Server (${inputUrl})`}</span>
+              </button>
 
-            {showServerConfig && (
-              <div className="mt-2 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-3">
-                <label className="block text-[10px] uppercase font-semibold text-zinc-400 mb-1">
-                  Server Endpoint
-                </label>
-                <input
-                  type="url"
-                  value={inputUrl}
-                  onChange={(e) => setInputUrl(e.target.value)}
-                  placeholder={DEFAULT_API_URL}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 font-mono focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-            )}
-          </div>
+              {showServerConfig && (
+                <div className="mt-2 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-3">
+                  <label className="block text-[10px] uppercase font-semibold text-zinc-400 mb-1">
+                    Server Endpoint
+                  </label>
+                  <input
+                    type="url"
+                    value={inputUrl}
+                    onChange={(e) => setInputUrl(e.target.value)}
+                    placeholder={DEFAULT_API_URL}
+                    className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 font-mono focus:border-sky-500 focus:outline-none"
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 rounded-xl border border-zinc-800/80 bg-zinc-950/60 px-3 py-2 text-[11px] text-zinc-400">
+              <Server className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span className="truncate font-mono">{DEFAULT_API_URL}</span>
+            </div>
+          )}
 
           <button
             type="submit"
@@ -155,6 +167,19 @@ export const LoginView: React.FC = () => {
         <p className="mt-5 text-center text-[11px] text-zinc-500">
           New accounts are provisioned exclusively by your system administrator.
         </p>
+
+        {onBackToLanding && (
+          <div className="mt-4 flex justify-center border-t border-zinc-800/80 pt-3">
+            <button
+              type="button"
+              onClick={onBackToLanding}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-sky-400 transition"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back to Downloads / Home</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

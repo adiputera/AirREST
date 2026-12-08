@@ -14,7 +14,7 @@ function loadUpdater(invoke = async () => {}) {
         target: ts.ScriptTarget.ES2022,
       },
     }).outputText,
-    { exports, require: () => ({ invoke }), console },
+    { exports, require: () => ({ invoke }), console, URL },
   );
   return exports;
 }
@@ -94,7 +94,7 @@ test('native bridge delegates direct APK and release-page launches to the extern
   assert.equal(calls[1].args.url, release.html_url);
 });
 
-function bannerHarness({ cached = true, downloadResult, invokeHandler } = {}) {
+function bannerHarness({ cached = true, downloadResult, invokeHandler, props = {}, fetchImpl } = {}) {
   const slots = [];
   const effects = [];
   const cleanups = [];
@@ -164,8 +164,9 @@ function bannerHarness({ cached = true, downloadResult, invokeHandler } = {}) {
       localStorage: {
         getItem: (key) => storage.get(key) ?? null,
         setItem: (key, value) => storage.set(key, value),
+        removeItem: (key) => storage.delete(key),
       },
-      fetch: async () => ({ ok: false }),
+      fetch: fetchImpl ?? (async () => ({ ok: false })),
       AbortController,
       console,
       setTimeout: () => 1,
@@ -174,7 +175,7 @@ function bannerHarness({ cached = true, downloadResult, invokeHandler } = {}) {
   );
   const render = () => {
     cursor = 0;
-    return exports.AndroidUpdateBanner({ repo: 'adiputera/AirREST', currentVersion: '1.3.3' });
+    return exports.AndroidUpdateBanner({ repo: 'adiputera/AirREST', currentVersion: '1.3.3', ...props });
   };
   const settle = async () => {
     await new Promise((resolve) => setImmediate(resolve));
@@ -320,4 +321,122 @@ test('Android manifest and plugin remove REQUEST_INSTALL_PACKAGES and in-app ins
   assert.doesNotMatch(plugin, /DownloadManager|CustomTabsIntent|FileProvider|ACTION_MANAGE_UNKNOWN_APP_SOURCES/);
 
   assert.doesNotMatch(banner, /@tauri-apps\/plugin-opener/);
+});
+
+test('self-hosted Android endpoint parser normalizes sha256, accepts SAS query URLs, and handles release: null', async () => {
+  const { parseSelfHostedRelease, readCachedRelease } = loadUpdater();
+  const hex = 'b'.repeat(64);
+  const endpoint = 'https://hub.example.com/api/v1/releases/latest';
+  const payload = {
+    data: {
+      release: {
+        version: '1.8.0',
+        release_url: 'https://hub.example.com/?release=v1.8.0',
+        assets: [
+          {
+            os_family: 'android',
+            installer_type: 'apk',
+            file_name: 'airrest-1.8.0-android-arm64.apk',
+            download_url: 'https://storage.example.com/releases/v1.8.0/airrest-1.8.0-android-arm64.apk?sv=2024&sig=xyz',
+            size_bytes: 12345678,
+            sha256: hex,
+          },
+          {
+            os_family: 'windows',
+            installer_type: 'exe',
+            file_name: 'AirREST_1.8.0_x64-setup.exe',
+            download_url: 'https://storage.example.com/releases/v1.8.0/AirREST_1.8.0_x64-setup.exe',
+            size_bytes: 99999999,
+            sha256: hex,
+          },
+        ],
+      },
+    },
+  };
+
+  const parsed = parseSelfHostedRelease(payload);
+  assert.equal(parsed.kind, 'release');
+  assert.equal(parsed.release.tag_name, 'v1.8.0');
+  assert.equal(parsed.release.html_url, 'https://hub.example.com/?release=v1.8.0');
+  assert.equal(parsed.release.assets.length, 1);
+  assert.equal(parsed.release.assets[0].digest, `sha256:${hex}`);
+
+  assert.equal(parseSelfHostedRelease({ data: { release: null } })?.kind, 'empty');
+  assert.equal(
+    parseSelfHostedRelease({
+      data: {
+        release: {
+          version: '1.8.0',
+          release_url: 'http://hub.example.com/?release=v1.8.0',
+          assets: payload.data.release.assets,
+        },
+      },
+    }),
+    null,
+  );
+  assert.equal(
+    parseSelfHostedRelease({
+      data: {
+        release: {
+          version: '1.8.0',
+          release_url: 'https://hub.example.com/?release=v1.8.0',
+          assets: [
+            {
+              os_family: 'android',
+              installer_type: 'apk',
+              file_name: 'airrest-1.8.0-android-arm64.apk',
+              download_url: 'https://storage.example.com/releases/../airrest-1.8.0-android-arm64.apk',
+              size_bytes: 12345,
+              sha256: hex,
+            },
+          ],
+        },
+      },
+    }),
+    null,
+  );
+
+  // Cache isolation between GitHub repo and self-hosted endpoint
+  const endpointCache = JSON.stringify({ sourceKey: endpoint, checkedAt: 1000, release: parsed.release });
+  assert.equal(readCachedRelease(endpointCache, endpoint, 'endpoint').release.tag_name, 'v1.8.0');
+  assert.equal(readCachedRelease(endpointCache, 'adiputera/AirREST', 'github'), null);
+
+  // Explicit release: null clears stale cache and hides banner
+  const seenRequests = [];
+  const app = bannerHarness({
+    cached: false,
+    props: { repo: undefined, endpoint, currentVersion: '1.7.0' },
+    fetchImpl: async (url, init) => {
+      seenRequests.push({ url, init });
+      return {
+        ok: true,
+        json: async () => payload,
+      };
+    },
+  });
+  let tree = await app.mount();
+  assert.equal(seenRequests[0].url, endpoint);
+  assert.equal(seenRequests[0].init.headers.Accept, 'application/json');
+  assert.match(textOf(tree), /AirREST v1\.8\.0/);
+  assert.ok(app.storage.has('airrest_android_release_cache'));
+  app.unmount();
+
+  const emptyApp = bannerHarness({
+    cached: false,
+    props: { repo: undefined, endpoint, currentVersion: '1.7.0' },
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({ data: { release: null } }),
+    }),
+  });
+  emptyApp.storage.set('airrest_android_release_cache', endpointCache);
+  // Make cached entry expired so network fetch runs
+  emptyApp.storage.set(
+    'airrest_android_release_cache',
+    JSON.stringify({ sourceKey: endpoint, checkedAt: 0, release: parsed.release }),
+  );
+  tree = await emptyApp.mount();
+  assert.equal(tree, null);
+  assert.equal(emptyApp.storage.has('airrest_android_release_cache'), false);
+  emptyApp.unmount();
 });

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.19.3] - 2026-12-08
+
+### Added
+- **Per-Menu Hub Navigation & Dedicated Feature Policy Page (Hub)**: Added direct URL routing for sign-in and each workspace section (`/login`, `/teams`, `/projects`, `/users`, `/feature-policy`, and `/audit`) with browser history, refresh, and subpath deployment support, moved **Global Feature Controls** into its own **Feature Policy** sidebar page with unchanged role-based access rules, and introduced extension points for custom landing pages, login flows, routes, and workspace tabs.
+- **Self-Hosted Update Sources & Locked Backend URL Support (Hub, Desktop & Android)**: Added build-time configuration support for custom Desktop and Android release feeds, allowlisted HTTPS release page links, native authentication provider extensions, and optional locking of custom server URL inputs (`allowCustomUrl: false`) across Hub and native/cloud sign-in dialogs while keeping default GitHub Releases updates and customizable server URLs unchanged.
+
 ## [1.19.2] - 2026-12-08
 
 ### Fixed

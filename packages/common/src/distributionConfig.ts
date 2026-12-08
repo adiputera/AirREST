@@ -18,7 +18,9 @@ export interface ApplicationDistributionConfig {
   }>;
   readonly updates: Readonly<{
     androidReleaseRepository?: string;
+    androidUpdateEndpoint?: string;
     desktopUpdaterEndpoint?: string;
+    releasePageUrl?: string;
   }>;
 }
 
@@ -111,6 +113,9 @@ export function createApplicationDistributionConfig(input: unknown): Application
   const allowCustomUrl = backendInput === undefined
     ? true
     : readOptionalBoolean(backendInput, 'allowCustomUrl', 'Backend allowCustomUrl') ?? true;
+  if (policy.workspace.cloud && !allowCustomUrl && apiUrl === undefined) {
+    throw new Error('A fixed backend API URL is required when custom server URLs are disabled.');
+  }
 
   const authInput = readOptionalRecord(input, 'auth', 'Auth configuration');
   const providerId = authInput === undefined
@@ -124,13 +129,25 @@ export function createApplicationDistributionConfig(input: unknown): Application
   const rawRepository = updatesInput === undefined
     ? undefined
     : readOptionalString(updatesInput, 'androidReleaseRepository', 'Android release repository');
+  const rawAndroidEndpoint = updatesInput === undefined
+    ? undefined
+    : readOptionalString(updatesInput, 'androidUpdateEndpoint', 'Android update endpoint');
   const rawEndpoint = updatesInput === undefined
     ? undefined
     : readOptionalString(updatesInput, 'desktopUpdaterEndpoint', 'Desktop updater endpoint');
+  const rawReleasePageUrl = updatesInput === undefined
+    ? undefined
+    : readOptionalString(updatesInput, 'releasePageUrl', 'Release page URL');
   const androidReleaseRepository = rawRepository === undefined ? undefined : normalizeRepository(rawRepository);
+  const androidUpdateEndpoint = rawAndroidEndpoint === undefined
+    ? undefined
+    : normalizeUrl(rawAndroidEndpoint, 'Android update endpoint', true);
   const desktopUpdaterEndpoint = rawEndpoint === undefined
     ? undefined
     : normalizeUrl(rawEndpoint, 'Desktop updater endpoint', false);
+  const releasePageUrl = rawReleasePageUrl === undefined
+    ? undefined
+    : normalizeUrl(rawReleasePageUrl, 'Release page URL', true);
 
   return Object.freeze({
     backend: Object.freeze(apiUrl === undefined ? { allowCustomUrl } : { apiUrl, allowCustomUrl }),
@@ -138,7 +155,9 @@ export function createApplicationDistributionConfig(input: unknown): Application
     workspace: Object.freeze({ policy }),
     updates: Object.freeze({
       ...(androidReleaseRepository === undefined ? {} : { androidReleaseRepository }),
+      ...(androidUpdateEndpoint === undefined ? {} : { androidUpdateEndpoint }),
       ...(desktopUpdaterEndpoint === undefined ? {} : { desktopUpdaterEndpoint }),
+      ...(releasePageUrl === undefined ? {} : { releasePageUrl }),
     }),
   });
 }

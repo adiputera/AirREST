@@ -34,7 +34,9 @@ test('should canonicalize a valid composition configuration', () => {
     workspace: { edition: 'cloud' },
     updates: {
       androidReleaseRepository: 'example/mobile-client',
+      androidUpdateEndpoint: 'https://hub.example.com/api/v1/releases/latest/',
       desktopUpdaterEndpoint: 'https://updates.example.com/latest.json',
+      releasePageUrl: 'https://hub.example.com/',
     },
   });
 
@@ -44,7 +46,9 @@ test('should canonicalize a valid composition configuration', () => {
   assert.equal(config.workspace.policy.edition, 'cloud');
   assert.equal(config.workspace.policy.workspace.offline, false);
   assert.equal(config.updates.androidReleaseRepository, 'example/mobile-client');
+  assert.equal(config.updates.androidUpdateEndpoint, 'https://hub.example.com/api/v1/releases/latest');
   assert.equal(config.updates.desktopUpdaterEndpoint, 'https://updates.example.com/latest.json');
+  assert.equal(config.updates.releasePageUrl, 'https://hub.example.com');
   assert.equal(Object.isFrozen(config), true);
 });
 
@@ -53,10 +57,15 @@ test('should reject malformed or unsafe composition configuration at startup', (
     { backend: { apiUrl: 'https://user:secret@example.com' } },
     { backend: { apiUrl: 'https://api.example.com?token=secret' } },
     { backend: { apiUrl: 'http://api.example.com' } },
+    { backend: { allowCustomUrl: false } },
     { auth: { providerId: 'Bad Provider' } },
     { workspace: { policy: { edition: 'cloud', workspace: { cloud: true, offline: true } } } },
     { updates: { androidReleaseRepository: 'example/mobile/client' } },
+    { updates: { androidUpdateEndpoint: 'http://hub.example.com/api/v1/releases/latest' } },
+    { updates: { androidUpdateEndpoint: 'https://hub.example.com/latest?x=1' } },
     { updates: { desktopUpdaterEndpoint: 'http://updates.example.com/latest.json' } },
+    { updates: { releasePageUrl: 'http://hub.example.com' } },
+    { updates: { releasePageUrl: 'https://user@hub.example.com' } },
   ];
 
   for (const value of invalidConfigurations) {

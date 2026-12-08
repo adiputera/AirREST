@@ -57,3 +57,41 @@ test('keeps the post-update message dismissed per installed version and tolerate
   storage.setItem(state.PENDING_UPDATE_KEY, '{invalid');
   assert.equal(state.reconcileInstalledUpdate('1.4.1', storage), null);
 });
+
+test('accepts allowlisted self-hosted release URLs with query params while rejecting untrusted or unsafe URLs', () => {
+  const allowed = ['https://hub.example.com', 'https://api.example.com:8443'];
+  const selfHostedReleaseUrl = 'https://hub.example.com/?release=v1.8.0';
+
+  // Omitted allowlist preserves strict GitHub-only default
+  assert.equal(state.readReleaseUrl({ release_url: selfHostedReleaseUrl }), null);
+
+  // Allowlisted origins accept HTTPS + query string
+  assert.equal(state.readReleaseUrl({ release_url: selfHostedReleaseUrl }, allowed), selfHostedReleaseUrl);
+  assert.equal(
+    state.readReleaseUrl({ release_url: 'https://api.example.com:8443/releases?version=1.8.0' }, allowed),
+    'https://api.example.com:8443/releases?version=1.8.0',
+  );
+
+  // Untrusted origin, HTTP, credentials, and fragments remain rejected
+  for (const bad of [
+    'https://evil.example.com/?release=v1.8.0',
+    'http://hub.example.com/?release=v1.8.0',
+    'https://user:pass@hub.example.com/?release=v1.8.0',
+    'https://hub.example.com/?release=v1.8.0#frag',
+  ]) {
+    assert.equal(state.readReleaseUrl({ release_url: bad }, allowed), null);
+  }
+
+  const storage = new MemoryStorage();
+  assert.equal(state.rememberPendingUpdate({ version: '1.8.0', releaseUrl: selfHostedReleaseUrl }, storage, allowed), true);
+  assert.equal(
+    JSON.stringify(state.reconcileInstalledUpdate('1.8.0', storage, allowed)),
+    JSON.stringify({ version: '1.8.0', releaseUrl: selfHostedReleaseUrl }),
+  );
+  assert.equal(
+    JSON.stringify(state.readInstalledUpdate('1.8.0', storage, allowed)),
+    JSON.stringify({ version: '1.8.0', releaseUrl: selfHostedReleaseUrl }),
+  );
+  // Without allowlist, reading a self-hosted stored release rejects cleanly
+  assert.equal(state.readInstalledUpdate('1.8.0', storage), null);
+});

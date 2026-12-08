@@ -13,7 +13,7 @@ import {
 } from '../lib/cloudApi';
 import { ActiveScope, CloudUser } from '../types/api';
 import { getRoleFromJwt } from '../lib/jwt';
-import { useAuthProvider, useCloudClient, usePlatformAdapter, useProductPolicy } from '../context';
+import { useAuthProvider, useBackendConfig, useCloudClient, usePlatformAdapter, useProductPolicy } from '../context';
 import { isCloudSessionActive } from '../workspace/cloudSession';
 
 interface CloudAuthModalProps {
@@ -24,6 +24,7 @@ interface CloudAuthModalProps {
 
 export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({ isOpen, onClose, notice }) => {
   const authProvider = useAuthProvider();
+  const backendConfig = typeof useBackendConfig === 'function' ? useBackendConfig() : { allowCustomUrl: true };
   const productPolicy = useProductPolicy();
   const platformAdapter = usePlatformAdapter();
   const cloudClient = useCloudClient();
@@ -57,7 +58,12 @@ export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({ isOpen, onClose,
   const localCols = offlineScopeCache?.[activeOfflineWorkspaceId || 'local-default']?.collections || collections;
   const localCount = productPolicy.workspace.offline === false ? 0 : localCols.length;
 
-  const [apiUrl, setApiUrl] = useState(normalizeCloudApiUrl(cloudConfig.apiUrl) || 'http://localhost:8080');
+  const allowCustomServerUrl = backendConfig.allowCustomUrl !== false;
+  const configuredApiUrl = backendConfig.apiUrl ? normalizeCloudApiUrl(backendConfig.apiUrl) : '';
+  const lockedApiUrl = !allowCustomServerUrl && configuredApiUrl ? configuredApiUrl : '';
+  const [apiUrl, setApiUrl] = useState(
+    lockedApiUrl || normalizeCloudApiUrl(cloudConfig.apiUrl) || configuredApiUrl || 'http://localhost:8080',
+  );
 
   const handleClose = () => {
     if (productPolicy.workspace.offline === false && !isCloudSessionActive(activeStore.getState().cloudConfig)) return;
@@ -108,16 +114,20 @@ export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({ isOpen, onClose,
 
   useEffect(() => {
     if (isOpen) {
-      setShowServerConfig(true);
+      setShowServerConfig(allowCustomServerUrl);
       setErrorMsg(null);
       setPassword('');
       setShowPassword(false);
       setImportPrompt(false);
-      if (cloudConfig?.apiUrl) {
-        setApiUrl(normalizeCloudApiUrl(cloudConfig.apiUrl) || 'http://localhost:8080');
+      if (lockedApiUrl) {
+        setApiUrl(lockedApiUrl);
+      } else if (cloudConfig?.apiUrl) {
+        setApiUrl(normalizeCloudApiUrl(cloudConfig.apiUrl) || configuredApiUrl || 'http://localhost:8080');
+      } else if (configuredApiUrl) {
+        setApiUrl(configuredApiUrl);
       }
     }
-  }, [isOpen, cloudConfig?.apiUrl]);
+  }, [isOpen, cloudConfig?.apiUrl, allowCustomServerUrl, lockedApiUrl, configuredApiUrl]);
 
   if (!isOpen) return null;
 
@@ -140,7 +150,7 @@ export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({ isOpen, onClose,
     setErrorMsg(null);
 
     try {
-      const cleanUrl = normalizeCloudApiUrl(apiUrl);
+      const cleanUrl = lockedApiUrl || normalizeCloudApiUrl(apiUrl);
       const authResult = await authProvider.signIn({
         apiUrl: cleanUrl,
         email: requiresPasswordCredentials ? email : undefined,
@@ -428,35 +438,42 @@ export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({ isOpen, onClose,
                 </>
               )}
 
-              {/* Server URL Accordion */}
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowServerConfig(!showServerConfig)}
-                  className="flex items-center gap-1.5 text-[11px] font-medium text-tx-muted hover:text-sky-400 transition"
-                >
-                  <Server className="h-3 w-3" />
-                  <span>{showServerConfig ? 'Hide Server Configuration' : 'Server Settings (Custom URL)'}</span>
-                </button>
+              {/* Server URL Accordion (or locked endpoint notice) */}
+              {allowCustomServerUrl ? (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowServerConfig(!showServerConfig)}
+                    className="flex items-center gap-1.5 text-[11px] font-medium text-tx-muted hover:text-sky-400 transition"
+                  >
+                    <Server className="h-3 w-3" />
+                    <span>{showServerConfig ? 'Hide Server Configuration' : 'Server Settings (Custom URL)'}</span>
+                  </button>
 
-                {showServerConfig && (
-                  <div className="mt-2 rounded-lg border border-line bg-element/50 p-2.5 animate-in fade-in duration-150">
-                    <label className="block text-[10px] uppercase font-semibold text-tx-muted mb-1">
-                      API Server Endpoint
-                    </label>
-                    <input
-                      type="url"
-                      placeholder="http://localhost:8080"
-                      value={apiUrl}
-                      onChange={(e) => setApiUrl(e.target.value)}
-                      className="w-full rounded border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none font-mono"
-                    />
-                    <p className="text-[10px] text-tx-faint mt-1">
-                      Input your self-hosted AirREST backend URL.
-                    </p>
-                  </div>
-                )}
-              </div>
+                  {showServerConfig && (
+                    <div className="mt-2 rounded-lg border border-line bg-element/50 p-2.5 animate-in fade-in duration-150">
+                      <label className="block text-[10px] uppercase font-semibold text-tx-muted mb-1">
+                        API Server Endpoint
+                      </label>
+                      <input
+                        type="url"
+                        placeholder="http://localhost:8080"
+                        value={apiUrl}
+                        onChange={(e) => setApiUrl(e.target.value)}
+                        className="w-full rounded border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none font-mono"
+                      />
+                      <p className="text-[10px] text-tx-faint mt-1">
+                        Input your self-hosted AirREST backend URL.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 rounded-lg border border-line bg-element/50 px-2.5 py-1.5 text-[11px] text-tx-muted">
+                  <Server className="h-3 w-3 shrink-0 text-emerald-400" />
+                  <span className="truncate font-mono">{lockedApiUrl}</span>
+                </div>
+              )}
 
               <button
                 type="submit"

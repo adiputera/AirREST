@@ -83,15 +83,17 @@ function createApiError(json: any, status: number, fallback: string): ApiError {
 const hubDistributionConfig = createApplicationDistributionConfig({
   backend: {
     apiUrl: import.meta.env.VITE_API_URL ? String(import.meta.env.VITE_API_URL) : 'http://localhost:8080',
-    allowCustomUrl: true,
+    allowCustomUrl: import.meta.env.VITE_ALLOW_CUSTOM_URL !== 'false',
   },
   auth: { providerId: 'password' },
   workspace: { edition: 'full' },
 });
 
 export const DEFAULT_API_URL = hubDistributionConfig.backend.apiUrl ?? 'http://localhost:8080';
+export const ALLOW_CUSTOM_API_URL = hubDistributionConfig.backend.allowCustomUrl;
 
 export function validateHubApiUrl(rawUrl: string): string {
+  if (!ALLOW_CUSTOM_API_URL) return DEFAULT_API_URL;
   const cleaned = String(rawUrl ?? '').trim().replace(/\/+$/, '');
   if (!cleaned) return DEFAULT_API_URL;
   return normalizeDistributionApiUrl(cleaned, 'Server URL');

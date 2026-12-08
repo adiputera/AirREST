@@ -12,6 +12,7 @@ import {
   type DesktopUpdateRelease,
   type UpdateStorage,
 } from '../desktopUpdateState';
+import { nativeDistributionConfig } from '../distributionConfig';
 
 export type UpdateState =
   | 'idle'
@@ -39,6 +40,7 @@ export interface UpdaterControllerDeps {
   platform: DesktopPlatform;
   checkUpdate: () => Promise<Update | null>;
   relaunchApp: () => Promise<void>;
+  allowedReleaseOrigins?: readonly string[];
   onStateChange: (state: UpdateState) => void;
   onVersionChange: (version: string) => void;
   onProgressChange: (percent: number) => void;
@@ -101,7 +103,7 @@ export function createUpdaterController(deps: UpdaterControllerDeps) {
 
         currentUpdate = update;
         deps.onVersionChange(update.version);
-        updateRelease = { version: update.version, releaseUrl: readReleaseUrl(update.rawJson) };
+        updateRelease = { version: update.version, releaseUrl: readReleaseUrl(update.rawJson, deps.allowedReleaseOrigins) };
         deps.onReleaseChange?.(updateRelease);
         deps.onStateChange('downloading');
 
@@ -220,10 +222,34 @@ function browserStorage(): UpdateStorage | null {
   }
 }
 
+function getAllowedDesktopReleaseOrigins(): string[] {
+  const candidates = [
+    nativeDistributionConfig?.updates?.releasePageUrl,
+    nativeDistributionConfig?.backend?.apiUrl,
+  ];
+  const origins: string[] = [];
+  for (const raw of candidates) {
+    if (typeof raw !== 'string' || !raw.trim()) continue;
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'https:' && !origins.includes(parsed.origin)) {
+        origins.push(parsed.origin);
+      }
+    } catch {
+      // Ignore invalid origin candidate.
+    }
+  }
+  return origins;
+}
+
 function readStartupUpdate(): DesktopUpdateRelease | null {
   const storage = browserStorage();
   if (!storage || typeof __AIRREST_VERSION__ === 'undefined') return null;
-  return reconcileInstalledUpdate(__AIRREST_VERSION__, storage) ?? readInstalledUpdate(__AIRREST_VERSION__, storage);
+  const allowedOrigins = getAllowedDesktopReleaseOrigins();
+  return (
+    reconcileInstalledUpdate(__AIRREST_VERSION__, storage, allowedOrigins) ??
+    readInstalledUpdate(__AIRREST_VERSION__, storage, allowedOrigins)
+  );
 }
 
 export const DesktopUpdateBanner: React.FC = () => {
@@ -244,10 +270,12 @@ export const DesktopUpdateBanner: React.FC = () => {
     let isMounted = true;
     let unlistenClose: (() => void) | undefined;
 
+    const allowedOrigins = getAllowedDesktopReleaseOrigins();
     const controller = createUpdaterController({
       platform,
       checkUpdate: () => check(),
       relaunchApp: () => relaunch(),
+      allowedReleaseOrigins: allowedOrigins,
       onStateChange: (next) => {
         if (isMounted) setState(next);
       },
@@ -262,7 +290,7 @@ export const DesktopUpdateBanner: React.FC = () => {
       },
       onInstallStarting: (release) => {
         const storage = browserStorage();
-        return storage ? rememberPendingUpdate(release, storage) : false;
+        return storage ? rememberPendingUpdate(release, storage, allowedOrigins) : false;
       },
     });
     controllerRef.current = controller;
@@ -321,7 +349,12 @@ export const DesktopUpdateBanner: React.FC = () => {
     try {
       await openUrl(url);
     } catch {
-      setMessage('Could not open the GitHub Release page. Please try again.');
+      const hasCustomOrigins = getAllowedDesktopReleaseOrigins().length > 0;
+      setMessage(
+        hasCustomOrigins
+          ? 'Could not open the release page. Please try again.'
+          : 'Could not open the GitHub Release page. Please try again.',
+      );
     }
   };
 

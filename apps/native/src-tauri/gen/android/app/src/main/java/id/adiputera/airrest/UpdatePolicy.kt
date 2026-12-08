@@ -8,6 +8,27 @@ internal data class UpdateAsset(val name: String, val url: String, val size: Lon
 internal object UpdatePolicy {
     private const val OFFICIAL_REPO_PREFIX = "/adiputera/AirREST/releases"
 
+    fun parseAllowedOrigins(raw: String?): Set<String> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return raw.split(',')
+            .mapNotNull { entry ->
+                val trimmed = entry.trim()
+                if (trimmed.isEmpty()) return@mapNotNull null
+                val uri = runCatching { URI(trimmed) }.getOrNull() ?: return@mapNotNull null
+                if (uri.scheme != "https" || uri.host.isNullOrBlank() || uri.userInfo != null || uri.fragment != null) {
+                    return@mapNotNull null
+                }
+                normalizeOrigin(uri)
+            }
+            .toSet()
+    }
+
+    private fun normalizeOrigin(uri: URI): String {
+        val host = uri.host.lowercase()
+        val portSuffix = if (uri.port != -1 && uri.port != 443) ":${uri.port}" else ""
+        return "https://$host$portSuffix"
+    }
+
     fun version(value: String): String {
         val normalized = value.replace(Regex("^(android-|desktop-)?v?"), "")
         require(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(normalized)) {
@@ -41,20 +62,56 @@ internal object UpdatePolicy {
         return url
     }
 
-    fun validateReleaseUrl(url: String, release: String): String {
-        version(release)
-        return validateGitHubUri(
-            url,
-            "$OFFICIAL_REPO_PREFIX/tag/$release",
-            "The release page must come from the official AirREST repository.",
-        )
+    private fun validateAllowlistedHttpsUri(
+        url: String,
+        allowedOrigins: Set<String>,
+        errorMessage: String,
+    ): URI {
+        val uri = URI(url)
+        require(
+            uri.scheme == "https" &&
+                !uri.host.isNullOrBlank() &&
+                uri.userInfo == null &&
+                uri.fragment == null &&
+                normalizeOrigin(uri) in allowedOrigins
+        ) {
+            errorMessage
+        }
+        return uri
     }
 
-    fun selectAssetOrNull(assets: List<UpdateAsset>, release: String, abis: List<String>): UpdateAsset? {
+    fun validateReleaseUrl(
+        url: String,
+        release: String,
+        allowedReleaseOrigins: Set<String> = emptySet(),
+    ): String {
+        version(release)
+        if (allowedReleaseOrigins.isEmpty()) {
+            return validateGitHubUri(
+                url,
+                "$OFFICIAL_REPO_PREFIX/tag/$release",
+                "The release page must come from the official AirREST repository.",
+            )
+        }
+        validateAllowlistedHttpsUri(
+            url,
+            allowedReleaseOrigins,
+            "The release page must come from an allowed release origin.",
+        )
+        return url
+    }
+
+    fun selectAssetOrNull(
+        assets: List<UpdateAsset>,
+        release: String,
+        abis: List<String>,
+        allowedDownloadOrigins: Set<String> = emptySet(),
+    ): UpdateAsset? {
         val version = version(release)
         val architectures = abis.mapNotNull {
             when (it) {
                 "arm64-v8a" -> "arm64"
+                "armeabi-v7a" -> "armeabi-v7a"
                 "x86_64" -> "x86_64"
                 else -> null
             }
@@ -62,11 +119,27 @@ internal object UpdatePolicy {
         val asset = architectures.firstNotNullOfOrNull { arch ->
             assets.find { it.name == "airrest-$version-android-$arch.apk" }
         } ?: return null
-        validateGitHubUri(
-            asset.url,
-            "$OFFICIAL_REPO_PREFIX/download/$release/${asset.name}",
-            "The APK must come from the official AirREST release.",
-        )
+        if (allowedDownloadOrigins.isEmpty()) {
+            validateGitHubUri(
+                asset.url,
+                "$OFFICIAL_REPO_PREFIX/download/$release/${asset.name}",
+                "The APK must come from the official AirREST release.",
+            )
+        } else {
+            val uri = validateAllowlistedHttpsUri(
+                asset.url,
+                allowedDownloadOrigins,
+                "The APK must come from an allowed download origin.",
+            )
+            val path = uri.rawPath ?: ""
+            require(
+                asset.name.endsWith(".apk") &&
+                    !path.split('/').contains("..") &&
+                    path.endsWith("/${asset.name}")
+            ) {
+                "The APK URL path is invalid."
+            }
+        }
         require(asset.size > 0) { "The release does not contain a valid APK size." }
         require(asset.digest == null || Regex("sha256:[a-fA-F0-9]{64}").matches(asset.digest)) {
             "The release contains an invalid APK checksum."
@@ -74,7 +147,12 @@ internal object UpdatePolicy {
         return asset
     }
 
-    fun selectAsset(assets: List<UpdateAsset>, release: String, abis: List<String>): UpdateAsset =
-        selectAssetOrNull(assets, release, abis)
+    fun selectAsset(
+        assets: List<UpdateAsset>,
+        release: String,
+        abis: List<String>,
+        allowedDownloadOrigins: Set<String> = emptySet(),
+    ): UpdateAsset =
+        selectAssetOrNull(assets, release, abis, allowedDownloadOrigins)
             ?: throw IllegalArgumentException("No APK is available for this device's architecture.")
 }

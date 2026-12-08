@@ -80,6 +80,27 @@ export function hasSystemCapability(
 }
 
 /**
+ * Resolves a requested Hub workspace tab against the current user's capabilities and optional extension tabs.
+ * Falls back deterministically to 'teams' when unknown or unauthorized.
+ */
+export function resolveAuthorizedTab(
+  tab: string,
+  user: Pick<User, 'role' | 'permissions'> | null | undefined,
+  extraTabs: readonly { id: string; requiredCapability?: SystemCapability }[] = []
+): string {
+  if (tab === 'teams' || tab === 'projects') return tab;
+  if (tab === 'users') return hasSystemCapability(user, 'users:read') ? 'users' : 'teams';
+  if (tab === 'feature-policy') return hasSystemCapability(user, 'feature_policy:read') ? 'feature-policy' : 'teams';
+  if (tab === 'audit') return hasSystemCapability(user, 'audit:read') ? 'audit' : 'teams';
+  const extra = extraTabs.find((entry) => entry.id === tab);
+  if (!extra) return 'teams';
+  if (extra.requiredCapability && !hasSystemCapability(user, extra.requiredCapability)) {
+    return 'teams';
+  }
+  return extra.id;
+}
+
+/**
  * Checks whether an actor can perform full user-management operations (edit, reset password,
  * deactivate, reactivate) against a specific target user.
  * Only superadmin may modify superadmin accounts; minimalist admin cannot modify existing users.

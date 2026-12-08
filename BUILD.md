@@ -33,6 +33,7 @@
 - [6. Environment Variables Reference](#6-environment-variables-reference)
   - [Backend Configuration (`backend/.env`)](#backend-configuration-backendenv)
   - [Hub Configuration (`apps/hub/.env`)](#hub-configuration-appshubenv)
+  - [Native Desktop & Android Build Variables & Injection](#native-desktop--android-build-variables--injection)
 - [7. Complete Scripts & Testing Reference](#7-complete-scripts--testing-reference)
   - [Workspace Root Scripts](#workspace-root-scripts)
   - [Automated Regression Test Matrix](#automated-regression-test-matrix)
@@ -246,11 +247,18 @@ cd apps/hub
 npm run dev
 ```
 
-### Production Bundle
+### Production Bundle & Docker
 
 ```bash
 # Build Hub for production (apps/hub/dist/)
 npm run build:hub
+
+# Or build the Nginx container image from repository root with optional overrides
+docker build -f apps/hub/Dockerfile \
+  --build-arg VITE_API_URL=https://api.example.com \
+  --build-arg VITE_ALLOW_CUSTOM_URL=false \
+  --build-arg VITE_BASE_PATH=/hub/ \
+  -t airrest-hub:latest .
 ```
 
 ### Deploying to Vercel
@@ -333,18 +341,105 @@ The Go backend natively runs as a Vercel Serverless Function via `@vercel/go`:
 | `DB_MAX_CONNS` | Optional | `25` (Docker) / `4` (Vercel) | Maximum concurrent connections in `pgxpool`. |
 | `DB_MIN_CONNS` | Optional | `2` (Docker) / `1` (Vercel) | Minimum idle connections in `pgxpool`. |
 | `SKIP_MIGRATIONS` | Optional | `false` | Skips database migrations on startup when set to `true`. |
+| `ALLOWED_ORIGINS` | Optional | `http://localhost:*,http://127.0.0.1:*,https://*` | Comma-separated CORS origin patterns. Automatically enables `CORS_ALLOW_CREDENTIALS` unless explicitly set to `false`. |
+| `CORS_ALLOW_CREDENTIALS` | Optional | `false` | Explicitly toggles `Access-Control-Allow-Credentials` (`true`/`1` or `false`/`0`). |
+| `MAX_CLOUD_REPORTS_PER_SCOPE` | Optional | `50` | Maximum stored cloud reports per workspace/project per kind (`1..500`). |
+| `MAX_CLOUD_REPORT_BYTES` | Optional | `4194304` (4 MiB) | Maximum uncompressed report JSON payload size in bytes (`65536..16777216`). |
+| `MAX_CLOUD_REPORT_GZIP_BYTES` | Optional | `2097152` (2 MiB) | Maximum gzip-compressed report upload request size in bytes (`32768..4194304`). |
+| `RETENTION_DAYS` | Optional | `90` | Days after soft delete before scheduled permanent purge (`1..3650`). |
+| `RECEIPT_RETENTION_DAYS` | Optional | `30` | Days before pruning expired idempotency receipts (`1..3650`). |
+| `AUDIT_LOG_RETENTION_DAYS` | Optional | `365` | Days before pruning old security audit logs (`1..3650`). |
+| `CRON_SECRET` | Optional | — | Shared 32+ character secret required in `X-Cron-Secret` when calling retention cleanup endpoints. |
 
 ### Hub Configuration (`apps/hub/.env`)
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
 | `VITE_API_URL` | Optional | `http://localhost:8080` | Backend API URL for the Hub web management client. |
+| `VITE_ALLOW_CUSTOM_URL` | Optional | `true` | Allows users to edit/switch the backend API URL in Login/Navbar. Set to `false` to lock Hub to `VITE_API_URL`. |
+| `VITE_BASE_PATH` | Optional | `/` | Base URL path when hosting Hub under a subpath ingress (e.g., `/hub/`). |
 
-### Native Product Composition
+### Native Desktop & Android Build Variables & Injection
+
+`apps/native/` compiles frontend Vite defines, Rust compile-time macros, Tauri bundle settings, and Android Gradle `BuildConfig` fields. All overrides are **optional**—omitting them produces the standard upstream GitHub Releases build with customizable backend URLs enabled.
+
+#### 1. Shared Frontend & Distribution Composition (`apps/native/vite.config.ts`)
+
+Injected into the WebView bundle at `npm run build` / `tauri build` time via process environment variables:
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
-| `AIRREST_ANDROID_RELEASE_REPOSITORY` | Optional | `adiputera/AirREST` | Build-time `owner/repository` source for Android release checks. Invalid values stop application startup. |
+| `AIRREST_API_URL` | Optional | — | Fixed or prefilled backend API URL (`https://...`, or `http://localhost:*` in local dev; no credentials, query, or fragment). |
+| `AIRREST_ALLOW_CUSTOM_URL` | Optional | `true` | Set to `false` to lock Cloud Sign-In to `AIRREST_API_URL` and hide the server URL editor. Requires `AIRREST_API_URL` when `false`. |
+| `AIRREST_ANDROID_RELEASE_REPOSITORY` | Optional | `adiputera/AirREST` *(when `AIRREST_ANDROID_UPDATE_ENDPOINT` is unset)* | GitHub `owner/repository` source for Android update checks. |
+| `AIRREST_ANDROID_UPDATE_ENDPOINT` | Optional | — | Self-hosted HTTPS JSON endpoint for Android update checks (takes precedence over `AIRREST_ANDROID_RELEASE_REPOSITORY` when set). |
+| `AIRREST_RELEASE_PAGE_URL` | Optional | — | Self-hosted HTTPS release/landing page URL whose origin is added to the Desktop post-install changelog URL allowlist. |
+
+#### 2. Desktop Updater & Signing Variables
+
+| Variable | Required | Default | Injected Into | Purpose |
+|---|---|---|---|---|
+| `TAURI_UPDATER_PUBLIC_KEY` | For auto-updates | — | `tauri.conf.json` + Rust (`option_env!`) | Base64-encoded minisign public key used to verify Desktop update bundles. |
+| `TAURI_UPDATER_ENDPOINT` | Optional | GitHub Releases `latest.json` | `tauri.conf.json` (via `configure-tauri-updater.mjs`) | Comma-separated HTTPS endpoint(s) for Desktop updater manifests; supports Tauri placeholders (`{{target}}`, `{{arch}}`, `{{current_version}}`). |
+| `TAURI_SIGNING_PRIVATE_KEY` | For signed updates | — | Tauri CLI (`tauri build` / `signer sign`) | Private minisign key used during release builds to sign Desktop installers and `.sig` files. |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Optional | `""` | Tauri CLI | Passphrase for `TAURI_SIGNING_PRIVATE_KEY` (if encrypted). |
+
+#### 3. Android Signing & Native Allowlist Variables (`apps/native/src-tauri/gen/android/app/build.gradle.kts`)
+
+| Variable | Required | Default | Injected Into | Purpose |
+|---|---|---|---|---|
+| `AIRREST_ANDROID_ALLOWED_RELEASE_ORIGINS` | Self-hosted Android | `""` *(GitHub mode)* | Android `BuildConfig` | Comma-separated bare HTTPS origins (e.g., `https://hub.example.com`) allowed when opening release pages externally. Must be paired with `AIRREST_ANDROID_ALLOWED_DOWNLOAD_ORIGINS`. |
+| `AIRREST_ANDROID_ALLOWED_DOWNLOAD_ORIGINS` | Self-hosted Android | `""` *(GitHub mode)* | Android `BuildConfig` | Comma-separated bare HTTPS origins (e.g., `https://storage.example.com`) allowed for direct `.apk` downloads. Must be paired with `AIRREST_ANDROID_ALLOWED_RELEASE_ORIGINS`. |
+| `AIRREST_ANDROID_KEYSTORE_PATH` | Release signing | — | Android Gradle `signingConfigs` | Path to `.jks` / `.keystore` file. |
+| `AIRREST_ANDROID_KEYSTORE_PASSWORD` | Release signing | — | Android Gradle `signingConfigs` | Keystore password. |
+| `AIRREST_ANDROID_KEY_ALIAS` | Release signing | — | Android Gradle `signingConfigs` | Signing key alias. |
+| `AIRREST_ANDROID_KEY_PASSWORD` | Release signing | — | Android Gradle `signingConfigs` | Signing key password. |
+
+#### How to Inject Native Build Variables
+
+All variables are read from the shell/CI process environment—no source files need to be committed with environment-specific URLs or secrets.
+
+**A. Upstream / Default Desktop Build (GitHub Releases):**
+```bash
+export TAURI_UPDATER_PUBLIC_KEY="<base64-minisign-pubkey>"
+export TAURI_SIGNING_PRIVATE_KEY="<minisign-private-key>"
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
+
+node scripts/configure-tauri-updater.mjs
+npm run build:desktop
+```
+
+**B. Self-Hosted / Locked-Backend Desktop Build:**
+```bash
+export AIRREST_API_URL="https://api.example.com"
+export AIRREST_ALLOW_CUSTOM_URL="false"
+export AIRREST_RELEASE_PAGE_URL="https://hub.example.com"
+export TAURI_UPDATER_PUBLIC_KEY="<base64-minisign-pubkey>"
+export TAURI_UPDATER_ENDPOINT="https://hub.example.com/api/v1/releases/desktop/latest.json"
+export TAURI_SIGNING_PRIVATE_KEY="<minisign-private-key>"
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
+
+# Writes bundle.createUpdaterArtifacts=true, plugins.updater.pubkey, and endpoints into tauri.conf.json
+node scripts/configure-tauri-updater.mjs
+npm run build:desktop
+```
+> [!TIP]
+> `scripts/configure-tauri-updater.mjs` also accepts CLI flags (`--pubkey`, `--endpoints`, `--config <path>`) and preserves Tauri v2 template tokens (`{{target}}`, `{{arch}}`, `{{current_version}}`) verbatim without URL-encoding braces. In local working trees, avoid committing modified `apps/native/src-tauri/tauri.conf.json` endpoints/pubkeys back to upstream.
+
+**C. Self-Hosted / Locked-Backend Android Release Build:**
+```bash
+export AIRREST_API_URL="https://api.example.com"
+export AIRREST_ALLOW_CUSTOM_URL="false"
+export AIRREST_ANDROID_UPDATE_ENDPOINT="https://hub.example.com/api/v1/releases/latest"
+export AIRREST_ANDROID_ALLOWED_RELEASE_ORIGINS="https://hub.example.com"
+export AIRREST_ANDROID_ALLOWED_DOWNLOAD_ORIGINS="https://storage.example.com"
+export AIRREST_ANDROID_KEYSTORE_PATH="/path/to/release.keystore"
+export AIRREST_ANDROID_KEYSTORE_PASSWORD="<keystore-password>"
+export AIRREST_ANDROID_KEY_ALIAS="<key-alias>"
+export AIRREST_ANDROID_KEY_PASSWORD="<key-password>"
+
+npm run --prefix apps/native tauri -- android build --apk --target aarch64 --ci
+```
 
 Product variants should use `@airrest/common/configuration` to validate backend URL, auth provider ID, workspace edition, and update source at their composition root. Backend URLs must be HTTPS outside loopback development; credentials, query data, and fragments are rejected.
 

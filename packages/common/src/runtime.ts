@@ -63,6 +63,7 @@ export interface AirrestRuntime {
   adapter: PlatformAdapter;
   edition: ProductEdition;
   productPolicy: ProductPolicy;
+  backendConfig: Readonly<{ apiUrl?: string; allowCustomUrl: boolean }>;
   authProvider: AuthProvider;
   cloudClient: CloudClient;
   assets: Record<string, string>;
@@ -92,6 +93,7 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
   if (!productPolicy.workspace.cloud && config.cloudClient) {
     throw new Error('A cloud client cannot be injected into an offline-only runtime.');
   }
+  const backendConfig = distributionConfig?.backend ?? Object.freeze({ allowCustomUrl: true });
   const cloudClient = config.cloudClient ?? createCloudClient({
     enabled: productPolicy.workspace.cloud,
     transport: productPolicy.workspace.cloud ? adapter.cloudTransport : null,
@@ -112,6 +114,25 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
     cloudClient,
   });
   setActiveRuntimeStore(store);
+
+  if (productPolicy.workspace.cloud && !backendConfig.allowCustomUrl && backendConfig.apiUrl) {
+    const currentCloudUrl = store.getState().cloudConfig.apiUrl?.trim().replace(/\/+$/, '');
+    const lockedUrl = backendConfig.apiUrl.trim().replace(/\/+$/, '');
+    if (currentCloudUrl !== lockedUrl) {
+      if (currentCloudUrl) {
+        store.getState().setCloudConfig({
+          apiUrl: lockedUrl,
+          token: undefined,
+          refreshToken: undefined,
+          tokenExpiresAt: undefined,
+          user: undefined,
+          sessionKind: undefined,
+        });
+      } else {
+        store.getState().setCloudConfig({ apiUrl: lockedUrl });
+      }
+    }
+  }
 
   // Wire adapter services into common libraries
   setDefaultPlatformAdapter(adapter);
@@ -416,6 +437,7 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
     adapter,
     edition: productPolicy.edition,
     productPolicy,
+    backendConfig,
     authProvider,
     cloudClient,
     assets,

@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -31,6 +32,39 @@ if (signingConfigured) {
     }
 }
 
+fun parseUpdateAllowlistOrigins(envName: String): List<String> {
+    val raw = providers.environmentVariable(envName).orNull?.trim().orEmpty()
+    if (raw.isEmpty()) return emptyList()
+    return raw.split(',').map { entry ->
+        val trimmed = entry.trim()
+        require(trimmed.isNotEmpty()) { "$envName cannot contain empty origin entries." }
+        require(!trimmed.contains('"') && !trimmed.contains('\\') && !trimmed.contains('\n') && !trimmed.contains('\r')) {
+            "$envName contains unsupported characters."
+        }
+        val uri = URI(trimmed)
+        require(
+            uri.scheme == "https" &&
+                !uri.host.isNullOrBlank() &&
+                uri.userInfo == null &&
+                uri.rawPath.isNullOrEmpty() &&
+                uri.rawQuery == null &&
+                uri.rawFragment == null
+        ) {
+            "$envName entries must be bare HTTPS origins (e.g. https://hub.example.com): $trimmed"
+        }
+        val portSuffix = if (uri.port != -1 && uri.port != 443) ":${uri.port}" else ""
+        "https://${uri.host.lowercase()}$portSuffix"
+    }
+}
+
+val allowedReleaseOrigins = parseUpdateAllowlistOrigins("AIRREST_ANDROID_ALLOWED_RELEASE_ORIGINS")
+val allowedDownloadOrigins = parseUpdateAllowlistOrigins("AIRREST_ANDROID_ALLOWED_DOWNLOAD_ORIGINS")
+require(allowedReleaseOrigins.isEmpty() == allowedDownloadOrigins.isEmpty()) {
+    "AIRREST_ANDROID_ALLOWED_RELEASE_ORIGINS and AIRREST_ANDROID_ALLOWED_DOWNLOAD_ORIGINS must both be configured or both left empty."
+}
+val serializedReleaseOrigins = allowedReleaseOrigins.joinToString(",")
+val serializedDownloadOrigins = allowedDownloadOrigins.joinToString(",")
+
 android {
     compileSdk = 36
     namespace = "id.adiputera.airrest"
@@ -41,6 +75,8 @@ android {
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        buildConfigField("String", "ANDROID_UPDATE_ALLOWED_RELEASE_ORIGINS", "\"$serializedReleaseOrigins\"")
+        buildConfigField("String", "ANDROID_UPDATE_ALLOWED_DOWNLOAD_ORIGINS", "\"$serializedDownloadOrigins\"")
     }
     signingConfigs {
         if (signingConfigured) {

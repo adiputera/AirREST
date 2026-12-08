@@ -1,7 +1,9 @@
 import React from 'react';
-import { Users, FolderGit2, UserCog, ScrollText, ChevronRight, Cloud, X } from 'lucide-react';
+import { Users, FolderGit2, UserCog, SlidersHorizontal, ScrollText, ChevronRight, Cloud, X } from 'lucide-react';
 import { useHubStore, HubTab } from '../store/useHubStore';
 import { hasSystemCapability } from '../lib/permissions';
+import { hubExtensions } from '../extensions/hubExtensions';
+import { navigateTo, tabToPath } from '../lib/routes';
 
 export interface SidebarProps {
   isOpen?: boolean;
@@ -18,7 +20,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     { id: 'projects', label: 'Projects', icon: FolderGit2 },
     ...(hasSystemCapability(user, 'users:read')
       ? [{
-          id: 'superadmin' as HubTab,
+          id: 'users' as HubTab,
           label: 'Users',
           icon: UserCog,
           badge: hasSystemCapability(user, 'system:settings')
@@ -30,6 +32,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             : 'Admin',
         }]
       : []),
+    ...(hasSystemCapability(user, 'feature_policy:read')
+      ? [{
+          id: 'feature-policy' as HubTab,
+          label: 'Feature Policy',
+          icon: SlidersHorizontal,
+          badge: hasSystemCapability(user, 'system:settings') ? 'System' : 'Audit',
+        }]
+      : []),
     ...(hasSystemCapability(user, 'audit:read')
       ? [{
           id: 'audit' as HubTab,
@@ -38,10 +48,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           badge: hasSystemCapability(user, 'system:settings') ? 'System' : 'Audit',
         }]
       : []),
+    ...hubExtensions.extraTabs
+      .filter((tab) => !tab.requiredCapability || hasSystemCapability(user, tab.requiredCapability))
+      .map((tab) => ({
+        id: tab.id as HubTab,
+        label: tab.label,
+        icon: tab.icon,
+        badge: tab.badge,
+      })),
   ];
 
   const handleSelectTab = (tab: HubTab) => {
     setActiveTab(tab);
+    navigateTo(tabToPath(tab, hubExtensions.extraTabs));
     onClose?.();
   };
 
