@@ -1,9 +1,12 @@
 # Chrome Web Store Listings — AirREST
 
-> Last Updated: 2026-12-08
+> Last Updated: 2026-12-09
 > Store URL: https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld
 
 > Chrome Web Store release notes describe browser-extension changes only. Do not include backend, Hub, or desktop release notes here.
+
+> **v1.19.4 Released (2026-12-09):**
+> 1.19.4: Updated small browser toolbar and extension icons (`16px` and `48px`) to use the simplified `{...}` cloud mark for sharper legibility at compact sizes, while keeping the full `{ AirREST }` logo on the `128px` store and launcher icon.
 
 > **v1.19.2 Released (2026-12-08):**
 > 1.19.2: Improved the mobile and narrow-pane layout across the request studio: moved secondary request toolbar actions (**Run**, **Load Test**, **Copy as cURL**, **Copy as `.http`**, and the **Redact secrets** toggle) into a compact **`•••`** overflow menu on small screens so controls never overlap the **Save** dropdown, combined **Collapse All** and **Expand All** into a single **Collapse** / **Expand** toggle button in the Response Viewer body toolbar, renamed the response modal pop-out actions to **Maximize** / **Minimize** to distinguish them from body folding, enabled clean wrapping across response header actions and subtabs so buttons no longer clip on mobile viewports, and moved the platform VU cap notice to the top of the **Stress Test** setup panel to match **Load Test**.
@@ -190,6 +193,8 @@ English
 # 2. Offline Edition (100% Offline & Local-Only)
 
 ### Release Notes
+
+> 1.19.4: Updated small browser toolbar and offline extension icons (`16px` and `48px`) to use the simplified emerald `{...}` cloud mark for sharper legibility at compact sizes, while keeping the full `{ AirREST }` logo on the `128px` store and launcher icon.
 
 > 1.19.2: Improved the mobile and narrow-pane layout across the request studio: moved secondary request toolbar actions (**Run**, **Load Test**, **Copy as cURL**, **Copy as `.http`**, and the **Redact secrets** toggle) into a compact **`•••`** overflow menu on small screens so controls never overlap the **Save** dropdown, combined **Collapse All** and **Expand All** into a single **Collapse** / **Expand** toggle button in the Response Viewer body toolbar, renamed the response modal pop-out actions to **Maximize** / **Minimize** to distinguish them from body folding, enabled clean wrapping across response header actions and subtabs so buttons no longer clip on mobile viewports, and moved the platform VU cap notice to the top of the **Stress Test** setup panel to match **Load Test**.
 

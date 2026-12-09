@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.19.4] - 2026-12-09
+
+### Changed
+- **Small App & Toolbar Icons (Extension & Desktop)**: Updated small browser toolbar and desktop utility icons (`<= 64px`) across both Full and Offline editions to use the simplified `{...}` cloud mark for clearer legibility at compact sizes, while retaining the full `{ AirREST }` logo on large sizes and desktop/mobile app launchers.
+- **Android Adaptive Launcher Icon**: Centered and scaled the `{ AirREST }` cloud foreground within Android's adaptive icon safe zone on a matching sky-blue background so the left and right edges of the cloud are no longer clipped on squircle, rounded-square, or circular launchers.
+- **macOS App Bundle Icon**: Updated the macOS `.icns` app icon to use Apple's standard `824×824` squircle silhouette inside the `1024×1024` canvas (`{ AirREST }` at `>= 128px` and `{...}` at `<= 64px`) so installed `.app` builds render cleanly in the Dock without triggering macOS's gray squircle containment border.
+
 ## [1.19.3] - 2026-12-08
 
 ### Added
