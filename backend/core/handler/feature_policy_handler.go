@@ -22,6 +22,12 @@ func NewFeaturePolicyHandler(service *service.FeaturePolicyService) *FeaturePoli
 	return &FeaturePolicyHandler{service: service}
 }
 
+type updateSessionPolicyRequest struct {
+	OfflineGraceMinutes    *int  `json:"offline_grace_minutes"`
+	OfflineHardWipeHours   *int  `json:"offline_hard_wipe_hours"`
+	RequireOnlineOnStartup *bool `json:"require_online_on_startup"`
+}
+
 type updateFeaturePolicyRequest struct {
 	BaseRevision int64 `json:"base_revision"`
 	Flags        struct {
@@ -29,6 +35,7 @@ type updateFeaturePolicyRequest struct {
 		CollectionDelete *bool `json:"collection.delete"`
 		CollectionExport *bool `json:"collection.export"`
 	} `json:"flags"`
+	SessionPolicy *updateSessionPolicyRequest `json:"session_policy,omitempty"`
 }
 
 func (h *FeaturePolicyHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -70,6 +77,18 @@ func (h *FeaturePolicyHandler) Update(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, http.StatusBadRequest, "base_revision and all feature flags are required", "BAD_REQUEST")
 		return
 	}
+	var sessionOverrides *domain.SessionPolicyOverrides
+	if req.SessionPolicy != nil {
+		if req.SessionPolicy.OfflineGraceMinutes == nil || req.SessionPolicy.OfflineHardWipeHours == nil || req.SessionPolicy.RequireOnlineOnStartup == nil {
+			response.Error(w, http.StatusBadRequest, "all session_policy fields are required when session_policy is provided", "BAD_REQUEST")
+			return
+		}
+		sessionOverrides = &domain.SessionPolicyOverrides{
+			OfflineGraceMinutes:    req.SessionPolicy.OfflineGraceMinutes,
+			OfflineHardWipeHours:   req.SessionPolicy.OfflineHardWipeHours,
+			RequireOnlineOnStartup: req.SessionPolicy.RequireOnlineOnStartup,
+		}
+	}
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		response.Error(w, http.StatusBadRequest, "invalid feature policy request", "BAD_REQUEST")
@@ -84,9 +103,9 @@ func (h *FeaturePolicyHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var policy *domain.FeaturePolicy
 	var err error
 	if actor := middleware.GetUserFromContext(r.Context()); actor != nil {
-		policy, err = h.service.UpdateByActor(r.Context(), flags, req.BaseRevision, actor)
+		policy, err = h.service.UpdateByActor(r.Context(), flags, sessionOverrides, req.BaseRevision, actor)
 	} else {
-		policy, err = h.service.Update(r.Context(), flags, req.BaseRevision, actorID)
+		policy, err = h.service.Update(r.Context(), flags, sessionOverrides, req.BaseRevision, actorID)
 	}
 	if errors.Is(err, service.ErrFeaturePolicyConflict) {
 		current, getErr := h.service.Get(r.Context())

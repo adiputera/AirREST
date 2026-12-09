@@ -4790,7 +4790,7 @@
           "Feature Controls"
         ],
         "summary": "Replace global feature policy (Superadmin only)",
-        "description": "Updates all three flags atomically. `base_revision` provides optimistic concurrency; unknown or missing flag keys are rejected.",
+        "description": "Updates all three flags atomically and optionally updates offline session security policy. `base_revision` provides optimistic concurrency; unknown or missing keys are rejected.",
         "security": [
           {
             "BearerAuth": []
@@ -4967,6 +4967,61 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "System permission `audit:read` required (`superadmin` or `auditor`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/audit-logs/filters": {
+      "get": {
+        "tags": [
+          "Admin Management"
+        ],
+        "summary": "List security audit log filter options (`audit:read`)",
+        "description": "Returns target type, action, actor, team, and project filter options derived from existing security audit log entries (including soft-deleted entities and metadata fallback labels). Requires `audit:read` (`superadmin` or `auditor`).",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Security audit log filter options retrieved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogFilterOptionsEnvelope"
                 }
               }
             }
@@ -5924,6 +5979,68 @@
           }
         }
       },
+      "SessionPolicyInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "offline_grace_minutes",
+          "offline_hard_wipe_hours",
+          "require_online_on_startup"
+        ],
+        "properties": {
+          "offline_grace_minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 43200,
+            "example": 60
+          },
+          "offline_hard_wipe_hours": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 720,
+            "example": 24
+          },
+          "require_online_on_startup": {
+            "type": "boolean",
+            "example": false
+          }
+        }
+      },
+      "SessionPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "offline_grace_minutes",
+          "offline_hard_wipe_hours",
+          "require_online_on_startup"
+        ],
+        "properties": {
+          "offline_grace_minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 43200,
+            "example": 60
+          },
+          "offline_hard_wipe_hours": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 720,
+            "example": 24
+          },
+          "require_online_on_startup": {
+            "type": "boolean",
+            "example": false
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "env",
+              "database"
+            ],
+            "example": "env"
+          }
+        }
+      },
       "FeaturePolicy": {
         "type": "object",
         "required": [
@@ -5934,6 +6051,9 @@
         "properties": {
           "flags": {
             "$ref": "#/components/schemas/FeatureFlags"
+          },
+          "session_policy": {
+            "$ref": "#/components/schemas/SessionPolicy"
           },
           "revision": {
             "type": "integer",
@@ -5993,6 +6113,9 @@
           },
           "flags": {
             "$ref": "#/components/schemas/FeatureFlags"
+          },
+          "session_policy": {
+            "$ref": "#/components/schemas/SessionPolicyInput"
           }
         }
       },
@@ -10553,15 +10676,122 @@
           }
         }
       },
+      "AuditActor": {
+        "type": "object",
+        "required": [
+          "email",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "inactive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AuditTarget": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "example": "user"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AuditScopeRef": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AuditScope": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AuditScopeRef"
+              }
+            ],
+            "nullable": true
+          },
+          "project": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AuditScopeRef"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
       "SecurityAuditLog": {
         "type": "object",
         "required": [
           "id",
           "occurred_at",
-          "actor_email",
-          "actor_role",
+          "actor",
           "action",
-          "target_type",
+          "target",
+          "scope",
           "metadata"
         ],
         "properties": {
@@ -10573,47 +10803,18 @@
             "type": "string",
             "format": "date-time"
           },
-          "actor_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "actor_email": {
-            "type": "string"
-          },
-          "actor_role": {
-            "type": "string"
+          "actor": {
+            "$ref": "#/components/schemas/AuditActor"
           },
           "action": {
             "type": "string",
             "example": "user.role_change"
           },
-          "target_type": {
-            "type": "string",
-            "example": "user"
+          "target": {
+            "$ref": "#/components/schemas/AuditTarget"
           },
-          "target_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "scope_team_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "scope_project_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
+          "scope": {
+            "$ref": "#/components/schemas/AuditScope"
           },
           "metadata": {
             "type": "object",
@@ -10637,6 +10838,136 @@
             "items": {
               "$ref": "#/components/schemas/SecurityAuditLog"
             }
+          }
+        }
+      },
+      "AuditFilterActorOption": {
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "name",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "inactive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AuditFilterTeamOption": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AuditFilterProjectOption": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "team_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AuditLogFilterOptions": {
+        "type": "object",
+        "required": [
+          "target_types",
+          "actions",
+          "actors",
+          "teams",
+          "projects"
+        ],
+        "properties": {
+          "target_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "actors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditFilterActorOption"
+            }
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditFilterTeamOption"
+            }
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditFilterProjectOption"
+            }
+          }
+        }
+      },
+      "AuditLogFilterOptionsEnvelope": {
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "data": {
+            "$ref": "#/components/schemas/AuditLogFilterOptions"
           }
         }
       }

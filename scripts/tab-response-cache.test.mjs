@@ -177,6 +177,10 @@ function loadStore({ executeApiRequest = async () => ({ status: 200, statusText:
         };
       },
     },
+    'sessionLease': {
+      bootstrapLastOnlineVerifiedAt: ({ lastOnlineVerifiedAt }) => lastOnlineVerifiedAt ?? null,
+      isValidSessionPolicy: (v) => Boolean(v && typeof v === 'object' && typeof v.offline_grace_minutes === 'number'),
+    },
     'cloudScopeTransition': {
       isActiveCloudScope: (workspaceMode, activeCloudScope, targetScope) => workspaceMode === 'cloud' && activeCloudScope?.type === targetScope.type && activeCloudScope?.id === targetScope.id,
       prepareCloudScopeTransition: ({ workspaceMode, activeCloudScope, targetScope, activeOfflineWorkspaceId, offlineScopeCache, scopeCache, resources, lastSyncedAt, forceSync, cacheTtlMs, createInitialTab }) => {
@@ -1490,6 +1494,10 @@ function loadStoreWithRealBlobManager({ executeApiRequest, productPolicy } = {})
         updates: { ...requested, ...(requested.apiUrl !== undefined ? { apiUrl: normalizeApiUrl(requested.apiUrl) } : {}) },
         startsNewSession: Boolean(requested.user?.id && requested.user.id !== current.user?.id),
       }),
+    },
+    'sessionLease': {
+      bootstrapLastOnlineVerifiedAt: ({ lastOnlineVerifiedAt }) => lastOnlineVerifiedAt ?? null,
+      isValidSessionPolicy: (v) => Boolean(v && typeof v === 'object' && typeof v.offline_grace_minutes === 'number'),
     },
     'cloudScopeTransition': {
       isActiveCloudScope: () => false,

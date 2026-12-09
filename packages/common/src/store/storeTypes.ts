@@ -9,6 +9,8 @@ import type {
   BodyType,
   ChainedRunReport,
   CloudConfig,
+  CloudLockReason,
+  CloudLockState,
   CloudProject,
   CloudWorkspace,
   Collection,
@@ -36,6 +38,8 @@ import type {
   SavedChain,
   SavedExample,
   ScopesCacheData,
+  SessionPolicy,
+  SessionPolicyStatus,
   StoredOAuth2Token,
   SyncStatus,
   ThemeMode,
@@ -417,6 +421,12 @@ export interface ApiStoreState {
   featurePolicy: FeaturePolicy | null;
   featurePolicyStatus: FeaturePolicyStatus;
   featurePolicyFetchedAt: number | null;
+  lastOnlineVerifiedAt: number | null;
+  maxSeenTimestamp: number | null;
+  lastKnownSessionPolicy: SessionPolicy | null;
+  sessionPolicyStatus: SessionPolicyStatus;
+  verifiedThisBoot: boolean;
+  cloudLockState: CloudLockState;
   syncStatus: SyncStatus;
   lastSyncedAt: number | null;
   syncError: string | null;
@@ -445,6 +455,7 @@ export interface ApiStoreState {
   recoverNativeCredentials: (options?: { isCancelled?: () => boolean }) => Promise<void>;
   /** Signs out through provider sign-out and vault deletion, keeping the session retryable if deletion fails. */
   signOutCloud: (options?: {
+    purgeArchives?: boolean;
     authProvider?: {
       signOut?: (request: {
         apiUrl: string;
@@ -455,7 +466,11 @@ export interface ApiStoreState {
     };
   }) => Promise<{ success: boolean; error?: string }>;
   /** Removes any vaulted credential for an evicted or scope-revoked session and clears active cloud state. */
-  evictCloudSession: (scope?: NativeCredentialScope) => void;
+  evictCloudSession: (scope?: NativeCredentialScope, options?: { purgeArchives?: boolean }) => void;
+  recordCloudOnlineVerification: (policy?: SessionPolicy | null, verifiedAtMs?: number) => void;
+  recordTimestampWatermark: (timestampMs?: number) => void;
+  lockCloudWorkspace: (reason: CloudLockReason) => void;
+  verifyCloudSessionOnline: () => Promise<{ verified: boolean; error?: string }>;
   getCloudSessionGeneration: () => number;
   getCloudCacheRecoveryCount: () => number;
   getCloudCacheRecoveryBackup: () => string;
@@ -466,7 +481,7 @@ export interface ApiStoreState {
   setActiveScope: (scope: ActiveScope, forceSync?: boolean) => Promise<void>;
   fetchScopes: (force?: boolean) => Promise<void>;
   fetchProjectsForTeam: (teamId: string, force?: boolean) => Promise<CloudProject[]>;
-  logoutCloud: () => void;
+  logoutCloud: (options?: { purgeArchives?: boolean }) => void;
   setAuthRequiredNotice: (notice: string | null) => void;
   setSyncStatus: (status: SyncStatus, error?: string | null) => void;
   pullCloudDelta: () => Promise<void>;

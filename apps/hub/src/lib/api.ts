@@ -1,4 +1,4 @@
-import { User, Team, TeamMember, Project, ProjectMember, Collection, Environment, ProjectRole, FeaturePolicy, FeatureFlags, SecurityAuditLog } from '../types';
+import { User, Team, TeamMember, Project, ProjectMember, Collection, Environment, ProjectRole, FeaturePolicy, FeatureFlags, SessionPolicy, SecurityAuditLog, AuditLogFilterOptions } from '../types';
 import {
   ACCESS_TOKEN_REFRESH_BUFFER_MS,
   isJwtExpired,
@@ -19,9 +19,14 @@ export interface TokenProviderCallback {
   (): { apiUrl: string; token?: string | null; refreshToken?: string | null } | null;
 }
 
+export interface OnlineVerifiedCallback {
+  (verifiedAtMs: number): void;
+}
+
 let onTokenRefreshed: TokenRefreshCallback | null = null;
 let onAuthEvicted: AuthEvictedCallback | null = null;
 let tokenProvider: TokenProviderCallback | null = null;
+let onOnlineVerified: OnlineVerifiedCallback | null = null;
 let sessionGeneration = 0;
 
 // A login, logout, or server change invalidates all work from the previous session.
@@ -40,6 +45,10 @@ export function registerHubAuthEvicted(cb: AuthEvictedCallback | null) {
 
 export function registerHubTokenProvider(cb: TokenProviderCallback | null) {
   tokenProvider = cb;
+}
+
+export function registerHubOnlineVerified(cb: OnlineVerifiedCallback | null) {
+  onOnlineVerified = cb;
 }
 
 export interface ApiFetchOptions extends RequestInit {
@@ -249,6 +258,9 @@ export async function fetchWithAuth(endpoint: string, options: ApiFetchOptions):
   }
 
   if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
+  if (response.ok && activeToken && generation === sessionGeneration) {
+    onOnlineVerified?.(Date.now());
+  }
   return response;
 }
 
@@ -280,6 +292,9 @@ async function handleSilentRefresh(apiUrl: string, refreshTokenStr: string): Pro
             expiresAt: result.expiresAt as string,
             previousRefreshToken: refreshTokenStr,
           });
+        }
+        if (generation === sessionGeneration) {
+          onOnlineVerified?.(Date.now());
         }
         return { token: result.token, refreshToken: result.refreshToken, evicted: false };
       }
@@ -617,14 +632,31 @@ export async function apiUpdateFeaturePolicy(
   token: string,
   baseRevision: number,
   flags: FeatureFlags,
-  refreshToken?: string
+  refreshToken?: string,
+  sessionPolicy?: SessionPolicy
 ): Promise<FeaturePolicy> {
+  const payload: {
+    base_revision: number;
+    flags: FeatureFlags;
+    session_policy?: {
+      offline_grace_minutes: number;
+      offline_hard_wipe_hours: number;
+      require_online_on_startup: boolean;
+    };
+  } = { base_revision: baseRevision, flags };
+  if (sessionPolicy) {
+    payload.session_policy = {
+      offline_grace_minutes: sessionPolicy.offline_grace_minutes,
+      offline_hard_wipe_hours: sessionPolicy.offline_hard_wipe_hours,
+      require_online_on_startup: sessionPolicy.require_online_on_startup,
+    };
+  }
   const res = await fetchWithAuth('/api/v1/admin/feature-policy', {
     method: 'PUT',
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ base_revision: baseRevision, flags }),
+    body: JSON.stringify(payload),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw createApiError(json, res.status, 'Failed to save feature controls');
@@ -776,6 +808,21 @@ export async function apiListSecurityAuditLogs(
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(extractError(json, 'Failed to fetch security audit logs'));
   return unwrapData<SecurityAuditLog[]>(json);
+}
+
+export async function apiGetSecurityAuditLogFilters(
+  apiUrl: string,
+  token: string,
+  refreshToken?: string
+): Promise<AuditLogFilterOptions> {
+  const res = await fetchWithAuth('/api/v1/admin/audit-logs/filters', {
+    apiUrl,
+    token,
+    refreshToken,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(extractError(json, 'Failed to fetch security audit log filters'));
+  return unwrapData<AuditLogFilterOptions>(json);
 }
 
 // ----------------- Project Collections & Environments Endpoints -----------------

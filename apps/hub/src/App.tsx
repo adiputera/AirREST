@@ -1,8 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { isJwtExpired, SESSION_EXPIRED_MESSAGE } from '@airrest/common/cloud';
+import {
+  CLOCK_TAMPERED_MESSAGE,
+  OFFLINE_HARD_WIPE_MESSAGE,
+  evaluateOfflineSessionLease,
+  getCloudLockMessage,
+} from '@airrest/common/session-lease';
 import { useHubStore, HubTab } from './store/useHubStore';
 import { resolveAuthorizedTab } from './lib/permissions';
-import { apiGetMe } from './lib/api';
+import { apiGetClientFeaturePolicy, apiGetMe } from './lib/api';
 import { hubExtensions } from './extensions/hubExtensions';
 import {
   getCurrentLogicalPath,
@@ -166,17 +172,80 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!isAuthenticated) return;
-    const checkExpiredRefresh = () => {
+    let cancelled = false;
+    let verifyInFlight: Promise<boolean> | null = null;
+
+    const verifyOnlineOrLogout = async (reasonMessage: string): Promise<boolean> => {
+      if (verifyInFlight) return verifyInFlight;
+      verifyInFlight = (async () => {
+        const live = useHubStore.getState();
+        if (!live.token) return false;
+        try {
+          const policy = await apiGetClientFeaturePolicy(
+            live.apiUrl,
+            live.token,
+            live.refreshToken || undefined,
+          );
+          if (!cancelled && policy) {
+            useHubStore.getState().setFeaturePolicy(policy);
+            return true;
+          }
+          return true;
+        } catch {
+          if (!cancelled && useHubStore.getState().token) {
+            useHubStore.getState().logout(reasonMessage);
+          }
+          return false;
+        } finally {
+          verifyInFlight = null;
+        }
+      })();
+      return verifyInFlight;
+    };
+
+    const enforceHubLease = (options?: { startupCheckFailed?: boolean; networkUnavailable?: boolean }) => {
       const live = useHubStore.getState();
-      if (live.token && live.refreshToken && isJwtExpired(live.refreshToken)) {
+      if (!live.token) return true;
+      if (live.refreshToken && isJwtExpired(live.refreshToken)) {
         live.logout(SESSION_EXPIRED_MESSAGE);
         return true;
       }
+
+      const decision = evaluateOfflineSessionLease({
+        lastOnlineVerifiedAt: live.lastOnlineVerifiedAt,
+        maxSeenTimestamp: live.maxSeenTimestamp,
+        lastKnownSessionPolicy: live.lastKnownSessionPolicy,
+        sessionPolicyStatus: live.sessionPolicyStatus,
+        verifiedThisBoot: live.verifiedThisBoot,
+        token: live.token,
+        startupCheckFailed: options?.startupCheckFailed,
+        networkUnavailable: options?.networkUnavailable,
+      });
+
+      if (decision.action === 'hard_wipe') {
+        live.logout(OFFLINE_HARD_WIPE_MESSAGE);
+        return true;
+      }
+      if (decision.action === 'soft_lock') {
+        if (decision.reason === 'clock_tampered') {
+          live.logout(CLOCK_TAMPERED_MESSAGE);
+          return true;
+        }
+        const reasonMessage = getCloudLockMessage(decision.reason);
+        if (options?.networkUnavailable || options?.startupCheckFailed) {
+          live.logout(reasonMessage);
+          return true;
+        }
+        void verifyOnlineOrLogout(reasonMessage);
+        return true;
+      }
+
+      live.recordTimestampWatermark(Date.now());
       return false;
     };
-    if (checkExpiredRefresh()) return;
 
-    let cancelled = false;
+    if (enforceHubLease()) return;
+
     const live = useHubStore.getState();
     apiGetMe(apiUrl, live.token || token || '', live.refreshToken || refreshToken || undefined)
       .then((freshUser) => {
@@ -188,13 +257,37 @@ export const App: React.FC = () => {
         // Handled silently or evicted by fetchWithAuth if 401/expired refresh
       });
 
+    apiGetClientFeaturePolicy(apiUrl, live.token || token || '', live.refreshToken || refreshToken || undefined)
+      .then((policy) => {
+        if (!cancelled && policy) {
+          useHubStore.getState().setFeaturePolicy(policy);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          enforceHubLease({ startupCheckFailed: true, networkUnavailable: true });
+        }
+      });
+
     const handleFocus = () => {
-      checkExpiredRefresh();
+      enforceHubLease();
     };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        enforceHubLease();
+      }
+    };
+    const intervalId = setInterval(() => {
+      enforceHubLease();
+    }, 60_000);
+
     window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       cancelled = true;
+      clearInterval(intervalId);
       window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [isAuthenticated, apiUrl]);
 

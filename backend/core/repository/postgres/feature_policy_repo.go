@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,19 +27,69 @@ func NewFeaturePolicyRepository(pool *pgxpool.Pool) *FeaturePolicyRepository {
 	return &FeaturePolicyRepository{pool: pool}
 }
 
+func decodeFeaturePoliciesJSON(raw []byte) (domain.FeatureFlags, domain.SessionPolicyOverrides, error) {
+	flags := domain.DefaultFeatureFlags()
+	var overrides domain.SessionPolicyOverrides
+	if len(raw) == 0 {
+		return flags, overrides, nil
+	}
+
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return flags, overrides, fmt.Errorf("decode feature policies json: %w", err)
+	}
+
+	if v, ok := entries[domain.FeatureCollectionMove]; ok {
+		var b bool
+		if err := json.Unmarshal(v, &b); err == nil {
+			flags.CollectionMove = b
+		}
+	}
+	if v, ok := entries[domain.FeatureCollectionDelete]; ok {
+		var b bool
+		if err := json.Unmarshal(v, &b); err == nil {
+			flags.CollectionDelete = b
+		}
+	}
+	if v, ok := entries[domain.FeatureCollectionExport]; ok {
+		var b bool
+		if err := json.Unmarshal(v, &b); err == nil {
+			flags.CollectionExport = b
+		}
+	}
+	if v, ok := entries[domain.PolicySessionOfflineGraceMinutes]; ok {
+		var n int
+		if err := json.Unmarshal(v, &n); err == nil {
+			overrides.OfflineGraceMinutes = &n
+		}
+	}
+	if v, ok := entries[domain.PolicySessionOfflineHardWipeHours]; ok {
+		var n int
+		if err := json.Unmarshal(v, &n); err == nil {
+			overrides.OfflineHardWipeHours = &n
+		}
+	}
+	if v, ok := entries[domain.PolicySessionRequireOnlineOnStartup]; ok {
+		var b bool
+		if err := json.Unmarshal(v, &b); err == nil {
+			overrides.RequireOnlineOnStartup = &b
+		}
+	}
+
+	return flags, overrides, nil
+}
+
 func (r *FeaturePolicyRepository) Get(ctx context.Context) (*domain.FeaturePolicy, error) {
 	const query = `
-		SELECT collection_move_enabled, collection_delete_enabled, collection_export_enabled,
-		       revision, updated_by, updated_at
+		SELECT policies, revision, updated_by, updated_at
 		FROM feature_policies
 		WHERE singleton = TRUE
 	`
 
+	var rawPolicies []byte
 	var policy domain.FeaturePolicy
 	err := r.pool.QueryRow(ctx, query).Scan(
-		&policy.Flags.CollectionMove,
-		&policy.Flags.CollectionDelete,
-		&policy.Flags.CollectionExport,
+		&rawPolicies,
 		&policy.Revision,
 		&policy.UpdatedBy,
 		&policy.UpdatedAt,
@@ -49,10 +100,17 @@ func (r *FeaturePolicyRepository) Get(ctx context.Context) (*domain.FeaturePolic
 	if err != nil {
 		return nil, fmt.Errorf("get feature policy: %w", err)
 	}
+
+	flags, overrides, err := decodeFeaturePoliciesJSON(rawPolicies)
+	if err != nil {
+		return nil, err
+	}
+	policy.Flags = flags
+	policy.SessionPolicyOverrides = overrides
 	return &policy, nil
 }
 
-func (r *FeaturePolicyRepository) Update(ctx context.Context, flags domain.FeatureFlags, baseRevision int64, actorID uuid.UUID) (*domain.FeaturePolicy, error) {
+func (r *FeaturePolicyRepository) Update(ctx context.Context, flags domain.FeatureFlags, sessionOverrides *domain.SessionPolicyOverrides, baseRevision int64, actorID uuid.UUID) (*domain.FeaturePolicy, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin feature policy update: %w", err)
@@ -63,36 +121,61 @@ func (r *FeaturePolicyRepository) Update(ctx context.Context, flags domain.Featu
 		}
 	}()
 
+	patch := map[string]any{
+		domain.FeatureCollectionMove:   flags.CollectionMove,
+		domain.FeatureCollectionDelete: flags.CollectionDelete,
+		domain.FeatureCollectionExport: flags.CollectionExport,
+	}
+	if sessionOverrides != nil {
+		if sessionOverrides.OfflineGraceMinutes != nil {
+			patch[domain.PolicySessionOfflineGraceMinutes] = *sessionOverrides.OfflineGraceMinutes
+		}
+		if sessionOverrides.OfflineHardWipeHours != nil {
+			patch[domain.PolicySessionOfflineHardWipeHours] = *sessionOverrides.OfflineHardWipeHours
+		}
+		if sessionOverrides.RequireOnlineOnStartup != nil {
+			patch[domain.PolicySessionRequireOnlineOnStartup] = *sessionOverrides.RequireOnlineOnStartup
+		}
+	}
+
+	patchJSON, err := json.Marshal(patch)
+	if err != nil {
+		return nil, fmt.Errorf("marshal feature policy patch: %w", err)
+	}
+
 	const updateQuery = `
 		UPDATE feature_policies
-		SET collection_move_enabled = $1,
-		    collection_delete_enabled = $2,
-		    collection_export_enabled = $3,
+		SET policies = policies || $1::jsonb,
 		    revision = revision + 1,
-		    updated_by = $4,
-		    updated_at = $5
-		WHERE singleton = TRUE AND revision = $6
-		RETURNING revision, updated_at
+		    updated_by = $2,
+		    updated_at = $3
+		WHERE singleton = TRUE AND revision = $4
+		RETURNING policies, revision, updated_at
 	`
 	now := time.Now().UTC()
+	var rawPolicies []byte
 	policy := &domain.FeaturePolicy{
-		Flags:     flags,
 		UpdatedBy: &actorID,
 	}
 	err = tx.QueryRow(ctx, updateQuery,
-		flags.CollectionMove,
-		flags.CollectionDelete,
-		flags.CollectionExport,
+		patchJSON,
 		actorID,
 		now,
 		baseRevision,
-	).Scan(&policy.Revision, &policy.UpdatedAt)
+	).Scan(&rawPolicies, &policy.Revision, &policy.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrFeaturePolicyConflict
 	}
 	if err != nil {
 		return nil, fmt.Errorf("update feature policy: %w", err)
 	}
+
+	parsedFlags, parsedOverrides, err := decodeFeaturePoliciesJSON(rawPolicies)
+	if err != nil {
+		return nil, err
+	}
+	policy.Flags = parsedFlags
+	policy.SessionPolicyOverrides = parsedOverrides
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit feature policy update: %w", err)

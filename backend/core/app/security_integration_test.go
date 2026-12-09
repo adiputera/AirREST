@@ -1520,8 +1520,11 @@ func TestSecurityIntegration(t *testing.T) {
 			if entry.ID == agedAuditID {
 				t.Fatalf("expected aged audit log %s to be purged", agedAuditID)
 			}
-			if entry.TargetType == "item" {
+			if entry.Target.Type == "item" {
 				t.Fatalf("collection item updates must not be recorded in security_audit_logs, got %+v", entry)
+			}
+			if entry.Actor.Email == "" && entry.Actor.Role == "" {
+				t.Fatalf("expected populated nested actor on audit entry, got %+v", entry)
 			}
 		}
 		for _, expectedAction := range []string{
@@ -1552,6 +1555,14 @@ func TestSecurityIntegration(t *testing.T) {
 		if err := json.NewDecoder(teamAuditResp.Body).Decode(&teamAuditOut); err != nil || len(teamAuditOut.Data) == 0 {
 			t.Fatalf("expected scoped project audit logs for team %s, got len=%d err=%v", tmpTeamOut.Data.ID, len(teamAuditOut.Data), err)
 		}
+		for _, entry := range teamAuditOut.Data {
+			if entry.Scope.Team == nil || entry.Scope.Team.ID != tmpTeamOut.Data.ID || entry.Scope.Team.Name == nil || *entry.Scope.Team.Name == "" {
+				t.Fatalf("expected resolved scope.team metadata for team %s, got %+v", tmpTeamOut.Data.ID, entry.Scope)
+			}
+			if entry.Target.Name == nil || *entry.Target.Name == "" {
+				t.Fatalf("expected resolved target.name for project audit entry, got %+v", entry.Target)
+			}
+		}
 		projAuditResp := request("GET", "/api/v1/admin/audit-logs?project_id="+tmpProj1Out.Data.ID.String()+"&action=environment.min_role_change", superAccess, nil)
 		assertStatus(projAuditResp, 200)
 		var projAuditOut struct {
@@ -1559,6 +1570,22 @@ func TestSecurityIntegration(t *testing.T) {
 		}
 		if err := json.NewDecoder(projAuditResp.Body).Decode(&projAuditOut); err != nil || len(projAuditOut.Data) != 1 {
 			t.Fatalf("expected 1 environment.min_role_change log for project %s, got len=%d err=%v", tmpProj1Out.Data.ID, len(projAuditOut.Data), err)
+		}
+		if projAuditOut.Data[0].Scope.Project == nil || projAuditOut.Data[0].Scope.Project.Name == nil || *projAuditOut.Data[0].Scope.Project.Name == "" {
+			t.Fatalf("expected resolved scope.project name (even via metadata fallback after purge), got %+v", projAuditOut.Data[0].Scope)
+		}
+
+		// Filter options endpoint includes active and soft-deleted entities (and excludes purged rows)
+		filtersResp := request("GET", "/api/v1/admin/audit-logs/filters", superAccess, nil)
+		assertStatus(filtersResp, 200)
+		var filtersOut struct {
+			Data domain.AuditLogFilterOptions `json:"data"`
+		}
+		if err := json.NewDecoder(filtersResp.Body).Decode(&filtersOut); err != nil {
+			t.Fatalf("failed to decode audit log filter options: %v", err)
+		}
+		if len(filtersOut.Data.TargetTypes) == 0 || len(filtersOut.Data.Actions) == 0 || len(filtersOut.Data.Actors) == 0 || len(filtersOut.Data.Teams) == 0 || len(filtersOut.Data.Projects) == 0 {
+			t.Fatalf("expected non-empty target_types, actions, actors, teams, and projects in audit log filter options, got %+v", filtersOut.Data)
 		}
 	})
 
@@ -1596,8 +1623,9 @@ func TestSecurityIntegration(t *testing.T) {
 		assertStatus(request("PUT", "/api/v1/admin/users/"+auditorUser.ID.String()+"/role", uamTokens.AccessToken, map[string]any{"role": "user"}), 403)
 		assertStatus(request("DELETE", "/api/v1/admin/users/"+auditorUser.ID.String(), uamTokens.AccessToken, nil), 403)
 
-		// 2. Auditor has read-only access to Audit Logs, Feature Policy (GET only), Users, Teams, and Projects
+		// 2. Auditor has read-only access to Audit Logs, Audit Filters, Feature Policy (GET only), Users, Teams, and Projects
 		assertStatus(request("GET", "/api/v1/admin/audit-logs?limit=10", auditorTokens.AccessToken, nil), 200)
+		assertStatus(request("GET", "/api/v1/admin/audit-logs/filters", auditorTokens.AccessToken, nil), 200)
 		assertStatus(request("GET", "/api/v1/admin/feature-policy", auditorTokens.AccessToken, nil), 200)
 		assertStatus(request("PUT", "/api/v1/admin/feature-policy", auditorTokens.AccessToken, map[string]any{"base_revision": 1, "flags": map[string]bool{"collection.move": true, "collection.delete": true, "collection.export": true}}), 403)
 		assertStatus(request("GET", "/api/v1/admin/users?status=all", auditorTokens.AccessToken, nil), 200)

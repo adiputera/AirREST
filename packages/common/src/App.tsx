@@ -11,6 +11,7 @@ import { ContainerTabView } from './components/ContainerTabView';
 import { EmptyStudioView } from './components/EmptyStudioView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ImportModal } from './components/ImportModal';
+import { CloudLockOverlay } from './components/CloudLockOverlay';
 import { useApiStore } from './store/useApiStore';
 import { isCloudSessionActive } from './workspace/cloudSession';
 import { useStoreContext } from './store/storeContext';
@@ -67,6 +68,8 @@ export const App: React.FC = () => {
   const workspaceMode = activeStore((state) => state.workspaceMode);
   const cloudToken = activeStore((state) => state.cloudConfig.token);
   const cloudSessionActive = activeStore((state) => isCloudSessionActive(state.cloudConfig));
+  const cloudLockState = activeStore((state) => state.cloudLockState);
+  const isCloudLocked = workspaceMode === 'cloud' && cloudSessionActive && Boolean(cloudLockState?.locked);
   const activeScope = activeStore((state) => state.cloudConfig.activeScope);
   const pullCloudDelta = activeStore((state) => state.pullCloudDelta);
   const refreshFeaturePolicy = activeStore((state) => state.refreshFeaturePolicy);
@@ -117,7 +120,9 @@ export const App: React.FC = () => {
     };
 
     const handleGlobalPaste = (event: ClipboardEvent) => {
-      if (event.defaultPrevented || !hasHydrated || isSwitchingWorkspace) return;
+      const liveState = activeStore.getState();
+      const locked = liveState.workspaceMode === 'cloud' && isCloudSessionActive(liveState.cloudConfig) && Boolean(liveState.cloudLockState?.locked);
+      if (event.defaultPrevented || !hasHydrated || isSwitchingWorkspace || locked) return;
 
       // Do not intercept paste when a modal dialog (e.g. ImportModal, EnvironmentModal, Auth) is open
       if (hasOpenBlockingModal()) {
@@ -575,6 +580,16 @@ export const App: React.FC = () => {
           <span className="text-sm font-medium">Loading AirREST...</span>
         </div>
       </div>
+    );
+  }
+
+  if (isCloudLocked) {
+    return (
+      <ErrorBoundary fallbackTitle="AirREST Workspace Error">
+        <div className="relative flex h-[100dvh] w-screen flex-col overflow-hidden bg-app text-tx-primary select-none">
+          <CloudLockOverlay />
+        </div>
+      </ErrorBoundary>
     );
   }
 

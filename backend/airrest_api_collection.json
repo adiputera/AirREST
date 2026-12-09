@@ -1952,7 +1952,33 @@
                 }
               ]
             },
-            "description": "Lists append-only administrative and membership security audit events newest-first (requires audit:read: superadmin or auditor)."
+            "description": "Lists append-only administrative and membership security audit events newest-first with resolved nested actor, target, and scope objects (requires audit:read: superadmin or auditor)."
+          }
+        },
+        {
+          "name": "List Security Audit Log Filters",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/audit-logs/filters",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "audit-logs",
+                "filters"
+              ]
+            },
+            "description": "Lists target type, action, actor, team, and project filter options derived from existing security audit log entries (requires audit:read: superadmin or auditor)."
           }
         },
         {
@@ -2406,9 +2432,9 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"base_revision\": 1,\n  \"flags\": {\n    \"collection.move\": true,\n    \"collection.delete\": true,\n    \"collection.export\": true\n  }\n}"
+              "raw": "{\n  \"base_revision\": 1,\n  \"flags\": {\n    \"collection.move\": true,\n    \"collection.delete\": true,\n    \"collection.export\": true\n  },\n  \"session_policy\": {\n    \"offline_grace_minutes\": 60,\n    \"offline_hard_wipe_hours\": 24,\n    \"require_online_on_startup\": false\n  }\n}"
             },
-            "description": "Replace all global flags. Read the current policy first and send its revision; stale revisions return 409 CONFLICT."
+            "description": "Update global feature flags and optional offline session security policy. Read the current policy first and send its revision; stale revisions return 409 CONFLICT."
           }
         }
       ]

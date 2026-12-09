@@ -1,6 +1,6 @@
 {
   "name": "@airrest/common",
-  "version": "1.19.4",
+  "version": "1.20.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -14,6 +14,7 @@
     "./storage": "./src/lib/storage.ts",
     "./native-credentials": "./src/lib/nativeCredentials.ts",
     "./cloud": "./src/lib/cloudApi.ts",
+    "./session-lease": "./src/workspace/sessionLease.ts",
     "./protocol": "./src/lib/scriptProtocol.ts",
     "./crypto": "./src/lib/cryptoJsSource.ts",
     "./date": "./src/lib/dateFormat.ts",

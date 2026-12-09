@@ -91,6 +91,12 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	projectService := service.NewProjectService(projectRepo, teamRepo, teamService)
 	projectService.SetAuditLogRepository(auditLogRepo)
 	featurePolicyService := service.NewFeaturePolicyService(featurePolicyRepo)
+	featurePolicyService.SetDefaultSessionPolicy(domain.SessionPolicy{
+		OfflineGraceMinutes:    cfg.SessionOfflineGraceMinutes,
+		OfflineHardWipeHours:   cfg.SessionOfflineHardWipeHours,
+		RequireOnlineOnStartup: cfg.SessionRequireOnlineOnStartup,
+		Source:                 domain.PolicySourceEnv,
+	})
 	featurePolicyService.SetAuditLogRepository(auditLogRepo)
 	collectionService := service.NewCollectionService(collectionRepo, workspaceRepo, projectRepo, projectService, featurePolicyService)
 	collectionService.SetAuditLogRepository(auditLogRepo)
@@ -303,6 +309,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 				r.With(middleware.RequireCapability(domain.CapFeaturePolicyRead)).Get("/feature-policy", featurePolicyHandler.GetAdmin)
 				r.With(middleware.RequireCapability(domain.CapSystemSettings)).Put("/feature-policy", featurePolicyHandler.Update)
 				r.With(middleware.RequireCapability(domain.CapAuditRead)).Get("/audit-logs", adminHandler.ListAuditLogs)
+				r.With(middleware.RequireCapability(domain.CapAuditRead)).Get("/audit-logs/filters", adminHandler.ListAuditLogFilters)
 				r.With(middleware.RequireCapability(domain.CapUsersRead)).Get("/users", adminHandler.ListUsers)
 				r.With(middleware.RequireCapability(domain.CapUsersCreate)).Post("/users", adminHandler.CreateUser)
 				r.With(middleware.RequireCapability(domain.CapUsersUpdate)).Put("/users/{userId}", adminHandler.UpdateUser)

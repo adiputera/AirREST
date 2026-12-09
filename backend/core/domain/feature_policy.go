@@ -10,6 +10,13 @@ const (
 	FeatureCollectionMove   = "collection.move"
 	FeatureCollectionDelete = "collection.delete"
 	FeatureCollectionExport = "collection.export"
+
+	PolicySessionOfflineGraceMinutes    = "session.offline_grace_minutes"
+	PolicySessionOfflineHardWipeHours   = "session.offline_hard_wipe_hours"
+	PolicySessionRequireOnlineOnStartup = "session.require_online_on_startup"
+
+	PolicySourceEnv      = "env"
+	PolicySourceDatabase = "database"
 )
 
 type FeatureFlags struct {
@@ -22,12 +29,27 @@ type FeaturePolicyCapabilities struct {
 	SavedExamples bool `json:"saved_examples"`
 }
 
+type SessionPolicy struct {
+	OfflineGraceMinutes    int    `json:"offline_grace_minutes"`
+	OfflineHardWipeHours   int    `json:"offline_hard_wipe_hours"`
+	RequireOnlineOnStartup bool   `json:"require_online_on_startup"`
+	Source                 string `json:"source,omitempty"`
+}
+
+type SessionPolicyOverrides struct {
+	OfflineGraceMinutes    *int
+	OfflineHardWipeHours   *int
+	RequireOnlineOnStartup *bool
+}
+
 type FeaturePolicy struct {
-	Flags        FeatureFlags               `json:"flags"`
-	Revision     int64                      `json:"revision"`
-	UpdatedBy    *uuid.UUID                 `json:"updated_by,omitempty"`
-	UpdatedAt    time.Time                  `json:"updated_at"`
-	Capabilities *FeaturePolicyCapabilities `json:"capabilities,omitempty"`
+	Flags                  FeatureFlags               `json:"flags"`
+	SessionPolicy          *SessionPolicy             `json:"session_policy,omitempty"`
+	SessionPolicyOverrides SessionPolicyOverrides     `json:"-"`
+	Revision               int64                      `json:"revision"`
+	UpdatedBy              *uuid.UUID                 `json:"updated_by,omitempty"`
+	UpdatedAt              time.Time                  `json:"updated_at"`
+	Capabilities           *FeaturePolicyCapabilities `json:"capabilities,omitempty"`
 }
 
 func DefaultFeatureFlags() FeatureFlags {
@@ -35,6 +57,15 @@ func DefaultFeatureFlags() FeatureFlags {
 		CollectionMove:   true,
 		CollectionDelete: true,
 		CollectionExport: true,
+	}
+}
+
+func DefaultSessionPolicy() SessionPolicy {
+	return SessionPolicy{
+		OfflineGraceMinutes:    60,
+		OfflineHardWipeHours:   24,
+		RequireOnlineOnStartup: false,
+		Source:                 PolicySourceEnv,
 	}
 }
 

@@ -32,6 +32,7 @@ function load(file, overrides = {}, globals = {}) {
       : (id === '../extensions/hubExtensions' || id === './extensions/hubExtensions') ? load('apps/hub/src/extensions/hubExtensions.ts', {}, globals)
       : (id === '../lib/routes' || id === './lib/routes') ? load('apps/hub/src/lib/routes.ts', {}, globals)
       : id === '@airrest/common/cloud' ? load('packages/common/src/lib/cloudApi.ts', {}, globals)
+        : id === '@airrest/common/session-lease' ? load('packages/common/src/workspace/sessionLease.ts', {}, globals)
         : id === '@airrest/common/date' ? load('packages/common/src/lib/dateFormat.ts', {}, globals)
           : id === '@airrest/common/configuration' ? load('packages/common/src/distributionConfig.ts', {
           './productPolicy': load('packages/common/src/productPolicy.ts', {}, globals),
@@ -937,17 +938,45 @@ test('Sidebar and AuditLogsView expose Security Audit Logs navigation for supera
   store.getState().setActiveTab('audit');
   assert.equal(store.getState().activeTab, 'audit');
 
-  // AuditLogsView denies access_manager and renders table/filters for auditor & superadmin
+  // AuditLogsView denies access_manager and renders resolved table/filters for auditor & superadmin
   const auditView = component('apps/hub/src/pages/AuditLogsView.tsx', 'AuditLogsView', {
+    filterOptions: {
+      target_types: ['feature_policy', 'project_member'],
+      actions: ['project.member_add', 'system.feature_policy_update'],
+      actors: [
+        { id: 'sa-1', email: 'root@example.com', name: 'Root', role: 'superadmin', inactive: false },
+        { id: 'u-inactive', email: 'old@example.com', name: 'Old User', role: 'user', inactive: true },
+      ],
+      teams: [
+        { id: 't-1', name: 'Platform Team', deleted: false },
+        { id: 't-del', name: 'Legacy Team', deleted: true },
+      ],
+      projects: [
+        { id: 'p-1', team_id: 't-1', name: 'Billing API', deleted: false },
+        { id: 'p-del', team_id: 't-del', name: 'Old Gateway', deleted: true },
+      ],
+    },
     auditLogs: [
       {
         id: 'audit-1',
         occurred_at: '2026-12-03T09:00:00Z',
-        actor_email: 'root@example.com',
-        actor_role: 'superadmin',
+        actor: { id: 'sa-1', email: 'root@example.com', name: 'Root', role: 'superadmin' },
         action: 'system.feature_policy_update',
-        target_type: 'feature_policy',
+        target: { type: 'feature_policy' },
+        scope: {},
         metadata: { revision: 2 },
+      },
+      {
+        id: 'audit-2',
+        occurred_at: '2026-12-03T10:00:00Z',
+        actor: { id: 'sa-1', email: 'root@example.com', name: 'Root', role: 'superadmin' },
+        action: 'project.member_add',
+        target: { type: 'project_member', id: 'u-inactive', name: 'Old User', email: 'old@example.com', deleted: true },
+        scope: {
+          team: { id: 't-del', name: 'Legacy Team', deleted: true },
+          project: { id: 'p-del', name: 'Old Gateway', deleted: true },
+        },
+        metadata: { role: 'reader', target_email: 'old@example.com' },
       },
     ],
   });
@@ -962,8 +991,16 @@ test('Sidebar and AuditLogsView expose Security Audit Logs navigation for supera
     const auditHtml = renderToStaticMarkup(auditView.render());
     assert.match(auditHtml, /Security Audit Logs/);
     assert.match(auditHtml, /Filter by target type/);
+    assert.match(auditHtml, /Filter by actor/);
+    assert.match(auditHtml, /Filter by team/);
+    assert.match(auditHtml, /Filter by project/);
+    assert.match(auditHtml, /Old User \(old@example\.com\) \(inactive\)/);
+    assert.match(auditHtml, /Legacy Team \(deleted\)/);
+    assert.match(auditHtml, /Old Gateway/);
     assert.match(auditHtml, /system\.feature_policy_update/);
     assert.match(auditHtml, /feature_policy/);
+    assert.match(auditHtml, /revision:/);
+    assert.match(auditHtml, /old@example\.com/);
   }
 });
 
@@ -2157,4 +2194,59 @@ test('Hub locks backend URL in api, store, LoginView, and Navbar when VITE_ALLOW
   const navbarHtml = renderToStaticMarkup(navbar.render({}));
   assert.match(navbarHtml, /https:\/\/locked\.example\.com/);
   assert.doesNotMatch(navbarHtml, /Configure Server Endpoint/);
+});
+
+test('Hub sends and persists session_policy and enforces offline lease logout', async () => {
+  const requests = [];
+  const { api, store } = session(async (url, options) => {
+    requests.push({ url, options });
+    return json({
+      revision: 2,
+      flags: { 'collection.move': true, 'collection.delete': true, 'collection.export': true },
+      session_policy: {
+        offline_grace_minutes: 30,
+        offline_hard_wipe_hours: 12,
+        require_online_on_startup: true,
+        source: 'database',
+      },
+      updated_at: '2026-12-09T00:00:00Z',
+    });
+  });
+
+  login(store);
+  assert.ok(store.getState().lastOnlineVerifiedAt > 0);
+  assert.equal(store.getState().verifiedThisBoot, true);
+
+  const updated = await api.apiUpdateFeaturePolicy(
+    store.getState().apiUrl,
+    store.getState().token,
+    1,
+    { 'collection.move': true, 'collection.delete': true, 'collection.export': true },
+    store.getState().refreshToken,
+    { offline_grace_minutes: 30, offline_hard_wipe_hours: 12, require_online_on_startup: true },
+  );
+  assert.equal(updated.session_policy.source, 'database');
+  const sentBody = JSON.parse(requests[0].options.body);
+  assert.deepEqual(sentBody.session_policy, {
+    offline_grace_minutes: 30,
+    offline_hard_wipe_hours: 12,
+    require_online_on_startup: true,
+  });
+
+  store.getState().setFeaturePolicy(updated);
+  assert.equal(store.getState().sessionPolicyStatus, 'loaded');
+  assert.equal(store.getState().lastKnownSessionPolicy.offline_grace_minutes, 30);
+
+  // FeaturePolicyView renders Offline Session Security controls and source badge
+  const fpView = component('apps/hub/src/pages/FeaturePolicyView.tsx', 'FeaturePolicyView', {
+    featurePolicy: updated,
+    featureFlags: updated.flags,
+    sessionPolicy: updated.session_policy,
+  });
+  const html = renderToStaticMarkup(fpView.render());
+  assert.match(html, /Offline Session Security/);
+  assert.match(html, /Database Override/);
+  assert.match(html, /Offline Grace Period/);
+  assert.match(html, /Offline Hard Wipe After/);
+  assert.match(html, /Require Online on Startup/);
 });

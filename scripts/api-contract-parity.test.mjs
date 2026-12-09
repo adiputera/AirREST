@@ -274,3 +274,54 @@ test('AdminUser directory schema exposes auth activity timestamps while self-ser
   assert.match(contract, /last_login_at\?: string \| null/);
   assert.match(contract, /last_token_refresh_at\?: string \| null/);
 });
+
+test('FeaturePolicy session_policy schema stays synchronized across OpenAPI, API_CONTRACT, and Postman', () => {
+  const openapi = JSON.parse(fs.readFileSync(new URL('../backend/openapi.json', import.meta.url), 'utf8'));
+  const contract = fs.readFileSync(new URL('../backend/API_CONTRACT.md', import.meta.url), 'utf8');
+  const collection = JSON.parse(fs.readFileSync(new URL('../backend/airrest_api_collection.json', import.meta.url), 'utf8'));
+  const requests = collectRequests(collection.item);
+
+  assert.ok(openapi.components.schemas.SessionPolicy?.properties?.offline_grace_minutes);
+  assert.ok(openapi.components.schemas.SessionPolicy?.properties?.offline_hard_wipe_hours);
+  assert.ok(openapi.components.schemas.SessionPolicy?.properties?.require_online_on_startup);
+  assert.ok(openapi.components.schemas.SessionPolicy?.properties?.source);
+  assert.ok(openapi.components.schemas.FeaturePolicy?.properties?.session_policy);
+  assert.ok(openapi.components.schemas.UpdateFeaturePolicyRequest?.properties?.session_policy);
+
+  assert.match(contract, /SESSION_OFFLINE_GRACE_MINUTES/);
+  assert.match(contract, /SESSION_OFFLINE_HARD_WIPE_HOURS/);
+  assert.match(contract, /SESSION_REQUIRE_ONLINE_ON_STARTUP/);
+
+  const updatePolicyReq = requests.find((item) => item.name === 'Update feature policy (superadmin)');
+  assert.match(updatePolicyReq?.request?.body?.raw || '', /"session_policy"/);
+});
+
+test('SecurityAuditLog nested schema and audit-logs filter route stay synchronized across OpenAPI, API_CONTRACT, and Postman', () => {
+  const openapi = JSON.parse(fs.readFileSync(new URL('../backend/openapi.json', import.meta.url), 'utf8'));
+  const contract = fs.readFileSync(new URL('../backend/API_CONTRACT.md', import.meta.url), 'utf8');
+  const collection = JSON.parse(fs.readFileSync(new URL('../backend/airrest_api_collection.json', import.meta.url), 'utf8'));
+  const requests = collectRequests(collection.item);
+
+  assert.ok(openapi.paths['/api/v1/admin/audit-logs/filters']?.get, 'Missing GET /api/v1/admin/audit-logs/filters in OpenAPI');
+  for (const schemaName of ['AuditActor', 'AuditTarget', 'AuditScopeRef', 'AuditScope', 'SecurityAuditLog', 'AuditLogFilterOptions', 'AuditLogFilterOptionsEnvelope']) {
+    assert.ok(openapi.components.schemas[schemaName], `Missing ${schemaName} in OpenAPI`);
+  }
+  const filterProps = openapi.components.schemas.AuditLogFilterOptions?.properties || {};
+  assert.ok(filterProps.target_types, 'AuditLogFilterOptions.target_types missing in OpenAPI');
+  assert.ok(filterProps.actions, 'AuditLogFilterOptions.actions missing in OpenAPI');
+  assert.ok(filterProps.actors, 'AuditLogFilterOptions.actors missing in OpenAPI');
+  assert.ok(filterProps.teams, 'AuditLogFilterOptions.teams missing in OpenAPI');
+  assert.ok(filterProps.projects, 'AuditLogFilterOptions.projects missing in OpenAPI');
+  const auditProps = openapi.components.schemas.SecurityAuditLog?.properties || {};
+  assert.equal(auditProps.actor?.$ref, '#/components/schemas/AuditActor');
+  assert.equal(auditProps.target?.$ref, '#/components/schemas/AuditTarget');
+  assert.equal(auditProps.scope?.$ref, '#/components/schemas/AuditScope');
+  assert.equal(auditProps.target_type, undefined);
+  assert.equal(auditProps.target_id, undefined);
+  assert.equal(auditProps.scope_team_id, undefined);
+  assert.equal(auditProps.scope_project_id, undefined);
+
+  assert.match(contract, /\/api\/v1\/admin\/audit-logs\/filters/);
+  assert.match(contract, /resolved nested `actor`/);
+  assert.ok(requests.find((item) => item.name === 'List Security Audit Log Filters'), 'Missing Postman request: List Security Audit Log Filters');
+});

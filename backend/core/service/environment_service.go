@@ -279,16 +279,23 @@ func (s *EnvironmentService) Update(ctx context.Context, user *domain.User, env 
 	}
 	if env.MinRole != prevMinRole {
 		var scopeTeamID *uuid.UUID
-		if existing.ProjectID != nil && s.collectionService != nil && s.collectionService.projectRepo != nil {
-			if proj, projErr := s.collectionService.projectRepo.GetByID(ctx, *existing.ProjectID); projErr == nil {
-				scopeTeamID = &proj.TeamID
-			}
-		}
-		recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionEnvironmentMinRole, "environment", &env.ID, scopeTeamID, existing.ProjectID, map[string]any{
+		meta := map[string]any{
 			"name":              env.Name,
 			"previous_min_role": prevMinRole,
 			"new_min_role":      env.MinRole,
-		})
+		}
+		if existing.ProjectID != nil && s.collectionService != nil && s.collectionService.projectRepo != nil {
+			if proj, projErr := s.collectionService.projectRepo.GetByID(ctx, *existing.ProjectID); projErr == nil {
+				scopeTeamID = &proj.TeamID
+				meta["project_name"] = proj.Name
+				if s.collectionService.projectService != nil && s.collectionService.projectService.teamRepo != nil {
+					if team, teamErr := s.collectionService.projectService.teamRepo.GetByID(ctx, proj.TeamID); teamErr == nil && team != nil {
+						meta["team_name"] = team.Name
+					}
+				}
+			}
+		}
+		recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionEnvironmentMinRole, "environment", &env.ID, scopeTeamID, existing.ProjectID, meta)
 	}
 
 	return env, nil

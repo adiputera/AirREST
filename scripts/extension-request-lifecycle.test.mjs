@@ -368,6 +368,7 @@ function loadStore({ executePreRequestScript, executeApiRequest, cloudApi = {}, 
   modules.cloudCacheArchive = loadWorkspaceModule('cloudCacheArchive');
   modules.cloudCacheRecovery = loadWorkspaceModule('cloudCacheRecovery');
   modules.cloudWorkspaceSync = loadWorkspaceModule('cloudWorkspaceSync');
+  modules.sessionLease = loadWorkspaceModule('sessionLease');
   const cachePersistence = loadWorkspaceModule('persistence');
   modules.persistence.serializeCloudCacheArchives = cachePersistence.serializeCloudCacheArchives;
   modules.persistence.normalizeCloudCacheArchives = cachePersistence.normalizeCloudCacheArchives;
@@ -1088,6 +1089,13 @@ function loadExtensionRuntime(domEnv = {}) {
         if (id.includes('scriptRunner')) return runnerExports;
         if (id.includes('nativeCredentials')) return { getNativeCredentialScope: () => null };
         if (id.includes('cloudSession')) return { isCloudSessionActive: (config) => Boolean(config.token || (config.sessionKind === 'provider' && config.user?.id)) };
+        if (id.includes('sessionLease')) {
+          return {
+            DEFAULT_OFFLINE_SESSION_POLICY: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+            OFFLINE_HARD_WIPE_MESSAGE: 'Your cloud session was cleared after exceeding the offline retention window. Please sign in again.',
+            evaluateOfflineSessionLease: () => ({ action: 'allow', reason: null, effectivePolicy: null }),
+          };
+        }
         if (id.includes('fetcher')) return { setDefaultPlatformAdapter: () => {}, getDefaultPlatformAdapter: () => null };
         if (id.includes('distributionConfig')) return { validateApplicationDistributionConfig: (config) => config };
         if (id.includes('productPolicy')) {

@@ -38,3 +38,37 @@ export function resolveAuditActor(actor: AuditActorInput): AuditActorDisplay | n
     inactive: Boolean(actor.inactive),
   };
 }
+
+export interface AuditMetadataEntry {
+  key: string;
+  label: string;
+  value: string;
+  isComplex: boolean;
+}
+
+export function formatAuditMetadataEntries(metadata?: Record<string, unknown> | null): AuditMetadataEntry[] {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+    return [];
+  }
+  const entries: AuditMetadataEntry[] = [];
+  for (const [key, raw] of Object.entries(metadata)) {
+    if (raw === undefined || raw === null || raw === '') continue;
+    const label = key.replace(/_/g, ' ');
+    if (typeof raw === 'object') {
+      entries.push({
+        key,
+        label,
+        value: JSON.stringify(raw),
+        isComplex: true,
+      });
+    } else {
+      entries.push({
+        key,
+        label,
+        value: String(raw),
+        isComplex: false,
+      });
+    }
+  }
+  return entries;
+}

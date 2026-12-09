@@ -23,12 +23,31 @@ func (s *featurePolicyHandlerStore) Get(context.Context) (*domain.FeaturePolicy,
 	return s.policy, nil
 }
 
-func (s *featurePolicyHandlerStore) Update(_ context.Context, flags domain.FeatureFlags, baseRevision int64, actorID uuid.UUID) (*domain.FeaturePolicy, error) {
+func (s *featurePolicyHandlerStore) Update(_ context.Context, flags domain.FeatureFlags, sessionOverrides *domain.SessionPolicyOverrides, baseRevision int64, actorID uuid.UUID) (*domain.FeaturePolicy, error) {
+	nextOverrides := domain.SessionPolicyOverrides{}
+	if s.policy != nil {
+		nextOverrides = s.policy.SessionPolicyOverrides
+	}
+	if sessionOverrides != nil {
+		if sessionOverrides.OfflineGraceMinutes != nil {
+			v := *sessionOverrides.OfflineGraceMinutes
+			nextOverrides.OfflineGraceMinutes = &v
+		}
+		if sessionOverrides.OfflineHardWipeHours != nil {
+			v := *sessionOverrides.OfflineHardWipeHours
+			nextOverrides.OfflineHardWipeHours = &v
+		}
+		if sessionOverrides.RequireOnlineOnStartup != nil {
+			v := *sessionOverrides.RequireOnlineOnStartup
+			nextOverrides.RequireOnlineOnStartup = &v
+		}
+	}
 	s.policy = &domain.FeaturePolicy{
-		Flags:     flags,
-		Revision:  baseRevision + 1,
-		UpdatedBy: &actorID,
-		UpdatedAt: time.Now().UTC(),
+		Flags:                  flags,
+		SessionPolicyOverrides: nextOverrides,
+		Revision:               baseRevision + 1,
+		UpdatedBy:              &actorID,
+		UpdatedAt:              time.Now().UTC(),
 	}
 	return s.policy, nil
 }
@@ -51,6 +70,63 @@ func TestFeaturePolicyUpdateAcceptsDisabledFlag(t *testing.T) {
 	}
 	if store.policy.Flags.CollectionMove {
 		t.Fatal("collection.move should be persisted as disabled")
+	}
+}
+
+func TestFeaturePolicyUpdateAcceptsSessionPolicy(t *testing.T) {
+	store := &featurePolicyHandlerStore{policy: &domain.FeaturePolicy{Flags: domain.DefaultFeatureFlags(), Revision: 1, UpdatedAt: time.Now().UTC()}}
+	h := NewFeaturePolicyHandler(service.NewFeaturePolicyService(store))
+	actor := &domain.User{ID: uuid.New(), Role: domain.RoleSuperadmin}
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/feature-policy", bytes.NewBufferString(`{
+		"base_revision": 1,
+		"flags": {"collection.move": true, "collection.delete": true, "collection.export": true},
+		"session_policy": {
+			"offline_grace_minutes": 0,
+			"offline_hard_wipe_hours": 12,
+			"require_online_on_startup": true
+		}
+	}`))
+	req = req.WithContext(context.WithValue(req.Context(), middleware.UserContextKey, actor))
+	rr := httptest.NewRecorder()
+
+	h.Update(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var payload struct {
+		Success bool                 `json:"success"`
+		Data    domain.FeaturePolicy `json:"data"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if payload.Data.SessionPolicy == nil ||
+		payload.Data.SessionPolicy.Source != domain.PolicySourceDatabase ||
+		payload.Data.SessionPolicy.OfflineGraceMinutes != 0 ||
+		payload.Data.SessionPolicy.OfflineHardWipeHours != 12 ||
+		!payload.Data.SessionPolicy.RequireOnlineOnStartup {
+		t.Fatalf("unexpected session_policy response: %+v", payload.Data.SessionPolicy)
+	}
+}
+
+func TestFeaturePolicyUpdateRejectsPartialOrInvalidSessionPolicy(t *testing.T) {
+	store := &featurePolicyHandlerStore{policy: &domain.FeaturePolicy{Flags: domain.DefaultFeatureFlags(), Revision: 1, UpdatedAt: time.Now().UTC()}}
+	h := NewFeaturePolicyHandler(service.NewFeaturePolicyService(store))
+	actor := &domain.User{ID: uuid.New(), Role: domain.RoleSuperadmin}
+
+	for _, body := range []string{
+		`{"base_revision":1,"flags":{"collection.move":true,"collection.delete":true,"collection.export":true},"session_policy":{"offline_grace_minutes":10}}`,
+		`{"base_revision":1,"flags":{"collection.move":true,"collection.delete":true,"collection.export":true},"session_policy":{"offline_grace_minutes":120,"offline_hard_wipe_hours":1,"require_online_on_startup":true}}`,
+	} {
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/feature-policy", bytes.NewBufferString(body))
+		req = req.WithContext(context.WithValue(req.Context(), middleware.UserContextKey, actor))
+		rr := httptest.NewRecorder()
+
+		h.Update(rr, req)
+		if rr.Code != http.StatusBadRequest {
+			t.Fatalf("expected status 400 for body %s, got %d: %s", body, rr.Code, rr.Body.String())
+		}
 	}
 }
 

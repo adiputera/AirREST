@@ -368,6 +368,23 @@ func (s *AuthService) ListAuditLogs(ctx context.Context, actor *domain.User, fil
 	return s.auditRepo.List(ctx, filter)
 }
 
+// ListAuditLogFilterOptions returns actor, team, and project filter choices (including soft-deleted entities) for audit:read actors.
+func (s *AuthService) ListAuditLogFilterOptions(ctx context.Context, actor *domain.User) (*domain.AuditLogFilterOptions, error) {
+	if actor == nil || !actor.HasCapability(domain.CapAuditRead) {
+		return nil, ErrForbidden
+	}
+	if s.auditRepo == nil {
+		return &domain.AuditLogFilterOptions{
+			TargetTypes: []string{},
+			Actions:     []string{},
+			Actors:      []domain.AuditFilterActorOption{},
+			Teams:       []domain.AuditFilterTeamOption{},
+			Projects:    []domain.AuditFilterProjectOption{},
+		}, nil
+	}
+	return s.auditRepo.ListFilterOptions(ctx)
+}
+
 // GetUserByID returns user by ID
 func (s *AuthService) GetUserByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
 	return s.userRepo.GetByID(ctx, id)
@@ -436,7 +453,8 @@ func (s *AuthService) UpdateProfileByActor(ctx context.Context, actor *domain.Us
 		return nil, err
 	}
 	recordSecurityAudit(ctx, s.auditRepo, actor, domain.AuditActionUserUpdate, "user", &targetUserID, nil, nil, map[string]any{
-		"target_role": updated.Role,
+		"target_email": updated.Email,
+		"target_role":  updated.Role,
 	})
 	return updated, nil
 }
@@ -511,7 +529,7 @@ func (s *AuthService) ResetPasswordByActor(ctx context.Context, actor *domain.Us
 	if err != nil {
 		return fmt.Errorf("failed to hash new password: %w", err)
 	}
-	targetRole, err := s.userRepo.ResetPasswordForActor(ctx, targetUserID, actor, newHash)
+	targetRole, targetEmail, err := s.userRepo.ResetPasswordForActor(ctx, targetUserID, actor, newHash)
 	if err != nil {
 		if errors.Is(err, postgres.ErrTargetRoleForbidden) {
 			return fmt.Errorf("%w: insufficient permissions to reset password for target account", ErrForbidden)
@@ -519,7 +537,8 @@ func (s *AuthService) ResetPasswordByActor(ctx context.Context, actor *domain.Us
 		return err
 	}
 	recordSecurityAudit(ctx, s.auditRepo, actor, domain.AuditActionUserPasswordReset, "user", &targetUserID, nil, nil, map[string]any{
-		"target_role": targetRole,
+		"target_email": targetEmail,
+		"target_role":  targetRole,
 	})
 	return nil
 }
@@ -571,7 +590,7 @@ func (s *AuthService) DeleteUserByActor(ctx context.Context, actor *domain.User,
 	if actor.ID == targetUserID {
 		return ErrCannotDeleteSelf
 	}
-	targetRole, err := s.userRepo.DeleteForActor(ctx, targetUserID, actor)
+	targetRole, targetEmail, err := s.userRepo.DeleteForActor(ctx, targetUserID, actor)
 	if err != nil {
 		if errors.Is(err, postgres.ErrTargetRoleForbidden) {
 			return fmt.Errorf("%w: insufficient permissions to deactivate target account", ErrForbidden)
@@ -582,7 +601,8 @@ func (s *AuthService) DeleteUserByActor(ctx context.Context, actor *domain.User,
 		return err
 	}
 	recordSecurityAudit(ctx, s.auditRepo, actor, domain.AuditActionUserDeactivate, "user", &targetUserID, nil, nil, map[string]any{
-		"target_role": targetRole,
+		"target_email": targetEmail,
+		"target_role":  targetRole,
 	})
 	return nil
 }
@@ -615,7 +635,8 @@ func (s *AuthService) ReactivateUserByActor(ctx context.Context, actor *domain.U
 		return nil, err
 	}
 	recordSecurityAudit(ctx, s.auditRepo, actor, domain.AuditActionUserReactivate, "user", &targetUserID, nil, nil, map[string]any{
-		"target_role": u.Role,
+		"target_email": u.Email,
+		"target_role":  u.Role,
 	})
 	return u, nil
 }
@@ -645,6 +666,7 @@ func (s *AuthService) UpdateUserRoleByActor(ctx context.Context, actor *domain.U
 		return nil, err
 	}
 	recordSecurityAudit(ctx, s.auditRepo, actor, domain.AuditActionUserRoleChange, "user", &targetUserID, nil, nil, map[string]any{
+		"target_email":  u.Email,
 		"previous_role": prevRole,
 		"new_role":      newRole,
 	})

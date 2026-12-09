@@ -1,12 +1,36 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ScrollText, RotateCcw, Loader2, AlertCircle, Search } from 'lucide-react';
+import { ScrollText, RotateCcw, Loader2, AlertCircle } from 'lucide-react';
 import { useHubStore } from '../store/useHubStore';
-import { apiListSecurityAuditLogs } from '../lib/api';
+import { apiGetSecurityAuditLogFilters, apiListSecurityAuditLogs } from '../lib/api';
 import { hasSystemCapability } from '../lib/permissions';
-import { SecurityAuditLog } from '../types';
+import { formatAuditMetadataEntries, resolveAuditActor } from '../lib/audit';
+import { AuditLogFilterOptions, SecurityAuditLog } from '../types';
 import { formatDateTimeOrFallback } from '@airrest/common/date';
 
 const AUDIT_PAGE_SIZE = 50;
+const EMPTY_FILTER_OPTIONS: AuditLogFilterOptions = {
+  target_types: [],
+  actions: [],
+  actors: [],
+  teams: [],
+  projects: [],
+};
+
+const TARGET_TYPE_LABELS: Record<string, string> = {
+  user: 'User',
+  team: 'Team',
+  team_member: 'Team Member',
+  project: 'Project',
+  project_member: 'Project Member',
+  collection: 'Collection',
+  environment: 'Environment',
+  feature_policy: 'Feature Policy',
+  retention: 'Retention Cleanup',
+};
+
+function formatTargetTypeLabel(targetType: string): string {
+  return TARGET_TYPE_LABELS[targetType] || targetType.replace(/_/g, ' ');
+}
 
 export const AuditLogsView: React.FC = () => {
   const apiUrl = useHubStore((state) => state.apiUrl);
@@ -23,10 +47,32 @@ export const AuditLogsView: React.FC = () => {
   const [teamFilter, setTeamFilter] = useState('');
   const [projectFilter, setProjectFilter] = useState('');
   const [hasMore, setHasMore] = useState(false);
+  const [filterOptions, setFilterOptions] = useState<AuditLogFilterOptions>(EMPTY_FILTER_OPTIONS);
 
   const isAuthenticated = Boolean(token);
   const canViewAuditLogs = hasSystemCapability(currentUser, 'audit:read');
   const loadSeqRef = useRef(0);
+  const filterSeqRef = useRef(0);
+
+  const loadFilterOptions = async () => {
+    const seq = ++filterSeqRef.current;
+    const live = useHubStore.getState();
+    if (!live.token || !hasSystemCapability(live.user, 'audit:read')) return;
+    if (typeof apiGetSecurityAuditLogFilters !== 'function') return;
+    try {
+      const options = await apiGetSecurityAuditLogFilters(apiUrl, live.token, live.refreshToken || undefined);
+      if (seq !== filterSeqRef.current) return;
+      setFilterOptions({
+        target_types: Array.isArray(options?.target_types) ? options.target_types : [],
+        actions: Array.isArray(options?.actions) ? options.actions : [],
+        actors: Array.isArray(options?.actors) ? options.actors : [],
+        teams: Array.isArray(options?.teams) ? options.teams : [],
+        projects: Array.isArray(options?.projects) ? options.projects : [],
+      });
+    } catch {
+      // Keep existing filter options if auxiliary filter list fails to load.
+    }
+  };
 
   const loadAuditLogs = async (append = false) => {
     const seq = ++loadSeqRef.current;
@@ -42,9 +88,9 @@ export const AuditLogsView: React.FC = () => {
         {
           action: actionFilter || undefined,
           target_type: targetTypeFilter || undefined,
-          actor_id: actorFilter.trim() || undefined,
-          team_id: teamFilter.trim() || undefined,
-          project_id: projectFilter.trim() || undefined,
+          actor_id: actorFilter || undefined,
+          team_id: teamFilter || undefined,
+          project_id: projectFilter || undefined,
           before,
           limit: AUDIT_PAGE_SIZE,
         },
@@ -65,9 +111,15 @@ export const AuditLogsView: React.FC = () => {
 
   useEffect(() => {
     if (isAuthenticated && canViewAuditLogs) {
-      loadAuditLogs(false);
+      void loadFilterOptions();
     }
-  }, [apiUrl, isAuthenticated, currentUser?.id, canViewAuditLogs, actionFilter, targetTypeFilter]);
+  }, [apiUrl, isAuthenticated, currentUser?.id, canViewAuditLogs]);
+
+  useEffect(() => {
+    if (isAuthenticated && canViewAuditLogs) {
+      void loadAuditLogs(false);
+    }
+  }, [apiUrl, isAuthenticated, currentUser?.id, canViewAuditLogs, actionFilter, targetTypeFilter, actorFilter, teamFilter, projectFilter]);
 
   if (!canViewAuditLogs) {
     return (
@@ -78,6 +130,20 @@ export const AuditLogsView: React.FC = () => {
   }
 
   const hasFilters = Boolean(actionFilter || targetTypeFilter || actorFilter || teamFilter || projectFilter);
+  const teamNameById = new Map(filterOptions.teams.map((t) => [t.id, t.name]));
+  const visibleProjectOptions = teamFilter
+    ? filterOptions.projects.filter((p) => p.team_id === teamFilter)
+    : filterOptions.projects;
+
+  const handleTeamFilterChange = (nextTeamId: string) => {
+    setTeamFilter(nextTeamId);
+    if (nextTeamId && projectFilter) {
+      const selectedProject = filterOptions.projects.find((p) => p.id === projectFilter);
+      if (selectedProject && selectedProject.team_id !== nextTeamId) {
+        setProjectFilter('');
+      }
+    }
+  };
 
   const handleResetFilters = () => {
     setActionFilter('');
@@ -87,9 +153,14 @@ export const AuditLogsView: React.FC = () => {
     setProjectFilter('');
   };
 
+  const handleRefresh = () => {
+    void loadFilterOptions();
+    void loadAuditLogs(false);
+  };
+
   return (
     <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 bg-zinc-950">
-      <div className="max-w-5xl mx-auto space-y-6 animate-in fade-in duration-150">
+      <div className="max-w-6xl mx-auto space-y-6 animate-in fade-in duration-150">
         {/* Banner */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 sm:p-6">
           <div className="flex items-start gap-3">
@@ -106,7 +177,7 @@ export const AuditLogsView: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => void loadAuditLogs(false)}
+            onClick={handleRefresh}
             disabled={isLoading}
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/90 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 transition disabled:opacity-50 shrink-0 self-start sm:self-auto"
           >
@@ -116,13 +187,7 @@ export const AuditLogsView: React.FC = () => {
         </div>
 
         {/* Filters */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void loadAuditLogs(false);
-          }}
-          className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3"
-        >
+        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <select
               aria-label="Filter by target type"
@@ -131,15 +196,11 @@ export const AuditLogsView: React.FC = () => {
               className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
             >
               <option value="">All target types</option>
-              <option value="user">User</option>
-              <option value="team">Team</option>
-              <option value="team_member">Team Member</option>
-              <option value="project">Project</option>
-              <option value="project_member">Project Member</option>
-              <option value="collection">Collection</option>
-              <option value="environment">Environment</option>
-              <option value="feature_policy">Feature Policy</option>
-              <option value="retention">Retention Cleanup</option>
+              {filterOptions.target_types.map((targetType) => (
+                <option key={targetType} value={targetType}>
+                  {formatTargetTypeLabel(targetType)}
+                </option>
+              ))}
             </select>
 
             <select
@@ -149,76 +210,76 @@ export const AuditLogsView: React.FC = () => {
               className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
             >
               <option value="">All actions</option>
-              <option value="user.create">user.create</option>
-              <option value="user.update">user.update</option>
-              <option value="user.password_reset">user.password_reset</option>
-              <option value="user.role_change">user.role_change</option>
-              <option value="user.deactivate">user.deactivate</option>
-              <option value="user.reactivate">user.reactivate</option>
-              <option value="team.create">team.create</option>
-              <option value="team.update">team.update</option>
-              <option value="team.delete">team.delete</option>
-              <option value="team.member_add">team.member_add</option>
-              <option value="team.member_remove">team.member_remove</option>
-              <option value="project.create">project.create</option>
-              <option value="project.update">project.update</option>
-              <option value="project.delete">project.delete</option>
-              <option value="project.member_add">project.member_add</option>
-              <option value="project.member_remove">project.member_remove</option>
-              <option value="collection.min_role_change">collection.min_role_change</option>
-              <option value="collection.move">collection.move</option>
-              <option value="environment.min_role_change">environment.min_role_change</option>
-              <option value="system.feature_policy_update">system.feature_policy_update</option>
-              <option value="system.retention_cleanup">system.retention_cleanup</option>
+              {filterOptions.actions.map((action) => (
+                <option key={action} value={action}>
+                  {action}
+                </option>
+              ))}
             </select>
 
-            <div className="relative">
-              <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
-              <input
-                type="text"
-                placeholder="Filter by actor UUID..."
-                value={actorFilter}
-                onChange={(e) => setActorFilter(e.target.value)}
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 pl-9 pr-3 py-2 text-xs text-zinc-200 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
-              />
-            </div>
+            <select
+              aria-label="Filter by actor"
+              value={actorFilter}
+              onChange={(e) => setActorFilter(e.target.value)}
+              className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
+            >
+              <option value="">All actors</option>
+              {filterOptions.actors.map((actor) => {
+                const label = actor.name ? `${actor.name} (${actor.email})` : actor.email;
+                return (
+                  <option key={actor.id} value={actor.id}>
+                    {actor.inactive ? `${label} (inactive)` : label}
+                  </option>
+                );
+              })}
+            </select>
 
-            <input
-              type="text"
-              placeholder="Filter by team UUID..."
+            <select
+              aria-label="Filter by team"
               value={teamFilter}
-              onChange={(e) => setTeamFilter(e.target.value)}
-              className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
-            />
+              onChange={(e) => handleTeamFilterChange(e.target.value)}
+              className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
+            >
+              <option value="">All teams</option>
+              {filterOptions.teams.map((team) => (
+                <option key={team.id} value={team.id}>
+                  {team.deleted ? `${team.name} (deleted)` : team.name}
+                </option>
+              ))}
+            </select>
 
-            <input
-              type="text"
-              placeholder="Filter by project UUID..."
+            <select
+              aria-label="Filter by project"
               value={projectFilter}
               onChange={(e) => setProjectFilter(e.target.value)}
-              className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
-            />
+              className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
+            >
+              <option value="">All projects</option>
+              {visibleProjectOptions.map((project) => {
+                const parentTeamName =
+                  !teamFilter && project.team_id ? teamNameById.get(project.team_id) : undefined;
+                const baseLabel = parentTeamName ? `${project.name} · ${parentTeamName}` : project.name;
+                return (
+                  <option key={project.id} value={project.id}>
+                    {project.deleted ? `${baseLabel} (deleted)` : baseLabel}
+                  </option>
+                );
+              })}
+            </select>
 
             <div className="flex items-center gap-2">
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="flex-1 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition disabled:opacity-50"
-              >
-                Apply UUID Filters
-              </button>
               {hasFilters && (
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 transition"
+                  className="rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 transition"
                 >
-                  Reset
+                  Reset Filters
                 </button>
               )}
             </div>
           </div>
-        </form>
+        </div>
 
         {errorMsg && (
           <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
@@ -230,7 +291,7 @@ export const AuditLogsView: React.FC = () => {
         {/* Logs Table */}
         <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[780px] text-left text-xs">
+            <table className="w-full min-w-[820px] text-left text-xs">
               <thead className="border-b border-zinc-800 bg-zinc-950/80 text-zinc-400 uppercase text-[10px] font-semibold">
                 <tr>
                   <th className="px-4 py-3">Time</th>
@@ -256,44 +317,131 @@ export const AuditLogsView: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  auditLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-zinc-800/30 transition align-top">
-                      <td className="px-4 py-3 whitespace-nowrap text-zinc-400 text-[11px]">
-                        {formatDateTimeOrFallback(log.occurred_at)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-medium text-zinc-200 truncate max-w-[180px]" title={log.actor_email || undefined}>
-                          {log.actor_email || 'system'}
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-1.5">
-                          <span className="inline-flex rounded px-1.5 py-0.2 text-[9px] font-bold uppercase tracking-wider bg-zinc-800 text-zinc-300 border border-zinc-700/60">
-                            {log.actor_role || 'system'}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span className="inline-flex items-center rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-mono text-amber-300 border border-amber-500/20">
-                          {log.action}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="text-zinc-200 font-medium">{log.target_type}</div>
-                        {log.target_id && (
-                          <div className="text-[10px] font-mono text-zinc-500" title={log.target_id}>
-                            {log.target_id.slice(0, 8)}…
+                  auditLogs.map((log) => {
+                    const actorDisplay = resolveAuditActor({
+                      name: log.actor?.name,
+                      email: log.actor?.email,
+                      inactive: log.actor?.inactive,
+                    });
+                    const isUserTarget =
+                      log.target?.type === 'user' ||
+                      log.target?.type === 'team_member' ||
+                      log.target?.type === 'project_member';
+                    const targetPrimary = isUserTarget
+                      ? log.target?.name || log.target?.email || (log.target?.id ? `${log.target.id.slice(0, 8)}…` : '')
+                      : log.target?.name || (log.target?.id ? `${log.target.id.slice(0, 8)}…` : '');
+                    const targetSecondary =
+                      isUserTarget && log.target?.name && log.target?.email ? log.target.email : '';
+                    const targetStatusLabel = isUserTarget ? '(inactive)' : '(deleted)';
+                    const detailEntries = formatAuditMetadataEntries(log.metadata);
+
+                    return (
+                      <tr key={log.id} className="hover:bg-zinc-800/30 transition align-top">
+                        <td className="px-4 py-3 whitespace-nowrap text-zinc-400 text-[11px]">
+                          {formatDateTimeOrFallback(log.occurred_at)}
+                        </td>
+                        <td className="px-4 py-3" title={log.actor?.id || log.actor?.email || undefined}>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-zinc-200 truncate max-w-[190px]">
+                              {actorDisplay?.name || 'system'}
+                            </span>
+                            {actorDisplay?.inactive && (
+                              <span className="inline-flex items-center rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0 text-[9px] font-medium text-amber-300">
+                                (inactive)
+                              </span>
+                            )}
                           </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-[10px] font-mono text-zinc-400 whitespace-nowrap">
-                        {log.scope_team_id && <div title={log.scope_team_id}>team:{log.scope_team_id.slice(0, 8)}</div>}
-                        {log.scope_project_id && <div title={log.scope_project_id}>proj:{log.scope_project_id.slice(0, 8)}</div>}
-                        {!log.scope_team_id && !log.scope_project_id && <span className="text-zinc-600">—</span>}
-                      </td>
-                      <td className="px-4 py-3 text-[11px] font-mono text-zinc-400 max-w-xs break-all">
-                        {log.metadata && Object.keys(log.metadata).length > 0 ? JSON.stringify(log.metadata) : '{}'}
-                      </td>
-                    </tr>
-                  ))
+                          {actorDisplay?.email && (
+                            <div className="text-[11px] text-zinc-400 truncate max-w-[210px]">
+                              {actorDisplay.email}
+                            </div>
+                          )}
+                          <div className="mt-1 flex items-center gap-1.5">
+                            <span className="inline-flex rounded px-1.5 py-0.2 text-[9px] font-bold uppercase tracking-wider bg-zinc-800 text-zinc-300 border border-zinc-700/60">
+                              {log.actor?.role || 'system'}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <span className="inline-flex items-center rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-mono text-amber-300 border border-amber-500/20">
+                            {log.action}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3" title={log.target?.id || undefined}>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold bg-zinc-800/90 text-zinc-300 border border-zinc-700/60">
+                              {log.target?.type || 'unknown'}
+                            </span>
+                            {log.target?.deleted && (
+                              <span className="inline-flex items-center rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0 text-[9px] font-medium text-amber-300">
+                                {targetStatusLabel}
+                              </span>
+                            )}
+                          </div>
+                          {targetPrimary && (
+                            <div className="mt-1 font-medium text-zinc-200 truncate max-w-[220px]">
+                              {targetPrimary}
+                            </div>
+                          )}
+                          {targetSecondary && (
+                            <div className="text-[11px] text-zinc-400 truncate max-w-[220px]">
+                              {targetSecondary}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-[11px] text-zinc-300 whitespace-nowrap">
+                          {log.scope?.team && (
+                            <div className="flex items-center gap-1.5" title={log.scope.team.id}>
+                              <span className="text-[10px] uppercase tracking-wider text-zinc-500">Team</span>
+                              <span className="font-medium text-zinc-200 truncate max-w-[160px]">
+                                {log.scope.team.name || `${log.scope.team.id.slice(0, 8)}…`}
+                              </span>
+                              {log.scope.team.deleted && (
+                                <span className="inline-flex items-center rounded border border-amber-500/25 bg-amber-500/10 px-1 py-0 text-[9px] font-medium text-amber-300">
+                                  (deleted)
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {log.scope?.project && (
+                            <div className="mt-0.5 flex items-center gap-1.5" title={log.scope.project.id}>
+                              <span className="text-[10px] uppercase tracking-wider text-zinc-500">Project</span>
+                              <span className="font-medium text-zinc-200 truncate max-w-[160px]">
+                                {log.scope.project.name || `${log.scope.project.id.slice(0, 8)}…`}
+                              </span>
+                              {log.scope.project.deleted && (
+                                <span className="inline-flex items-center rounded border border-amber-500/25 bg-amber-500/10 px-1 py-0 text-[9px] font-medium text-amber-300">
+                                  (deleted)
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {!log.scope?.team && !log.scope?.project && <span className="text-zinc-600">—</span>}
+                        </td>
+                        <td className="px-4 py-3 max-w-xs">
+                          {detailEntries.length === 0 ? (
+                            <span className="text-zinc-600">—</span>
+                          ) : (
+                            <div className="flex flex-wrap gap-1.5">
+                              {detailEntries.map((entry) => (
+                                <span
+                                  key={entry.key}
+                                  className="inline-flex items-baseline gap-1 rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-0.5 text-[11px] max-w-full"
+                                >
+                                  <span className="text-zinc-500 shrink-0">{entry.label}:</span>
+                                  <span
+                                    className={`text-zinc-300 break-all ${entry.isComplex ? 'font-mono text-[10px]' : ''}`}
+                                  >
+                                    {entry.value}
+                                  </span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

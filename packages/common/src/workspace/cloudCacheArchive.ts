@@ -90,3 +90,14 @@ export function getArchivedScope(
 ): WorkspaceScopeSnapshot | undefined {
   return scope?.id ? archive.scopeCache[getScopeCacheKey(scope)] : undefined;
 }
+
+/** Removes all archived cloud snapshots belonging to the specified owner key. */
+export function purgeCloudCacheOwner(
+  archives: CloudCacheArchiveState,
+  ownerKey: string | null,
+): CloudCacheArchiveState {
+  if (!ownerKey || !archives.owners[ownerKey]) return archives;
+  const nextOwners = { ...archives.owners };
+  delete nextOwners[ownerKey];
+  return { ...archives, owners: nextOwners };
+}

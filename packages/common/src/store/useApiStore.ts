@@ -66,6 +66,7 @@ import { defaultProductPolicy } from '../lib/edition';
 import { createAsyncOperationCoordinator, type AsyncOperation } from './asyncOperationCoordinator';
 import { restoreWorkspaceResources } from '../workspace/scopeSnapshot';
 import { isCloudSessionActive } from '../workspace/cloudSession';
+import { bootstrapLastOnlineVerifiedAt, isValidSessionPolicy } from '../workspace/sessionLease';
 import {
   normalizeCloudCacheArchives,
   normalizePersistedWorkspaceScopeCache,
@@ -684,6 +685,12 @@ export function createApiStore(
           featurePolicy: null,
           featurePolicyStatus: 'idle',
           featurePolicyFetchedAt: null,
+          lastOnlineVerifiedAt: null,
+          maxSeenTimestamp: null,
+          lastKnownSessionPolicy: null,
+          sessionPolicyStatus: 'unknown',
+          verifiedThisBoot: false,
+          cloudLockState: { locked: false, reason: null, lockedAt: null },
           syncStatus: 'idle',
           lastSyncedAt: null,
           syncError: null,
@@ -816,6 +823,10 @@ export function createApiStore(
                 },
             nativeCredentialState: state.nativeCredentialState,
             nativeCredentialCleanupPending: state.nativeCredentialCleanupPending ? true : undefined,
+            lastOnlineVerifiedAt: state.lastOnlineVerifiedAt ?? null,
+            maxSeenTimestamp: state.maxSeenTimestamp ?? null,
+            lastKnownSessionPolicy: state.lastKnownSessionPolicy ?? null,
+            sessionPolicyStatus: state.sessionPolicyStatus ?? 'unknown',
             pendingExampleIntents: state.pendingExampleIntents || {},
             pendingDuplicateIntents: state.pendingDuplicateIntents || {},
             theme: state.theme ?? 'system',
@@ -956,6 +967,25 @@ export function createApiStore(
             if (!allowsOfflineWorkspace && state.workspaceMode === 'offline') {
               const blank = restoreWorkspaceResources(undefined, createInitialTab);
               Object.assign(state, blank, { workspaceMode: 'cloud', hasConfiguredMode: true, lastSyncedAt: null });
+            }
+
+            state.verifiedThisBoot = false;
+            state.cloudLockState = { locked: false, reason: null, lockedAt: null };
+            if (!isValidSessionPolicy(state.lastKnownSessionPolicy)) {
+              state.lastKnownSessionPolicy = null;
+              if (state.sessionPolicyStatus === 'loaded') {
+                state.sessionPolicyStatus = 'unknown';
+              }
+            }
+            if (!state.sessionPolicyStatus) {
+              state.sessionPolicyStatus = 'unknown';
+            }
+            if (hasRecoverableCloudIdentity && state.lastOnlineVerifiedAt == null) {
+              state.lastOnlineVerifiedAt = bootstrapLastOnlineVerifiedAt({
+                lastOnlineVerifiedAt: state.lastOnlineVerifiedAt,
+                lastSyncedAt: state.lastSyncedAt,
+                token: state.cloudConfig?.token,
+              });
             }
 
             if (state.cloudConfig?.apiUrl) {

@@ -158,6 +158,27 @@ func (h *AdminHandler) ListAuditLogs(w http.ResponseWriter, r *http.Request) {
 	response.JSON(w, http.StatusOK, logs)
 }
 
+// ListAuditLogFilters returns actor, team, and project filter options (including soft-deleted entities) for audit:read actors.
+func (h *AdminHandler) ListAuditLogFilters(w http.ResponseWriter, r *http.Request) {
+	actor := middleware.GetUserFromContext(r.Context())
+	if actor == nil {
+		response.Error(w, http.StatusUnauthorized, "unauthenticated", "UNAUTHORIZED")
+		return
+	}
+
+	options, err := h.authService.ListAuditLogFilterOptions(r.Context(), actor)
+	if err != nil {
+		if errors.Is(err, service.ErrForbidden) {
+			response.Error(w, http.StatusForbidden, err.Error(), "FORBIDDEN")
+			return
+		}
+		slog.Error("failed to list security audit log filter options", "error", err)
+		response.Error(w, http.StatusInternalServerError, "failed to list security audit log filter options", "SERVER_ERROR")
+		return
+	}
+	response.JSON(w, http.StatusOK, options)
+}
+
 // CreateUser allows authorized administrators to provision new accounts within their role boundaries.
 func (h *AdminHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	actor := middleware.GetUserFromContext(r.Context())

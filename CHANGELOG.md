@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.20.0] - 2026-12-09
+
+### Added
+- **Server-Driven Offline Session Security Policy (Backend & Hub)**: Added configurable offline session controls (`offline_grace_minutes` defaulting to `60`, `offline_hard_wipe_hours` defaulting to `24`, and `require_online_on_startup` defaulting to `false`) configured via environment variables and overridable at runtime from the **Feature Policy** admin page in Hub, backed by extensible key-value policy storage with optimistic concurrency and audit logging.
+- **2-Stage Offline Cloud Lock & Cache Wipe (Extension, Desktop & Hub)**:
+  - **Soft Lock & Offline Fallback (Extension & Desktop)**: Automatically covers Cloud Workspaces with a full lock overlay when the offline grace window expires, startup online verification fails, or a system clock rollback is detected—allowing users to verify their connection/VPN to resume, switch to an Offline Workspace while Cloud remains locked, or explicitly sign out and clear cached cloud data.
+  - **Hard Wipe & Revocation Purge (Extension & Desktop)**: Immediately clears session tokens and purges locally archived cloud caches when exceeding the offline hard-wipe window or when the backend rejects a revoked/deactivated session.
+  - **Direct Logout Enforcement (Hub)**: Immediately signs out Hub admin sessions to the login screen when offline grace expires, startup verification fails while offline, or system clock rollback is detected.
+- **Resolved Security Audit Logs & Entity Filters (Backend & Hub)**: Resolved `actor`, `target`, and `scope` names/emails (including soft-deleted entities and metadata snapshot fallbacks for purged records) into structured nested objects on the security audit log endpoint, added an audit log filter-options endpoint scoped strictly to target types, actions, actors, teams, and projects present in recorded audit logs, and upgraded the Hub **Security Audit Logs** view with data-backed dropdown filters, readable actor/target/scope cells, status badges, and formatted detail chips.
+
 ## [1.19.4] - 2026-12-09
 
 ### Changed

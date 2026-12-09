@@ -184,6 +184,13 @@ function loadProductionRuntime() {
     if (id.includes('passwordAuthProvider')) {
       return { createPasswordAuthProvider: () => ({ id: 'password', capabilities: {}, signIn: async () => { throw new Error('not configured'); } }) };
     }
+    if (id.includes('sessionLease')) {
+      return {
+        DEFAULT_OFFLINE_SESSION_POLICY: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+        OFFLINE_HARD_WIPE_MESSAGE: 'Your cloud session was cleared after exceeding the offline retention window. Please sign in again.',
+        evaluateOfflineSessionLease: () => ({ action: 'allow', reason: null, effectivePolicy: null }),
+      };
+    }
     return {};
   };
 
@@ -841,6 +848,7 @@ test('D3 (P2): Multi-runtime isolation with production runtime and store instanc
       if (id.includes('scopeSnapshot')) return runModule('../packages/common/src/workspace/scopeSnapshot.ts', sandbox);
       if (id.includes('cloudCacheArchive')) return runModule('../packages/common/src/workspace/cloudCacheArchive.ts', sandbox);
       if (id.includes('cloudSession')) return runModule('../packages/common/src/workspace/cloudSession.ts', sandbox);
+      if (id.includes('sessionLease')) return runModule('../packages/common/src/workspace/sessionLease.ts', sandbox);
       if (id.includes('cloudScopeTransition')) return runModule('../packages/common/src/workspace/cloudScopeTransition.ts', sandbox);
       if (id.includes('workspaceModeTransition')) return runModule('../packages/common/src/workspace/workspaceModeTransition.ts', sandbox);
       if (id.includes('cloudDeltaState')) return runModule('../packages/common/src/workspace/cloudDeltaState.ts', sandbox);
@@ -1076,6 +1084,7 @@ test('V1 (P1): Cross-origin refresh isolation - separate origins do not join or 
         if (id.includes('scopeSnapshot')) return runModule('../packages/common/src/workspace/scopeSnapshot.ts');
         if (id.includes('cloudCacheArchive')) return runModule('../packages/common/src/workspace/cloudCacheArchive.ts');
         if (id.includes('cloudSession')) return runModule('../packages/common/src/workspace/cloudSession.ts');
+        if (id.includes('sessionLease')) return runModule('../packages/common/src/workspace/sessionLease.ts');
         if (id.includes('cloudScopeTransition')) return runModule('../packages/common/src/workspace/cloudScopeTransition.ts');
         if (id.includes('workspaceModeTransition')) return runModule('../packages/common/src/workspace/workspaceModeTransition.ts');
         if (id.includes('cloudDeltaState')) return runModule('../packages/common/src/workspace/cloudDeltaState.ts');
@@ -1235,6 +1244,7 @@ test('V2 (P2): Retried 401 after silent token rotation evicts the rotated token 
       if (id.includes('scopeSnapshot')) return runModule('../packages/common/src/workspace/scopeSnapshot.ts');
       if (id.includes('cloudCacheArchive')) return runModule('../packages/common/src/workspace/cloudCacheArchive.ts');
       if (id.includes('cloudSession')) return runModule('../packages/common/src/workspace/cloudSession.ts');
+      if (id.includes('sessionLease')) return runModule('../packages/common/src/workspace/sessionLease.ts');
       if (id.includes('cloudScopeTransition')) return runModule('../packages/common/src/workspace/cloudScopeTransition.ts');
       if (id.includes('workspaceModeTransition')) return runModule('../packages/common/src/workspace/workspaceModeTransition.ts');
       if (id.includes('cloudDeltaState')) return runModule('../packages/common/src/workspace/cloudDeltaState.ts');
@@ -1442,6 +1452,7 @@ test('V5 (P2): runtime.dispose() aborts in-flight request signals and prevents l
       if (id.includes('scopeSnapshot')) return runModule('../packages/common/src/workspace/scopeSnapshot.ts');
       if (id.includes('cloudCacheArchive')) return runModule('../packages/common/src/workspace/cloudCacheArchive.ts');
       if (id.includes('cloudSession')) return runModule('../packages/common/src/workspace/cloudSession.ts');
+      if (id.includes('sessionLease')) return runModule('../packages/common/src/workspace/sessionLease.ts');
       if (id.includes('cloudScopeTransition')) return runModule('../packages/common/src/workspace/cloudScopeTransition.ts');
       if (id.includes('workspaceModeTransition')) return runModule('../packages/common/src/workspace/workspaceModeTransition.ts');
       if (id.includes('cloudDeltaState')) return runModule('../packages/common/src/workspace/cloudDeltaState.ts');
@@ -1598,6 +1609,7 @@ test('R2 (P2): debounced environment cloud sync pending in transport is aborted 
       if (id.includes('scopeSnapshot')) return runModule('../packages/common/src/workspace/scopeSnapshot.ts');
       if (id.includes('cloudCacheArchive')) return runModule('../packages/common/src/workspace/cloudCacheArchive.ts');
       if (id.includes('cloudSession')) return runModule('../packages/common/src/workspace/cloudSession.ts');
+      if (id.includes('sessionLease')) return runModule('../packages/common/src/workspace/sessionLease.ts');
       if (id.includes('cloudScopeTransition')) return runModule('../packages/common/src/workspace/cloudScopeTransition.ts');
       if (id.includes('workspaceModeTransition')) return runModule('../packages/common/src/workspace/workspaceModeTransition.ts');
       if (id.includes('cloudDeltaState')) return runModule('../packages/common/src/workspace/cloudDeltaState.ts');
@@ -1763,6 +1775,7 @@ export async function setupRuntimeModules(customStorage = null) {
       if (id.includes('scopeSnapshot')) return runModule('../packages/common/src/workspace/scopeSnapshot.ts');
       if (id.includes('cloudCacheArchive')) return runModule('../packages/common/src/workspace/cloudCacheArchive.ts');
       if (id.includes('cloudSession')) return runModule('../packages/common/src/workspace/cloudSession.ts');
+      if (id.includes('sessionLease')) return runModule('../packages/common/src/workspace/sessionLease.ts');
       if (id.includes('cloudScopeTransition')) return runModule('../packages/common/src/workspace/cloudScopeTransition.ts');
       if (id.includes('workspaceModeTransition')) return runModule('../packages/common/src/workspace/workspaceModeTransition.ts');
       if (id.includes('cloudDeltaState')) return runModule('../packages/common/src/workspace/cloudDeltaState.ts');

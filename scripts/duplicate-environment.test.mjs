@@ -140,6 +140,7 @@ function createStoreHarness({ cloudClientOverrides = {}, storage: customStorageO
   modules.scopeCache = loadTsFile('../packages/common/src/workspace/scopeCache.ts', modules);
   modules.scopeSnapshot = loadTsFile('../packages/common/src/workspace/scopeSnapshot.ts', modules);
   modules.cloudSession = loadTsFile('../packages/common/src/workspace/cloudSession.ts', modules);
+  modules.sessionLease = loadTsFile('../packages/common/src/workspace/sessionLease.ts', modules);
   modules.cloudScopeTransition = loadTsFile('../packages/common/src/workspace/cloudScopeTransition.ts', modules);
   modules.workspaceModeTransition = loadTsFile('../packages/common/src/workspace/workspaceModeTransition.ts', modules);
   modules.cloudDeltaState = loadTsFile('../packages/common/src/workspace/cloudDeltaState.ts', modules);

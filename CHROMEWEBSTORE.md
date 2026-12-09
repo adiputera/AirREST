@@ -5,6 +5,9 @@
 
 > Chrome Web Store release notes describe browser-extension changes only. Do not include backend, Hub, or desktop release notes here.
 
+> **v1.20.0 Released (2026-12-09):**
+> 1.20.0: Added server-driven 2-stage offline session security for Cloud Mode: when the offline grace period expires, startup online verification is required while disconnected, or a system clock rollback is detected, the extension locks the Cloud Workspace behind a full lock screen (allowing connection/VPN re-verification, switching to Offline Workspace, or signing out with full cloud cache removal), and automatically wipes cached cloud workspaces and archives after exceeding the hard-wipe offline window or upon session revocation.
+
 > **v1.19.4 Released (2026-12-09):**
 > 1.19.4: Updated small browser toolbar and extension icons (`16px` and `48px`) to use the simplified `{...}` cloud mark for sharper legibility at compact sizes, while keeping the full `{ AirREST }` logo on the `128px` store and launcher icon.
 

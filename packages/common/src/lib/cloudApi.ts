@@ -12,6 +12,8 @@ interface CloudClientState {
   useDefaultTransport: boolean;
   tokenRefreshListeners: Set<TokenRefreshCallback>;
   authEvictedListeners: Set<AuthEvictedCallback>;
+  onlineVerifiedListeners: Set<OnlineVerifiedCallback>;
+  networkErrorListeners: Set<NetworkErrorCallback>;
   refreshRequests: Map<string, Promise<SilentRefreshResult>>;
   supersededTokens: Map<string, TokenSupersedeTarget>;
   authorizeRequest?: CloudRequestAuthorizer;
@@ -30,6 +32,8 @@ function createCloudClientState(
     useDefaultTransport,
     tokenRefreshListeners: new Set(),
     authEvictedListeners: new Set(),
+    onlineVerifiedListeners: new Set(),
+    networkErrorListeners: new Set(),
     refreshRequests: new Map(),
     supersededTokens: new Map(),
     passwordRefresh: true,
@@ -152,6 +156,14 @@ export interface AuthEvictedCallback {
   (reason: string, failedToken?: string): void;
 }
 
+export interface OnlineVerifiedCallback {
+  (verifiedAtMs: number): void;
+}
+
+export interface NetworkErrorCallback {
+  (error: unknown): void;
+}
+
 function registerTokenRefreshListener(
   client: CloudClientState,
   cb: TokenRefreshCallback | null,
@@ -174,12 +186,42 @@ function registerAuthEvictedListener(
   };
 }
 
+function registerOnlineVerifiedListener(
+  client: CloudClientState,
+  cb: OnlineVerifiedCallback | null,
+): () => void {
+  if (!cb) return () => {};
+  client.onlineVerifiedListeners.add(cb);
+  return () => {
+    client.onlineVerifiedListeners.delete(cb);
+  };
+}
+
+function registerNetworkErrorListener(
+  client: CloudClientState,
+  cb: NetworkErrorCallback | null,
+): () => void {
+  if (!cb) return () => {};
+  client.networkErrorListeners.add(cb);
+  return () => {
+    client.networkErrorListeners.delete(cb);
+  };
+}
+
 export function registerTokenRefreshCallback(cb: TokenRefreshCallback | null): () => void {
   return registerTokenRefreshListener(defaultCloudClientState, cb);
 }
 
 export function registerAuthEvictedCallback(cb: AuthEvictedCallback | null): () => void {
   return registerAuthEvictedListener(defaultCloudClientState, cb);
+}
+
+export function registerOnlineVerifiedCallback(cb: OnlineVerifiedCallback | null): () => void {
+  return registerOnlineVerifiedListener(defaultCloudClientState, cb);
+}
+
+export function registerNetworkErrorCallback(cb: NetworkErrorCallback | null): () => void {
+  return registerNetworkErrorListener(defaultCloudClientState, cb);
 }
 
 function notifyTokenRefreshed(tokens: {
@@ -201,6 +243,26 @@ function notifyAuthEvicted(reason: string, failedToken?: string, client = defaul
   for (const listener of client.authEvictedListeners) {
     try {
       listener(reason, failedToken);
+    } catch {
+      // Ignore listener error to protect notification cycle
+    }
+  }
+}
+
+function notifyOnlineVerified(client = defaultCloudClientState, verifiedAtMs = Date.now()) {
+  for (const listener of client.onlineVerifiedListeners) {
+    try {
+      listener(verifiedAtMs);
+    } catch {
+      // Ignore listener error to protect notification cycle
+    }
+  }
+}
+
+function notifyNetworkError(error: unknown, client = defaultCloudClientState) {
+  for (const listener of client.networkErrorListeners) {
+    try {
+      listener(error);
     } catch {
       // Ignore listener error to protect notification cycle
     }
@@ -609,19 +671,28 @@ export async function fetchWithAuth(
   if (requestBody.gzip) headers.set('Content-Encoding', 'gzip');
   if (client.authorizeRequest) {
     const init = { ...fetchInit, body: requestBody.body, headers };
-    const response = await client.authorizeRequest(
-      { endpoint, apiUrl: base, token, refreshToken, init },
-      (authorizedInit) => {
-        ensureCurrentSession();
-        return cloudFetch(url, authorizedInit, client);
-      },
-    );
+    let response: Response;
+    try {
+      response = await client.authorizeRequest(
+        { endpoint, apiUrl: base, token, refreshToken, init },
+        (authorizedInit) => {
+          ensureCurrentSession();
+          return cloudFetch(url, authorizedInit, client);
+        },
+      );
+    } catch (error) {
+      ensureCurrentSession();
+      notifyNetworkError(error, client);
+      throw error;
+    }
     ensureCurrentSession();
     // The provider has already had the opportunity to retry or refresh. A
     // final 401 invalidates only the bearer session associated with this call.
     if (response.status === 401 && (token || client.providerSessionActive)) {
       notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
       ensureCurrentSession();
+    } else if (response.ok) {
+      notifyOnlineVerified(client);
     }
     return response;
   }
@@ -641,8 +712,11 @@ export async function fetchWithAuth(
       notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
       ensureCurrentSession();
       return createSyntheticUnauthorizedResponse(SESSION_EXPIRED_MESSAGE);
-    } else if (refreshResult.networkError && isJwtExpired(token, 0)) {
-      throw refreshResult.networkError;
+    } else if (refreshResult.networkError) {
+      notifyNetworkError(refreshResult.networkError, client);
+      if (isJwtExpired(token, 0)) {
+        throw refreshResult.networkError;
+      }
     }
   }
 
@@ -659,6 +733,8 @@ export async function fetchWithAuth(
     if (refreshToken && client.passwordRefresh && isJwtExpired(refreshToken)) {
       notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
       ensureCurrentSession();
+    } else {
+      notifyNetworkError(error, client);
     }
     throw error;
   }
@@ -686,24 +762,33 @@ export async function fetchWithAuth(
           if (isJwtExpired(refreshToken)) {
             notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, result.token, client);
             ensureCurrentSession();
+          } else {
+            notifyNetworkError(error, client);
           }
           throw error;
         }
         ensureCurrentSession();
         if (response.status === 401) notifyAuthEvicted(AUTH_EVICTED_MESSAGE, result.token, client);
+        else if (response.ok) notifyOnlineVerified(client);
       } else if (result.evicted) {
         notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
       } else if (isJwtExpired(refreshToken)) {
         notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
+      } else if (result.networkError) {
+        notifyNetworkError(result.networkError, client);
       }
-    } catch {
+    } catch (error) {
       if (isJwtExpired(refreshToken)) {
         notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
+      } else {
+        notifyNetworkError(error, client);
       }
       // Network or transient error during refresh attempt while refresh token is still valid - do not evict session
     }
   } else if (response.status === 401) {
     notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
+  } else if (response.ok && token) {
+    notifyOnlineVerified(client);
   }
 
   ensureCurrentSession();
@@ -779,6 +864,7 @@ async function handleSilentRefresh(
           expiresAt: result.expiresAt,
           previousRefreshToken: refreshTokenStr,
         }, client);
+        notifyOnlineVerified(client);
         return { token: result.token, evicted: false };
       }
       return { token: null, evicted: result.evicted };
@@ -808,6 +894,7 @@ export async function loginUser(apiUrl: string, email: string, password: string,
   if (!res.ok) {
     throw new Error(extractError(json, 'Login failed', res.status));
   }
+  notifyOnlineVerified(client);
   return unwrapData<{
     user: CloudUser;
     token: string;
@@ -828,6 +915,7 @@ export async function registerUser(apiUrl: string, email: string, password: stri
   if (!res.ok) {
     throw new Error(extractError(json, 'Registration failed', res.status));
   }
+  notifyOnlineVerified(defaultCloudClientState);
   return unwrapData<{
     user: CloudUser;
     token: string;
@@ -887,6 +975,20 @@ export async function fetchFeaturePolicy(
     typeof flags['collection.export'] !== 'boolean'
   ) {
     throw new Error('Cloud server returned an invalid feature policy.');
+  }
+  const sessionPolicy = (policy as { session_policy?: unknown }).session_policy;
+  if (sessionPolicy !== undefined) {
+    if (!isRecord(sessionPolicy) ||
+      typeof sessionPolicy.offline_grace_minutes !== 'number' ||
+      !Number.isInteger(sessionPolicy.offline_grace_minutes) ||
+      sessionPolicy.offline_grace_minutes < 0 ||
+      typeof sessionPolicy.offline_hard_wipe_hours !== 'number' ||
+      !Number.isInteger(sessionPolicy.offline_hard_wipe_hours) ||
+      sessionPolicy.offline_hard_wipe_hours < 0 ||
+      typeof sessionPolicy.require_online_on_startup !== 'boolean'
+    ) {
+      throw new Error('Cloud server returned an invalid feature policy.');
+    }
   }
   return policy as FeaturePolicy;
 }
@@ -2231,6 +2333,10 @@ export function createCloudClient(config: CloudClientConfig = {}) {
       registerTokenRefreshListener(state, callback),
     registerAuthEvictedCallback: (callback: AuthEvictedCallback | null) =>
       registerAuthEvictedListener(state, callback),
+    registerOnlineVerifiedCallback: (callback: OnlineVerifiedCallback | null) =>
+      registerOnlineVerifiedListener(state, callback),
+    registerNetworkErrorCallback: (callback: NetworkErrorCallback | null) =>
+      registerNetworkErrorListener(state, callback),
     dispose: () => {
       state.sessionGeneration += 1;
       state.providerSessionActive = false;
@@ -2238,6 +2344,8 @@ export function createCloudClient(config: CloudClientConfig = {}) {
       state.useDefaultTransport = false;
       state.tokenRefreshListeners.clear();
       state.authEvictedListeners.clear();
+      state.onlineVerifiedListeners.clear();
+      state.networkErrorListeners.clear();
       state.refreshRequests.clear();
       state.supersededTokens.clear();
     },

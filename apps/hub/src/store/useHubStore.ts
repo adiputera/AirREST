@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { isJwtExpired, SESSION_EXPIRED_MESSAGE } from '@airrest/common/cloud';
-import { User, FeaturePolicy } from '../types';
+import { bootstrapLastOnlineVerifiedAt } from '@airrest/common/session-lease';
+import { User, FeaturePolicy, SessionPolicy, SessionPolicyStatus } from '../types';
 import { resolveAuthorizedTab } from '../lib/permissions';
 import { hubExtensions } from '../extensions/hubExtensions';
 import {
@@ -11,6 +12,7 @@ import {
   registerHubTokenRefresh,
   registerHubAuthEvicted,
   registerHubTokenProvider,
+  registerHubOnlineVerified,
   invalidateHubSession,
 } from '../lib/api';
 
@@ -30,6 +32,11 @@ const signedOutState = {
   selectedProjectId: null,
   featurePolicy: null,
   featurePolicyFetchedAt: null,
+  lastOnlineVerifiedAt: null,
+  maxSeenTimestamp: null,
+  lastKnownSessionPolicy: null,
+  sessionPolicyStatus: 'unknown' as SessionPolicyStatus,
+  verifiedThisBoot: false,
 };
 
 interface HubStoreState {
@@ -45,6 +52,11 @@ interface HubStoreState {
 
   featurePolicy: FeaturePolicy | null;
   featurePolicyFetchedAt: number | null;
+  lastOnlineVerifiedAt: number | null;
+  maxSeenTimestamp: number | null;
+  lastKnownSessionPolicy: SessionPolicy | null;
+  sessionPolicyStatus: SessionPolicyStatus;
+  verifiedThisBoot: boolean;
   authNotice: string | null;
 
   setApiUrl: (url: string) => void;
@@ -58,6 +70,8 @@ interface HubStoreState {
   setSelectedTeamId: (teamId: string | null) => void;
   setSelectedProjectId: (projectId: string | null) => void;
   setFeaturePolicy: (policy: FeaturePolicy | null, fetchedAt?: number) => void;
+  recordOnlineVerification: (verifiedAtMs?: number) => void;
+  recordTimestampWatermark: (timestampMs?: number) => void;
 }
 
 export const useHubStore = create<HubStoreState>()(
@@ -75,6 +89,11 @@ export const useHubStore = create<HubStoreState>()(
 
       featurePolicy: null,
       featurePolicyFetchedAt: null,
+      lastOnlineVerifiedAt: null,
+      maxSeenTimestamp: null,
+      lastKnownSessionPolicy: null,
+      sessionPolicyStatus: 'unknown',
+      verifiedThisBoot: false,
       authNotice: null,
 
       setApiUrl: (url) => set((state) => {
@@ -85,16 +104,31 @@ export const useHubStore = create<HubStoreState>()(
       }),
       setAuth: (user, token, refreshToken, tokenExpiresAt) => {
         invalidateHubSession();
-        set({ ...signedOutState, authNotice: null, user, token, refreshToken, tokenExpiresAt });
+        const now = Date.now();
+        set({
+          ...signedOutState,
+          authNotice: null,
+          user,
+          token,
+          refreshToken,
+          tokenExpiresAt,
+          lastOnlineVerifiedAt: now,
+          maxSeenTimestamp: now,
+          verifiedThisBoot: true,
+        });
       },
       applyAuthSession: (user, token, refreshToken, tokenExpiresAt) => {
         invalidateHubSession();
+        const now = Date.now();
         set((state) => ({
           authNotice: null,
           user,
           token,
           refreshToken,
           tokenExpiresAt,
+          lastOnlineVerifiedAt: now,
+          maxSeenTimestamp: Math.max(state.maxSeenTimestamp ?? 0, now),
+          verifiedThisBoot: true,
           activeTab: normalizeTabForUser(state.activeTab, user),
         }));
       },
@@ -115,7 +149,34 @@ export const useHubStore = create<HubStoreState>()(
       setSelectedTeamId: (selectedTeamId) => set({ selectedTeamId, selectedProjectId: null }),
       setSelectedProjectId: (selectedProjectId) => set({ selectedProjectId }),
       setFeaturePolicy: (featurePolicy, fetchedAt = Date.now()) =>
-        set({ featurePolicy, featurePolicyFetchedAt: featurePolicy ? fetchedAt : null }),
+        set((state) => ({
+          featurePolicy,
+          featurePolicyFetchedAt: featurePolicy ? fetchedAt : null,
+          ...(featurePolicy
+            ? {
+                lastOnlineVerifiedAt: fetchedAt,
+                maxSeenTimestamp: Math.max(state.maxSeenTimestamp ?? 0, fetchedAt),
+                verifiedThisBoot: true,
+                lastKnownSessionPolicy: featurePolicy.session_policy ?? null,
+                sessionPolicyStatus: featurePolicy.session_policy ? 'loaded' : 'unsupported',
+              }
+            : {}),
+        })),
+      recordOnlineVerification: (verifiedAtMs = Date.now()) =>
+        set((state) => {
+          if (!state.token) return state;
+          return {
+            lastOnlineVerifiedAt: verifiedAtMs,
+            maxSeenTimestamp: Math.max(state.maxSeenTimestamp ?? 0, verifiedAtMs),
+            verifiedThisBoot: true,
+          };
+        }),
+      recordTimestampWatermark: (timestampMs = Date.now()) =>
+        set((state) => {
+          if (!state.token) return state;
+          if (state.maxSeenTimestamp !== null && timestampMs <= state.maxSeenTimestamp) return state;
+          return { maxSeenTimestamp: timestampMs };
+        }),
     }),
     {
       name: 'airrest-hub-storage-v1',
@@ -130,6 +191,10 @@ export const useHubStore = create<HubStoreState>()(
         selectedProjectId: state.selectedProjectId,
         featurePolicy: state.featurePolicy,
         featurePolicyFetchedAt: state.featurePolicyFetchedAt,
+        lastOnlineVerifiedAt: state.lastOnlineVerifiedAt,
+        maxSeenTimestamp: state.maxSeenTimestamp,
+        lastKnownSessionPolicy: state.lastKnownSessionPolicy,
+        sessionPolicyStatus: state.sessionPolicyStatus,
       }),
       merge: (persistedState: any, currentState) => {
         const merged = { ...currentState, ...(persistedState as object) };
@@ -153,6 +218,16 @@ export const useHubStore = create<HubStoreState>()(
           invalidateHubSession();
           return { ...merged, ...signedOutState, authNotice: SESSION_EXPIRED_MESSAGE };
         }
+        merged.verifiedThisBoot = false;
+        if (!merged.sessionPolicyStatus) {
+          merged.sessionPolicyStatus = merged.lastKnownSessionPolicy ? 'loaded' : 'unknown';
+        }
+        if (merged.token && merged.lastOnlineVerifiedAt == null) {
+          merged.lastOnlineVerifiedAt = bootstrapLastOnlineVerifiedAt({
+            lastOnlineVerifiedAt: merged.lastOnlineVerifiedAt,
+            token: merged.token,
+          });
+        }
         return merged;
       },
     }
@@ -168,6 +243,10 @@ registerHubTokenRefresh((newTokens) => {
 registerHubTokenProvider?.(() => {
   const { apiUrl, token, refreshToken } = useHubStore.getState();
   return { apiUrl, token, refreshToken };
+});
+
+registerHubOnlineVerified?.((verifiedAtMs) => {
+  useHubStore.getState().recordOnlineVerification(verifiedAtMs);
 });
 
 // Register auth eviction callback to automatically log out if account is deleted/deactivated

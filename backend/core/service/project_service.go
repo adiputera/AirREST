@@ -83,10 +83,16 @@ func (s *ProjectService) CreateProject(ctx context.Context, user *domain.User, t
 		project.Permissions = domain.GetPermissionsForRole(role)
 	}
 
-	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectCreate, "project", &project.ID, &project.TeamID, &project.ID, map[string]any{
+	meta := map[string]any{
 		"name":        project.Name,
 		"auto_joined": autoJoined,
-	})
+	}
+	if s.teamRepo != nil {
+		if team, teamErr := s.teamRepo.GetByID(ctx, project.TeamID); teamErr == nil && team != nil {
+			meta["team_name"] = team.Name
+		}
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectCreate, "project", &project.ID, &project.TeamID, &project.ID, meta)
 	return project, nil
 }
 
@@ -204,10 +210,16 @@ func (s *ProjectService) UpdateProject(ctx context.Context, user *domain.User, p
 	}
 	project.UserRole = &role
 	project.Permissions = domain.GetPermissionsForRole(role)
-	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectUpdate, "project", &project.ID, &project.TeamID, &project.ID, map[string]any{
+	meta := map[string]any{
 		"previous_name": previousName,
 		"name":          project.Name,
-	})
+	}
+	if s.teamRepo != nil {
+		if team, teamErr := s.teamRepo.GetByID(ctx, project.TeamID); teamErr == nil && team != nil {
+			meta["team_name"] = team.Name
+		}
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectUpdate, "project", &project.ID, &project.TeamID, &project.ID, meta)
 	return project, nil
 }
 
@@ -225,9 +237,15 @@ func (s *ProjectService) DeleteProject(ctx context.Context, user *domain.User, p
 	if err := s.projectRepo.Delete(ctx, projectID, user.ID); err != nil {
 		return err
 	}
-	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectDelete, "project", &project.ID, &project.TeamID, &project.ID, map[string]any{
+	meta := map[string]any{
 		"name": project.Name,
-	})
+	}
+	if s.teamRepo != nil {
+		if team, teamErr := s.teamRepo.GetByID(ctx, project.TeamID); teamErr == nil && team != nil {
+			meta["team_name"] = team.Name
+		}
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectDelete, "project", &project.ID, &project.TeamID, &project.ID, meta)
 	return nil
 }
 
@@ -284,10 +302,17 @@ func (s *ProjectService) AddProjectMember(ctx context.Context, user *domain.User
 	}); err != nil {
 		return err
 	}
-	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectMemberAdd, "project_member", &targetUserID, &project.TeamID, &projectID, map[string]any{
+	meta := map[string]any{
 		"role":         role,
 		"target_email": targetUser.Email,
-	})
+		"project_name": project.Name,
+	}
+	if s.teamRepo != nil {
+		if team, teamErr := s.teamRepo.GetByID(ctx, project.TeamID); teamErr == nil && team != nil {
+			meta["team_name"] = team.Name
+		}
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectMemberAdd, "project_member", &targetUserID, &project.TeamID, &projectID, meta)
 	return nil
 }
 
@@ -314,9 +339,16 @@ func (s *ProjectService) RemoveProjectMember(ctx context.Context, user *domain.U
 	if targetUser != nil {
 		targetEmail = targetUser.Email
 	}
-	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectMemberRemove, "project_member", &targetUserID, &project.TeamID, &projectID, map[string]any{
+	meta := map[string]any{
 		"target_email": targetEmail,
-	})
+		"project_name": project.Name,
+	}
+	if s.teamRepo != nil {
+		if team, teamErr := s.teamRepo.GetByID(ctx, project.TeamID); teamErr == nil && team != nil {
+			meta["team_name"] = team.Name
+		}
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionProjectMemberRemove, "project_member", &targetUserID, &project.TeamID, &projectID, meta)
 	return nil
 }
 

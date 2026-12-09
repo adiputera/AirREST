@@ -100,4 +100,24 @@ func TestLoadRequiresExplicitKeyAndHasNoBootstrapDefaults(t *testing.T) {
 	if cfgRetention.RetentionDays != 120 || cfgRetention.ReceiptRetentionDays != 45 || cfgRetention.AuditLogRetentionDays != 180 || cfgRetention.CronSecret == "" {
 		t.Fatalf("unexpected custom retention config: %#v", cfgRetention)
 	}
+	if cfgRetention.SessionOfflineGraceMinutes != 60 || cfgRetention.SessionOfflineHardWipeHours != 24 || cfgRetention.SessionRequireOnlineOnStartup {
+		t.Fatalf("unexpected default session policy config: %#v", cfgRetention)
+	}
+
+	t.Setenv("SESSION_OFFLINE_GRACE_MINUTES", "0")
+	t.Setenv("SESSION_OFFLINE_HARD_WIPE_HOURS", "48")
+	t.Setenv("SESSION_REQUIRE_ONLINE_ON_STARTUP", "true")
+	cfgSession, err := Load()
+	if err != nil {
+		t.Fatalf("unexpected error with valid session policy config: %v", err)
+	}
+	if cfgSession.SessionOfflineGraceMinutes != 0 || cfgSession.SessionOfflineHardWipeHours != 48 || !cfgSession.SessionRequireOnlineOnStartup {
+		t.Fatalf("unexpected custom session policy config: %#v", cfgSession)
+	}
+
+	t.Setenv("SESSION_OFFLINE_GRACE_MINUTES", "120")
+	t.Setenv("SESSION_OFFLINE_HARD_WIPE_HOURS", "1")
+	if _, err := Load(); err == nil {
+		t.Fatal("hard wipe smaller than offline grace must fail Load()")
+	}
 }

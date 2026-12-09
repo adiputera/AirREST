@@ -345,16 +345,23 @@ func (s *CollectionService) UpdateCollection(ctx context.Context, user *domain.U
 	}
 	if c.MinRole != prevMinRole {
 		var scopeTeamID *uuid.UUID
-		if c.ProjectID != nil && s.projectRepo != nil {
-			if proj, projErr := s.projectRepo.GetByID(ctx, *c.ProjectID); projErr == nil {
-				scopeTeamID = &proj.TeamID
-			}
-		}
-		recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionCollectionMinRole, "collection", &c.ID, scopeTeamID, c.ProjectID, map[string]any{
+		meta := map[string]any{
 			"name":              c.Name,
 			"previous_min_role": prevMinRole,
 			"new_min_role":      c.MinRole,
-		})
+		}
+		if c.ProjectID != nil && s.projectRepo != nil {
+			if proj, projErr := s.projectRepo.GetByID(ctx, *c.ProjectID); projErr == nil {
+				scopeTeamID = &proj.TeamID
+				meta["project_name"] = proj.Name
+				if s.projectService != nil && s.projectService.teamRepo != nil {
+					if team, teamErr := s.projectService.teamRepo.GetByID(ctx, proj.TeamID); teamErr == nil && team != nil {
+						meta["team_name"] = team.Name
+					}
+				}
+			}
+		}
+		recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionCollectionMinRole, "collection", &c.ID, scopeTeamID, c.ProjectID, meta)
 	}
 	return c, nil
 }
@@ -455,13 +462,20 @@ func (s *CollectionService) MoveCollection(ctx context.Context, user *domain.Use
 		if err := s.collectionRepo.MoveCollection(ctx, collectionID, col, nil, targetProjectID, user.ID); err != nil {
 			return err
 		}
-		recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionCollectionMove, "collection", &collectionID, &targetProj.TeamID, targetProjectID, map[string]any{
+		meta := map[string]any{
 			"name":                col.Name,
+			"project_name":        targetProj.Name,
 			"source_workspace_id": col.WorkspaceID,
 			"source_project_id":   col.ProjectID,
 			"target_workspace_id": nil,
 			"target_project_id":   targetProjectID,
-		})
+		}
+		if s.projectService != nil && s.projectService.teamRepo != nil {
+			if team, teamErr := s.projectService.teamRepo.GetByID(ctx, targetProj.TeamID); teamErr == nil && team != nil {
+				meta["team_name"] = team.Name
+			}
+		}
+		recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionCollectionMove, "collection", &collectionID, &targetProj.TeamID, targetProjectID, meta)
 		return nil
 	}
 

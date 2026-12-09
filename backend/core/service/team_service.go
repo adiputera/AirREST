@@ -264,10 +264,16 @@ func (s *TeamService) AddMember(ctx context.Context, user *domain.User, teamID, 
 	}); err != nil {
 		return err
 	}
-	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionTeamMemberAdd, "team_member", &targetUserID, &teamID, nil, map[string]any{
+	meta := map[string]any{
 		"role":         role,
 		"target_email": targetUser.Email,
-	})
+	}
+	if s.teamRepo != nil {
+		if team, teamErr := s.teamRepo.GetByID(ctx, teamID); teamErr == nil && team != nil {
+			meta["team_name"] = team.Name
+		}
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionTeamMemberAdd, "team_member", &targetUserID, &teamID, nil, meta)
 	return nil
 }
 
@@ -296,9 +302,15 @@ func (s *TeamService) RemoveMember(ctx context.Context, user *domain.User, teamI
 	if targetUser != nil {
 		targetEmail = targetUser.Email
 	}
-	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionTeamMemberRemove, "team_member", &targetUserID, &teamID, nil, map[string]any{
+	meta := map[string]any{
 		"target_email": targetEmail,
-	})
+	}
+	if s.teamRepo != nil {
+		if team, teamErr := s.teamRepo.GetByID(ctx, teamID); teamErr == nil && team != nil {
+			meta["team_name"] = team.Name
+		}
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionTeamMemberRemove, "team_member", &targetUserID, &teamID, nil, meta)
 	return nil
 }
 

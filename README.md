@@ -8,7 +8,7 @@
 
 [![GitHub Repository](https://img.shields.io/badge/GitHub-adiputera%2FAirREST-181717?logo=github)](https://github.com/adiputera/AirREST)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld)
-[![Version](https://img.shields.io/badge/Version-1.19.4-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.20.0-blue.svg)](CHANGELOG.md)
 [![Manifest V3](https://img.shields.io/badge/Chrome%20Extension-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -506,6 +506,9 @@ AirREST is completely backend-agnostic! If you prefer implementing the backend i
 | `SUPERADMIN_EMAIL` | First startup | User-supplied email | Bootstrap Superadmin email. |
 | `SUPERADMIN_PASSWORD` | First startup | User-supplied password (12–72 bytes) | Bootstrap Superadmin password. |
 | `SKIP_MIGRATIONS` | Optional | `false` | Skips boot schema migrations when set to `true`. |
+| `SESSION_OFFLINE_GRACE_MINUTES` | Optional | `60` | Default offline grace window in minutes before Soft Lock (`0` = strict; overridden by Hub DB policy). |
+| `SESSION_OFFLINE_HARD_WIPE_HOURS` | Optional | `24` | Default offline hours before Hard Wipe & cache purge (`0` = disabled; overridden by Hub DB policy). |
+| `SESSION_REQUIRE_ONLINE_ON_STARTUP` | Optional | `false` | Require online verification on startup before unlocking cloud workspace (overridden by Hub DB policy). |
 
 ### Hub Portal (`apps/hub/.env`)
 | Variable | Required | Default | Description |

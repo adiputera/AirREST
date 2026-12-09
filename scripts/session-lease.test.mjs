@@ -1,0 +1,287 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import ts from 'typescript';
+import vm from 'node:vm';
+
+const require = createRequire(import.meta.url);
+const root = fileURLToPath(new URL('../packages/common/src/', import.meta.url));
+
+function loadProductionModules() {
+  const cache = new Map();
+  const globals = {
+    console,
+    setTimeout,
+    clearTimeout,
+    URL,
+    URLSearchParams,
+    Headers,
+    Response,
+    Request,
+    AbortController,
+    AbortSignal,
+    TextEncoder,
+    TextDecoder,
+    Blob,
+    CompressionStream,
+    performance,
+    crypto: { randomUUID },
+    fetch,
+    Date,
+    Math,
+  };
+  function load(file) {
+    if (cache.has(file)) return cache.get(file);
+    const exports = {};
+    cache.set(file, exports);
+    const source = fs.readFileSync(file, 'utf8').replaceAll('import.meta.env', '({})');
+    const compiled = ts.transpileModule(source, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+        jsx: ts.JsxEmit.React,
+        esModuleInterop: true,
+      },
+    }).outputText;
+    const localRequire = (id) => {
+      if (!id.startsWith('.')) return require(id);
+      const base = path.resolve(path.dirname(file), id);
+      const resolved = [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')].find((candidate) => {
+        try { return fs.statSync(candidate).isFile(); } catch { return false; }
+      });
+      if (!resolved) throw new Error(`Cannot resolve ${id} from ${file}`);
+      return load(resolved);
+    };
+    vm.runInNewContext(compiled, { ...globals, exports, require: localRequire }, { filename: file });
+    return exports;
+  }
+  return { load, globals };
+}
+
+function makeJwt(claims) {
+  const b64u = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  return `${b64u({ alg: 'HS256', typ: 'JWT' })}.${b64u(claims)}.sig`;
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 25));
+
+test('evaluateOfflineSessionLease enforces 2-stage lock/wipe, bootstrap, clock rollback, and backward compatibility', () => {
+  const { load } = loadProductionModules();
+  const lease = load(path.join(root, 'workspace/sessionLease.ts'));
+  const nowMs = 1_700_000_000_000;
+  const iatSec = Math.floor((nowMs - 90 * 60_000) / 1000);
+  const expSec = Math.floor((nowMs + 3600_000) / 1000);
+  const oldToken = makeJwt({ user_id: 'u1', iat: iatSec, exp: expSec });
+
+  // 1. Unsupported backend (no session_policy) remains allow for backward compatibility
+  assert.equal(
+    lease.evaluateOfflineSessionLease({
+      nowMs,
+      lastOnlineVerifiedAt: nowMs - 48 * 3_600_000,
+      sessionPolicyStatus: 'unsupported',
+      verifiedThisBoot: false,
+      token: oldToken,
+    }).action,
+    'allow',
+  );
+
+  // 2. Existing user upgrading offline ('unknown' policy) bootstraps from token iat and enforces default 60m soft lock / 24h hard wipe
+  const upgradedDecision = lease.evaluateOfflineSessionLease({
+    nowMs,
+    lastOnlineVerifiedAt: null,
+    lastSyncedAt: null,
+    sessionPolicyStatus: 'unknown',
+    verifiedThisBoot: false,
+    token: oldToken,
+  });
+  assert.equal(upgradedDecision.action, 'soft_lock');
+  assert.equal(upgradedDecision.reason, 'offline_grace_expired');
+
+  // 3. Within grace period -> allow
+  assert.equal(
+    lease.evaluateOfflineSessionLease({
+      nowMs,
+      lastOnlineVerifiedAt: nowMs - 15 * 60_000,
+      lastKnownSessionPolicy: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+      sessionPolicyStatus: 'loaded',
+      verifiedThisBoot: true,
+      token: oldToken,
+    }).action,
+    'allow',
+  );
+
+  // 4. Exceeded offline_hard_wipe_hours -> Stage 2 hard_wipe
+  const hardWipeDecision = lease.evaluateOfflineSessionLease({
+    nowMs,
+    lastOnlineVerifiedAt: nowMs - 25 * 3_600_000,
+    lastKnownSessionPolicy: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+    sessionPolicyStatus: 'loaded',
+    verifiedThisBoot: false,
+    token: oldToken,
+  });
+  assert.equal(hardWipeDecision.action, 'hard_wipe');
+  assert.equal(hardWipeDecision.reason, 'offline_hard_wipe_expired');
+
+  // 5. Strict mode (offline_grace_minutes = 0) locks on network failure or expired access token
+  const strictNetworkFail = lease.evaluateOfflineSessionLease({
+    nowMs,
+    lastOnlineVerifiedAt: nowMs - 5_000,
+    lastKnownSessionPolicy: { offline_grace_minutes: 0, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+    sessionPolicyStatus: 'loaded',
+    verifiedThisBoot: true,
+    token: oldToken,
+    networkUnavailable: true,
+  });
+  assert.equal(strictNetworkFail.action, 'soft_lock');
+  assert.equal(strictNetworkFail.reason, 'offline_grace_expired');
+
+  // 6. require_online_on_startup locks on failed startup verification
+  const startupLock = lease.evaluateOfflineSessionLease({
+    nowMs,
+    lastOnlineVerifiedAt: nowMs - 1_000,
+    lastKnownSessionPolicy: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: true },
+    sessionPolicyStatus: 'loaded',
+    verifiedThisBoot: false,
+    startupCheckFailed: true,
+    token: oldToken,
+  });
+  assert.equal(startupLock.action, 'soft_lock');
+  assert.equal(startupLock.reason, 'startup_verification_required');
+
+  // 7. Clock rollback (> 60s behind maxSeenTimestamp) -> clock_tampered soft_lock
+  const clockTampered = lease.evaluateOfflineSessionLease({
+    nowMs,
+    lastOnlineVerifiedAt: nowMs - 1_000,
+    maxSeenTimestamp: nowMs + 120_000,
+    lastKnownSessionPolicy: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+    sessionPolicyStatus: 'loaded',
+    verifiedThisBoot: true,
+    token: oldToken,
+  });
+  assert.equal(clockTampered.action, 'soft_lock');
+  assert.equal(clockTampered.reason, 'clock_tampered');
+});
+
+test('purgeCloudCacheOwner removes only the target owner archives', () => {
+  const { load } = loadProductionModules();
+  const archive = load(path.join(root, 'workspace/cloudCacheArchive.ts'));
+  const ownerA = JSON.stringify(['https://one.example', 'user-a']);
+  const ownerB = JSON.stringify(['https://one.example', 'user-b']);
+  const state = {
+    version: 1,
+    owners: {
+      [ownerA]: { scopeCache: { 'workspace:a': { collections: [{ id: 'a' }], environments: [] } } },
+      [ownerB]: { scopeCache: { 'workspace:b': { collections: [{ id: 'b' }], environments: [] } } },
+    },
+    unclaimed: [{ scopeCache: { 'workspace:legacy': { collections: [{ id: 'l' }], environments: [] } } }],
+  };
+  const purged = archive.purgeCloudCacheOwner(state, ownerA);
+  assert.equal(purged.owners[ownerA], undefined);
+  assert.ok(purged.owners[ownerB]);
+  assert.equal(purged.unclaimed.length, 1);
+});
+
+test('runtime 2-stage lock allows switching offline, unlocks on 200 retry, and purges cloud archives on 401 or hard wipe', async (t) => {
+  const { load } = loadProductionModules();
+  const { createAirrestRuntime } = load(path.join(root, 'runtime.ts'));
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  let mode = 'ok';
+  const records = new Map();
+  const vault = {
+    read: async (scope) => records.get(JSON.stringify(scope)) || null,
+    write: async (scope, record) => { records.set(JSON.stringify(scope), record); },
+    remove: async (scope) => { records.delete(JSON.stringify(scope)); },
+  };
+  let savedStorage = null;
+  const storage = {
+    getItem: async () => savedStorage,
+    setItem: async (_k, v) => { savedStorage = v; },
+    removeItem: async () => { savedStorage = null; },
+  };
+  const fetchMock = async (url) => {
+    if (mode === 'offline') throw new TypeError('Failed to fetch');
+    if (mode === 'revoked') {
+      return new Response(JSON.stringify({ error: 'session revoked', code: 'SESSION_REVOKED' }), { status: 401 });
+    }
+    if (url.endsWith('/api/v1/feature-policy')) {
+      return new Response(JSON.stringify({
+        data: {
+          revision: 3,
+          flags: { 'collection.move': true, 'collection.delete': true, 'collection.export': true },
+          session_policy: {
+            offline_grace_minutes: 30,
+            offline_hard_wipe_hours: 12,
+            require_online_on_startup: true,
+            source: 'database',
+          },
+          updated_at: new Date().toISOString(),
+        },
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ data: {} }), { status: 200 });
+  };
+
+  const first = createAirrestRuntime({
+    adapter: { credentialStorage: vault, dispose() {}, cloudTransport: { fetch: fetchMock } },
+    storage,
+  });
+  await first.credentialReady;
+  await first.store.getState().setCloudSession({
+    apiUrl: 'https://internal.example.com',
+    user: { id: 'u1', email: 'u1@example.com' },
+    token: makeJwt({ user_id: 'u1', iat: nowSec, exp: nowSec + 3600 }),
+    refreshToken: makeJwt({ user_id: 'u1', iat: nowSec, exp: nowSec + 7 * 86400 }),
+    activeScope: { type: 'workspace', id: 'ws-1', name: 'Workspace', role: 'owner' },
+  });
+  first.store.getState().setWorkspaceMode('cloud');
+  first.store.setState({
+    collections: [{ id: 'c1', name: 'Secret APIs', items: [], _origin: 'cloud', _syncStatus: 'pending' }],
+  });
+  await first.store.getState().refreshFeaturePolicy(true);
+  assert.equal(first.store.getState().sessionPolicyStatus, 'loaded');
+  await first.store.getState().persistStoreState();
+  first.dispose();
+
+  // Restart while offline with require_online_on_startup=true -> Soft Lock immediately
+  mode = 'offline';
+  const offlineRestart = createAirrestRuntime({
+    adapter: { credentialStorage: vault, dispose() {}, cloudTransport: { fetch: fetchMock } },
+    storage,
+  });
+  t.after(() => offlineRestart.dispose());
+  await offlineRestart.credentialReady;
+  await settle();
+  assert.equal(offlineRestart.store.getState().cloudLockState.locked, true);
+  assert.equal(offlineRestart.store.getState().cloudLockState.reason, 'startup_verification_required');
+  assert.ok(offlineRestart.store.getState().cloudConfig.refreshToken);
+
+  // User can switch to Offline Workspace while Cloud remains locked
+  offlineRestart.store.getState().setWorkspaceMode('offline');
+  assert.equal(offlineRestart.store.getState().workspaceMode, 'offline');
+  offlineRestart.store.getState().setWorkspaceMode('cloud');
+  assert.equal(offlineRestart.store.getState().cloudLockState.locked, true);
+
+  // VPN reconnects -> Verify Connection / Retry succeeds and unlocks Cloud Workspace
+  mode = 'ok';
+  const verifyOk = await offlineRestart.store.getState().verifyCloudSessionOnline();
+  assert.equal(verifyOk.verified, true);
+  assert.equal(offlineRestart.store.getState().cloudLockState.locked, false);
+
+  // Now simulate user disabled while offline: grace expires -> Soft Lock -> VPN reconnects -> 401 -> Hard Wipe purges archives
+  offlineRestart.store.getState().lockCloudWorkspace('offline_grace_expired');
+  assert.equal(offlineRestart.store.getState().cloudLockState.locked, true);
+  mode = 'revoked';
+  const verifyRevoked = await offlineRestart.store.getState().verifyCloudSessionOnline();
+  assert.equal(verifyRevoked.verified, false);
+  await settle();
+  assert.equal(offlineRestart.store.getState().cloudConfig.token, undefined);
+  assert.equal(offlineRestart.store.getState().workspaceMode, 'offline');
+  const ownerKey = JSON.stringify(['https://internal.example.com', 'u1']);
+  assert.equal(offlineRestart.store.getState().cloudCacheArchives.owners[ownerKey], undefined);
+  assert.equal(records.size, 0);
+});

@@ -302,6 +302,28 @@ func TestAdminHandler_ListAndReactivateValidation(t *testing.T) {
 		}
 	})
 
+	t.Run("ListAuditLogFilters rejects non-audit-read actors and allows auditor and superadmin", func(t *testing.T) {
+		uamActor := &domain.User{ID: uuid.New(), Role: domain.RoleAccessManager}
+		reqForbidden := withActorContext(httptest.NewRequest(http.MethodGet, "/admin/audit-logs/filters", nil), uamActor)
+		w := httptest.NewRecorder()
+		adminHandler.ListAuditLogFilters(w, reqForbidden)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("expected status 403 for access_manager on audit log filters, got %d", w.Code)
+		}
+
+		for _, allowedActor := range []*domain.User{
+			{ID: uuid.New(), Role: domain.RoleAuditor},
+			superadmin,
+		} {
+			reqAllowed := withActorContext(httptest.NewRequest(http.MethodGet, "/admin/audit-logs/filters", nil), allowedActor)
+			w = httptest.NewRecorder()
+			adminHandler.ListAuditLogFilters(w, reqAllowed)
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected status 200 for %s on audit log filters, got %d", allowedActor.Role, w.Code)
+			}
+		}
+	})
+
 	t.Run("ReactivateUser rejects unauthenticated caller", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/admin/users/00000000-0000-0000-0000-000000000001/reactivate", nil)
 		rctx := chi.NewRouteContext()

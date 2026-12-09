@@ -36,16 +36,32 @@ func recordSecurityAudit(
 			metaRaw = encoded
 		}
 	}
+	var scope domain.AuditScope
+	if scopeTeamID != nil {
+		scope.Team = &domain.AuditScopeRef{ID: *scopeTeamID}
+	}
+	if scopeProjectID != nil {
+		scope.Project = &domain.AuditScopeRef{ID: *scopeProjectID}
+	}
+	var actorName *string
+	if actor != nil && actor.Name != "" {
+		name := actor.Name
+		actorName = &name
+	}
 	if err := auditRepo.Record(ctx, &domain.SecurityAuditLog{
-		ActorID:        actorID,
-		ActorEmail:     actorEmail,
-		ActorRole:      actorRole,
-		Action:         action,
-		TargetType:     targetType,
-		TargetID:       targetID,
-		ScopeTeamID:    scopeTeamID,
-		ScopeProjectID: scopeProjectID,
-		Metadata:       metaRaw,
+		Actor: domain.AuditActor{
+			ID:    actorID,
+			Email: actorEmail,
+			Name:  actorName,
+			Role:  actorRole,
+		},
+		Action: action,
+		Target: domain.AuditTarget{
+			Type: targetType,
+			ID:   targetID,
+		},
+		Scope:    scope,
+		Metadata: metaRaw,
 	}); err != nil {
 		slog.Error("failed to record security audit log", "action", action, "error", err)
 	}

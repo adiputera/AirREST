@@ -60,6 +60,9 @@ Set `JWT_SECRET` to the generated value and supply your own bootstrap email/pass
 | `JWT_SECRET` | **Yes** | No default; generate with `openssl rand -hex 32` | High-entropy signing key (minimum 32 characters) for HS256 JWT tokens. |
 | `JWT_EXPIRATION_HOURS` | Optional | `1` | Access token lifespan in hours. |
 | `JWT_REFRESH_EXPIRATION_DAYS` | Optional | `7` | Rolling refresh token lifespan in days. |
+| `SESSION_OFFLINE_GRACE_MINUTES` | Optional | `60` | Default offline grace window in minutes before Soft Lock (`0` = strict; overridden once saved in Hub). |
+| `SESSION_OFFLINE_HARD_WIPE_HOURS` | Optional | `24` | Default offline window in hours before Hard Wipe & cache purge (`0` = disabled; overridden once saved in Hub). |
+| `SESSION_REQUIRE_ONLINE_ON_STARTUP` | Optional | `false` | Default startup policy requiring online verification before unlocking cloud workspace (overridden once saved in Hub). |
 | `SUPERADMIN_EMAIL` | First startup | User-supplied email | Email for bootstrap Superadmin account created on first launch. |
 | `SUPERADMIN_PASSWORD` | First startup | User-supplied unique password (12–72 bytes) | Password for bootstrap Superadmin account. |
 | `SUPERADMIN_NAME` | Optional | `Super Administrator` | Display name for bootstrap Superadmin account. |
@@ -215,7 +218,8 @@ Database integration suites (security, concurrent migrations, concurrent superad
 - `POST /api/v1/sync/import-batch` — Claim and import existing offline LocalStorage collections into user's private workspace
 
 ### Superadmin, Compliance & Access Administration
-- `GET /api/v1/admin/audit-logs?action=...&target_type=...&actor_id=...&target_id=...&team_id=...&project_id=...&before=...&limit=50` — List append-only administrative, membership, team/project CRUD, feature-policy, retention-cleanup, and resource boundary audit logs (*requires `audit:read`: `auditor` or `superadmin`*)
+- `GET /api/v1/admin/audit-logs?action=...&target_type=...&actor_id=...&target_id=...&team_id=...&project_id=...&before=...&limit=50` — List append-only administrative, membership, team/project CRUD, feature-policy, retention-cleanup, and resource boundary audit logs with resolved nested `actor`, `target`, and `scope` entities (*requires `audit:read`: `auditor` or `superadmin`*)
+- `GET /api/v1/admin/audit-logs/filters` — List target type, action, actor, team, and project filter options derived from existing audit log entries (including soft-deleted entities) (*requires `audit:read`: `auditor` or `superadmin`*)
 - `GET /api/v1/admin/feature-policy` — Read global feature controls (*requires `feature_policy:read`: `auditor` or `superadmin`*)
 - `PUT /api/v1/admin/feature-policy` — Update global feature controls (*requires `system:settings`: `superadmin` only*)
 - `GET /api/v1/admin/users?status=active|inactive|all` — List registered users filtered by account status (`active` default; `superadmin`, `access_manager`, and `auditor` see full directory; `admin` scoped to self, `created_by = self`, and active co-team members), including `last_login_at` and `last_token_refresh_at` activity timestamps

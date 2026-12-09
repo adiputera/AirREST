@@ -1,6 +1,7 @@
 import type {
   ApiResponse,
   CloudConfig,
+  CloudLockReason,
   CloudProject,
   Collection,
   FeatureFlags,
@@ -25,7 +26,14 @@ import {
   triggerCloudPerfCleanup,
   triggerOfflinePerfCleanup,
 } from '../../lib/examples';
-import { archiveCloudCache, captureCloudCache, cloudCacheOwnerKey, getArchivedScope, readCloudCache } from '../../workspace/cloudCacheArchive';
+import {
+  archiveCloudCache,
+  captureCloudCache,
+  cloudCacheOwnerKey,
+  getArchivedScope,
+  purgeCloudCacheOwner,
+  readCloudCache,
+} from '../../workspace/cloudCacheArchive';
 import { importCloudCacheRecoveryBackup } from '../../workspace/cloudCacheRecovery';
 import { prepareCloudDeltaState } from '../../workspace/cloudDeltaState';
 import { prepareCloudScopeTransition, isActiveCloudScope } from '../../workspace/cloudScopeTransition';
@@ -76,6 +84,10 @@ export type CloudAuthWorkspaceSlice = Pick<
   | 'recoverNativeCredentials'
   | 'signOutCloud'
   | 'evictCloudSession'
+  | 'recordCloudOnlineVerification'
+  | 'recordTimestampWatermark'
+  | 'lockCloudWorkspace'
+  | 'verifyCloudSessionOnline'
   | 'getCloudSessionGeneration'
   | 'getCloudCacheRecoveryCount'
   | 'getCloudCacheRecoveryBackup'
@@ -449,6 +461,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
               featurePolicyStatus: 'idle' as FeaturePolicyStatus,
               featurePolicyFetchedAt: null,
               authRequiredNotice: null,
+              lastKnownSessionPolicy: null,
+              sessionPolicyStatus: 'unknown' as const,
+              cloudLockState: { locked: false, reason: null, lockedAt: null },
             }
           : {}),
       }));
@@ -742,7 +757,7 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         if (refs.isStoreDisposed || get().getCloudSessionGeneration() !== generation || get().cloudConfig !== config) {
           return { success: false };
         }
-        get().logoutCloud();
+        get().logoutCloud({ purgeArchives: options?.purgeArchives });
         return { success: true };
       })().finally(() => {
         signOutInFlight = null;
@@ -751,7 +766,7 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
       return task;
     },
 
-    evictCloudSession: (requestedScope) => {
+    evictCloudSession: (requestedScope, options) => {
       const currentConfig = get().cloudConfig;
       const scope = requestedScope || getNativeCredentialScope(currentConfig);
       if (scope && currentConfig.sessionKind !== 'provider') {
@@ -759,7 +774,64 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
           console.warn('Could not remove expired credentials:', error);
         });
       }
-      get().logoutCloud();
+      get().logoutCloud({ purgeArchives: options?.purgeArchives });
+    },
+
+    recordCloudOnlineVerification: (policy, verifiedAtMs = Date.now()) => {
+      const state = get();
+      if (!isCloudSessionActive(state.cloudConfig)) return;
+      const nextMax = Math.max(state.maxSeenTimestamp ?? 0, verifiedAtMs);
+      set({
+        lastOnlineVerifiedAt: verifiedAtMs,
+        maxSeenTimestamp: nextMax,
+        verifiedThisBoot: true,
+        cloudLockState: { locked: false, reason: null, lockedAt: null },
+        ...(policy !== undefined
+          ? {
+              lastKnownSessionPolicy: policy ?? null,
+              sessionPolicyStatus: policy ? 'loaded' : 'unsupported',
+            }
+          : {}),
+      });
+    },
+
+    recordTimestampWatermark: (timestampMs = Date.now()) => {
+      const state = get();
+      if (!isCloudSessionActive(state.cloudConfig)) return;
+      if (state.maxSeenTimestamp !== null && timestampMs <= state.maxSeenTimestamp) return;
+      set({ maxSeenTimestamp: timestampMs });
+    },
+
+    lockCloudWorkspace: (reason: CloudLockReason) => {
+      const state = get();
+      if (!isCloudSessionActive(state.cloudConfig)) return;
+      if (state.cloudLockState?.locked && state.cloudLockState.reason === reason) return;
+      set({
+        cloudLockState: {
+          locked: true,
+          reason,
+          lockedAt: state.cloudLockState?.lockedAt ?? Date.now(),
+        },
+      });
+    },
+
+    verifyCloudSessionOnline: async () => {
+      const state = get();
+      if (!isCloudSessionActive(state.cloudConfig)) {
+        return { verified: false, error: 'No active cloud session.' };
+      }
+      const policy = await get().refreshFeaturePolicy(true);
+      const latest = get();
+      if (policy && isCloudSessionActive(latest.cloudConfig)) {
+        return { verified: true };
+      }
+      if (!isCloudSessionActive(latest.cloudConfig)) {
+        return { verified: false, error: latest.authRequiredNotice || 'Your cloud session was revoked.' };
+      }
+      return {
+        verified: false,
+        error: 'Unable to reach the server. Make sure you have an active internet connection and can access the server, then try again.',
+      };
     },
 
     getCloudSessionGeneration: () => refs.cloudSessionGeneration,
@@ -872,7 +944,19 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         try {
           const policy = await fetchFeaturePolicyForRuntime(cloudConfig.apiUrl, cloudConfig.token, cloudConfig.refreshToken, operation.controller.signal);
           if (!sessionOperations.isCurrent(operation)) return null;
-          set({ featurePolicy: policy, featurePolicyStatus: 'ready', featurePolicyFetchedAt: Date.now() });
+          const now = Date.now();
+          const prevMax = get().maxSeenTimestamp ?? 0;
+          set({
+            featurePolicy: policy,
+            featurePolicyStatus: 'ready',
+            featurePolicyFetchedAt: now,
+            lastOnlineVerifiedAt: now,
+            maxSeenTimestamp: Math.max(prevMax, now),
+            verifiedThisBoot: true,
+            cloudLockState: { locked: false, reason: null, lockedAt: null },
+            lastKnownSessionPolicy: policy.session_policy ?? null,
+            sessionPolicyStatus: policy.session_policy ? 'loaded' : 'unsupported',
+          });
           return policy;
         } catch (err) {
           if (!sessionOperations.isCurrent(operation)) return null;
@@ -1034,7 +1118,8 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
       }
     },
 
-    logoutCloud: () => {
+    logoutCloud: (options) => {
+      const purgeArchives = Boolean(options?.purgeArchives);
       nativeCredentialOperation += 1;
       invalidateAsyncOperations({ session: true });
       void stopActivePerformanceRun?.();
@@ -1053,20 +1138,24 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
       const restoredResources = restoreWorkspaceResources(localEntry, createInitialTab);
 
       const currentState = get();
-      const captured = captureCloudCache({
-        config: currentState.cloudConfig,
-        workspaceMode: currentState.workspaceMode,
-        scopeCache: currentState.scopeCache || {},
-        scopesCache: currentState.scopesCache,
-        resources: currentState,
-        lastSyncedAt: currentState.lastSyncedAt,
-      });
-      const cloudCacheArchives = archiveCloudCache(
-        currentState.cloudCacheArchives,
-        currentState.cloudCacheOwner === cloudCacheOwnerKey(currentState.cloudConfig, normalizeCloudApiUrl)
-          ? currentState.cloudCacheOwner : null,
-        captured,
-      );
+      const computedOwner = cloudCacheOwnerKey(currentState.cloudConfig, normalizeCloudApiUrl);
+      const cloudCacheArchives = purgeArchives
+        ? purgeCloudCacheOwner(
+            purgeCloudCacheOwner(currentState.cloudCacheArchives, currentState.cloudCacheOwner),
+            computedOwner,
+          )
+        : archiveCloudCache(
+            currentState.cloudCacheArchives,
+            currentState.cloudCacheOwner === computedOwner ? currentState.cloudCacheOwner : null,
+            captureCloudCache({
+              config: currentState.cloudConfig,
+              workspaceMode: currentState.workspaceMode,
+              scopeCache: currentState.scopeCache || {},
+              scopesCache: currentState.scopesCache,
+              resources: currentState,
+              lastSyncedAt: currentState.lastSyncedAt,
+            }),
+          );
       const candidateResponses: Array<ApiResponse | null | undefined> = [
         currentState.activeResponse,
         ...Object.values(currentState.tabResponses || {}),
@@ -1126,6 +1215,12 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         featurePolicy: null,
         featurePolicyStatus: 'idle',
         featurePolicyFetchedAt: null,
+        lastOnlineVerifiedAt: null,
+        maxSeenTimestamp: null,
+        lastKnownSessionPolicy: null,
+        sessionPolicyStatus: 'unknown',
+        verifiedThisBoot: false,
+        cloudLockState: { locked: false, reason: null, lockedAt: null },
         syncStatus: 'idle',
         syncError: null,
         authRequiredNotice: null,

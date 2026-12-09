@@ -613,8 +613,31 @@ export interface FeatureFlags {
   'collection.export': boolean;
 }
 
+export type SessionPolicySource = 'env' | 'database';
+
+export interface SessionPolicy {
+  offline_grace_minutes: number;
+  offline_hard_wipe_hours: number;
+  require_online_on_startup: boolean;
+  source?: SessionPolicySource;
+}
+
+export type SessionPolicyStatus = 'unknown' | 'loaded' | 'unsupported';
+
+export type CloudLockReason =
+  | 'offline_grace_expired'
+  | 'startup_verification_required'
+  | 'clock_tampered';
+
+export interface CloudLockState {
+  locked: boolean;
+  reason: CloudLockReason | null;
+  lockedAt: number | null;
+}
+
 export interface FeaturePolicy {
   flags: FeatureFlags;
+  session_policy?: SessionPolicy;
   revision: number;
   updated_by?: string;
   updated_at: string;

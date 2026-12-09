@@ -285,6 +285,7 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
   };
 
   modules.cloudCacheArchive = transpileRun('../packages/common/src/workspace/cloudCacheArchive.ts', resolveModule);
+  modules.sessionLease = transpileRun('../packages/common/src/workspace/sessionLease.ts', resolveModule);
   modules.cloudCacheRecovery = transpileRun('../packages/common/src/workspace/cloudCacheRecovery.ts', resolveModule);
   modules.persistence = transpileRun('../packages/common/src/workspace/persistence.ts', resolveModule);
   modules.productPolicy = transpileRun('../packages/common/src/productPolicy.ts', (id) => require(id));

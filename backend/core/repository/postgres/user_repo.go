@@ -471,23 +471,23 @@ func (r *UserRepository) UpdatePasswordWithActor(ctx context.Context, id, actorI
 }
 
 // ResetPasswordForActor atomically checks target-role boundaries under FOR UPDATE and revokes target sessions.
-func (r *UserRepository) ResetPasswordForActor(ctx context.Context, targetID uuid.UUID, actor *domain.User, newPasswordHash string) (domain.SystemRole, error) {
+func (r *UserRepository) ResetPasswordForActor(ctx context.Context, targetID uuid.UUID, actor *domain.User, newPasswordHash string) (domain.SystemRole, string, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return "", fmt.Errorf("failed to begin password reset transaction: %w", err)
+		return "", "", fmt.Errorf("failed to begin password reset transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
-	var currentRoleStr string
-	if err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, targetID).Scan(&currentRoleStr); err != nil {
+	var currentRoleStr, targetEmail string
+	if err := tx.QueryRow(ctx, `SELECT role, email FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, targetID).Scan(&currentRoleStr, &targetEmail); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", ErrUserNotFound
+			return "", "", ErrUserNotFound
 		}
-		return "", fmt.Errorf("failed to inspect user role: %w", err)
+		return "", "", fmt.Errorf("failed to inspect user role: %w", err)
 	}
 	targetRole := domain.SystemRole(currentRoleStr)
 	if !domain.CanActorManageTargetRole(actor, targetRole) {
-		return "", ErrTargetRoleForbidden
+		return "", "", ErrTargetRoleForbidden
 	}
 
 	now := time.Now().UTC()
@@ -497,15 +497,15 @@ func (r *UserRepository) ResetPasswordForActor(ctx context.Context, targetID uui
 		WHERE id = $4 AND deleted_at IS NULL
 	`, newPasswordHash, actor.ID, now, targetID)
 	if err != nil {
-		return "", fmt.Errorf("failed to reset user password: %w", err)
+		return "", "", fmt.Errorf("failed to reset user password: %w", err)
 	}
 	if res.RowsAffected() == 0 {
-		return "", ErrUserNotFound
+		return "", "", ErrUserNotFound
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return "", fmt.Errorf("failed to commit password reset: %w", err)
+		return "", "", fmt.Errorf("failed to commit password reset: %w", err)
 	}
-	return targetRole, nil
+	return targetRole, targetEmail, nil
 }
 
 // SearchUsers searches active non-superadmin users by email or name and returns minimal invite metadata.
@@ -556,48 +556,48 @@ func (r *UserRepository) SearchUsers(ctx context.Context, queryStr string, limit
 // Delete soft-deletes a user, revokes active sessions and team/project memberships,
 // and preserves personal workspaces and historical creator/modifier references.
 func (r *UserRepository) Delete(ctx context.Context, targetUserID, actorID uuid.UUID) error {
-	_, err := r.deleteInternal(ctx, targetUserID, actorID, nil)
+	_, _, err := r.deleteInternal(ctx, targetUserID, actorID, nil)
 	return err
 }
 
 // DeleteForActor atomically enforces target-role and last-superadmin guards under FOR UPDATE before soft-deleting.
-func (r *UserRepository) DeleteForActor(ctx context.Context, targetUserID uuid.UUID, actor *domain.User) (domain.SystemRole, error) {
+func (r *UserRepository) DeleteForActor(ctx context.Context, targetUserID uuid.UUID, actor *domain.User) (domain.SystemRole, string, error) {
 	return r.deleteInternal(ctx, targetUserID, actor.ID, actor)
 }
 
-func (r *UserRepository) deleteInternal(ctx context.Context, targetUserID, actorID uuid.UUID, actor *domain.User) (domain.SystemRole, error) {
+func (r *UserRepository) deleteInternal(ctx context.Context, targetUserID, actorID uuid.UUID, actor *domain.User) (domain.SystemRole, string, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return "", fmt.Errorf("failed to begin transaction: %w", err)
+		return "", "", fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
-	var currentRoleStr string
-	if err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, targetUserID).Scan(&currentRoleStr); err != nil {
+	var currentRoleStr, targetEmail string
+	if err := tx.QueryRow(ctx, `SELECT role, email FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, targetUserID).Scan(&currentRoleStr, &targetEmail); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", ErrUserNotFound
+			return "", "", ErrUserNotFound
 		}
-		return "", fmt.Errorf("failed to inspect user role: %w", err)
+		return "", "", fmt.Errorf("failed to inspect user role: %w", err)
 	}
 	targetRole := domain.SystemRole(currentRoleStr)
 	if actor != nil && !domain.CanActorManageTargetRole(actor, targetRole) {
-		return "", ErrTargetRoleForbidden
+		return "", "", ErrTargetRoleForbidden
 	}
 	if targetRole == domain.RoleSuperadmin {
 		var superCount int
 		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'superadmin' AND deleted_at IS NULL`).Scan(&superCount); err != nil {
-			return "", fmt.Errorf("failed to count active superadmins: %w", err)
+			return "", "", fmt.Errorf("failed to count active superadmins: %w", err)
 		}
 		if superCount <= 1 {
-			return "", ErrLastSuperadminProtected
+			return "", "", ErrLastSuperadminProtected
 		}
 	}
 
 	if _, err := tx.Exec(ctx, `DELETE FROM team_members WHERE user_id = $1`, targetUserID); err != nil {
-		return "", fmt.Errorf("failed to remove team memberships: %w", err)
+		return "", "", fmt.Errorf("failed to remove team memberships: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM project_members WHERE user_id = $1`, targetUserID); err != nil {
-		return "", fmt.Errorf("failed to remove project memberships: %w", err)
+		return "", "", fmt.Errorf("failed to remove project memberships: %w", err)
 	}
 
 	now := time.Now().UTC()
@@ -607,16 +607,16 @@ func (r *UserRepository) deleteInternal(ctx context.Context, targetUserID, actor
 		WHERE id = $3 AND deleted_at IS NULL
 	`, now, actorID, targetUserID)
 	if err != nil {
-		return "", fmt.Errorf("failed to deactivate user: %w", err)
+		return "", "", fmt.Errorf("failed to deactivate user: %w", err)
 	}
 	if res.RowsAffected() == 0 {
-		return "", ErrUserNotFound
+		return "", "", ErrUserNotFound
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return "", fmt.Errorf("failed to commit deactivation: %w", err)
+		return "", "", fmt.Errorf("failed to commit deactivation: %w", err)
 	}
-	return targetRole, nil
+	return targetRole, targetEmail, nil
 }
 
 // Reactivate restores a soft-deleted user and ensures they have a default personal workspace.

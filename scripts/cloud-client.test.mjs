@@ -286,6 +286,12 @@ test('runtime ignores delayed eviction errors after a new session or disposal', 
     './lib/scriptRunner': { setScriptExecutor: (value) => { executor = value; }, getScriptExecutor: () => executor },
     './productPolicy': { createProductPolicy: () => ({ edition: 'full', workspace: { cloud: true } }) },
     './auth/passwordAuthProvider': { createPasswordAuthProvider: () => ({}) },
+    './workspace/cloudSession': { isCloudSessionActive: (c) => Boolean(c?.token || (c?.sessionKind === 'provider' && c?.user?.id)) },
+    './workspace/sessionLease': {
+      DEFAULT_OFFLINE_SESSION_POLICY: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+      OFFLINE_HARD_WIPE_MESSAGE: 'Your cloud session was cleared after exceeding the offline retention window. Please sign in again.',
+      evaluateOfflineSessionLease: () => ({ action: 'allow', reason: null, effectivePolicy: null }),
+    },
   };
   const exports = {};
   vm.runInNewContext(compiled, {
@@ -347,6 +353,12 @@ test('runtime callbacks stay isolated from the legacy client unless explicitly e
     './lib/scriptRunner': { setScriptExecutor: (v) => { executor = v; }, getScriptExecutor: () => executor },
     './productPolicy': { createProductPolicy: () => ({ edition: 'full', workspace: { cloud: true } }) },
     './auth/passwordAuthProvider': { createPasswordAuthProvider: () => ({}) },
+    './workspace/cloudSession': { isCloudSessionActive: (c) => Boolean(c?.token || (c?.sessionKind === 'provider' && c?.user?.id)) },
+    './workspace/sessionLease': {
+      DEFAULT_OFFLINE_SESSION_POLICY: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+      OFFLINE_HARD_WIPE_MESSAGE: 'Your cloud session was cleared after exceeding the offline retention window. Please sign in again.',
+      evaluateOfflineSessionLease: () => ({ action: 'allow', reason: null, effectivePolicy: null }),
+    },
   };
   const exports = {};
   vm.runInNewContext(compiled, { exports, require: (id) => modules[id], setTimeout, clearTimeout });
@@ -403,6 +415,11 @@ test('a provider 401 signs out only its own runtime and preserves the other sess
     './lib/fetcher': { setDefaultPlatformAdapter: (v) => { defaultAdapter = v; }, getDefaultPlatformAdapter: () => defaultAdapter },
     './lib/scriptRunner': { setScriptExecutor: (v) => { executor = v; }, getScriptExecutor: () => executor },
     './workspace/cloudSession': { isCloudSessionActive: (config) => Boolean(config.token || (config.sessionKind === 'provider' && config.user?.id)) },
+    './workspace/sessionLease': {
+      DEFAULT_OFFLINE_SESSION_POLICY: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+      OFFLINE_HARD_WIPE_MESSAGE: 'Your cloud session was cleared after exceeding the offline retention window. Please sign in again.',
+      evaluateOfflineSessionLease: () => ({ action: 'allow', reason: null, effectivePolicy: null }),
+    },
     './productPolicy': { createProductPolicy: () => ({ edition: 'full', workspace: { cloud: true } }) },
     './auth/passwordAuthProvider': { createPasswordAuthProvider: () => ({}) },
   };
@@ -962,6 +979,11 @@ test('runtime startup and focus guard evicts expired refresh JWTs, keeps valid r
       './distributionConfig': { validateApplicationDistributionConfig: (c) => c },
       './auth/passwordAuthProvider': { createPasswordAuthProvider: () => ({ id: 'password' }) },
       './workspace/cloudSession': { isCloudSessionActive: (cfg) => Boolean(cfg?.token || (cfg?.sessionKind === 'provider' && cfg?.user?.id)) },
+      './workspace/sessionLease': {
+        DEFAULT_OFFLINE_SESSION_POLICY: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+        OFFLINE_HARD_WIPE_MESSAGE: 'Your cloud session was cleared after exceeding the offline retention window. Please sign in again.',
+        evaluateOfflineSessionLease: () => ({ action: 'allow', reason: null, effectivePolicy: null }),
+      },
     };
     const exports = {};
     vm.runInNewContext(compiled, {

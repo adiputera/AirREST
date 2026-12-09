@@ -29,10 +29,13 @@ type Config struct {
 	MaxCloudReportsPerScope  int
 	MaxCloudReportBytes      int64
 	MaxCloudReportGzipBytes  int64
-	RetentionDays            int
-	ReceiptRetentionDays     int
-	AuditLogRetentionDays    int
-	CronSecret               string
+	RetentionDays                 int
+	ReceiptRetentionDays          int
+	AuditLogRetentionDays         int
+	CronSecret                    string
+	SessionOfflineGraceMinutes    int
+	SessionOfflineHardWipeHours   int
+	SessionRequireOnlineOnStartup bool
 }
 
 // Load loads environment variables into Config
@@ -123,28 +126,38 @@ func Load() (*Config, error) {
 		}
 	}
 
+	sessionOfflineGraceMinutes := parseBoundedIntEnv("SESSION_OFFLINE_GRACE_MINUTES", 60, 0, 43200)
+	sessionOfflineHardWipeHours := parseBoundedIntEnv("SESSION_OFFLINE_HARD_WIPE_HOURS", 24, 0, 720)
+	sessionRequireOnlineOnStartup := parseBoolEnv("SESSION_REQUIRE_ONLINE_ON_STARTUP", false)
+	if sessionOfflineHardWipeHours > 0 && sessionOfflineHardWipeHours*60 < sessionOfflineGraceMinutes {
+		return nil, errors.New("SESSION_OFFLINE_HARD_WIPE_HOURS * 60 must be >= SESSION_OFFLINE_GRACE_MINUTES when hard wipe is enabled")
+	}
+
 	return &Config{
-		Port:                     port,
-		DatabaseURL:              dbURL,
-		JWTSecret:                jwtSecret,
-		JWTExpirationHours:       expHours,
-		JWTRefreshExpirationDays: expRefreshDays,
-		SuperadminEmail:          superEmail,
-		SuperadminPassword:       superPassword,
-		SuperadminName:           superName,
-		DBMaxConns:               maxConns,
-		DBMinConns:               minConns,
-		SkipMigrations:           skipMigrations,
-		AllowedOrigins:           allowedOrigins,
-		CORSAllowCredentials:     corsAllowCredentials,
-		IsServerless:             isServerless,
-		MaxCloudReportsPerScope:  maxCloudReportsPerScope,
-		MaxCloudReportBytes:      maxCloudReportBytes,
-		MaxCloudReportGzipBytes:  maxCloudReportGzipBytes,
-		RetentionDays:            retentionDays,
-		ReceiptRetentionDays:     receiptRetentionDays,
-		AuditLogRetentionDays:    auditLogRetentionDays,
-		CronSecret:               cronSecret,
+		Port:                          port,
+		DatabaseURL:                   dbURL,
+		JWTSecret:                     jwtSecret,
+		JWTExpirationHours:            expHours,
+		JWTRefreshExpirationDays:      expRefreshDays,
+		SuperadminEmail:               superEmail,
+		SuperadminPassword:            superPassword,
+		SuperadminName:                superName,
+		DBMaxConns:                    maxConns,
+		DBMinConns:                    minConns,
+		SkipMigrations:                skipMigrations,
+		AllowedOrigins:                allowedOrigins,
+		CORSAllowCredentials:          corsAllowCredentials,
+		IsServerless:                  isServerless,
+		MaxCloudReportsPerScope:       maxCloudReportsPerScope,
+		MaxCloudReportBytes:           maxCloudReportBytes,
+		MaxCloudReportGzipBytes:       maxCloudReportGzipBytes,
+		RetentionDays:                 retentionDays,
+		ReceiptRetentionDays:          receiptRetentionDays,
+		AuditLogRetentionDays:         auditLogRetentionDays,
+		CronSecret:                    cronSecret,
+		SessionOfflineGraceMinutes:    sessionOfflineGraceMinutes,
+		SessionOfflineHardWipeHours:   sessionOfflineHardWipeHours,
+		SessionRequireOnlineOnStartup: sessionRequireOnlineOnStartup,
 	}, nil
 }
 
@@ -176,6 +189,18 @@ func getEnv(key, defaultVal string) string {
 		return val
 	}
 	return defaultVal
+}
+
+func parseBoolEnv(key string, defaultVal bool) bool {
+	raw := strings.TrimSpace(strings.ToLower(os.Getenv(key)))
+	switch raw {
+	case "true", "1", "yes":
+		return true
+	case "false", "0", "no":
+		return false
+	default:
+		return defaultVal
+	}
 }
 
 func parseBoundedIntEnv(key string, defaultVal, minVal, maxVal int) int {

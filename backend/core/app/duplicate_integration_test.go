@@ -204,7 +204,7 @@ func TestDuplicateIntegration_EndToEndMatrixRBACIdempotencyAndLimits(t *testing.
 	}
 
 	// Disable collection.move feature policy to verify Duplicate is NOT blocked by collection.move (B02).
-	if _, err := a.Pool.Exec(ctx, `UPDATE feature_policies SET collection_move_enabled = FALSE, revision = revision + 1 WHERE singleton = TRUE`); err != nil {
+	if _, err := a.Pool.Exec(ctx, `UPDATE feature_policies SET policies = policies || '{"collection.move":false}'::jsonb, revision = revision + 1 WHERE singleton = TRUE`); err != nil {
 		t.Fatal(err)
 	}
 

@@ -27,6 +27,11 @@ import {
 import { createPasswordAuthProvider } from './auth/passwordAuthProvider';
 import type { AuthProvider } from './auth/types';
 import { isCloudSessionActive } from './workspace/cloudSession';
+import {
+  DEFAULT_OFFLINE_SESSION_POLICY,
+  OFFLINE_HARD_WIPE_MESSAGE,
+  evaluateOfflineSessionLease,
+} from './workspace/sessionLease';
 import { validateApplicationDistributionConfig, type ApplicationDistributionConfig } from './distributionConfig';
 
 function getNativeCredentialScope(config: { apiUrl?: string; user?: { id?: string } }) {
@@ -148,9 +153,14 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
   let unregAuthEvicted: (() => void) | null = null;
   let unregCloudClientTokenRefresh: (() => void) | null = null;
   let unregCloudClientAuthEvicted: (() => void) | null = null;
+  let unregCloudClientOnlineVerified: (() => void) | null = null;
+  let unregCloudClientNetworkError: (() => void) | null = null;
   let unregCredentialHydration: (() => void) | null = null;
   let unregExpiryHydration: (() => void) | null = null;
   let unregFocusExpiryCheck: (() => void) | null = null;
+  let unregVisibilityCheck: (() => void) | null = null;
+  let unregOnlineVerify: (() => void) | null = null;
+  let leaseIntervalTimer: ReturnType<typeof setInterval> | undefined;
   let isDisposed = false;
   let evictionTimer: ReturnType<typeof setTimeout> | undefined;
   let observedSessionGeneration = store.getState().getCloudSessionGeneration?.();
@@ -258,8 +268,14 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
         });
     };
 
-    const evictSession = (reason: string, failedToken?: string) => {
+    const evictSession = (
+      reason: string,
+      failedToken?: string,
+      evictOptions?: { purgeArchives?: boolean },
+    ) => {
+      if (isDisposed) return;
       const state = store.getState();
+      if (!state) return;
       const generation = state.getCloudSessionGeneration();
       for (const entry of pendingTokenRotations) {
         if (entry.generation !== generation) {
@@ -286,15 +302,20 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
             pendingTokenRotations.delete(entry);
           }
         }
+        const isProviderSession = state.cloudConfig.sessionKind === 'provider';
+        const purgeArchives = evictOptions?.purgeArchives ?? (
+          reason === OFFLINE_HARD_WIPE_MESSAGE ||
+          (!isProviderSession && reason !== SESSION_EXPIRED_MESSAGE)
+        );
         if (state.evictCloudSession) {
-          state.evictCloudSession(scope || undefined);
+          state.evictCloudSession(scope || undefined, { purgeArchives });
         } else {
           if (state.clearCloudCredentials) {
             void state.clearCloudCredentials(scope || undefined).catch((error: unknown) => {
               console.warn('Could not remove expired credentials:', error);
             });
           }
-          state.logoutCloud();
+          state.logoutCloud?.({ purgeArchives });
         }
         store.setState({ authRequiredNotice: reason });
         const loggedOutConfig = store.getState().cloudConfig;
@@ -322,27 +343,102 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
       });
     }
     unregCloudClientTokenRefresh = cloudClient.registerTokenRefreshCallback(updateSessionTokens);
-    unregCloudClientAuthEvicted = cloudClient.registerAuthEvictedCallback(evictSession);
+    unregCloudClientAuthEvicted = cloudClient.registerAuthEvictedCallback((reason, failedToken) => {
+      evictSession(reason, failedToken);
+    });
 
-    const checkExpiredRefreshSession = () => {
+    let lastAutoReverifyAttemptAt = 0;
+    let autoReverifyPromise: Promise<unknown> | null = null;
+    const triggerBackgroundReverify = () => {
+      const state = store.getState();
+      if (isDisposed || !state?.verifyCloudSessionOnline || autoReverifyPromise) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const now = Date.now();
+      if (now - lastAutoReverifyAttemptAt < 30_000) return;
+      lastAutoReverifyAttemptAt = now;
+      autoReverifyPromise = state.verifyCloudSessionOnline().finally(() => {
+        autoReverifyPromise = null;
+      });
+    };
+
+    const evaluateCloudSessionLifecycle = (evalOptions?: {
+      isStartup?: boolean;
+      startupCheckFailed?: boolean;
+      networkUnavailable?: boolean;
+    }) => {
       if (isDisposed || !productPolicy.workspace.cloud) return;
       const state = store.getState();
       const cfg = state?.cloudConfig;
-      if (
-        !cfg ||
-        cfg.sessionKind === 'provider' ||
-        !isCloudSessionActive(cfg) ||
-        !cfg.refreshToken ||
-        !isJwtExpired(cfg.refreshToken)
-      ) {
+      if (!cfg || !isCloudSessionActive(cfg)) {
         return;
       }
-      evictSession(SESSION_EXPIRED_MESSAGE, cfg.token);
+
+      if (cfg.sessionKind !== 'provider' && cfg.refreshToken && isJwtExpired(cfg.refreshToken)) {
+        evictSession(SESSION_EXPIRED_MESSAGE, cfg.token, { purgeArchives: false });
+        return;
+      }
+
+      const policyStatus = state.sessionPolicyStatus ?? 'unknown';
+      const effectivePolicy = policyStatus === 'loaded' && state.lastKnownSessionPolicy
+        ? state.lastKnownSessionPolicy
+        : policyStatus === 'unknown'
+          ? DEFAULT_OFFLINE_SESSION_POLICY
+          : null;
+
+      if (
+        evalOptions?.isStartup &&
+        effectivePolicy?.require_online_on_startup &&
+        !state.verifiedThisBoot
+      ) {
+        state.lockCloudWorkspace?.('startup_verification_required');
+        triggerBackgroundReverify();
+        return;
+      }
+
+      const decision = evaluateOfflineSessionLease({
+        lastOnlineVerifiedAt: state.lastOnlineVerifiedAt,
+        maxSeenTimestamp: state.maxSeenTimestamp,
+        lastKnownSessionPolicy: state.lastKnownSessionPolicy,
+        sessionPolicyStatus: policyStatus,
+        verifiedThisBoot: Boolean(state.verifiedThisBoot),
+        token: cfg.token,
+        lastSyncedAt: state.lastSyncedAt,
+        startupCheckFailed: evalOptions?.startupCheckFailed,
+        networkUnavailable: evalOptions?.networkUnavailable,
+      });
+
+      if (decision.action === 'hard_wipe') {
+        evictSession(OFFLINE_HARD_WIPE_MESSAGE, cfg.token, { purgeArchives: true });
+        return;
+      }
+      if (decision.action === 'soft_lock') {
+        state.lockCloudWorkspace?.(decision.reason);
+        if (
+          decision.reason !== 'clock_tampered' &&
+          !evalOptions?.networkUnavailable &&
+          !evalOptions?.startupCheckFailed
+        ) {
+          triggerBackgroundReverify();
+        }
+        return;
+      }
+
+      state.recordTimestampWatermark?.(Date.now());
     };
+
+    unregCloudClientOnlineVerified = cloudClient.registerOnlineVerifiedCallback?.((verifiedAtMs) => {
+      if (isDisposed) return;
+      store.getState().recordCloudOnlineVerification?.(undefined, verifiedAtMs);
+    }) ?? null;
+
+    unregCloudClientNetworkError = cloudClient.registerNetworkErrorCallback?.(() => {
+      if (isDisposed) return;
+      evaluateCloudSessionLifecycle({ networkUnavailable: true });
+    }) ?? null;
 
     const scheduleStartupExpiryCheck = () => {
       void credentialReady.finally(() => {
-        if (!isDisposed) checkExpiredRefreshSession();
+        if (!isDisposed) evaluateCloudSessionLifecycle({ isStartup: true });
       });
     };
 
@@ -355,16 +451,51 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
       });
     }
 
+    if (typeof setInterval === 'function') {
+      leaseIntervalTimer = setInterval(() => {
+        if (!store.persist || store.persist.hasHydrated()) {
+          evaluateCloudSessionLifecycle();
+        }
+      }, 60_000);
+    }
+
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       const handleWindowFocus = () => {
         if (!store.persist || store.persist.hasHydrated()) {
-          checkExpiredRefreshSession();
+          evaluateCloudSessionLifecycle();
+        }
+      };
+      const handleOnline = () => {
+        const state = store.getState();
+        if (state?.cloudLockState?.locked && state.cloudLockState.reason !== 'clock_tampered') {
+          lastAutoReverifyAttemptAt = 0;
+          triggerBackgroundReverify();
         }
       };
       window.addEventListener('focus', handleWindowFocus);
+      window.addEventListener('online', handleOnline);
       unregFocusExpiryCheck = () => {
         if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
           window.removeEventListener('focus', handleWindowFocus);
+        }
+      };
+      unregOnlineVerify = () => {
+        if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+          window.removeEventListener('online', handleOnline);
+        }
+      };
+    }
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      const handleVisibilityChange = () => {
+        if (document.visibilityState === 'visible' && (!store.persist || store.persist.hasHydrated())) {
+          evaluateCloudSessionLifecycle();
+        }
+      };
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      unregVisibilityCheck = () => {
+        if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+          document.removeEventListener('visibilitychange', handleVisibilityChange);
         }
       };
     }
@@ -380,6 +511,14 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
     unregExpiryHydration = null;
     unregFocusExpiryCheck?.();
     unregFocusExpiryCheck = null;
+    unregVisibilityCheck?.();
+    unregVisibilityCheck = null;
+    unregOnlineVerify?.();
+    unregOnlineVerify = null;
+    if (leaseIntervalTimer !== undefined && typeof clearInterval === 'function') {
+      clearInterval(leaseIntervalTimer);
+      leaseIntervalTimer = undefined;
+    }
     if (evictionTimer !== undefined) {
       clearTimeout(evictionTimer);
       evictionTimer = undefined;
@@ -415,6 +554,14 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
     if (unregCloudClientAuthEvicted) {
       unregCloudClientAuthEvicted();
       unregCloudClientAuthEvicted = null;
+    }
+    if (unregCloudClientOnlineVerified) {
+      unregCloudClientOnlineVerified();
+      unregCloudClientOnlineVerified = null;
+    }
+    if (unregCloudClientNetworkError) {
+      unregCloudClientNetworkError();
+      unregCloudClientNetworkError = null;
     }
     cloudClient.dispose();
 

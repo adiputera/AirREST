@@ -1,8 +1,6 @@
 CREATE TABLE IF NOT EXISTS feature_policies (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
-    collection_move_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    collection_delete_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    collection_export_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    policies JSONB NOT NULL DEFAULT '{"collection.move":true,"collection.delete":true,"collection.export":true}'::jsonb,
     revision BIGINT NOT NULL DEFAULT 1 CHECK (revision > 0),
     updated_by UUID REFERENCES users(id),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

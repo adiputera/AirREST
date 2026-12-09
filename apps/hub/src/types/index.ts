@@ -22,18 +22,70 @@ export type SystemCapability =
   | 'workspace:bypass'
   | 'system:settings';
 
+export interface AuditActor {
+  id?: string | null;
+  email: string;
+  name?: string | null;
+  role: string;
+  inactive?: boolean;
+}
+
+export interface AuditTarget {
+  type: string;
+  id?: string | null;
+  name?: string | null;
+  email?: string | null;
+  deleted?: boolean;
+}
+
+export interface AuditScopeRef {
+  id: string;
+  name?: string | null;
+  deleted?: boolean;
+}
+
+export interface AuditScope {
+  team?: AuditScopeRef | null;
+  project?: AuditScopeRef | null;
+}
+
 export interface SecurityAuditLog {
   id: string;
   occurred_at: string;
-  actor_id?: string;
-  actor_email: string;
-  actor_role: string;
+  actor: AuditActor;
   action: string;
-  target_type: string;
-  target_id?: string;
-  scope_team_id?: string;
-  scope_project_id?: string;
+  target: AuditTarget;
+  scope: AuditScope;
   metadata?: Record<string, any>;
+}
+
+export interface AuditFilterActorOption {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  inactive?: boolean;
+}
+
+export interface AuditFilterTeamOption {
+  id: string;
+  name: string;
+  deleted?: boolean;
+}
+
+export interface AuditFilterProjectOption {
+  id: string;
+  team_id?: string | null;
+  name: string;
+  deleted?: boolean;
+}
+
+export interface AuditLogFilterOptions {
+  target_types: string[];
+  actions: string[];
+  actors: AuditFilterActorOption[];
+  teams: AuditFilterTeamOption[];
+  projects: AuditFilterProjectOption[];
 }
 
 export interface FeatureFlags {
@@ -42,8 +94,20 @@ export interface FeatureFlags {
   'collection.export': boolean;
 }
 
+export type SessionPolicySource = 'env' | 'database';
+
+export interface SessionPolicy {
+  offline_grace_minutes: number;
+  offline_hard_wipe_hours: number;
+  require_online_on_startup: boolean;
+  source?: SessionPolicySource;
+}
+
+export type SessionPolicyStatus = 'unknown' | 'loaded' | 'unsupported';
+
 export interface FeaturePolicy {
   flags: FeatureFlags;
+  session_policy?: SessionPolicy;
   revision: number;
   updated_by?: string;
   updated_at: string;
