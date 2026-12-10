@@ -35,7 +35,7 @@ Every authenticated user receives a deterministic `permissions` array derived fr
 | `system:settings` | ✅ | ❌ | ❌ | ❌ | ❌ | Update **Global Feature Controls** (`PUT /admin/feature-policy`) and trigger retention cleanup |
 
 > [!IMPORTANT]
-> **`access_manager` vs `auditor` vs `superadmin`**: `access_manager` can administer `user`, `admin`, and `access_manager` accounts and all teams/projects in AirREST Hub, **but cannot create, view/modify/reset/deactivate/reactivate/promote/demote `superadmin` or `auditor` accounts, assign themselves or peer `access_manager` accounts into teams/projects unless already an explicit Team/Project Admin, and does not hold `audit:read`, `feature_policy:read`, `workspace:bypass`, or `system:settings`**. `auditor` holds full read-only compliance visibility across Security Audit Logs, Global Feature Controls (read-only), Users, Teams, and Projects with **zero mutation capabilities** and `workspace:bypass = false`. In Extension/Desktop (`?scope=workspace`), both `access_manager` and `auditor` only see workspaces, teams, and projects where they have explicit membership. In Hub, unassigned project **Collections** and **Environments** display an **Access Management Only** (or **Read-Only Compliance View** for `auditor`) state unless explicitly assigned, and an explicitly assigned `access_manager` or `auditor` only exercises data/metadata capabilities matching their explicit `ProjectRole`.
+> **`access_manager` vs `auditor` vs `superadmin`**: `access_manager` can administer `user`, `admin`, and `access_manager` accounts and all teams/projects in AirREST Hub, **but cannot create, modify/reset/deactivate/reactivate/promote/demote `superadmin` or `auditor` accounts, assign/remove themselves or peer `access_manager` accounts in teams/projects unless already an explicit Team/Project Admin, and does not hold `audit:read`, `feature_policy:read`, `workspace:bypass`, or `system:settings`**. `auditor` holds full read-only compliance visibility across Security Audit Logs, Global Feature Controls (read-only), Users, Teams, and Projects with **zero mutation capabilities** and `workspace:bypass = false`. In Extension/Desktop (`?scope=workspace`), both `access_manager` and `auditor` only see workspaces, teams, and projects where they have explicit membership. In Hub, unassigned project **Collections** and **Environments** display an **Access Management Only** (or **Read-Only Compliance View** for `auditor`) state unless explicitly assigned, and an explicitly assigned `access_manager` or `auditor` only exercises data/metadata capabilities matching their explicit `ProjectRole`.
 
 ---
 
@@ -67,13 +67,13 @@ Management views in Hub use default `?scope=management`, while workspace clients
 
 | Operation | `superadmin` | `access_manager` | `auditor` (Unassigned) | `admin` (Team Admin) | `user` (Team Admin) | `admin` / `user` (Team Member) | Non-Member (`admin`/`user`) |
 |---|---|---|---|---|---|---|---|
-| List Teams in Hub (`scope=management`) | All teams | All teams | All teams (`user_role = null`) | Only member teams | Only member teams | Only member teams | None |
+| List Teams in Hub (`scope=management`) | All teams | All teams (`user_role = null` if unassigned) | All teams (`user_role = null` if unassigned) | Only member teams | Only member teams | Only member teams | None |
 | List Teams in Extension/Desktop (`scope=workspace`) | All teams | Only member teams | Only member teams | Only member teams | Only member teams | Only member teams | None |
 | Create Team (`POST /api/v1/teams`) | ✅ (joins as Team Admin) | ✅ (no auto-membership) | ❌ | ✅ (joins as Team Admin) | ❌ | ✅ (`admin`) / ❌ (`user`) | ✅ (`admin`) / ❌ (`user`) |
 | Edit Team (`PUT /api/v1/teams/{id}`) | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ |
 | Delete Team (`DELETE /api/v1/teams/{id}`) | ✅ | ✅ | ❌ | ✅ | ❌ (lacks `teams:delete`) | ❌ | ❌ |
 | List / Add / Remove Team Members | ✅ | ✅ (blocks self/peer `access_manager` unless Team Admin) | ✅ (list only) | ✅ | ✅ | ❌ (list only; cannot mutate) | ❌ |
-| List Projects in Hub (`scope=management`) | All projects | All projects | All projects (`user_role = null`) | All team projects | All team projects | Only assigned projects | ❌ |
+| List Projects in Hub (`scope=management`) | All projects | All projects (`user_role = null`, `permissions = []` if unassigned) | All projects (`user_role = null`, `permissions = []` if unassigned) | All team projects | All team projects | Only assigned projects | ❌ |
 | List Projects in Extension/Desktop (`scope=workspace`) | All projects | Only assigned projects | Only assigned projects | All team projects | All team projects | Only assigned projects | ❌ |
 | Create Project (`POST /api/v1/teams/{id}/projects`) | ✅ | ✅ (no auto-membership) | ❌ | ✅ (becomes Project Admin) | ✅ (becomes Project Admin) | ❌ | ❌ |
 | Edit / Delete Project (`PUT/DELETE /api/v1/projects/{id}`) | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ (Project Admin only) | ❌ |
@@ -81,9 +81,8 @@ Management views in Hub use default `?scope=management`, while workspace clients
 | Configure Collection / Environment `min_role` in Hub | ✅ | ❌ (unless assigned `admin`/`maintainer`) | ❌ (unless assigned `admin`/`maintainer`) | ✅ | ✅ | ✅ (Project `admin` / `maintainer` only) | ❌ |
 
 Notes:
-- **Superadmin Protection**: Non-`superadmin` callers (including `access_manager`, Team Admins, and Project Admins) cannot modify or remove a `superadmin` member's team or project membership; any `superadmin` member of a parent team is automatically represented as a `Project Admin` in its projects.
-- **Last Team Admin Protection**: Demoting (`admin → member`) or removing the last active Team Admin in a team is atomically rejected (`400 BAD_REQUEST`) for **all** callers (including `superadmin` and `access_manager`); another active member must be promoted to Team Admin first.
-- **Anti-Self-Elevation (`access_manager`)**: Unassigned `access_manager` accounts (without explicit Team Admin / Project Admin membership) cannot assign themselves or another `access_manager` to a team or project (`403 FORBIDDEN`) to preserve UAM vs workspace-data separation.
+- **Superadmin Protection**: All callers (including `superadmin`, `access_manager`, Team Admins, and Project Admins) cannot modify or remove a `superadmin` member's team or project membership; any `superadmin` member of a parent team is automatically represented as a `Project Admin` in its projects.
+- **Anti-Self-Elevation (`access_manager`)**: Unassigned `access_manager` accounts (without explicit Team Admin / Project Admin membership) cannot assign or remove themselves or another `access_manager` in a team or project (`403 FORBIDDEN`) to preserve UAM vs workspace-data separation (`auditor` assignment/removal remains allowed).
 - **Parent-Team Membership Invariant**: Assigning any user to a project (`POST /api/v1/projects/{id}/members`) strictly requires active membership in that project's parent team for **all** callers (including `superadmin` and `access_manager`).
 
 ---

@@ -97,8 +97,8 @@ func (s *ProjectService) CreateProject(ctx context.Context, user *domain.User, t
 }
 
 // ListProjects lists projects visible to the user in a team.
-// If the user has projects:manage_all or is Team Admin: returns all projects in the team with admin management access.
-// If the user has projects:read_all: returns all projects in the team with explicit membership role (nil if not assigned).
+// If the user has workspace:bypass or is explicit Team Admin: returns all projects in the team with admin access.
+// If the user has projects:manage_all or projects:read_all: returns all projects in the team with explicit membership role (nil if not assigned).
 // If regular member: returns ONLY projects explicitly assigned in project_members.
 func (s *ProjectService) ListProjects(ctx context.Context, user *domain.User, teamID uuid.UUID) ([]*domain.Project, error) {
 	if s.teamRepo != nil {
@@ -106,15 +106,15 @@ func (s *ProjectService) ListProjects(ctx context.Context, user *domain.User, te
 			return nil, err
 		}
 	}
-	isGlobalManager := user.HasCapability(domain.CapProjectsManageAll)
-	isGlobalReader := user.HasCapability(domain.CapProjectsReadAll)
-	if !isGlobalManager && !isGlobalReader {
+	isBypass := user.HasCapability(domain.CapWorkspaceBypass)
+	hasGlobalVisibility := user.HasCapability(domain.CapProjectsManageAll) || user.HasCapability(domain.CapProjectsReadAll)
+	if !isBypass && !hasGlobalVisibility {
 		if _, err := s.teamRepo.GetMember(ctx, teamID, user.ID); err != nil {
 			return nil, ErrForbidden
 		}
 	}
-	isTeamAdmin, _ := s.teamService.CheckIfTeamAdmin(ctx, user, teamID)
-	projects, err := s.projectRepo.ListForUserWithVisibility(ctx, teamID, user.ID, isGlobalManager, isGlobalReader, isTeamAdmin)
+	isExplicitTeamAdmin, _ := s.teamService.CheckIfExplicitTeamAdmin(ctx, user, teamID)
+	projects, err := s.projectRepo.ListForUserWithVisibility(ctx, teamID, user.ID, isBypass, hasGlobalVisibility, isExplicitTeamAdmin)
 	if err != nil {
 		return nil, err
 	}
@@ -153,22 +153,13 @@ func (s *ProjectService) ListProjectsForWorkspace(ctx context.Context, user *dom
 
 // GetProject returns project details if the user has visibility
 func (s *ProjectService) GetProject(ctx context.Context, user *domain.User, projectID uuid.UUID) (*domain.Project, error) {
-	if user.HasCapability(domain.CapProjectsManageAll) {
-		project, role, err := s.getProjectForManagement(ctx, user, projectID)
-		if err != nil {
-			return nil, err
-		}
-		project.UserRole = &role
-		project.Permissions = domain.GetPermissionsForRole(role)
-		return project, nil
-	}
-	project, role, err := s.resolveProjectAccess(ctx, user, projectID, false)
+	project, role, err := s.resolveProjectAccess(ctx, user, projectID, user.HasCapability(domain.CapWorkspaceBypass))
 	if err == nil {
 		project.UserRole = &role
 		project.Permissions = domain.GetPermissionsForRole(role)
 		return project, nil
 	}
-	if errors.Is(err, ErrForbidden) && user.HasCapability(domain.CapProjectsReadAll) {
+	if errors.Is(err, ErrForbidden) && (user.HasCapability(domain.CapProjectsManageAll) || user.HasCapability(domain.CapProjectsReadAll)) {
 		p, getErr := s.projectRepo.GetByID(ctx, projectID)
 		if getErr != nil {
 			return nil, getErr
@@ -327,9 +318,22 @@ func (s *ProjectService) RemoveProjectMember(ctx context.Context, user *domain.U
 		return fmt.Errorf("%w: admin access required to remove project members", ErrForbidden)
 	}
 
+	isNonBypassGlobalManager := user.HasCapability(domain.CapProjectsManageAll) && !user.HasCapability(domain.CapWorkspaceBypass)
+	isExplicitProjectAdmin := false
+	if isNonBypassGlobalManager {
+		_, explicitRole, explicitErr := s.resolveProjectAccess(ctx, user, projectID, false)
+		isExplicitProjectAdmin = explicitErr == nil && explicitRole == domain.ProjectRoleAdmin
+		if !isExplicitProjectAdmin && targetUserID == user.ID {
+			return fmt.Errorf("%w: access managers cannot unassign themselves from projects", ErrForbidden)
+		}
+	}
+
 	targetUser, err := s.teamService.GetUserByID(ctx, targetUserID)
 	if err == nil && targetUser.IsSuperadmin() {
 		return fmt.Errorf("%w: cannot remove superadmin from project", ErrForbidden)
+	}
+	if isNonBypassGlobalManager && !isExplicitProjectAdmin && err == nil && targetUser != nil && targetUser.Role == domain.RoleAccessManager {
+		return fmt.Errorf("%w: access managers cannot unassign peer access_manager accounts without explicit project admin access", ErrForbidden)
 	}
 
 	if err := s.projectRepo.RemoveMember(ctx, projectID, targetUserID); err != nil {

@@ -2250,3 +2250,36 @@ test('Hub sends and persists session_policy and enforces offline lease logout', 
   assert.match(html, /Offline Hard Wipe After/);
   assert.match(html, /Require Online on Startup/);
 });
+
+test('TeamsView and ProjectsView render Access Management Only badge and block peer access_manager member actions when unassigned', () => {
+  const uamUser = { id: 'uam-self', name: 'UAM', email: 'uam@example.com', role: 'access_manager' };
+  const teamView = component('apps/hub/src/pages/TeamsView.tsx', 'TeamsView', {
+    teams: [{ id: 't', name: 'Core Team', user_role: null }],
+    selectedTeamId: 't',
+    members: [
+      { user_id: 'uam-peer', role: 'member', user: { id: 'uam-peer', name: 'Peer UAM', email: 'peer-uam@example.com', role: 'access_manager' } },
+      { user_id: 'u-regular', role: 'member', user: { id: 'u-regular', name: 'Regular User', email: 'reg@example.com', role: 'user' } },
+    ],
+  });
+  teamView.store.user = uamUser;
+  const teamHtml = renderToStaticMarkup(teamView.render());
+  assert.match(teamHtml, /Access Management Only/);
+  assert.match(teamHtml, /Access Managers cannot modify self or peer Access Manager memberships without explicit Team Admin access/);
+  assert.match(teamHtml, /Access Managers cannot remove peer Access Managers without explicit Team Admin access/);
+
+  const projectView = projects({
+    teams: [{ id: 't', name: 'Core Team', user_role: null }],
+    projects: [{ id: 'p', team_id: 't', name: 'Core Project', user_role: null, permissions: [] }],
+    selectedTeamId: 't',
+    selectedProjectId: 'p',
+    projectSubTab: 'members',
+    projectMembers: [
+      { user_id: 'uam-peer', role: 'reader', user: { id: 'uam-peer', name: 'Peer UAM', email: 'peer-uam@example.com', role: 'access_manager' } },
+      { user_id: 'u-regular', role: 'reader', user: { id: 'u-regular', name: 'Regular User', email: 'reg@example.com', role: 'user' } },
+    ],
+  });
+  projectView.store.user = uamUser;
+  const projectHtml = renderToStaticMarkup(projectView.render());
+  assert.match(projectHtml, /Access Managers cannot modify self or peer Access Manager memberships without explicit Project Admin access/);
+  assert.match(projectHtml, /Access Managers cannot unassign peer Access Managers without explicit Project Admin access/);
+});

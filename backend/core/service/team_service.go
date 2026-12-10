@@ -155,8 +155,8 @@ func (s *TeamService) ListTeams(ctx context.Context, user *domain.User) ([]*doma
 	teams, err := s.teamRepo.ListForUserWithVisibility(
 		ctx,
 		user.ID,
-		user.HasCapability(domain.CapTeamsManageAll),
-		user.HasCapability(domain.CapTeamsReadAll),
+		user.HasCapability(domain.CapWorkspaceBypass),
+		user.HasCapability(domain.CapTeamsManageAll) || user.HasCapability(domain.CapTeamsReadAll),
 	)
 	if err != nil {
 		return nil, err
@@ -179,19 +179,39 @@ func (s *TeamService) ListTeamsForWorkspace(ctx context.Context, user *domain.Us
 	return teams, nil
 }
 
-// GetTeam returns team if user has access
+// GetTeam returns team if user has access, populating UserRole according to explicit membership or workspace bypass.
 func (s *TeamService) GetTeam(ctx context.Context, user *domain.User, id uuid.UUID) (*domain.Team, error) {
 	team, err := s.teamRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+	member, memberErr := s.teamRepo.GetMember(ctx, id, user.ID)
+	if memberErr == nil {
+		role := member.Role
+		team.UserRole = &role
+		return team, nil
+	}
+	if user.HasCapability(domain.CapWorkspaceBypass) {
+		role := domain.TeamRoleAdmin
+		team.UserRole = &role
+		return team, nil
+	}
 	if !user.HasCapability(domain.CapTeamsManageAll) && !user.HasCapability(domain.CapTeamsReadAll) {
-		// Check membership
-		if _, err := s.teamRepo.GetMember(ctx, id, user.ID); err != nil {
-			return nil, ErrForbidden
-		}
+		return nil, ErrForbidden
 	}
 	return team, nil
+}
+
+// CheckIfExplicitTeamAdmin reports whether user holds an explicit TeamRoleAdmin row in team_members.
+func (s *TeamService) CheckIfExplicitTeamAdmin(ctx context.Context, user *domain.User, teamID uuid.UUID) (bool, error) {
+	if s.teamRepo == nil || user == nil {
+		return false, nil
+	}
+	member, err := s.teamRepo.GetMember(ctx, teamID, user.ID)
+	if err != nil {
+		return false, nil
+	}
+	return member.Role == domain.TeamRoleAdmin, nil
 }
 
 // CheckIfTeamAdmin returns true if user has global team management capability or is team admin
@@ -232,9 +252,9 @@ func (s *TeamService) AddMember(ctx context.Context, user *domain.User, teamID, 
 	}
 
 	isNonBypassGlobalManager := user.HasCapability(domain.CapTeamsManageAll) && !user.HasCapability(domain.CapWorkspaceBypass)
+	isExplicitTeamAdmin := false
 	if isNonBypassGlobalManager {
-		member, memberErr := s.teamRepo.GetMember(ctx, teamID, user.ID)
-		isExplicitTeamAdmin := memberErr == nil && member.Role == domain.TeamRoleAdmin
+		isExplicitTeamAdmin, _ = s.CheckIfExplicitTeamAdmin(ctx, user, teamID)
 		if !isExplicitTeamAdmin && targetUserID == user.ID {
 			return fmt.Errorf("%w: access managers cannot self-assign to teams", ErrForbidden)
 		}
@@ -249,12 +269,8 @@ func (s *TeamService) AddMember(ctx context.Context, user *domain.User, teamID, 
 	if targetUser.IsSuperadmin() {
 		return fmt.Errorf("%w: cannot modify superadmin role in team", ErrForbidden)
 	}
-	if isNonBypassGlobalManager && targetUser.Role == domain.RoleAccessManager {
-		member, memberErr := s.teamRepo.GetMember(ctx, teamID, user.ID)
-		isExplicitTeamAdmin := memberErr == nil && member.Role == domain.TeamRoleAdmin
-		if !isExplicitTeamAdmin {
-			return fmt.Errorf("%w: access managers cannot assign peer access_manager accounts without explicit team admin membership", ErrForbidden)
-		}
+	if isNonBypassGlobalManager && !isExplicitTeamAdmin && targetUser.Role == domain.RoleAccessManager {
+		return fmt.Errorf("%w: access managers cannot assign peer access_manager accounts without explicit team admin membership", ErrForbidden)
 	}
 
 	if err := s.teamRepo.AddMember(ctx, &domain.TeamMember{
@@ -290,9 +306,21 @@ func (s *TeamService) RemoveMember(ctx context.Context, user *domain.User, teamI
 		return ErrTeamAdminRequired
 	}
 
+	isNonBypassGlobalManager := user.HasCapability(domain.CapTeamsManageAll) && !user.HasCapability(domain.CapWorkspaceBypass)
+	isExplicitTeamAdmin := false
+	if isNonBypassGlobalManager {
+		isExplicitTeamAdmin, _ = s.CheckIfExplicitTeamAdmin(ctx, user, teamID)
+		if !isExplicitTeamAdmin && targetUserID == user.ID {
+			return fmt.Errorf("%w: access managers cannot remove themselves from teams", ErrForbidden)
+		}
+	}
+
 	targetUser, err := s.userRepo.GetByID(ctx, targetUserID)
 	if err == nil && targetUser.IsSuperadmin() {
 		return fmt.Errorf("%w: cannot remove superadmin from team", ErrForbidden)
+	}
+	if isNonBypassGlobalManager && !isExplicitTeamAdmin && err == nil && targetUser != nil && targetUser.Role == domain.RoleAccessManager {
+		return fmt.Errorf("%w: access managers cannot remove peer access_manager accounts without explicit team admin membership", ErrForbidden)
 	}
 
 	if err := s.teamRepo.RemoveMember(ctx, teamID, targetUserID); err != nil {

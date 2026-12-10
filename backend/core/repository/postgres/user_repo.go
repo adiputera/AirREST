@@ -565,12 +565,51 @@ func (r *UserRepository) DeleteForActor(ctx context.Context, targetUserID uuid.U
 	return r.deleteInternal(ctx, targetUserID, actor.ID, actor)
 }
 
+func lockActiveSuperadminsCount(ctx context.Context, tx pgx.Tx) (int, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id FROM users
+		WHERE role = 'superadmin' AND deleted_at IS NULL
+		ORDER BY id ASC
+		FOR UPDATE
+	`)
+	if err != nil {
+		return 0, fmt.Errorf("failed to lock active superadmins: %w", err)
+	}
+	defer rows.Close()
+
+	count := 0
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return 0, fmt.Errorf("failed to scan active superadmin id: %w", err)
+		}
+		count++
+	}
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("failed to iterate active superadmins: %w", err)
+	}
+	return count, nil
+}
+
 func (r *UserRepository) deleteInternal(ctx context.Context, targetUserID, actorID uuid.UUID, actor *domain.User) (domain.SystemRole, string, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return "", "", fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
+
+	var initialRoleStr string
+	if err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id = $1 AND deleted_at IS NULL`, targetUserID).Scan(&initialRoleStr); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", "", ErrUserNotFound
+		}
+		return "", "", fmt.Errorf("failed to inspect user role: %w", err)
+	}
+	if domain.SystemRole(initialRoleStr) == domain.RoleSuperadmin {
+		if _, err := lockActiveSuperadminsCount(ctx, tx); err != nil {
+			return "", "", err
+		}
+	}
 
 	var currentRoleStr, targetEmail string
 	if err := tx.QueryRow(ctx, `SELECT role, email FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, targetUserID).Scan(&currentRoleStr, &targetEmail); err != nil {
@@ -584,9 +623,9 @@ func (r *UserRepository) deleteInternal(ctx context.Context, targetUserID, actor
 		return "", "", ErrTargetRoleForbidden
 	}
 	if targetRole == domain.RoleSuperadmin {
-		var superCount int
-		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'superadmin' AND deleted_at IS NULL`).Scan(&superCount); err != nil {
-			return "", "", fmt.Errorf("failed to count active superadmins: %w", err)
+		superCount, err := lockActiveSuperadminsCount(ctx, tx)
+		if err != nil {
+			return "", "", err
 		}
 		if superCount <= 1 {
 			return "", "", ErrLastSuperadminProtected
@@ -723,6 +762,19 @@ func (r *UserRepository) updateRoleInternal(ctx context.Context, targetUserID, a
 	}
 	defer tx.Rollback(ctx)
 
+	var initialRoleStr string
+	if err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id = $1 AND deleted_at IS NULL`, targetUserID).Scan(&initialRoleStr); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, "", ErrUserNotFound
+		}
+		return nil, "", fmt.Errorf("failed to inspect user role: %w", err)
+	}
+	if domain.SystemRole(initialRoleStr) == domain.RoleSuperadmin && newRole != domain.RoleSuperadmin {
+		if _, err := lockActiveSuperadminsCount(ctx, tx); err != nil {
+			return nil, "", err
+		}
+	}
+
 	var currentRoleStr string
 	err = tx.QueryRow(ctx, `SELECT role FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, targetUserID).Scan(&currentRoleStr)
 	if err != nil {
@@ -739,9 +791,9 @@ func (r *UserRepository) updateRoleInternal(ctx context.Context, targetUserID, a
 		}
 	}
 	if currentRole == domain.RoleSuperadmin && newRole != domain.RoleSuperadmin {
-		var superCount int
-		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'superadmin' AND deleted_at IS NULL`).Scan(&superCount); err != nil {
-			return nil, "", fmt.Errorf("failed to count active superadmins: %w", err)
+		superCount, err := lockActiveSuperadminsCount(ctx, tx)
+		if err != nil {
+			return nil, "", err
 		}
 		if superCount <= 1 {
 			return nil, "", ErrLastSuperadminProtected

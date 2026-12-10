@@ -1294,7 +1294,7 @@ func TestSecurityIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		// 1. UAM sees all existing teams & projects in Hub management scope, but ZERO in workspace scope
+		// 1. UAM sees all existing teams & projects in Hub management scope with actual (null) user_role, and ZERO in workspace scope
 		mgmtTeamsResp := request("GET", "/api/v1/teams", uamTokens.AccessToken, nil)
 		assertStatus(mgmtTeamsResp, 200)
 		var mgmtTeams struct {
@@ -1302,6 +1302,11 @@ func TestSecurityIntegration(t *testing.T) {
 		}
 		if err := json.NewDecoder(mgmtTeamsResp.Body).Decode(&mgmtTeams); err != nil || len(mgmtTeams.Data) == 0 {
 			t.Fatalf("expected UAM to list teams in management scope, got len=%d err=%v", len(mgmtTeams.Data), err)
+		}
+		for _, tmItem := range mgmtTeams.Data {
+			if tmItem.UserRole != nil {
+				t.Fatalf("expected unassigned UAM user_role=nil in GET /teams, got %v for team %s", *tmItem.UserRole, tmItem.ID)
+			}
 		}
 
 		wsTeamsResp := request("GET", "/api/v1/teams?scope=workspace", uamTokens.AccessToken, nil)
@@ -1339,6 +1344,51 @@ func TestSecurityIntegration(t *testing.T) {
 		if err := json.NewDecoder(wsTeamsAfter.Body).Decode(&wsTeamsAfterOut); err != nil || len(wsTeamsAfterOut.Data) != 0 {
 			t.Fatalf("expected UAM creating team NOT to auto-assign workspace membership, got len=%d", len(wsTeamsAfterOut.Data))
 		}
+		// Unassigned UAM receives user_role=nil and empty permissions on management GET endpoints; superadmin receives admin
+		getTeamUamResp := request("GET", "/api/v1/teams/"+uamTeamOut.Data.ID.String(), uamTokens.AccessToken, nil)
+		assertStatus(getTeamUamResp, 200)
+		var getTeamUamOut struct {
+			Data domain.Team `json:"data"`
+		}
+		if err := json.NewDecoder(getTeamUamResp.Body).Decode(&getTeamUamOut); err != nil {
+			t.Fatal(err)
+		}
+		if getTeamUamOut.Data.UserRole != nil {
+			t.Fatalf("expected unassigned UAM user_role=nil in GET /teams/{id}, got %v", *getTeamUamOut.Data.UserRole)
+		}
+		getTeamSuperResp := request("GET", "/api/v1/teams/"+uamTeamOut.Data.ID.String(), superAccess, nil)
+		assertStatus(getTeamSuperResp, 200)
+		var getTeamSuperOut struct {
+			Data domain.Team `json:"data"`
+		}
+		if err := json.NewDecoder(getTeamSuperResp.Body).Decode(&getTeamSuperOut); err != nil {
+			t.Fatal(err)
+		}
+		if getTeamSuperOut.Data.UserRole == nil || *getTeamSuperOut.Data.UserRole != domain.TeamRoleAdmin {
+			t.Fatalf("expected superadmin user_role=admin in GET /teams/{id}, got %v", getTeamSuperOut.Data.UserRole)
+		}
+		mgmtProjsResp := request("GET", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/projects", uamTokens.AccessToken, nil)
+		assertStatus(mgmtProjsResp, 200)
+		var mgmtProjsOut struct {
+			Data []domain.Project `json:"data"`
+		}
+		if err := json.NewDecoder(mgmtProjsResp.Body).Decode(&mgmtProjsOut); err != nil || len(mgmtProjsOut.Data) != 1 {
+			t.Fatalf("expected 1 project for UAM in management scope, got len=%d err=%v", len(mgmtProjsOut.Data), err)
+		}
+		if mgmtProjsOut.Data[0].UserRole != nil || len(mgmtProjsOut.Data[0].Permissions) != 0 {
+			t.Fatalf("expected unassigned UAM user_role=nil & permissions=[] in list projects, got role=%v perms=%v", mgmtProjsOut.Data[0].UserRole, mgmtProjsOut.Data[0].Permissions)
+		}
+		getProjUamResp := request("GET", "/api/v1/projects/"+uamProjOut.Data.ID.String(), uamTokens.AccessToken, nil)
+		assertStatus(getProjUamResp, 200)
+		var getProjUamOut struct {
+			Data domain.Project `json:"data"`
+		}
+		if err := json.NewDecoder(getProjUamResp.Body).Decode(&getProjUamOut); err != nil {
+			t.Fatal(err)
+		}
+		if getProjUamOut.Data.UserRole != nil || len(getProjUamOut.Data.Permissions) != 0 {
+			t.Fatalf("expected unassigned UAM user_role=nil & permissions=[] in GET /projects/{id}, got role=%v perms=%v", getProjUamOut.Data.UserRole, getProjUamOut.Data.Permissions)
+		}
 		assertStatus(request("GET", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/projects?scope=workspace", uamTokens.AccessToken, nil), 403)
 		assertStatus(request("GET", "/api/v1/collections?project_id="+uamProjOut.Data.ID.String(), uamTokens.AccessToken, nil), 403)
 		assertStatus(request("GET", "/api/v1/environments?project_id="+uamProjOut.Data.ID.String(), uamTokens.AccessToken, nil), 403)
@@ -1357,7 +1407,53 @@ func TestSecurityIntegration(t *testing.T) {
 		}), 403)
 		assertStatus(request("PUT", "/api/v1/admin/users/"+admin.ID.String()+"/password", uamTokens.AccessToken, map[string]any{"password": "hijack-super-123"}), 403)
 		assertStatus(request("PUT", "/api/v1/admin/users/"+contributor.ID.String()+"/role", uamTokens.AccessToken, map[string]any{"role": "superadmin"}), 403)
-		// Self-assignment and orphan project assignment by UAM are blocked
+		// Self-assignment, peer-UAM removal, and orphan project assignment by unassigned UAM are blocked; auditor assignment/removal remains allowed
+		peerUamResp := request("POST", "/api/v1/admin/users", superAccess, map[string]any{
+			"email":    "uam-peer@example.com",
+			"password": "initial-test-password",
+			"name":     "UAM Peer",
+			"role":     "access_manager",
+		})
+		assertStatus(peerUamResp, 201)
+		var peerUamOut struct {
+			Data domain.User `json:"data"`
+		}
+		if err := json.NewDecoder(peerUamResp.Body).Decode(&peerUamOut); err != nil {
+			t.Fatal(err)
+		}
+		auditorMemberResp := request("POST", "/api/v1/admin/users", superAccess, map[string]any{
+			"email":    "uam-auditor-member@example.com",
+			"password": "initial-test-password",
+			"name":     "Auditor Member",
+			"role":     "auditor",
+		})
+		assertStatus(auditorMemberResp, 201)
+		var auditorMemberOut struct {
+			Data domain.User `json:"data"`
+		}
+		if err := json.NewDecoder(auditorMemberResp.Body).Decode(&auditorMemberOut); err != nil {
+			t.Fatal(err)
+		}
+		assertStatus(request("POST", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/members", superAccess, map[string]any{
+			"user_id": peerUamOut.Data.ID.String(),
+			"role":    "member",
+		}), 200)
+		assertStatus(request("POST", "/api/v1/projects/"+uamProjOut.Data.ID.String()+"/members", superAccess, map[string]any{
+			"user_id": peerUamOut.Data.ID.String(),
+			"role":    "reader",
+		}), 200)
+		assertStatus(request("DELETE", "/api/v1/projects/"+uamProjOut.Data.ID.String()+"/members/"+peerUamOut.Data.ID.String(), uamTokens.AccessToken, nil), 403)
+		assertStatus(request("DELETE", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/members/"+peerUamOut.Data.ID.String(), uamTokens.AccessToken, nil), 403)
+		assertStatus(request("POST", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/members", uamTokens.AccessToken, map[string]any{
+			"user_id": auditorMemberOut.Data.ID.String(),
+			"role":    "member",
+		}), 200)
+		assertStatus(request("POST", "/api/v1/projects/"+uamProjOut.Data.ID.String()+"/members", uamTokens.AccessToken, map[string]any{
+			"user_id": auditorMemberOut.Data.ID.String(),
+			"role":    "reader",
+		}), 200)
+		assertStatus(request("DELETE", "/api/v1/projects/"+uamProjOut.Data.ID.String()+"/members/"+auditorMemberOut.Data.ID.String(), uamTokens.AccessToken, nil), 200)
+		assertStatus(request("DELETE", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/members/"+auditorMemberOut.Data.ID.String(), uamTokens.AccessToken, nil), 200)
 		assertStatus(request("POST", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/members", uamTokens.AccessToken, map[string]any{
 			"user_id": uamOut.Data.ID.String(),
 			"role":    "admin",
@@ -1376,8 +1472,32 @@ func TestSecurityIntegration(t *testing.T) {
 			"user_id": uamOut.Data.ID.String(),
 			"role":    "reader",
 		}), 200)
+		assertStatus(request("DELETE", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/members/"+uamOut.Data.ID.String(), uamTokens.AccessToken, nil), 403)
+		assertStatus(request("DELETE", "/api/v1/projects/"+uamProjOut.Data.ID.String()+"/members/"+uamOut.Data.ID.String(), uamTokens.AccessToken, nil), 403)
 
-		// 4. Once explicitly assigned by superadmin, UAM sees that team/project in workspace scope and can read collections
+		// 4. Once explicitly assigned by superadmin, UAM sees actual explicit role in GET/List and can read collections
+		getTeamAssignedResp := request("GET", "/api/v1/teams/"+uamTeamOut.Data.ID.String(), uamTokens.AccessToken, nil)
+		assertStatus(getTeamAssignedResp, 200)
+		var getTeamAssignedOut struct {
+			Data domain.Team `json:"data"`
+		}
+		if err := json.NewDecoder(getTeamAssignedResp.Body).Decode(&getTeamAssignedOut); err != nil {
+			t.Fatal(err)
+		}
+		if getTeamAssignedOut.Data.UserRole == nil || *getTeamAssignedOut.Data.UserRole != domain.TeamRoleMember {
+			t.Fatalf("expected assigned UAM user_role=member in GET /teams/{id}, got %v", getTeamAssignedOut.Data.UserRole)
+		}
+		getProjAssignedResp := request("GET", "/api/v1/projects/"+uamProjOut.Data.ID.String(), uamTokens.AccessToken, nil)
+		assertStatus(getProjAssignedResp, 200)
+		var getProjAssignedOut struct {
+			Data domain.Project `json:"data"`
+		}
+		if err := json.NewDecoder(getProjAssignedResp.Body).Decode(&getProjAssignedOut); err != nil {
+			t.Fatal(err)
+		}
+		if getProjAssignedOut.Data.UserRole == nil || *getProjAssignedOut.Data.UserRole != domain.ProjectRoleReader {
+			t.Fatalf("expected assigned UAM user_role=reader in GET /projects/{id}, got %v", getProjAssignedOut.Data.UserRole)
+		}
 		wsProjAfter := request("GET", "/api/v1/teams/"+uamTeamOut.Data.ID.String()+"/projects?scope=workspace", uamTokens.AccessToken, nil)
 		assertStatus(wsProjAfter, 200)
 		assertStatus(request("GET", "/api/v1/collections?project_id="+uamProjOut.Data.ID.String(), uamTokens.AccessToken, nil), 200)

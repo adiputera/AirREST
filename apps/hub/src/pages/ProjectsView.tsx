@@ -1408,6 +1408,9 @@ export const ProjectsView: React.FC = () => {
                             const mName = member.user?.name || member.name || 'Member';
                             const mEmail = member.user?.email || member.email || '';
                             const isSuper = member.user?.role === 'superadmin';
+                            const isUamPeerBlocked =
+                              isNonBypassUamProject &&
+                              (member.user_id === user?.id || member.user?.role === 'access_manager');
                             return (
                               <tr key={member.user_id} className="hover:bg-zinc-800/30 transition">
                                 <td className="px-4 py-3 font-medium flex items-center gap-2">
@@ -1448,20 +1451,32 @@ export const ProjectsView: React.FC = () => {
                                     ) : (
                                       <div className="flex items-center justify-end gap-1">
                                         <button
+                                          type="button"
+                                          disabled={isUamPeerBlocked}
                                           onClick={() => handleOpenEditMember(member)}
-                                          className="rounded p-1 text-zinc-500 hover:bg-sky-500/10 hover:text-sky-400 transition"
-                                          title="Edit Role"
+                                          className="rounded p-1 text-zinc-500 hover:bg-sky-500/10 hover:text-sky-400 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                                          title={
+                                            isUamPeerBlocked
+                                              ? 'Access Managers cannot modify self or peer Access Manager memberships without explicit Project Admin access'
+                                              : 'Edit Role'
+                                          }
                                         >
                                           <Pencil className="h-3.5 w-3.5" />
                                         </button>
                                         {member.user_id !== user?.id && (
                                           <button
+                                            type="button"
+                                            disabled={isUamPeerBlocked}
                                             onClick={() => {
                                               setConfirmError(null);
                                               setMemberToRemove(member);
                                             }}
-                                            className="rounded p-1 text-zinc-500 hover:bg-rose-500/10 hover:text-rose-400 transition"
-                                            title="Unassign Member"
+                                            className="rounded p-1 text-zinc-500 hover:bg-rose-500/10 hover:text-rose-400 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                                            title={
+                                              isUamPeerBlocked
+                                                ? 'Access Managers cannot unassign peer Access Managers without explicit Project Admin access'
+                                                : 'Unassign Member'
+                                            }
                                           >
                                             <Trash2 className="h-3.5 w-3.5" />
                                           </button>

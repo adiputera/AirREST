@@ -105,14 +105,16 @@ func (r *TeamRepository) ListForUser(ctx context.Context, userID uuid.UUID, isSu
 	return r.ListForUserWithVisibility(ctx, userID, isSuperadmin, false)
 }
 
-// ListForUserWithVisibility returns teams visible to user according to global manage, global read-only, or explicit membership.
-func (r *TeamRepository) ListForUserWithVisibility(ctx context.Context, userID uuid.UUID, manageAll, readAll bool) ([]*domain.Team, error) {
+// ListForUserWithVisibility returns teams visible to user according to workspace bypass,
+// global management/compliance visibility, or explicit membership.
+// Only workspaceBypass synthesizes 'admin' when no explicit team_members row exists.
+func (r *TeamRepository) ListForUserWithVisibility(ctx context.Context, userID uuid.UUID, workspaceBypass, globalVisibility bool) ([]*domain.Team, error) {
 	var query string
 	var rows pgx.Rows
 	var err error
 
 	switch {
-	case manageAll:
+	case workspaceBypass:
 		query = fmt.Sprintf(`
 			SELECT %s, COALESCE(tm.role, 'admin'), %s
 			FROM teams t
@@ -122,7 +124,7 @@ func (r *TeamRepository) ListForUserWithVisibility(ctx context.Context, userID u
 			ORDER BY t.name ASC
 		`, teamSelectColumnsSQL, actorJoinSelectSQL, actorUsersJoinSQL("t"))
 		rows, err = r.pool.Query(ctx, query, userID)
-	case readAll:
+	case globalVisibility:
 		query = fmt.Sprintf(`
 			SELECT %s, tm.role, %s
 			FROM teams t

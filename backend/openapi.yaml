@@ -590,7 +590,7 @@ paths:
       tags:
         - Teams & Members
       summary: List accessible teams
-      description: "Lists teams of which the user is a member, or all teams if `scope=management` (default) and caller holds `teams:manage_all` (`superadmin` or `access_manager`) or `teams:read_all` (`auditor`, returning `user_role: null` unless explicitly assigned). Pass `scope=workspace` (used by App/Extension) to return only teams with explicit membership unless caller holds `workspace:bypass`."
+      description: "Lists teams of which the user is a member, or all teams if `scope=management` (default) and caller holds `teams:manage_all` (`superadmin` or `access_manager`) or `teams:read_all` (`auditor`). Non-`workspace:bypass` callers (`access_manager`, `auditor`) receive `user_role: null` on unassigned teams. Pass `scope=workspace` (used by App/Extension) to return only teams with explicit membership unless caller holds `workspace:bypass`."
       security:
         - BearerAuth: []
       parameters:
@@ -671,6 +671,7 @@ paths:
       tags:
         - Teams & Members
       summary: Get team details
+      description: Retrieves team details and populates `user_role` from explicit membership (or `admin` for `workspace:bypass`, `null` for unassigned `access_manager` / `auditor`).
       security:
         - BearerAuth: []
       parameters:
@@ -809,7 +810,7 @@ paths:
       tags:
         - Teams & Members
       summary: Add or update team member
-      description: Adds a user to the team or updates their role (`admin` or `member`). Requires Team Admin or `teams:manage_all`. Non-superadmin callers cannot mutate `superadmin` memberships, and unassigned `access_manager` callers cannot assign themselves or another `access_manager` without explicit Team Admin membership (`403 FORBIDDEN`).
+      description: Adds a user to the team or updates their role (`admin` or `member`). Requires Team Admin or `teams:manage_all`. All callers cannot mutate `superadmin` memberships, and unassigned `access_manager` callers cannot assign themselves or another `access_manager` without explicit Team Admin membership (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:
@@ -856,7 +857,7 @@ paths:
       tags:
         - Teams & Members
       summary: Remove member from team
-      description: Removes user from team and unassigns them from projects inside the team. Requires Team Admin or `teams:manage_all`. Non-superadmin callers cannot remove `superadmin` memberships.
+      description: Removes user from team and unassigns them from projects inside the team. Requires Team Admin or `teams:manage_all`. All callers cannot remove `superadmin` memberships, and unassigned `access_manager` callers cannot remove themselves or another `access_manager` without explicit Team Admin membership (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:
@@ -905,7 +906,7 @@ paths:
       summary: List team projects
       description: |
         Lists projects in team that are visible to the authenticated user.
-        **Project Isolation rule**: Unassigned projects are hidden unless the caller is Team Admin, holds `projects:manage_all` or `projects:read_all` (`auditor`, returning `user_role: null` unless explicitly assigned) in `scope=management` (default), or holds `workspace:bypass` in `scope=workspace`.
+        **Project Isolation rule**: Unassigned projects are hidden unless the caller is explicit Team Admin, holds `projects:manage_all` (`access_manager`) or `projects:read_all` (`auditor`) in `scope=management` (default, returning `user_role: null` and `permissions: []` unless explicitly assigned), or holds `workspace:bypass` in `scope=workspace`.
       security:
         - BearerAuth: []
       parameters:
@@ -993,7 +994,7 @@ paths:
       tags:
         - Projects & Isolation
       summary: Get project details
-      description: Retrieves project details and the caller's effective `user_role`.
+      description: Retrieves project details and the caller's effective `user_role` and `permissions` (`null` / `[]` for unassigned `access_manager` or `auditor` unless explicit Team Admin or `workspace:bypass`).
       security:
         - BearerAuth: []
       parameters:
@@ -1132,7 +1133,7 @@ paths:
       tags:
         - Projects & Isolation
       summary: Assign member to project
-      description: Assigns an active parent-team member to the project with an RBAC role (`admin`, `maintainer`, `contributor`, `reader`). Parent-team membership is required for all callers. Non-superadmin callers cannot mutate `superadmin` memberships, and unassigned `access_manager` callers cannot assign themselves or another `access_manager` without explicit Project Admin membership (`403 FORBIDDEN`).
+      description: Assigns an active parent-team member to the project with an RBAC role (`admin`, `maintainer`, `contributor`, `reader`). Parent-team membership is required for all callers. All callers cannot mutate `superadmin` memberships, and unassigned `access_manager` callers cannot assign themselves or another `access_manager` without explicit Project Admin membership (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:
@@ -1173,6 +1174,7 @@ paths:
       tags:
         - Projects & Isolation
       summary: Unassign member from project
+      description: Unassigns a member from the project. Requires Project Admin, Team Admin, or `projects:manage_all`. All callers cannot remove `superadmin` memberships, and unassigned `access_manager` callers cannot unassign themselves or another `access_manager` without explicit Project Admin membership (`403 FORBIDDEN`).
       security:
         - BearerAuth: []
       parameters:

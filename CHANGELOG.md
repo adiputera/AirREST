@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.20.1] - 2026-12-10
+
+### Fixed
+- **Access Manager Role & Membership Isolation (Backend & Hub)**: Stopped reporting synthetic team or project `admin` roles for unassigned or lower-privileged `access_manager` accounts across team and project endpoints, populated explicit `user_role` consistently on single-team detail responses, blocked unassigned `access_manager` accounts from removing self or peer `access_manager` team and project memberships (while keeping `auditor` assignment and removal allowed), and aligned Hub **Teams** and **Projects** management views with an **Access Management Only** badge and disabled peer-UAM member controls.
+- **Last-Superadmin Concurrency Protection (Backend)**: Strengthened transactional row-level locking during user deactivation and system role updates to prevent concurrent requests from removing or demoting the last active `superadmin` account.
+
 ## [1.20.0] - 2026-12-09
 
 ### Added

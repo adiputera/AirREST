@@ -1127,11 +1127,15 @@ export const TeamsView: React.FC = () => {
                       <Users className="h-3 w-3" />
                       Team Organization
                     </span>
-                    {!activeTeam.user_role && hasSystemCapability(user, 'teams:read_all') && !hasSystemCapability(user, 'teams:manage_all') && (
+                    {!activeTeam.user_role && hasSystemCapability(user, 'teams:manage_all') && !hasSystemCapability(user, 'workspace:bypass') ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-300 shrink-0">
+                        Access Management Only
+                      </span>
+                    ) : !activeTeam.user_role && hasSystemCapability(user, 'teams:read_all') && !hasSystemCapability(user, 'teams:manage_all') ? (
                       <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400 shrink-0">
                         Read-Only Compliance
                       </span>
-                    )}
+                    ) : null}
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed max-w-2xl">
                     {activeTeam.description || 'No description provided for this team.'}
@@ -1245,6 +1249,9 @@ export const TeamsView: React.FC = () => {
                           const mName = member.user?.name || member.name || 'Member';
                           const mEmail = member.user?.email || member.email || '';
                           const isSuper = member.user?.role === 'superadmin';
+                          const isUamPeerBlocked =
+                            isNonBypassUam &&
+                            (member.user_id === user?.id || member.user?.role === 'access_manager');
                           return (
                             <tr key={member.user_id} className="hover:bg-zinc-800/30 transition">
                               <td className="px-4 py-3 font-medium flex items-center gap-2">
@@ -1280,27 +1287,22 @@ export const TeamsView: React.FC = () => {
                                     </span>
                                   ) : (
                                     <div className="flex items-center justify-end gap-1">
-                                      {member.role === 'member' ? (() => {
-                                        const isUamAssignBlocked =
-                                          isNonBypassUam &&
-                                          (member.user_id === user?.id || member.user?.role === 'access_manager');
-                                        return (
-                                          <button
-                                            type="button"
-                                            disabled={isUamAssignBlocked}
-                                            onClick={() => void handleOpenAssignProjects(member)}
-                                            className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] font-semibold text-zinc-300 hover:bg-sky-500/10 hover:border-sky-500/40 hover:text-sky-300 transition disabled:opacity-40 disabled:cursor-not-allowed mr-1"
-                                            title={
-                                              isUamAssignBlocked
-                                                ? 'Access Managers cannot assign themselves or peer Access Managers to projects without explicit Team Admin access'
-                                                : 'Assign or manage project access for this member'
-                                            }
-                                          >
-                                            <FolderGit2 className="h-3 w-3 text-sky-400" />
-                                            <span>Assign Projects</span>
-                                          </button>
-                                        );
-                                      })() : (
+                                      {member.role === 'member' ? (
+                                        <button
+                                          type="button"
+                                          disabled={isUamPeerBlocked}
+                                          onClick={() => void handleOpenAssignProjects(member)}
+                                          className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] font-semibold text-zinc-300 hover:bg-sky-500/10 hover:border-sky-500/40 hover:text-sky-300 transition disabled:opacity-40 disabled:cursor-not-allowed mr-1"
+                                          title={
+                                            isUamPeerBlocked
+                                              ? 'Access Managers cannot assign themselves or peer Access Managers to projects without explicit Team Admin access'
+                                              : 'Assign or manage project access for this member'
+                                          }
+                                        >
+                                          <FolderGit2 className="h-3 w-3 text-sky-400" />
+                                          <span>Assign Projects</span>
+                                        </button>
+                                      ) : (
                                         <span
                                           className="text-[10px] text-amber-400/80 bg-amber-500/10 border border-amber-500/20 rounded px-1.5 py-0.5 mr-1"
                                           title="Team Admins automatically have Admin access to all projects in this team"
@@ -1309,20 +1311,32 @@ export const TeamsView: React.FC = () => {
                                         </span>
                                       )}
                                       <button
+                                        type="button"
+                                        disabled={isUamPeerBlocked}
                                         onClick={() => handleOpenEditMember(member)}
-                                        className="rounded p-1 text-zinc-500 hover:bg-sky-500/10 hover:text-sky-400 transition"
-                                        title="Edit Role"
+                                        className="rounded p-1 text-zinc-500 hover:bg-sky-500/10 hover:text-sky-400 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                                        title={
+                                          isUamPeerBlocked
+                                            ? 'Access Managers cannot modify self or peer Access Manager memberships without explicit Team Admin access'
+                                            : 'Edit Role'
+                                        }
                                       >
                                         <Pencil className="h-3.5 w-3.5" />
                                       </button>
                                       {member.user_id !== user?.id && (
                                         <button
+                                          type="button"
+                                          disabled={isUamPeerBlocked}
                                           onClick={() => {
                                             setConfirmError(null);
                                             setMemberToRemove(member);
                                           }}
-                                          className="rounded p-1 text-zinc-500 hover:bg-rose-500/10 hover:text-rose-400 transition"
-                                          title="Remove Member"
+                                          className="rounded p-1 text-zinc-500 hover:bg-rose-500/10 hover:text-rose-400 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                                          title={
+                                            isUamPeerBlocked
+                                              ? 'Access Managers cannot remove peer Access Managers without explicit Team Admin access'
+                                              : 'Remove Member'
+                                          }
                                         >
                                           <Trash2 className="h-3.5 w-3.5" />
                                         </button>

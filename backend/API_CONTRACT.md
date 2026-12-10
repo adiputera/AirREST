@@ -84,7 +84,7 @@ Backend hosts can select a request authenticator with `app.NewWithOptions` and `
    - Payload claims must include:
      - `user_id`: User UUID
      - `email`: User email string
-     - `role`: System role (`superadmin`, `access_manager`, `admin`, or `user`)
+     - `role`: System role (`superadmin`, `access_manager`, `admin`, `auditor`, or `user`)
      - `token_type`: `access` for access JWTs, `refresh` for refresh JWTs
      - `token_version`: Nonnegative int64 matching the user database record; missing claims are invalid
      - `iss`: `airrest-api`
@@ -320,28 +320,28 @@ In addition to enums, the Frontend relies on specific primitive types and relati
 - `DELETE /api/v1/workspaces/{id}` *(Auth)* — Soft delete workspace (tombstone `deleted_at`/`deleted_by`, cascades soft delete to active collections, collection items, and environments while preserving `run_reports` rows behind workspace access checks; fails with `400` if workspace `is_default: true`).
 
 ### 5. Teams & Membership
-- `GET /api/v1/teams?scope=management|workspace` *(Auth)* — List accessible teams (`scope=management` default returns all teams for `teams:manage_all` or read-only for `teams:read_all`; `scope=workspace` returns only teams with explicit membership unless `workspace:bypass`).
+- `GET /api/v1/teams?scope=management|workspace` *(Auth)* — List accessible teams (`scope=management` default returns all teams for `teams:manage_all` or read-only for `teams:read_all`, with `user_role: null` when unassigned unless `workspace:bypass`; `scope=workspace` returns only teams with explicit membership unless `workspace:bypass`).
 - `POST /api/v1/teams` *(Auth, `teams:create`)* — Create team (`admin`, `access_manager`, or `superadmin`). Creator becomes Team Admin (except `access_manager`, who manages without auto-membership).
   - Payload: `{ "name": string, "description"?: string }`
-- `GET /api/v1/teams/{id}` *(Auth)* — Get team details.
+- `GET /api/v1/teams/{id}` *(Auth)* — Get team details including caller's `user_role` (`null` for unassigned `access_manager` / `auditor`, `"admin"` for `workspace:bypass`, or explicit member role).
 - `PUT /api/v1/teams/{id}` *(Auth, `teams:manage_all` or Team Admin)* — Update team metadata.
 - `DELETE /api/v1/teams/{id}` *(Auth, `teams:manage_all` or `teams:delete` + Team Admin)* — Soft delete team (tombstone) and cascade soft-delete active child projects.
 - `GET /api/v1/teams/{id}/members` *(Auth)* — List team members with populated user profiles.
-- `POST /api/v1/teams/{id}/members` *(Auth, Team Admin or `teams:manage_all`)* — Add/update member (non-`superadmin` callers cannot mutate `superadmin` members; unassigned `access_manager` cannot assign self or peer `access_manager` unless already Team Admin; audit-logged).
+- `POST /api/v1/teams/{id}/members` *(Auth, Team Admin or `teams:manage_all`)* — Add/update member (all callers cannot mutate `superadmin` members; unassigned `access_manager` cannot assign self or peer `access_manager` unless already Team Admin; audit-logged).
   - Payload: `{ "user_id": UUID, "role": "admin" | "member" }`
-- `DELETE /api/v1/teams/{id}/members/{userId}` *(Auth, Team Admin or `teams:manage_all`)* — Remove member.
+- `DELETE /api/v1/teams/{id}/members/{userId}` *(Auth, Team Admin or `teams:manage_all`)* — Remove member (all callers cannot remove `superadmin` members; unassigned `access_manager` cannot remove self or peer `access_manager` unless already Team Admin).
 
 ### 6. Projects & Isolation
-- `GET /api/v1/teams/{teamId}/projects?scope=management|workspace` *(Auth)* — List projects (`scope=management` default returns all projects for `projects:manage_all`, `projects:read_all` read-only, or Team Admin; `scope=workspace` returns only assigned projects or Team Admin projects unless `workspace:bypass`).
+- `GET /api/v1/teams/{teamId}/projects?scope=management|workspace` *(Auth)* — List projects (`scope=management` default returns all projects for `projects:manage_all` / `projects:read_all` with `user_role: null` & `permissions: []` when unassigned, or all team projects with `admin` for explicit Team Admin / `workspace:bypass`; `scope=workspace` returns only assigned projects or Team Admin projects unless `workspace:bypass`).
 - `POST /api/v1/teams/{teamId}/projects` *(Auth, Team Admin)* — Create project.
   - Payload: `{ "name": string, "description"?: string }`
-- `GET /api/v1/projects/{id}` *(Auth)* — Get project details and caller's `user_role`.
+- `GET /api/v1/projects/{id}` *(Auth)* — Get project details and caller's `user_role` / `permissions` (`null` / `[]` for unassigned `access_manager` or `auditor` unless explicit Team Admin or `workspace:bypass`).
 - `PUT /api/v1/projects/{id}` *(Auth, Project Admin)* — Update project name/description.
 - `DELETE /api/v1/projects/{id}` *(Auth, Project Admin)* — Soft delete project (tombstone; blocks access to child scopes while preserving historical audit trail).
 - `GET /api/v1/projects/{id}/members` *(Auth)* — List assigned members with populated user profiles (automatically includes parent team superadmin as a permanent project admin).
-- `POST /api/v1/projects/{id}/members` *(Auth, Project Admin or `projects:manage_all`)* — Assign an active parent-team member with role (parent-team membership required for all callers; non-`superadmin` callers cannot mutate `superadmin` members; unassigned `access_manager` cannot assign self or peer `access_manager` unless already Project Admin; audit-logged).
+- `POST /api/v1/projects/{id}/members` *(Auth, Project Admin or `projects:manage_all`)* — Assign an active parent-team member with role (parent-team membership required for all callers; all callers cannot mutate `superadmin` members; unassigned `access_manager` cannot assign self or peer `access_manager` unless already Project Admin; audit-logged).
   - Payload: `{ "user_id": UUID, "role": "admin" | "maintainer" | "contributor" | "reader" }`
-- `DELETE /api/v1/projects/{id}/members/{userId}` *(Auth, Project Admin)* — Unassign member.
+- `DELETE /api/v1/projects/{id}/members/{userId}` *(Auth, Project Admin or `projects:manage_all`)* — Unassign member (all callers cannot remove `superadmin` members; unassigned `access_manager` cannot unassign self or peer `access_manager` unless already Project Admin).
 
 ### 7. Collections & Collection Items
 - `GET /api/v1/collections?workspace_id={id}&project_id={id}&include_items={bool}` *(Auth)* — List collections (filtered by `min_role`). Defaults to lightweight collection metadata (`include_items=false`) without items to prevent serverless payload overflows (`FUNCTION_RESPONSE_PAYLOAD_TOO_LARGE`). Clients fetch each collection's items 1-by-1 via `GET /api/v1/collections/{id}`. Collection list/detail JSON may be gzip encoded when the client accepts it; responses set `Vary: Accept-Encoding` and `Cache-Control: private, no-store`. Identity responses are capped at 4 MiB, gzip responses at 3,000,000 bytes, and decoded serialization at 16 MiB. An accepted-but-oversized response returns `413 RESPONSE_PAYLOAD_TOO_LARGE`; excluding both identity and gzip returns `406 NOT_ACCEPTABLE`.
