@@ -8,7 +8,7 @@
 
 [![GitHub Repository](https://img.shields.io/badge/GitHub-adiputera%2FAirREST-181717?logo=github)](https://github.com/adiputera/AirREST)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld)
-[![Version](https://img.shields.io/badge/Version-1.20.1-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.21.0-blue.svg)](CHANGELOG.md)
 [![Manifest V3](https://img.shields.io/badge/Chrome%20Extension-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -362,7 +362,7 @@ pm.request.url.query.upsert({
 - **Manual Sync**: Dedicated sync button to trigger immediate synchronization with the cloud backend.
 - **Rolling Refresh Tokens & Session Guard**: 1-hour access JWTs with proactive background renewal and 7-day rolling refresh tokens keep active sessions connected across temporary network outages while automatically signing out expired 7-day sessions at startup, focus, or network failure. Password changes revoke existing sessions and return replacement tokens to the device making the change; administrator resets revoke all target-user sessions. Refresh tokens are not single-use.
 - **Native Credential Vaults**: Native Desktop clients persist cloud credentials in the OS credential vault (Windows Credential Manager, macOS Keychain, or Linux Secret Service), while Android encrypts credential records with an AES-GCM key backed by Android Keystore.
-- **In-App Native Updates**: Desktop clients check signed GitHub releases via Tauri's updater with a `View changelog` link and post-install confirmation toast, while Android displays release update notifications.
+- **In-App Native Updates**: Desktop clients check signed GitHub releases via Tauri's updater with a `View changelog` link and post-install confirmation toast, plus a device-local **Settings → Updates** tab to toggle **Automatic Updates** on or off (defaulting to on, prompting with **Download**, **Later**, or **Skip this version** when off) and run manual **Check for Updates** scans, while Android displays release update notifications.
 - **Optimistic Concurrency Control (OCC)**: Version-checked updates handle concurrent modifications cleanly.
 - **User Menu & Account Controls**: An interactive user menu is displayed on the right of the top navigation bar. When unauthenticated, it serves as a direct **Sign In** action to connect your cloud account; when logged in, it displays user details, role badge, an in-app **Change Password** modal (`PUT /api/v1/auth/password`), and a secure **Sign Out** option that clears cloud session tokens and cached workspaces.
 

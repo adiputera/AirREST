@@ -33,6 +33,17 @@ function loadDesktopUpdateModule() {
         if (id === '../desktopUpdateState') {
           return {
             readReleaseUrl: (rawJson) => typeof rawJson?.release_url === 'string' ? rawJson.release_url : null,
+            readAutoUpdateEnabled: () => true,
+            isUpdateVersionSkipped: () => false,
+            skipUpdateVersion: () => true,
+            clearSkippedUpdateVersion: () => {},
+          };
+        }
+        if (id === '../desktopUpdaterBridge') {
+          return {
+            publishDesktopUpdaterStatus: () => {},
+            registerDesktopUpdateCheckHandler: () => () => {},
+            subscribeDesktopAutoUpdateChange: () => () => {},
           };
         }
         return {};
@@ -412,4 +423,117 @@ test('T-UPDATER-10: download or signature verification errors surface download_e
     console.warn = originalWarn;
     console.error = originalError;
   }
+});
+
+test('T-UPDATER-11: autoDownload:false prompts available state without downloading until downloadAvailable() is called', async () => {
+  const { calls, update } = createMockUpdate('1.21.0');
+  const states = [];
+  const controller = createUpdaterController({
+    platform: 'windows',
+    checkUpdate: async () => update,
+    relaunchApp: async () => {},
+    onStateChange: (s) => states.push(s),
+    onVersionChange: () => {},
+    onProgressChange: () => {},
+  });
+
+  const checkResult = await controller.checkForUpdate({ autoDownload: false });
+  assert.equal(checkResult.status, 'available');
+  assert.equal(checkResult.version, '1.21.0');
+  assert.deepEqual(states, ['checking', 'available']);
+  assert.equal(calls.download, 0, 'Must not auto-download when autoDownload is false');
+  assert.equal(calls.install.length, 0);
+  assert.equal(controller.needsCloseHook(), false);
+
+  const downloadedReady = await controller.downloadAvailable();
+  assert.equal(downloadedReady, true);
+  assert.equal(calls.download, 1);
+  assert.equal(controller.needsCloseHook(), true);
+  assert.deepEqual(states, ['checking', 'available', 'downloading', 'ready']);
+});
+
+test('T-UPDATER-12: skipped versions are suppressed on startup check, released cleanly on dismissPrompt(), and surfaced when bypassSkip omits filter', async () => {
+  const { calls, update } = createMockUpdate('1.21.0');
+  const states = [];
+  const controller = createUpdaterController({
+    platform: 'linux',
+    checkUpdate: async () => update,
+    relaunchApp: async () => {},
+    onStateChange: (s) => states.push(s),
+    onVersionChange: () => {},
+    onProgressChange: () => {},
+  });
+
+  const skippedResult = await controller.checkForUpdate({
+    autoDownload: false,
+    shouldSkipVersion: (version) => version === '1.21.0',
+  });
+  assert.equal(skippedResult.status, 'skipped');
+  assert.equal(calls.close, 1, 'Skipped check must close the Update resource');
+  assert.deepEqual(states, ['checking', 'idle']);
+
+  // Manual check (no shouldSkipVersion) surfaces the update and dismissPrompt() frees it
+  const manualResult = await controller.checkForUpdate({
+    autoDownload: false,
+    surfaceCheckError: true,
+  });
+  assert.equal(manualResult.status, 'available');
+  await controller.dismissPrompt();
+  assert.equal(calls.close, 2, 'dismissPrompt() must close the un-downloaded Update resource');
+  assert.deepEqual(states, ['checking', 'idle', 'checking', 'available', 'dismissed']);
+});
+
+test('T-UPDATER-13: manual check surfaces structured error message while keeping banner state idle', async () => {
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const states = [];
+    const controller = createUpdaterController({
+      platform: 'macos',
+      checkUpdate: async () => {
+        throw new Error('Request timed out');
+      },
+      relaunchApp: async () => {},
+      onStateChange: (s) => states.push(s),
+      onVersionChange: () => {},
+      onProgressChange: () => {},
+    });
+
+    const result = await controller.checkForUpdate({
+      autoDownload: false,
+      surfaceCheckError: true,
+    });
+    assert.equal(result.status, 'error');
+    assert.equal(result.message, 'Request timed out');
+    assert.deepEqual(states, ['checking', 'idle']);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test('T-UPDATER-14: dismissing a ready update keeps it staged for restart/window-close without closing the Update handle', async () => {
+  const { calls, update } = createMockUpdate('1.21.0');
+  const states = [];
+  const controller = createUpdaterController({
+    platform: 'windows',
+    checkUpdate: async () => update,
+    relaunchApp: async () => {},
+    onStateChange: (s) => states.push(s),
+    onVersionChange: () => {},
+    onProgressChange: () => {},
+  });
+
+  const ready = await controller.start();
+  assert.equal(ready, true);
+  assert.equal(controller.hasReadyUpdate(), true);
+
+  await controller.dismissPrompt();
+  assert.equal(calls.close, 0, 'Dismissing a ready update with Later must keep the Update handle alive');
+  assert.equal(controller.hasReadyUpdate(), true);
+  assert.equal(controller.needsCloseHook(), true);
+  assert.deepEqual(states, ['checking', 'downloading', 'ready', 'dismissed']);
+
+  await controller.applyOnWindowClose();
+  assert.equal(calls.install.length, 1);
+  assert.equal(calls.install[0].restartAfterInstall, false);
 });

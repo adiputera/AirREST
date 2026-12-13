@@ -95,3 +95,36 @@ test('accepts allowlisted self-hosted release URLs with query params while rejec
   // Without allowlist, reading a self-hosted stored release rejects cleanly
   assert.equal(state.readInstalledUpdate('1.8.0', storage), null);
 });
+
+test('auto-update preference defaults to true and persists explicit true/false', () => {
+  const storage = new MemoryStorage();
+  assert.equal(state.readAutoUpdateEnabled(storage), true);
+  assert.equal(state.readAutoUpdateEnabled(null), true);
+
+  assert.equal(state.writeAutoUpdateEnabled(false, storage), true);
+  assert.equal(state.readAutoUpdateEnabled(storage), false);
+
+  storage.setItem(state.AUTO_UPDATE_ENABLED_KEY, 'unexpected');
+  assert.equal(state.readAutoUpdateEnabled(storage), true);
+
+  assert.equal(state.writeAutoUpdateEnabled(true, storage), true);
+  assert.equal(state.readAutoUpdateEnabled(storage), true);
+  assert.equal(state.writeAutoUpdateEnabled(false, null), false);
+});
+
+test('skipped update versions normalize and clear cleanly', () => {
+  const storage = new MemoryStorage();
+  assert.equal(state.readSkippedUpdateVersion(storage), null);
+  assert.equal(state.isUpdateVersionSkipped('1.21.0', storage), false);
+
+  assert.equal(state.skipUpdateVersion('v1.21.0', storage), true);
+  assert.equal(state.readSkippedUpdateVersion(storage), '1.21.0');
+  assert.equal(state.isUpdateVersionSkipped('1.21.0', storage), true);
+  assert.equal(state.isUpdateVersionSkipped('v1.21.0', storage), true);
+  assert.equal(state.isUpdateVersionSkipped('1.21.1', storage), false);
+
+  assert.equal(state.skipUpdateVersion('invalid-version', storage), false);
+  state.clearSkippedUpdateVersion(storage);
+  assert.equal(state.readSkippedUpdateVersion(storage), null);
+  assert.equal(state.isUpdateVersionSkipped('1.21.0', storage), false);
+});

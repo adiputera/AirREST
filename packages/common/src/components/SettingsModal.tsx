@@ -12,6 +12,7 @@ import {
   Info,
   Network,
   Plus,
+  RefreshCw,
   Settings,
   ShieldCheck,
   Sliders,
@@ -22,12 +23,13 @@ import { useApiStore } from '../store/useApiStore';
 import { useStoreContext } from '../store/storeContext';
 import { usePlatformAdapter } from '../context';
 import { useBackHandler } from '../lib/backNavigation';
+import { formatAppVersionBadge, getAppVersion } from '../lib/appVersion';
 import { MAX_REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from '../lib/fetcher';
-import type { ProxyProtocol } from '../types/platform';
+import type { DesktopUpdaterStatusSnapshot, ProxyProtocol } from '../types/platform';
 
 export interface SettingsModalProps {
   isOpen: boolean;
-  initialTab?: 'certificates' | 'proxy' | 'defaults';
+  initialTab?: 'certificates' | 'proxy' | 'defaults' | 'updates';
   onClose: () => void;
   onOpenCookies?: () => void;
 }
@@ -57,7 +59,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const removeClientCertificate = activeStore((s) => s.removeClientCertificate);
   const updateRequestDefaults = activeStore((s) => s.updateRequestDefaults);
 
-  const [activeTab, setActiveTab] = useState<'certificates' | 'proxy' | 'defaults'>(initialTab);
+  const isDesktopNative = adapter?.platformId === 'desktop';
+  const desktopUpdater = isDesktopNative && adapter?.capabilities?.supportsAutoUpdate
+    ? adapter.desktopUpdater
+    : undefined;
+  const supportsAutoUpdate = Boolean(desktopUpdater);
+  const appVersionBadge = formatAppVersionBadge(getAppVersion());
+
+  const [activeTab, setActiveTab] = useState<'certificates' | 'proxy' | 'defaults' | 'updates'>(initialTab);
   const [certHost, setCertHost] = useState('');
   const [certPort, setCertPort] = useState('');
   const [certPath, setCertPath] = useState('');
@@ -85,17 +94,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [defaultFollowRedirects, setDefaultFollowRedirects] = useState(true);
   const [defaultIgnoreSsl, setDefaultIgnoreSsl] = useState(false);
   const [defaultsSavedNotice, setDefaultsSavedNotice] = useState<string | null>(null);
+  const [autoUpdateEnabled, setAutoUpdateEnabled] = useState<boolean>(() =>
+    desktopUpdater ? desktopUpdater.getAutoUpdateEnabled() : true
+  );
+  const [updaterSnapshot, setUpdaterSnapshot] = useState<DesktopUpdaterStatusSnapshot>(() =>
+    desktopUpdater ? desktopUpdater.getStatusSnapshot() : { phase: 'idle' }
+  );
+  const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
+  const [manualCheckFeedback, setManualCheckFeedback] = useState<{
+    kind: 'info' | 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   useBackHandler(isOpen, onClose);
 
   useEffect(() => {
     if (!isOpen) return;
-    setActiveTab(initialTab);
+    setActiveTab(initialTab === 'updates' && !supportsAutoUpdate ? 'certificates' : initialTab);
     setCertError(null);
     setCertSuccess(null);
     setProxyError(null);
     setProxySavedNotice(null);
     setDefaultsSavedNotice(null);
+    setManualCheckFeedback(null);
     setProxyEnabled(Boolean(proxySettings?.enabled));
     setProxyProtocol(proxySettings?.protocol === 'https' ? 'https' : 'http');
     setProxyHost(proxySettings?.host || '');
@@ -111,15 +132,75 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     );
     setDefaultFollowRedirects(requestDefaults?.followRedirects !== false);
     setDefaultIgnoreSsl(Boolean(requestDefaults?.ignoreSslErrors));
-  }, [isOpen, initialTab, proxySettings, requestDefaults]);
+    if (desktopUpdater) {
+      setAutoUpdateEnabled(desktopUpdater.getAutoUpdateEnabled());
+      setUpdaterSnapshot(desktopUpdater.getStatusSnapshot());
+    }
+  }, [isOpen, initialTab, proxySettings, requestDefaults, supportsAutoUpdate, desktopUpdater]);
+
+  useEffect(() => {
+    if (!isOpen || !desktopUpdater) return;
+    setUpdaterSnapshot(desktopUpdater.getStatusSnapshot());
+    return desktopUpdater.subscribeStatus((snapshot) => {
+      setUpdaterSnapshot(snapshot);
+    });
+  }, [isOpen, desktopUpdater]);
 
   if (!isOpen) return null;
 
-  const isDesktopNative = adapter?.platformId === 'desktop';
   const supportsCerts = Boolean(adapter?.capabilities?.supportsClientCertificates);
   const supportsProxy = Boolean(adapter?.capabilities?.supportsCustomProxy);
   const supportsManualRedirects = Boolean(adapter?.capabilities?.supportsManualRedirectResponse);
   const supportsIgnoreSslErrors = Boolean(adapter?.capabilities?.supportsIgnoreSslErrors);
+
+  const handleToggleAutoUpdate = (nextEnabled: boolean) => {
+    if (!desktopUpdater) return;
+    desktopUpdater.setAutoUpdateEnabled(nextEnabled);
+    setAutoUpdateEnabled(nextEnabled);
+    setManualCheckFeedback(null);
+  };
+
+  const handleCheckForUpdates = async () => {
+    if (!desktopUpdater || isCheckingUpdates) return;
+    setIsCheckingUpdates(true);
+    setManualCheckFeedback(null);
+    try {
+      const result = await desktopUpdater.checkForUpdates();
+      if (result.status === 'up_to_date') {
+        setManualCheckFeedback({
+          kind: 'success',
+          text: `You are running the latest version${appVersionBadge ? ` (${appVersionBadge})` : ''}.`,
+        });
+      } else if (result.status === 'available') {
+        setManualCheckFeedback({
+          kind: 'info',
+          text: `Update ${result.version ? `v${result.version} ` : ''}is available. Use the update banner to download, defer, or skip it.`,
+        });
+      } else if (result.status === 'downloading') {
+        setManualCheckFeedback({
+          kind: 'info',
+          text: `Downloading update${result.version ? ` v${result.version}` : ''} in the background...`,
+        });
+      } else if (result.status === 'ready') {
+        setManualCheckFeedback({
+          kind: 'success',
+          text: `Update${result.version ? ` v${result.version}` : ''} is downloaded and ready to install.`,
+        });
+      } else {
+        setManualCheckFeedback({
+          kind: 'error',
+          text: result.message || 'Could not check for updates.',
+        });
+      }
+    } catch (err) {
+      setManualCheckFeedback({
+        kind: 'error',
+        text: err instanceof Error && err.message ? err.message : 'Could not check for updates.',
+      });
+    } finally {
+      setIsCheckingUpdates(false);
+    }
+  };
 
   const handleSaveRequestDefaults = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -341,6 +422,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span className="h-1.5 w-1.5 rounded-full bg-sky-500" title="Custom request defaults active" />
             )}
           </button>
+          {supportsAutoUpdate && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('updates')}
+              className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition cursor-pointer ${
+                activeTab === 'updates'
+                  ? 'border-sky-500 text-sky-500'
+                  : 'border-transparent text-tx-muted hover:text-tx-primary'
+              }`}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Updates</span>
+              {(updaterSnapshot.phase === 'available' ||
+                updaterSnapshot.phase === 'downloading' ||
+                updaterSnapshot.phase === 'ready') && (
+                <span className="h-1.5 w-1.5 rounded-full bg-sky-500" title="Desktop update status" />
+              )}
+            </button>
+          )}
         </div>
 
         {/* Content */}
@@ -870,6 +970,149 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               </div>
             </form>
+          )}
+
+          {activeTab === 'updates' && supportsAutoUpdate && (
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-3 rounded-xl border border-line bg-element/40 p-3 text-xs text-tx-secondary">
+                <div className="flex items-start gap-2">
+                  <Info className="h-4 w-4 text-sky-500 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-medium text-tx-primary">
+                      Desktop Application Updates (Local Only)
+                    </div>
+                    <p className="text-[11px] text-tx-muted mt-0.5 leading-relaxed">
+                      Control how AirREST Desktop checks for, downloads, and applies updates on this device. Saved locally and never synced to Cloud.
+                    </p>
+                  </div>
+                </div>
+                {appVersionBadge && (
+                  <span className="shrink-0 rounded-full border border-line bg-card px-2 py-0.5 font-mono text-[10px] font-semibold text-tx-secondary">
+                    {appVersionBadge}
+                  </span>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-line bg-surface p-3.5 space-y-4 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-0.5 max-w-md">
+                    <span id="auto-update-toggle-label" className="font-semibold text-tx-primary block">
+                      Automatic Updates
+                    </span>
+                    <p className="text-[11px] text-tx-muted leading-relaxed">
+                      {autoUpdateEnabled
+                        ? 'Enabled: AirREST automatically downloads updates in the background and installs them on restart or window close.'
+                        : 'Disabled: AirREST still checks for new versions at startup and asks before downloading (Download, Later, or Skip this version).'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={autoUpdateEnabled}
+                      aria-labelledby="auto-update-toggle-label"
+                      onClick={() => handleToggleAutoUpdate(!autoUpdateEnabled)}
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                        autoUpdateEnabled
+                          ? 'border-sky-500 bg-sky-600'
+                          : 'border-line-strong bg-element'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-sm transition-transform ${
+                          autoUpdateEnabled ? 'translate-x-4' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                    <span className="text-tx-secondary font-medium w-7">
+                      {autoUpdateEnabled ? 'On' : 'Off'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="border-t border-line pt-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5 max-w-md">
+                    <span className="font-semibold text-tx-primary block">
+                      Manual Update Check
+                    </span>
+                    <p className="text-[11px] text-tx-muted">
+                      Check immediately for the latest Desktop release (includes any previously skipped version).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={
+                      isCheckingUpdates ||
+                      updaterSnapshot.phase === 'checking' ||
+                      updaterSnapshot.phase === 'downloading' ||
+                      updaterSnapshot.phase === 'installing'
+                    }
+                    onClick={() => void handleCheckForUpdates()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-primary hover:bg-hover disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 text-sky-500 ${
+                        isCheckingUpdates || updaterSnapshot.phase === 'checking' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>
+                      {isCheckingUpdates || updaterSnapshot.phase === 'checking'
+                        ? 'Checking...'
+                        : 'Check for Updates'}
+                    </span>
+                  </button>
+                </div>
+
+                {(updaterSnapshot.phase === 'downloading' ||
+                  updaterSnapshot.phase === 'ready' ||
+                  updaterSnapshot.phase === 'available' ||
+                  updaterSnapshot.phase === 'installing' ||
+                  updaterSnapshot.phase === 'download_error' ||
+                  updaterSnapshot.phase === 'error' ||
+                  manualCheckFeedback) && (
+                  <div
+                    className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${
+                      updaterSnapshot.phase === 'download_error' ||
+                      updaterSnapshot.phase === 'error' ||
+                      manualCheckFeedback?.kind === 'error'
+                        ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                        : updaterSnapshot.phase === 'ready' || manualCheckFeedback?.kind === 'success'
+                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          : 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                    }`}
+                  >
+                    {updaterSnapshot.phase === 'download_error' ||
+                    updaterSnapshot.phase === 'error' ||
+                    manualCheckFeedback?.kind === 'error' ? (
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                    ) : updaterSnapshot.phase === 'ready' || manualCheckFeedback?.kind === 'success' ? (
+                      <Check className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                    ) : (
+                      <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                    )}
+                    <span>
+                      {updaterSnapshot.phase === 'downloading'
+                        ? `Downloading update${updaterSnapshot.version ? ` v${updaterSnapshot.version}` : ''}...${
+                            typeof updaterSnapshot.progress === 'number' && updaterSnapshot.progress > 0
+                              ? ` (${updaterSnapshot.progress}%)`
+                              : ''
+                          }`
+                        : updaterSnapshot.phase === 'ready'
+                          ? `Update${updaterSnapshot.version ? ` v${updaterSnapshot.version}` : ''} is downloaded and ready to install.`
+                          : updaterSnapshot.phase === 'installing'
+                            ? 'Installing update and restarting application...'
+                            : updaterSnapshot.phase === 'available'
+                              ? `Update${updaterSnapshot.version ? ` v${updaterSnapshot.version}` : ''} is available. Use the update prompt to download, defer, or skip it.`
+                              : updaterSnapshot.phase === 'download_error'
+                                ? 'Could not download or verify the update. You can retry from the update banner.'
+                                : updaterSnapshot.phase === 'error'
+                                  ? 'Could not apply the update. You can retry from the update banner.'
+                                  : manualCheckFeedback?.text}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
           )}
         </div>
       </div>

@@ -2642,7 +2642,7 @@ export function exportPostmanEnvironment(
       }),
     _postman_variable_scope: 'environment',
     _postman_exported_at: new Date().toISOString(),
-    _postman_exported_using: 'AirREST/1.20.1',
+    _postman_exported_using: 'AirREST/1.21.0',
   };
 
   return JSON.stringify(postmanFormat, null, 2);

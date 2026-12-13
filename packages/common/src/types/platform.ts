@@ -142,6 +142,7 @@ export interface PlatformCapabilities {
   supportsCustomProxy?: boolean;
   supportsRawCookies?: boolean;
   supportsNtlm?: boolean;
+  supportsAutoUpdate?: boolean;
 }
 
 export type ScriptResponse = Pick<ApiResponse,
@@ -404,9 +405,43 @@ export interface OAuthBrowserFlowResult {
   error?: string;
 }
 
+export type DesktopUpdaterStatusPhase =
+  | 'idle'
+  | 'checking'
+  | 'up_to_date'
+  | 'available'
+  | 'downloading'
+  | 'ready'
+  | 'installing'
+  | 'dismissed'
+  | 'download_error'
+  | 'error';
+
+export interface DesktopUpdaterStatusSnapshot {
+  phase: DesktopUpdaterStatusPhase;
+  version?: string;
+  progress?: number;
+  message?: string | null;
+}
+
+export interface DesktopManualUpdateCheckResult {
+  status: 'up_to_date' | 'available' | 'downloading' | 'ready' | 'error';
+  version?: string;
+  message?: string;
+}
+
+export interface DesktopUpdaterAdapter {
+  getAutoUpdateEnabled(): boolean;
+  setAutoUpdateEnabled(enabled: boolean): void;
+  getStatusSnapshot(): DesktopUpdaterStatusSnapshot;
+  subscribeStatus(listener: (snapshot: DesktopUpdaterStatusSnapshot) => void): () => void;
+  checkForUpdates(): Promise<DesktopManualUpdateCheckResult>;
+}
+
 export interface PlatformAdapter {
   platformId: 'extension' | 'desktop' | 'android' | 'web';
   capabilities: PlatformCapabilities;
+  desktopUpdater?: DesktopUpdaterAdapter;
   transport: TestTransport;
   cloudTransport: CloudTransport;
   /** Undefined on platforms that deliberately retain browser-managed credential storage. */

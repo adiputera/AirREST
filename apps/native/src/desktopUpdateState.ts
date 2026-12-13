@@ -1,4 +1,6 @@
 export const PENDING_UPDATE_KEY = 'airrest_desktop_pending_update';
+export const AUTO_UPDATE_ENABLED_KEY = 'airrest_desktop_auto_update_enabled';
+export const SKIPPED_UPDATE_VERSION_KEY = 'airrest_desktop_skipped_update_version';
 const INSTALLED_UPDATE_KEY = 'airrest_desktop_installed_update';
 const DISMISSED_UPDATE_VERSION_KEY = 'airrest_desktop_dismissed_update_version';
 
@@ -183,4 +185,54 @@ export function readInstalledUpdate(
 export function dismissInstalledUpdate(runningVersion: string, storage: UpdateStorage): void {
   const running = normalizeVersion(runningVersion);
   if (running) writeValue(storage, DISMISSED_UPDATE_VERSION_KEY, running);
+}
+
+/**
+ * Reads whether desktop automatic updates are enabled (defaults to true).
+ */
+export function readAutoUpdateEnabled(storage: UpdateStorage | null): boolean {
+  if (!storage) return true;
+  return readValue(storage, AUTO_UPDATE_ENABLED_KEY) !== 'false';
+}
+
+/**
+ * Persists the desktop automatic updates preference locally.
+ */
+export function writeAutoUpdateEnabled(enabled: boolean, storage: UpdateStorage | null): boolean {
+  if (!storage) return false;
+  return writeValue(storage, AUTO_UPDATE_ENABLED_KEY, enabled ? 'true' : 'false');
+}
+
+/**
+ * Reads the persisted skipped desktop update version, if any.
+ */
+export function readSkippedUpdateVersion(storage: UpdateStorage | null): string | null {
+  if (!storage) return null;
+  const raw = readValue(storage, SKIPPED_UPDATE_VERSION_KEY);
+  return typeof raw === 'string' ? normalizeVersion(raw) : null;
+}
+
+/**
+ * Returns true if the given version matches the user's skipped version.
+ */
+export function isUpdateVersionSkipped(version: string, storage: UpdateStorage | null): boolean {
+  const normalized = normalizeVersion(version);
+  const skipped = readSkippedUpdateVersion(storage);
+  return Boolean(normalized && skipped && normalized === skipped);
+}
+
+/**
+ * Persists a desktop update version to skip during startup checks.
+ */
+export function skipUpdateVersion(version: string, storage: UpdateStorage | null): boolean {
+  if (!storage) return false;
+  const normalized = normalizeVersion(version);
+  return normalized ? writeValue(storage, SKIPPED_UPDATE_VERSION_KEY, normalized) : false;
+}
+
+/**
+ * Clears any persisted skipped desktop update version.
+ */
+export function clearSkippedUpdateVersion(storage: UpdateStorage | null): void {
+  if (storage) removeValue(storage, SKIPPED_UPDATE_VERSION_KEY);
 }

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.21.0] - 2026-12-14
+
+### Added
+- **Desktop Auto-Update Toggle & Manual Update Check (Desktop)**: Added a Desktop-only **Updates** tab in local **Settings** with an **Automatic Updates** switch (enabled by default, saved locally on the device) and an on-demand **Check for Updates** action with inline status feedback. When Automatic Updates is disabled, AirREST Desktop still checks for new releases at startup without downloading automatically and prompts with **Download**, **Later** (for the current session), and **Skip this version** (persistent per version, bypassed on manual checks).
+
 ## [1.20.1] - 2026-12-13
 
 ### Added

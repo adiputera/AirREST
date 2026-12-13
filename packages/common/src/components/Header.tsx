@@ -60,6 +60,10 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
   const setAuthRequiredNotice = useApiStore((state) => state.setAuthRequiredNotice);
   const requestDefaults = useApiStore((state) => state.requestDefaults);
   const isGlobalSslBypassed = Boolean(runtimeAdapter?.capabilities?.supportsIgnoreSslErrors && requestDefaults?.ignoreSslErrors);
+  const supportsDesktopUpdates = Boolean(isDesktop && runtimeAdapter?.capabilities?.supportsAutoUpdate);
+  const settingsBaseTitle = supportsDesktopUpdates
+    ? 'Settings (Certificates, Proxy, Request Defaults & Updates)'
+    : 'Settings (Certificates, Proxy & Request Defaults)';
   const activeEnv = (environments || []).find((e) => e.id === activeEnvironmentId);
   const activeEnvName = activeEnv ? activeEnv.name : 'No Environment';
 
@@ -416,8 +420,8 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
             className="relative flex items-center justify-center rounded-lg border border-line bg-card p-1.5 text-tx-muted hover:text-tx-primary hover:bg-hover transition shrink-0 cursor-pointer"
             title={
               isGlobalSslBypassed
-                ? 'Settings (Certificates, Proxy & Request Defaults — Global SSL bypass active)'
-                : 'Settings (Certificates, Proxy & Request Defaults)'
+                ? `${settingsBaseTitle} — Global SSL bypass active`
+                : settingsBaseTitle
             }
             aria-label="Open Settings"
           >

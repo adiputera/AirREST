@@ -49,6 +49,7 @@ import {
   serializeNativeCredential,
 } from '@airrest/common/native-credentials';
 import type { NativeCredentialStorage } from '@airrest/common/platform';
+import { desktopUpdaterAdapter } from '../desktopUpdaterBridge';
 
 export const MAX_IMPORT_FILE_BYTES = 16 * 1024 * 1024; // 16 MiB
 export const MAX_IMPORT_BATCH_FILES = 50;
@@ -1200,7 +1201,10 @@ export const tauriAdapter: PlatformAdapter = {
     supportsCustomProxy: !(typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__),
     supportsRawCookies: true,
     supportsNtlm: !(typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__),
+    supportsAutoUpdate: !(typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__),
   },
+  desktopUpdater:
+    typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__ ? undefined : desktopUpdaterAdapter,
   transport: tauriTestTransport,
   cloudTransport: tauriCloudTransport,
   credentialStorage: tauriCredentialStorage,

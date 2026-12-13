@@ -4,25 +4,50 @@ import { relaunch } from '@tauri-apps/plugin-process';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
+  clearSkippedUpdateVersion,
   dismissInstalledUpdate,
+  isUpdateVersionSkipped,
+  readAutoUpdateEnabled,
   readInstalledUpdate,
   readReleaseUrl,
   reconcileInstalledUpdate,
   rememberPendingUpdate,
+  skipUpdateVersion,
   type DesktopUpdateRelease,
   type UpdateStorage,
 } from '../desktopUpdateState';
+import {
+  publishDesktopUpdaterStatus,
+  registerDesktopUpdateCheckHandler,
+  subscribeDesktopAutoUpdateChange,
+} from '../desktopUpdaterBridge';
 import { nativeDistributionConfig } from '../distributionConfig';
 
 export type UpdateState =
   | 'idle'
   | 'checking'
+  | 'available'
   | 'downloading'
   | 'ready'
   | 'installing'
   | 'dismissed'
   | 'download_error'
   | 'error';
+
+export interface CheckForUpdateOptions {
+  autoDownload?: boolean;
+  shouldSkipVersion?: (version: string) => boolean;
+  surfaceCheckError?: boolean;
+}
+
+export type ControllerCheckResult =
+  | { status: 'up_to_date' }
+  | { status: 'skipped'; version: string }
+  | { status: 'available'; version: string }
+  | { status: 'ready'; version: string }
+  | { status: 'download_error'; version: string; message: string }
+  | { status: 'error'; message: string }
+  | { status: 'cancelled' };
 
 export type DesktopPlatform = 'macos' | 'windows' | 'linux';
 
@@ -86,65 +111,148 @@ export function createUpdaterController(deps: UpdaterControllerDeps) {
     };
   };
 
-  return {
-    async start(): Promise<boolean> {
-      if (isDisposed) return false;
-      try {
-        deps.onStateChange('checking');
-        const update = await deps.checkUpdate();
-        if (isDisposed) {
-          if (update) await update.close().catch(() => {});
-          return false;
-        }
-        if (!update?.available) {
-          deps.onStateChange('idle');
-          return false;
-        }
+  const downloadCurrentUpdate = async (): Promise<boolean> => {
+    if (isDisposed || !currentUpdate) return false;
+    const activeUpdate = currentUpdate;
+    deps.onStateChange('downloading');
 
-        currentUpdate = update;
-        deps.onVersionChange(update.version);
-        updateRelease = { version: update.version, releaseUrl: readReleaseUrl(update.rawJson, deps.allowedReleaseOrigins) };
-        deps.onReleaseChange?.(updateRelease);
-        deps.onStateChange('downloading');
-
-        try {
-          await update.download(trackProgress());
-        } catch (err) {
-          console.error('Failed to download or verify update:', err);
-          const failedUpdate = currentUpdate;
-          currentUpdate = null;
-          if (failedUpdate) await failedUpdate.close().catch(() => {});
-          if (!isDisposed) {
-            deps.onProgressChange(0);
-            deps.onStateChange('download_error');
-          }
-          return false;
-        }
-        if (isDisposed) {
-          await update.close().catch(() => {});
-          return false;
-        }
-
-        if (deps.platform === 'macos') {
-          // On macOS, atomic bundle replacement in /Applications is silent and non-disruptive.
-          try {
-            rememberInstallation();
-            await update.install();
-            isInstalledOnDisk = true;
-          } catch (err) {
-            console.warn('macOS background staging deferred until explicit restart:', err);
-          }
-        }
-
-        if (isDisposed) return false;
-        isReady = true;
-        deps.onStateChange('ready');
-        return true;
-      } catch (err) {
-        console.warn('Tauri auto-updater check error:', err);
-        if (!isDisposed) deps.onStateChange('idle');
-        return false;
+    try {
+      await activeUpdate.download(trackProgress());
+    } catch (err) {
+      console.error('Failed to download or verify update:', err);
+      if (currentUpdate === activeUpdate) {
+        currentUpdate = null;
       }
+      await activeUpdate.close().catch(() => {});
+      if (!isDisposed) {
+        deps.onProgressChange(0);
+        deps.onStateChange('download_error');
+      }
+      return false;
+    }
+
+    if (isDisposed) {
+      if (currentUpdate === activeUpdate) {
+        currentUpdate = null;
+      }
+      await activeUpdate.close().catch(() => {});
+      return false;
+    }
+
+    if (deps.platform === 'macos') {
+      // On macOS, atomic bundle replacement in /Applications is silent and non-disruptive.
+      try {
+        rememberInstallation();
+        await activeUpdate.install();
+        isInstalledOnDisk = true;
+      } catch (err) {
+        console.warn('macOS background staging deferred until explicit restart:', err);
+      }
+    }
+
+    if (isDisposed) return false;
+    isReady = true;
+    deps.onStateChange('ready');
+    return true;
+  };
+
+  const checkForUpdate = async (options: CheckForUpdateOptions = {}): Promise<ControllerCheckResult> => {
+    if (isDisposed) return { status: 'cancelled' };
+    try {
+      if (currentUpdate && !isInstalledOnDisk && !isInstalling) {
+        const previous = currentUpdate;
+        currentUpdate = null;
+        isReady = false;
+        await previous.close().catch(() => {});
+      }
+
+      deps.onStateChange('checking');
+      const update = await deps.checkUpdate();
+      if (isDisposed) {
+        if (update) await update.close().catch(() => {});
+        return { status: 'cancelled' };
+      }
+      if (!update?.available) {
+        deps.onStateChange('idle');
+        return { status: 'up_to_date' };
+      }
+
+      if (options.shouldSkipVersion?.(update.version)) {
+        await update.close().catch(() => {});
+        deps.onStateChange('idle');
+        return { status: 'skipped', version: update.version };
+      }
+
+      currentUpdate = update;
+      isReady = false;
+      isInstalledOnDisk = false;
+      isInstallationRecorded = false;
+      deps.onVersionChange(update.version);
+      updateRelease = { version: update.version, releaseUrl: readReleaseUrl(update.rawJson, deps.allowedReleaseOrigins) };
+      deps.onReleaseChange?.(updateRelease);
+
+      if (options.autoDownload === false) {
+        deps.onStateChange('available');
+        return { status: 'available', version: update.version };
+      }
+
+      const ready = await downloadCurrentUpdate();
+      if (isDisposed) return { status: 'cancelled' };
+      return ready
+        ? { status: 'ready', version: update.version }
+        : {
+            status: 'download_error',
+            version: update.version,
+            message: 'Could not download or verify the update.',
+          };
+    } catch (err) {
+      console.warn('Tauri auto-updater check error:', err);
+      if (!isDisposed) deps.onStateChange('idle');
+      const rawMessage =
+        err instanceof Error
+          ? err.message
+          : err && typeof err === 'object' && 'message' in err
+            ? String((err as { message?: unknown }).message ?? '')
+            : typeof err === 'string'
+              ? err
+              : '';
+      const message = rawMessage.trim() || 'Could not check for updates.';
+      return { status: 'error', message };
+    }
+  };
+
+  return {
+    checkForUpdate,
+
+    async start(): Promise<boolean> {
+      const result = await checkForUpdate({ autoDownload: true });
+      return result.status === 'ready';
+    },
+
+    async downloadAvailable(): Promise<boolean> {
+      if (isDisposed || !currentUpdate || isReady || isInstalling) return false;
+      return downloadCurrentUpdate();
+    },
+
+    async dismissPrompt(): Promise<void> {
+      if (isReady) {
+        if (!isDisposed) {
+          deps.onStateChange('dismissed');
+        }
+        return;
+      }
+      if (currentUpdate && !isInstalledOnDisk && !isInstalling) {
+        const toClose = currentUpdate;
+        currentUpdate = null;
+        await toClose.close().catch(() => {});
+      }
+      if (!isDisposed) {
+        deps.onStateChange('dismissed');
+      }
+    },
+
+    hasReadyUpdate(): boolean {
+      return isReady;
     },
 
     async applyAndRestart(): Promise<void> {
@@ -260,7 +368,11 @@ export const DesktopUpdateBanner: React.FC = () => {
   const [installedUpdate, setInstalledUpdate] = useState<DesktopUpdateRelease | null>(readStartupUpdate);
   const [message, setMessage] = useState<string | null>(null);
   const controllerRef = useRef<ReturnType<typeof createUpdaterController> | null>(null);
-  const startUpdateRef = useRef<(() => Promise<void>) | null>(null);
+  const retryDownloadRef = useRef<(() => Promise<void>) | null>(null);
+  const downloadAvailableRef = useRef<(() => Promise<void>) | null>(null);
+  const stateRef = useRef<UpdateState>('idle');
+  const versionRef = useRef<string>('');
+  const progressRef = useRef<number>(0);
 
   useEffect(() => {
     const platform = detectDesktopPlatform(
@@ -269,37 +381,27 @@ export const DesktopUpdateBanner: React.FC = () => {
 
     let isMounted = true;
     let unlistenClose: (() => void) | undefined;
-
     const allowedOrigins = getAllowedDesktopReleaseOrigins();
-    const controller = createUpdaterController({
-      platform,
-      checkUpdate: () => check(),
-      relaunchApp: () => relaunch(),
-      allowedReleaseOrigins: allowedOrigins,
-      onStateChange: (next) => {
-        if (isMounted) setState(next);
-      },
-      onVersionChange: (v) => {
-        if (isMounted) setVersion(v);
-      },
-      onProgressChange: (p) => {
-        if (isMounted) setProgress(p);
-      },
-      onReleaseChange: (release) => {
-        if (isMounted) setReleaseUrl(release.releaseUrl);
-      },
-      onInstallStarting: (release) => {
-        const storage = browserStorage();
-        return storage ? rememberPendingUpdate(release, storage, allowedOrigins) : false;
-      },
-    });
-    controllerRef.current = controller;
 
-    const runStart = async () => {
-      if (!isMounted) return;
-      const hasReadyUpdate = await controller.start();
-      if (!isMounted || !hasReadyUpdate) return;
+    const syncBridgeStatus = (nextState: UpdateState, nextMessage?: string | null) => {
+      const effectivePhase: UpdateState =
+        nextState === 'dismissed' && controllerRef.current?.hasReadyUpdate() ? 'ready' : nextState;
+      publishDesktopUpdaterStatus({
+        phase: effectivePhase,
+        version: versionRef.current || undefined,
+        progress: progressRef.current,
+        message: nextMessage ?? null,
+      });
+    };
 
+    const detachCloseHook = () => {
+      if (unlistenClose) {
+        unlistenClose();
+        unlistenClose = undefined;
+      }
+    };
+
+    const attachCloseHookIfNeeded = async (controller: ReturnType<typeof createUpdaterController>) => {
       // On Windows & Linux (or if macOS background stage was deferred), hook window close
       if (controller.needsCloseHook() && !unlistenClose) {
         try {
@@ -312,7 +414,182 @@ export const DesktopUpdateBanner: React.FC = () => {
         }
       }
     };
-    startUpdateRef.current = runStart;
+
+    const createController = () =>
+      createUpdaterController({
+        platform,
+        checkUpdate: () => check(),
+        relaunchApp: () => relaunch(),
+        allowedReleaseOrigins: allowedOrigins,
+        onStateChange: (next) => {
+          stateRef.current = next;
+          if (next === 'checking') {
+            progressRef.current = 0;
+            if (isMounted) setProgress(0);
+          }
+          if (isMounted) setState(next);
+          syncBridgeStatus(next);
+        },
+        onVersionChange: (v) => {
+          versionRef.current = v;
+          if (isMounted) setVersion(v);
+        },
+        onProgressChange: (p) => {
+          progressRef.current = p;
+          if (isMounted) setProgress(p);
+          if (stateRef.current === 'downloading') {
+            syncBridgeStatus('downloading');
+          }
+        },
+        onReleaseChange: (release) => {
+          if (isMounted) setReleaseUrl(release.releaseUrl);
+        },
+        onInstallStarting: (release) => {
+          const storage = browserStorage();
+          return storage ? rememberPendingUpdate(release, storage, allowedOrigins) : false;
+        },
+      });
+
+    let controller = createController();
+    controllerRef.current = controller;
+    let inFlightCheckPromise: Promise<ControllerCheckResult> | null = null;
+
+    const runCheck = async (options: { autoDownload: boolean; bypassSkip: boolean; surfaceCheckError?: boolean }) => {
+      if (!isMounted) return { status: 'cancelled' as const };
+      if (isMounted) setMessage(null);
+      const storage = browserStorage();
+      const promise = controller.checkForUpdate({
+        autoDownload: options.autoDownload,
+        surfaceCheckError: options.surfaceCheckError,
+        ...(options.bypassSkip
+          ? {}
+          : {
+              shouldSkipVersion: (candidateVersion) => isUpdateVersionSkipped(candidateVersion, storage),
+            }),
+      });
+      inFlightCheckPromise = promise;
+      try {
+        const result = await promise;
+        if (!isMounted) return { status: 'cancelled' as const };
+        if (result.status === 'ready') {
+          await attachCloseHookIfNeeded(controller);
+        }
+        return result;
+      } finally {
+        if (inFlightCheckPromise === promise) {
+          inFlightCheckPromise = null;
+        }
+      }
+    };
+
+    const runStart = async () => {
+      const autoEnabled = readAutoUpdateEnabled(browserStorage());
+      await runCheck({ autoDownload: autoEnabled, bypassSkip: false });
+    };
+    retryDownloadRef.current = async () => {
+      await runCheck({ autoDownload: true, bypassSkip: true });
+    };
+
+    const handleDownloadNow = async () => {
+      if (!isMounted) return;
+      setMessage(null);
+      const storage = browserStorage();
+      clearSkippedUpdateVersion(storage);
+      const ready = await controller.downloadAvailable();
+      if (!isMounted || !ready) return;
+      await attachCloseHookIfNeeded(controller);
+    };
+    downloadAvailableRef.current = handleDownloadNow;
+
+    const unsubscribeAutoUpdate = subscribeDesktopAutoUpdateChange((enabled) => {
+      if (!isMounted) return;
+      if (!enabled) {
+        if (
+          stateRef.current === 'checking' ||
+          stateRef.current === 'downloading' ||
+          (stateRef.current === 'ready' && controller.needsCloseHook())
+        ) {
+          detachCloseHook();
+          void controller.dispose();
+          controller = createController();
+          controllerRef.current = controller;
+          progressRef.current = 0;
+          stateRef.current = 'idle';
+          setProgress(0);
+          setState('idle');
+          syncBridgeStatus('idle');
+        }
+        return;
+      }
+
+      if (stateRef.current === 'available') {
+        void handleDownloadNow();
+      } else if (
+        !controller.hasReadyUpdate() &&
+        (stateRef.current === 'idle' ||
+          stateRef.current === 'dismissed' ||
+          stateRef.current === 'download_error')
+      ) {
+        void runCheck({ autoDownload: true, bypassSkip: false });
+      }
+    });
+
+    const unregisterManualCheck = registerDesktopUpdateCheckHandler(async () => {
+      if (!isMounted) {
+        return { status: 'error', message: 'Desktop updater is unavailable.' };
+      }
+      if (stateRef.current === 'downloading') {
+        return { status: 'downloading', version: versionRef.current || undefined };
+      }
+      if (stateRef.current === 'ready' || stateRef.current === 'installing' || controller.hasReadyUpdate()) {
+        if (controller.hasReadyUpdate() && stateRef.current !== 'ready') {
+          stateRef.current = 'ready';
+          setState('ready');
+          syncBridgeStatus('ready');
+        }
+        return { status: 'ready', version: versionRef.current || undefined };
+      }
+
+      const autoEnabled = readAutoUpdateEnabled(browserStorage());
+      let result: ControllerCheckResult;
+      if (inFlightCheckPromise) {
+        const activeResult = await inFlightCheckPromise;
+        if (activeResult.status === 'skipped' || activeResult.status === 'cancelled') {
+          result = await runCheck({
+            autoDownload: autoEnabled,
+            bypassSkip: true,
+            surfaceCheckError: true,
+          });
+        } else {
+          result = activeResult;
+        }
+      } else {
+        result = await runCheck({
+          autoDownload: autoEnabled,
+          bypassSkip: true,
+          surfaceCheckError: true,
+        });
+      }
+
+      if (result.status === 'ready') {
+        return { status: 'ready', version: result.version };
+      }
+      if (result.status === 'available') {
+        return { status: 'available', version: result.version };
+      }
+      if (result.status === 'up_to_date') {
+        publishDesktopUpdaterStatus({ phase: 'up_to_date' });
+        return { status: 'up_to_date' };
+      }
+      if (result.status === 'download_error') {
+        return { status: 'error', version: result.version, message: result.message };
+      }
+      if (result.status === 'error') {
+        publishDesktopUpdaterStatus({ phase: 'idle', message: result.message });
+        return { status: 'error', message: result.message };
+      }
+      return { status: 'up_to_date' };
+    });
 
     const timer = setTimeout(() => {
       void runStart();
@@ -320,9 +597,12 @@ export const DesktopUpdateBanner: React.FC = () => {
 
     return () => {
       isMounted = false;
-      startUpdateRef.current = null;
+      retryDownloadRef.current = null;
+      downloadAvailableRef.current = null;
       clearTimeout(timer);
-      if (unlistenClose) unlistenClose();
+      unsubscribeAutoUpdate();
+      unregisterManualCheck();
+      detachCloseHook();
       void controller.dispose();
     };
   }, []);
@@ -331,12 +611,24 @@ export const DesktopUpdateBanner: React.FC = () => {
     await controllerRef.current?.applyAndRestart();
   };
 
+  const handleDownloadAvailable = async () => {
+    await downloadAvailableRef.current?.();
+  };
+
   const handleRetryDownload = async () => {
-    await startUpdateRef.current?.();
+    await retryDownloadRef.current?.();
   };
 
   const handleDismiss = () => {
-    setState('dismissed');
+    void controllerRef.current?.dismissPrompt();
+  };
+
+  const handleSkipVersion = () => {
+    const storage = browserStorage();
+    if (storage && version) {
+      skipUpdateVersion(version, storage);
+    }
+    void controllerRef.current?.dismissPrompt();
   };
 
   const handleDismissInstalledUpdate = () => {
@@ -358,7 +650,7 @@ export const DesktopUpdateBanner: React.FC = () => {
     }
   };
 
-  const isUpdateInProgress = state === 'downloading' || state === 'ready' ||
+  const isUpdateInProgress = state === 'available' || state === 'downloading' || state === 'ready' ||
     state === 'installing' || state === 'download_error' || state === 'error';
   if (!isUpdateInProgress && !installedUpdate) {
     return null;
@@ -390,6 +682,46 @@ export const DesktopUpdateBanner: React.FC = () => {
               v{shownVersion}
             </span>
           </div>
+
+          {state === 'available' && (
+            <div className="mt-1.5">
+              <p className="text-xs text-slate-300">
+                A new version is available to download.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadAvailable()}
+                  className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-sky-500 active:scale-95 transition-all"
+                >
+                  Download
+                </button>
+                {shownReleaseUrl && (
+                  <button
+                    type="button"
+                    onClick={() => void handleViewChangelog(shownReleaseUrl)}
+                    className="px-2 py-1.5 text-xs font-medium text-sky-300 hover:text-sky-200"
+                  >
+                    View changelog
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDismiss}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 active:scale-95 transition-all"
+                >
+                  Later
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSkipVersion}
+                  className="px-2 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors"
+                >
+                  Skip this version
+                </button>
+              </div>
+            </div>
+          )}
 
           {state === 'downloading' && (
             <div className="mt-1.5">
