@@ -2,6 +2,8 @@ import { ApiResponse } from '../types/api';
 import {
   CookieEntry,
   CookieMutation,
+  ScriptConsoleEntry,
+  ScriptExecutionInfo,
   ScriptExecutor,
   ScriptInput,
   ScriptRequest,
@@ -198,6 +200,8 @@ export interface ScriptExecutionResult {
   error?: string;
   mutatedRequest?: ScriptMutatedRequest;
   testResults?: ScriptTestResult[];
+  logs?: ScriptConsoleEntry[];
+  skipRequest?: boolean;
   nextRequest?: string | null;
   subRequests?: ScriptSubRequestTrace[];
   cookieMutations?: CookieMutation[];
@@ -216,7 +220,8 @@ export async function executePreRequestScript(
     asyncTimeoutMs?: number;
     scriptExecutor?: ScriptExecutor;
     request?: ScriptRequest;
-    iterationData?: Record<string, string>;
+    iterationData?: Record<string, unknown>;
+    info?: ScriptExecutionInfo;
     collectionVariables?: Record<string, string>;
     sendRequest?: ScriptSendRequestHandler;
     jarCookies?: CookieEntry[];
@@ -241,6 +246,7 @@ export async function executePreRequestScript(
         ...(options?.collectionVariables ? { collectionVariables: options.collectionVariables } : {}),
         variables,
         iterationData: options?.iterationData,
+        ...(options?.info ? { info: options.info } : {}),
         ...(options?.jarCookies ? { jarCookies: options.jarCookies } : {}),
       },
       {
@@ -269,7 +275,8 @@ export async function executePostResponseScript(
     asyncTimeoutMs?: number;
     scriptExecutor?: ScriptExecutor;
     request?: ScriptRequest;
-    iterationData?: Record<string, string>;
+    iterationData?: Record<string, unknown>;
+    info?: ScriptExecutionInfo;
     collectionVariables?: Record<string, string>;
     sendRequest?: ScriptSendRequestHandler;
     jarCookies?: CookieEntry[];
@@ -294,6 +301,7 @@ export async function executePostResponseScript(
         ...(options?.collectionVariables ? { collectionVariables: options.collectionVariables } : {}),
         variables,
         iterationData: options?.iterationData,
+        ...(options?.info ? { info: options.info } : {}),
         ...(options?.jarCookies ? { jarCookies: options.jarCookies } : {}),
         response: {
           status: response.status,
@@ -325,7 +333,8 @@ export async function runScriptInSandbox(
     timeoutMs?: number;
     asyncTimeoutMs?: number;
     request?: ScriptRequest;
-    iterationData?: Record<string, string>;
+    iterationData?: Record<string, unknown>;
+    info?: ScriptExecutionInfo;
     collectionVariables?: Record<string, string>;
     sendRequest?: ScriptSendRequestHandler;
     jarCookies?: CookieEntry[];
@@ -356,6 +365,7 @@ export async function runScriptInSandbox(
     ...(fallbackColVars ? { collectionVariables: fallbackColVars } : {}),
     variables,
     iterationData: options?.iterationData,
+    ...(options?.info ? { info: options.info } : {}),
     ...(options?.jarCookies ? { jarCookies: options.jarCookies } : {}),
   };
 
@@ -554,6 +564,7 @@ export async function runScriptInSandbox(
         collectionVariables: scriptInput.collectionVariables || {},
         variables,
         iterationData: scriptInput.iterationData,
+        ...(scriptInput.info ? { info: scriptInput.info } : {}),
         jarCookies: scriptInput.jarCookies,
         hasSendRequest: Boolean(options?.sendRequest),
       };

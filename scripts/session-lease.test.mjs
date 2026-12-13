@@ -285,3 +285,75 @@ test('runtime 2-stage lock allows switching offline, unlocks on 200 retry, and p
   assert.equal(offlineRestart.store.getState().cloudCacheArchives.owners[ownerKey], undefined);
   assert.equal(records.size, 0);
 });
+
+test('expired refresh token before offline_hard_wipe_hours wipes cloud archives and vault credentials', async (t) => {
+  const { load } = loadProductionModules();
+  const { createAirrestRuntime } = load(path.join(root, 'runtime.ts'));
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const records = new Map();
+  const vault = {
+    read: async (scope) => records.get(JSON.stringify(scope)) || null,
+    write: async (scope, record) => { records.set(JSON.stringify(scope), record); },
+    remove: async (scope) => { records.delete(JSON.stringify(scope)); },
+  };
+  let savedStorage = null;
+  const storage = {
+    getItem: async () => savedStorage,
+    setItem: async (_k, v) => { savedStorage = v; },
+    removeItem: async () => { savedStorage = null; },
+  };
+  const fetchMock = async (url) => {
+    if (url.endsWith('/api/v1/feature-policy')) {
+      return new Response(JSON.stringify({
+        data: {
+          revision: 1,
+          flags: { 'collection.move': true, 'collection.delete': true, 'collection.export': true },
+          session_policy: {
+            offline_grace_minutes: 60,
+            offline_hard_wipe_hours: 168,
+            require_online_on_startup: false,
+            refresh_expiration_days: 3,
+            source: 'database',
+          },
+          updated_at: new Date().toISOString(),
+        },
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ data: {} }), { status: 200 });
+  };
+
+  const first = createAirrestRuntime({
+    adapter: { credentialStorage: vault, dispose() {}, cloudTransport: { fetch: fetchMock } },
+    storage,
+  });
+  await first.credentialReady;
+  await first.store.getState().setCloudSession({
+    apiUrl: 'https://internal.example.com',
+    user: { id: 'u2', email: 'u2@example.com' },
+    token: makeJwt({ user_id: 'u2', iat: nowSec - 7200, exp: nowSec - 60 }),
+    refreshToken: makeJwt({ user_id: 'u2', iat: nowSec - 4 * 86400, exp: nowSec - 60 }),
+    activeScope: { type: 'workspace', id: 'ws-2', name: 'Workspace', role: 'owner' },
+  });
+  first.store.getState().setWorkspaceMode('cloud');
+  first.store.setState({
+    collections: [{ id: 'c2', name: 'Cached Cloud APIs', items: [], _origin: 'cloud', _syncStatus: 'pending' }],
+    lastOnlineVerifiedAt: nowMs - 2 * 3_600_000, // well within 168h hard wipe
+  });
+  await first.store.getState().persistStoreState();
+  first.dispose();
+
+  const restarted = createAirrestRuntime({
+    adapter: { credentialStorage: vault, dispose() {}, cloudTransport: { fetch: fetchMock } },
+    storage,
+  });
+  t.after(() => restarted.dispose());
+  await restarted.credentialReady;
+  await settle();
+
+  assert.equal(restarted.store.getState().cloudConfig.token, undefined);
+  assert.equal(restarted.store.getState().workspaceMode, 'offline');
+  const ownerKey = JSON.stringify(['https://internal.example.com', 'u2']);
+  assert.equal(restarted.store.getState().cloudCacheArchives.owners[ownerKey], undefined);
+  assert.equal(records.size, 0);
+});

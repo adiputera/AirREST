@@ -200,6 +200,7 @@ func validateAndConvertImportDuplicateItems(items []ImportItemRequest) ([]postgr
 			BodyFormData:       it.BodyFormData,
 			PreRequestScript:   it.PreRequestScript,
 			PostResponseScript: it.PostResponseScript,
+			Settings:           it.Settings,
 			Examples:           it.Examples,
 			Items:              children,
 		})

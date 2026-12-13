@@ -33,19 +33,21 @@ function normalizeKeyValue(list?: KeyValuePair[]): Array<{ key: string; value: s
 /**
  * Normalizes form-data rows by ignoring empty rows.
  */
-function normalizeFormData(list?: FormDataItem[]): Array<{ key: string; value: string; type: string; enabled: boolean }> {
+function normalizeFormData(list?: FormDataItem[]): Array<{ key: string; value: string; type: string; contentType: string; enabled: boolean }> {
   if (!list || !Array.isArray(list)) return [];
   return list
     .filter((item) => {
       if (!item) return false;
       const k = String(item.key ?? '').trim();
       const v = String(item.value ?? '').trim();
-      return k !== '' || v !== '';
+      const ct = String(item.contentType ?? '').trim();
+      return k !== '' || v !== '' || ct !== '';
     })
     .map((item) => ({
       key: String(item?.key ?? '').trim(),
       value: String(item?.value ?? '').trim(),
       type: item?.type || 'text',
+      contentType: String(item?.contentType ?? '').trim(),
       enabled: Boolean(item?.enabled),
     }));
 }
@@ -294,6 +296,13 @@ export function normalizeRequestForDiff(req: ApiRequest) {
       : null,
     preRequestScript: String(req?.preRequestScript ?? '').trim(),
     postResponseScript: String(req?.postResponseScript ?? '').trim(),
+    settings: {
+      followRedirects: typeof req?.settings?.followRedirects === 'boolean' ? req.settings.followRedirects : null,
+      timeoutMs:
+        typeof req?.settings?.timeoutMs === 'number' && Number.isFinite(req.settings.timeoutMs)
+          ? (Math.trunc(req.settings.timeoutMs) <= 0 ? 0 : Math.min(600_000, Math.trunc(req.settings.timeoutMs)))
+          : null,
+    },
   };
 }
 
@@ -323,6 +332,8 @@ export function isBlankRequest(req?: ApiRequest | null): boolean {
     norm.binaryFile === null &&
     norm.preRequestScript === '' &&
     norm.postResponseScript === '' &&
+    norm.settings.followRedirects === null &&
+    norm.settings.timeoutMs === null &&
     (norm.auth.type === 'none' || norm.auth.type === 'inherit') &&
     (norm.bodyType === 'none' || norm.bodyType === 'raw' || norm.bodyType === 'json')
   );
@@ -762,6 +773,7 @@ export function cloneCollectionWithNewIds(col: Collection, newName: string): Col
     bodyFormData: request.bodyFormData?.map((field) => ({ ...field })),
     bodyUrlEncoded: request.bodyUrlEncoded?.map((pair) => ({ ...pair })),
     bodyBinaryFile: request.bodyBinaryFile ? { ...request.bodyBinaryFile } : undefined,
+    ...(request.settings ? { settings: { ...request.settings } } : {}),
   });
   const cloneItems = (items: CollectionItem[]): CollectionItem[] => {
     return items.map((item) => {

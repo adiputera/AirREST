@@ -132,6 +132,7 @@ export function captureChainedExchange(
     responseBody: respBodyRes.text,
     responseBodyTruncated: respBodyRes.truncated,
     ...(exchange.dataRow ? { dataRow: { ...exchange.dataRow } } : {}),
+    ...(exchange.scriptLogs && exchange.scriptLogs.length > 0 ? { scriptLogs: [...exchange.scriptLogs] } : {}),
   });
   bucket.capturedCount += 1;
   bucket.totalBytes += entryBytes;

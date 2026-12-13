@@ -613,3 +613,46 @@ func TestValidateCollectionAndItemAuthInheritance(t *testing.T) {
 		t.Fatalf("expected non-string ntlm domain to fail, got: %v", err)
 	}
 }
+
+func TestValidateItemSettingsAndFormDataContentType(t *testing.T) {
+	validItem := &domain.CollectionItem{
+		Name:         "Upload with Settings",
+		Type:         domain.ItemTypeRequest,
+		Method:       strPtr("POST"),
+		BodyType:     strPtr("form-data"),
+		BodyFormData: rawJSON(`[{"id":"fd1","key":"meta","type":"text","value":"{\"a\":1}","contentType":"application/json","enabled":true},{"id":"fd2","key":"doc","type":"file","value":"a.pdf","contentType":"application/pdf","enabled":true}]`),
+		Settings:     rawJSON(`{"followRedirects":false,"timeoutMs":0}`),
+	}
+	if err := ValidateCollectionItem(validItem); err != nil {
+		t.Fatalf("expected valid form-data contentType and timeoutMs=0 to pass, got: %v", err)
+	}
+
+	maxTimeoutItem := *validItem
+	maxTimeoutItem.Settings = rawJSON(`{"followRedirects":true,"timeoutMs":600000}`)
+	if err := ValidateCollectionItem(&maxTimeoutItem); err != nil {
+		t.Fatalf("expected timeoutMs=600000 to pass, got: %v", err)
+	}
+
+	// Reject ignoreSslErrors in cloud settings (must stay local-only)
+	sslInCloud := *validItem
+	sslInCloud.Settings = rawJSON(`{"ignoreSslErrors":true}`)
+	if err := ValidateCollectionItem(&sslInCloud); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected ignoreSslErrors in cloud settings to be rejected, got: %v", err)
+	}
+
+	// Reject out-of-range timeoutMs
+	for _, bad := range []string{`{"timeoutMs":-1}`, `{"timeoutMs":600001}`, `{"timeoutMs":12.5}`, `{"followRedirects":"yes"}`} {
+		badItem := *validItem
+		badItem.Settings = rawJSON(bad)
+		if err := ValidateCollectionItem(&badItem); !errors.Is(err, ErrInvalidItemPayload) {
+			t.Fatalf("expected invalid settings %s to fail, got: %v", bad, err)
+		}
+	}
+
+	// Reject CR/LF control characters in form-data contentType
+	crlfForm := *validItem
+	crlfForm.BodyFormData = rawJSON(`[{"id":"fd1","key":"meta","type":"text","value":"x","contentType":"application/json\r\nX-Evil: 1","enabled":true}]`)
+	if err := ValidateCollectionItem(&crlfForm); !errors.Is(err, ErrInvalidItemPayload) {
+		t.Fatalf("expected CR/LF in form-data contentType to be rejected, got: %v", err)
+	}
+}

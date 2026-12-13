@@ -363,6 +363,9 @@ function cloneFormDataItems(
   if (!Array.isArray(items)) return undefined;
   return items.map((field) => {
     const type: 'text' | 'file' = field?.type === 'file' ? 'file' : 'text';
+    const contentType = typeof field?.contentType === 'string' && field.contentType.trim()
+      ? field.contentType.trim()
+      : undefined;
     if (type === 'file') {
       const fileName = field.file?.name ?? field.fileName ?? (field.value || undefined);
       const fileSize = field.file?.size ?? field.fileSize;
@@ -375,6 +378,7 @@ function cloneFormDataItems(
           key: String(field?.key ?? ''),
           type: 'file',
           value: String(fileName ?? field?.value ?? ''),
+          ...(contentType !== undefined ? { contentType } : {}),
           ...(fileName !== undefined ? { fileName: String(fileName) } : {}),
           ...(typeof fileSize === 'number' && Number.isFinite(fileSize) ? { fileSize } : {}),
           ...(fileType !== undefined ? { fileType: String(fileType) } : {}),
@@ -388,6 +392,7 @@ function cloneFormDataItems(
         key: String(field?.key ?? ''),
         type: 'file',
         value: String(field?.value ?? fileName ?? ''),
+        ...(contentType !== undefined ? { contentType } : {}),
         ...(field.file ? { file: field.file } : {}),
         ...(fileName !== undefined ? { fileName: String(fileName) } : {}),
         ...(typeof fileSize === 'number' && Number.isFinite(fileSize) ? { fileSize } : {}),
@@ -402,6 +407,7 @@ function cloneFormDataItems(
       key: String(field?.key ?? ''),
       type: 'text',
       value: String(field?.value ?? ''),
+      ...(contentType !== undefined ? { contentType } : {}),
       enabled: field?.enabled !== false,
     };
   });
@@ -455,6 +461,7 @@ function cloneApiRequest(
     ...(clonedUrlEncoded !== undefined ? { bodyUrlEncoded: clonedUrlEncoded } : {}),
     ...(request.preRequestScript !== undefined ? { preRequestScript: String(request.preRequestScript) } : {}),
     ...(request.postResponseScript !== undefined ? { postResponseScript: String(request.postResponseScript) } : {}),
+    ...(request.settings ? { settings: { ...request.settings } } : {}),
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -866,6 +873,7 @@ export function formatImportDuplicateCollectionPayload(col: Collection): {
           : req?.bodyFormData || [],
       pre_request_script: req?.preRequestScript || '',
       post_response_script: req?.postResponseScript || '',
+      ...(req?.settings ? { settings: { ...(req.settings.followRedirects === false ? { followRedirects: false } : {}), ...(typeof req.settings.timeoutMs === 'number' ? { timeoutMs: req.settings.timeoutMs } : {}) } } : {}),
       ...(Array.isArray(item.examples) && item.examplesLoaded !== false
         ? { examples: cloneSavedExamplesList(item.examples, false) }
         : {}),

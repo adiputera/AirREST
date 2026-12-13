@@ -71,6 +71,7 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
 
   const authHeaders = transpileRun('../packages/common/src/lib/authHeaders.ts', (id) => require(id));
   const urlParams = transpileRun('../packages/common/src/lib/urlParams.ts', (id) => require(id));
+  const dynamicVariables = transpileRun('../packages/common/src/lib/dynamicVariables.ts', (id) => require(id));
   const formatters = transpileRun('../packages/common/src/lib/formatters.ts', (id) => require(id));
   const examples = transpileRun('../packages/common/src/lib/examples.ts', (id) => require(id));
   const requestDiff = transpileRun('../packages/common/src/lib/requestDiff.ts', (id) => {
@@ -95,6 +96,7 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
     if (id.includes('asapAuth')) return {};
     if (id.includes('cookieJar')) return {};
     if (id.includes('urlParams')) return urlParams;
+    if (id.includes('dynamicVariables')) return dynamicVariables;
     if (id.includes('formatters')) return formatters;
     if (id.includes('blobManager')) return { createTrackedBlobUrl: () => '' };
     return require(id);

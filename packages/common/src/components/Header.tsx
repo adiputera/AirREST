@@ -58,6 +58,8 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
   const cloudConfig = useApiStore((state) => state.cloudConfig);
   const authRequiredNotice = useApiStore((state) => state.authRequiredNotice);
   const setAuthRequiredNotice = useApiStore((state) => state.setAuthRequiredNotice);
+  const requestDefaults = useApiStore((state) => state.requestDefaults);
+  const isGlobalSslBypassed = Boolean(runtimeAdapter?.capabilities?.supportsIgnoreSslErrors && requestDefaults?.ignoreSslErrors);
   const activeEnv = (environments || []).find((e) => e.id === activeEnvironmentId);
   const activeEnvName = activeEnv ? activeEnv.name : 'No Environment';
 
@@ -407,15 +409,22 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
           {/* Desktop Theme Mode Toggle */}
           <DesktopThemeToggle />
 
-          {/* Settings (Certificates & Proxy) */}
+          {/* Settings (Certificates, Proxy & Request Defaults) */}
           <button
             type="button"
             onClick={() => setIsSettingsOpen(true)}
-            className="flex items-center justify-center rounded-lg border border-line bg-card p-1.5 text-tx-muted hover:text-tx-primary hover:bg-hover transition shrink-0 cursor-pointer"
-            title="Settings (Certificates & Proxy)"
+            className="relative flex items-center justify-center rounded-lg border border-line bg-card p-1.5 text-tx-muted hover:text-tx-primary hover:bg-hover transition shrink-0 cursor-pointer"
+            title={
+              isGlobalSslBypassed
+                ? 'Settings (Certificates, Proxy & Request Defaults — Global SSL bypass active)'
+                : 'Settings (Certificates, Proxy & Request Defaults)'
+            }
             aria-label="Open Settings"
           >
             <Settings className="h-3.5 w-3.5" />
+            {isGlobalSslBypassed && (
+              <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-500" />
+            )}
           </button>
 
           {!isProjectReadOnly && (

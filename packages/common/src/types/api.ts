@@ -1,4 +1,4 @@
-import type { ScriptSubRequestTrace, ScriptTestResult } from './platform';
+import type { ScriptConsoleEntry, ScriptSubRequestTrace, ScriptTestResult } from './platform';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 
@@ -15,6 +15,8 @@ export interface FormDataItem {
   key: string;
   type: 'text' | 'file';
   value: string; // text value or file name display
+  /** Optional per-part MIME Content-Type (e.g., application/json). Blank = Auto. */
+  contentType?: string;
   file?: File;
   /** Persistence-only attachment metadata. A file handle is never restored after reload. */
   fileName?: string;
@@ -331,6 +333,13 @@ export interface AuditActorMetadata {
   lastModifiedByInactive?: boolean;
 }
 
+export interface RequestSettings {
+  /** Whether Single Request mode follows HTTP 3xx redirects on Desktop (default true). */
+  followRedirects?: boolean;
+  /** Per-request timeout in ms: 0 = infinite (no timeout), 1..600000 = custom ms, undefined = default 300000 ms. */
+  timeoutMs?: number;
+}
+
 export interface ApiRequest extends AuditActorMetadata {
   id: string;
   name: string;
@@ -351,6 +360,8 @@ export interface ApiRequest extends AuditActorMetadata {
   bodyUrlEncoded?: KeyValuePair[];
   preRequestScript?: string;
   postResponseScript?: string;
+  /** Synced Single-Request network settings (ignoreSslErrors is strictly local-only and never stored here). */
+  settings?: RequestSettings;
   createdAt: number;
   updatedAt: number;
 }
@@ -424,6 +435,10 @@ export interface ApiResponse {
   scriptAuthOverridden?: boolean;
   /** Individual raw Set-Cookie response headers preserved before comma-joining (transient). */
   setCookieHeaders?: string[];
+  /** Ephemeral in-memory console output captured from pre-request and post-response scripts (never persisted). */
+  scriptLogs?: ScriptConsoleEntry[];
+  /** True when the pre-request script called pm.execution.skipRequest(). */
+  skippedByScript?: boolean;
 }
 
 export interface SavedExampleHeader {
@@ -619,6 +634,7 @@ export interface SessionPolicy {
   offline_grace_minutes: number;
   offline_hard_wipe_hours: number;
   require_online_on_startup: boolean;
+  refresh_expiration_days?: number;
   source?: SessionPolicySource;
 }
 
@@ -810,6 +826,8 @@ export interface FunctionalCapturedExchange {
   responseBody: string;
   responseBodyTruncated?: boolean;
   dataRow?: Record<string, string>;
+  /** Ephemeral in-memory console logs captured during script execution (never persisted or exported). */
+  scriptLogs?: ScriptConsoleEntry[];
 }
 
 export interface FunctionalStepResult {

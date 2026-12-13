@@ -1202,7 +1202,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"base_version\": 1,\n  \"item\": {\n    \"type\": \"request\",\n    \"name\": \"Updated HTTPBin Request\",\n    \"description\": \"Updated Markdown documentation for this endpoint.\",\n    \"method\": \"GET\",\n    \"url\": \"https://httpbin.org/get?user=tester&tag=api\"\n  }\n}"
+              "raw": "{\n  \"base_version\": 1,\n  \"item\": {\n    \"type\": \"request\",\n    \"name\": \"Updated HTTPBin Request\",\n    \"description\": \"Updated Markdown documentation for this endpoint.\",\n    \"method\": \"GET\",\n    \"url\": \"https://httpbin.org/get?user=tester&tag=api\",\n    \"settings\": {\n      \"followRedirects\": true,\n      \"timeoutMs\": 30000\n    }\n  }\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/items/{{itemId}}",

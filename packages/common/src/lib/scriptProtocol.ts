@@ -3,10 +3,14 @@ import {
   CookieMutation,
   ScriptAuth,
   ScriptAuthType,
+  ScriptConsoleEntry,
+  ScriptConsoleLevel,
+  ScriptExecutionInfo,
   ScriptInput,
   ScriptResult,
   ScriptRequest,
   ScriptMutatedRequest,
+  ScriptMutatedRequestBody,
   ScriptSendRequestPayload,
   ScriptSendRequestResponse,
   ScriptSubRequestTrace,
@@ -15,10 +19,14 @@ import {
 export type {
   ScriptAuth,
   ScriptAuthType,
+  ScriptConsoleEntry,
+  ScriptConsoleLevel,
+  ScriptExecutionInfo,
   ScriptInput,
   ScriptResult,
   ScriptRequest,
   ScriptMutatedRequest,
+  ScriptMutatedRequestBody,
   ScriptSendRequestPayload,
   ScriptSendRequestResponse,
   ScriptSubRequestTrace,
@@ -43,7 +51,27 @@ export const SCRIPT_LIMITS = {
   STARTUP_TIMEOUT_MS: 5000,
   MAX_TEST_RESULTS_COUNT: 250,
   MAX_TEST_RESULT_MESSAGE_BYTES: 4096,
+  MAX_CONSOLE_LOGS: 100,
+  MAX_CONSOLE_LOG_BYTES: 64 * 1024, // 64 KiB
 } as const;
+
+export const VALID_SCRIPT_METHODS: ReadonlySet<string> = new Set([
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+]);
+
+export const VALID_CONSOLE_LEVELS: ReadonlySet<ScriptConsoleLevel> = new Set<ScriptConsoleLevel>([
+  'log',
+  'info',
+  'warn',
+  'error',
+  'debug',
+]);
 
 export const VALID_SCRIPT_AUTH_TYPES: ReadonlySet<ScriptAuthType> = new Set<ScriptAuthType>([
   'none',
@@ -152,6 +180,112 @@ export function isForbiddenKey(key: string): boolean {
   return FORBIDDEN_KEYS.has(key);
 }
 
+function findForbiddenKeyDeep(val: unknown, depth = 0): string | null {
+  if (depth > 32 || !val || typeof val !== 'object') return null;
+  if (Array.isArray(val)) {
+    for (const item of val) {
+      const found = findForbiddenKeyDeep(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+    if (isForbiddenKey(k)) return k;
+    const found = findForbiddenKeyDeep(v, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+function sanitizeConsoleLogs(rawLogs: unknown): ScriptConsoleEntry[] | undefined {
+  if (!Array.isArray(rawLogs) || rawLogs.length === 0) return undefined;
+  const collected: ScriptConsoleEntry[] = [];
+  let totalBytes = 0;
+
+  for (const rawEntry of rawLogs) {
+    if (collected.length >= SCRIPT_LIMITS.MAX_CONSOLE_LOGS) break;
+    if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) continue;
+    const entry = rawEntry as Record<string, unknown>;
+    const rawLevel = typeof entry.level === 'string' ? entry.level : 'log';
+    const level: ScriptConsoleLevel = VALID_CONSOLE_LEVELS.has(rawLevel as ScriptConsoleLevel)
+      ? (rawLevel as ScriptConsoleLevel)
+      : 'log';
+
+    let message =
+      typeof entry.message === 'string'
+        ? entry.message
+        : Array.isArray(entry.args)
+          ? entry.args.map((a) => (typeof a === 'string' ? a : String(a ?? ''))).join(' ')
+          : '';
+    const remaining = SCRIPT_LIMITS.MAX_CONSOLE_LOG_BYTES - totalBytes;
+    if (remaining <= 0) break;
+    const maxEntryBytes = Math.min(16384, remaining);
+    if (getUtf8ByteLength(message) > maxEntryBytes) {
+      message = truncateUtf8Bytes(message, maxEntryBytes);
+    }
+    totalBytes += getUtf8ByteLength(message);
+
+    const timestamp =
+      typeof entry.timestamp === 'number' && Number.isFinite(entry.timestamp) && entry.timestamp >= 0
+        ? Math.round(entry.timestamp)
+        : Date.now();
+
+    const stage =
+      entry.stage === 'pre-request' || entry.stage === 'post-response'
+        ? entry.stage
+        : undefined;
+
+    collected.push({
+      level,
+      message,
+      timestamp,
+      ...(stage ? { stage } : {}),
+    });
+    if (totalBytes >= SCRIPT_LIMITS.MAX_CONSOLE_LOG_BYTES) break;
+  }
+
+  return collected.length > 0 ? collected : undefined;
+}
+
+function sanitizeMutatedRequestBody(rawBody: unknown): ScriptMutatedRequestBody | undefined {
+  if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return undefined;
+  const b = rawBody as Record<string, unknown>;
+  const mode = typeof b.mode === 'string' ? b.mode.slice(0, 64) : undefined;
+  let raw: string | undefined;
+  if (typeof b.raw === 'string') {
+    raw =
+      getUtf8ByteLength(b.raw) > SCRIPT_LIMITS.MAX_RESPONSE_BYTES
+        ? truncateUtf8Bytes(b.raw, SCRIPT_LIMITS.MAX_RESPONSE_BYTES)
+        : b.raw;
+  }
+  let urlencoded: Array<{ key: string; value: string }> | undefined;
+  if (Array.isArray(b.urlencoded)) {
+    urlencoded = [];
+    for (const item of b.urlencoded) {
+      if (urlencoded.length >= 500) break;
+      if (
+        item &&
+        typeof item === 'object' &&
+        typeof (item as { key?: unknown }).key === 'string' &&
+        !isForbiddenKey((item as { key: string }).key)
+      ) {
+        urlencoded.push({
+          key: (item as { key: string }).key,
+          value: String((item as { value?: unknown }).value ?? ''),
+        });
+      }
+    }
+  }
+  if (mode === undefined && raw === undefined && urlencoded === undefined) {
+    return undefined;
+  }
+  return {
+    ...(mode !== undefined ? { mode } : {}),
+    ...(raw !== undefined ? { raw } : {}),
+    ...(urlencoded !== undefined ? { urlencoded } : {}),
+  };
+}
+
 /**
  * Validates script input bounds and sanity before sending to sandbox.
  */
@@ -237,15 +371,17 @@ export function validateScriptInput(input: ScriptInput): { valid: boolean; error
     if (!input.iterationData || typeof input.iterationData !== 'object' || Array.isArray(input.iterationData)) {
       return { valid: false, error: 'Input iterationData must be an object map.' };
     }
-    for (const [k, v] of Object.entries(input.iterationData)) {
-      if (isForbiddenKey(k)) {
-        return { valid: false, error: `Input iterationData contains forbidden key "${k}".` };
-      }
-      if (typeof v !== 'string') {
-        return { valid: false, error: `Iteration data key "${k}" must have a string value.` };
-      }
+    const forbiddenKey = findForbiddenKeyDeep(input.iterationData);
+    if (forbiddenKey) {
+      return { valid: false, error: `Input iterationData contains forbidden key "${forbiddenKey}".` };
     }
-    const iterBytes = getUtf8ByteLength(JSON.stringify(input.iterationData));
+    let serializedIter: string;
+    try {
+      serializedIter = JSON.stringify(input.iterationData);
+    } catch {
+      return { valid: false, error: 'Input iterationData must be JSON-serializable.' };
+    }
+    const iterBytes = getUtf8ByteLength(serializedIter);
     if (iterBytes > SCRIPT_LIMITS.MAX_SERIALIZED_ITERATION_DATA_BYTES) {
       return {
         valid: false,
@@ -359,6 +495,9 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
     }
   }
 
+  const sanitizedLogs = sanitizeConsoleLogs(record.logs);
+  const skipRequest = record.skipRequest === true ? true : undefined;
+
   if (!record.success) {
     let rawError = typeof record.error === 'string' ? record.error : 'Script execution failed.';
     if (getUtf8ByteLength(rawError) > 32768) {
@@ -371,6 +510,7 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
       collectionVariables: fallbackCollectionVars,
       variables: fallbackVars,
       ...(sanitizedTestResults ? { testResults: sanitizedTestResults } : {}),
+      ...(sanitizedLogs ? { logs: sanitizedLogs } : {}),
       ...(sanitizedNextRequest !== undefined ? { nextRequest: sanitizedNextRequest } : {}),
     };
   }
@@ -532,11 +672,16 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
         }
       }
     }
+    const rawMethod = typeof mut.method === 'string' ? mut.method.trim().toUpperCase() : '';
+    const sanitizedMethod = VALID_SCRIPT_METHODS.has(rawMethod) ? rawMethod : undefined;
+    const sanitizedBody = sanitizeMutatedRequestBody(mut.body);
     const sanitizedAuth = sanitizeScriptAuth(mut.auth);
     sanitizedMutatedRequest = {
+      ...(sanitizedMethod ? { method: sanitizedMethod } : {}),
       url: typeof mut.url === 'string' ? mut.url : undefined,
       queryParams,
       headers,
+      ...(sanitizedBody ? { body: sanitizedBody } : {}),
       ...(sanitizedAuth ? { auth: sanitizedAuth } : {}),
     };
   }
@@ -587,6 +732,8 @@ export function validateScriptOutput(rawResult: unknown, initialInput?: ScriptIn
     variables: sanitizedVars,
     ...(sanitizedMutatedRequest ? { mutatedRequest: sanitizedMutatedRequest } : {}),
     ...(sanitizedTestResults ? { testResults: sanitizedTestResults } : {}),
+    ...(sanitizedLogs ? { logs: sanitizedLogs } : {}),
+    ...(skipRequest ? { skipRequest: true } : {}),
     ...(sanitizedNextRequest !== undefined ? { nextRequest: sanitizedNextRequest } : {}),
     ...(sanitizedCookieMutations ? { cookieMutations: sanitizedCookieMutations } : {}),
   };

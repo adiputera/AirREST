@@ -172,7 +172,7 @@ func (s *SyncService) PullDelta(
 			SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.description, ci.sort_order,
 			       ci.method, ci.url, ci.params, ci.path_variables, ci.headers, ci.auth, ci.body_type, ci.raw_type,
 			       ci.body_content, ci.graphql_query, ci.graphql_variables, ci.body_form_data,
-			       ci.pre_request_script, ci.post_response_script, ci.examples, ci.version,
+			       ci.pre_request_script, ci.post_response_script, ci.settings, ci.examples, ci.version,
 			       ci.created_by, ci.last_modified_by, ci.created_at, ci.updated_at, ci.deleted_at, ci.deleted_by,
 			       %s, c.min_role
 			FROM collection_items ci
@@ -185,7 +185,7 @@ func (s *SyncService) PullDelta(
 			SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.description, ci.sort_order,
 			       ci.method, ci.url, ci.params, ci.path_variables, ci.headers, ci.auth, ci.body_type, ci.raw_type,
 			       ci.body_content, ci.graphql_query, ci.graphql_variables, ci.body_form_data,
-			       ci.pre_request_script, ci.post_response_script, ci.examples, ci.version,
+			       ci.pre_request_script, ci.post_response_script, ci.settings, ci.examples, ci.version,
 			       ci.created_by, ci.last_modified_by, ci.created_at, ci.updated_at, ci.deleted_at, ci.deleted_by,
 			       %s, c.min_role
 			FROM collection_items ci
@@ -209,7 +209,7 @@ func (s *SyncService) PullDelta(
 			&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.Description, &item.SortOrder,
 			&item.Method, &item.URL, &item.Params, &item.PathVariables, &item.Headers, &item.Auth, &item.BodyType, &item.RawType,
 			&item.BodyContent, &item.GraphQLQuery, &item.GraphQLVariables, &item.BodyFormData,
-			&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version,
+			&item.PreRequestScript, &item.PostResponseScript, &item.Settings, &item.Examples, &item.Version,
 			&item.CreatedBy, &item.LastModifiedBy, &item.CreatedAt, &item.UpdatedAt, &item.DeletedAt, &item.DeletedBy,
 			&item.CreatedByName, &item.CreatedByEmail, &item.CreatedByInactive,
 			&item.LastModifiedByName, &item.LastModifiedByEmail, &item.LastModifiedByInactive,
@@ -630,6 +630,7 @@ type ImportItemRequest struct {
 	BodyFormData       *json.RawMessage       `json:"body_form_data,omitempty"`
 	PreRequestScript   *string                `json:"pre_request_script,omitempty"`
 	PostResponseScript *string                `json:"post_response_script,omitempty"`
+	Settings           *json.RawMessage       `json:"settings,omitempty"`
 	Examples           domain.OptionalRawJSON `json:"examples,omitzero"`
 	Items              []ImportItemRequest    `json:"items,omitempty"`
 }
@@ -878,14 +879,14 @@ func (s *SyncService) insertImportItems(
 				id, collection_id, parent_id, type, name, description, sort_order,
 				method, url, params, path_variables, headers, auth, body_type, raw_type,
 				body_content, graphql_query, graphql_variables, body_form_data,
-				pre_request_script, post_response_script, examples, version, created_by, last_modified_by,
+				pre_request_script, post_response_script, settings, examples, version, created_by, last_modified_by,
 				created_at, updated_at
 			) VALUES (
 				$1, $2, $3, $4, $5, $6, $7,
 				$8, $9, $10, $11, $12, $13, $14, $15,
 				$16, $17, $18, $19,
-				$20, $21, $22::jsonb, 1, $23, $23,
-				$24, $24
+				$20, $21, COALESCE($22, '{}'::jsonb), $23::jsonb, 1, $24, $24,
+				$25, $25
 			)
 			ON CONFLICT (id) DO UPDATE SET
 				collection_id = EXCLUDED.collection_id,
@@ -910,7 +911,8 @@ func (s *SyncService) insertImportItems(
 				body_form_data = EXCLUDED.body_form_data,
 				pre_request_script = EXCLUDED.pre_request_script,
 				post_response_script = EXCLUDED.post_response_script,
-				examples = CASE WHEN $25 THEN EXCLUDED.examples ELSE collection_items.examples END,
+				settings = EXCLUDED.settings,
+				examples = CASE WHEN $26 THEN EXCLUDED.examples ELSE collection_items.examples END,
 				version = collection_items.version + 1,
 				last_modified_by = EXCLUDED.last_modified_by,
 				updated_at = EXCLUDED.updated_at
@@ -924,7 +926,7 @@ func (s *SyncService) insertImportItems(
 			itemReq.Method, itemReq.URL, itemReq.Params, itemReq.PathVariables, itemReq.Headers, itemReq.Auth,
 			itemReq.BodyType, itemReq.RawType, itemReq.BodyContent, itemReq.GraphQLQuery,
 			itemReq.GraphQLVariables, itemReq.BodyFormData, itemReq.PreRequestScript,
-			itemReq.PostResponseScript, examplesArg, userID, now, hasExplicitExamples,
+			itemReq.PostResponseScript, itemReq.Settings, examplesArg, userID, now, hasExplicitExamples,
 		).Scan(&savedVersion)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {

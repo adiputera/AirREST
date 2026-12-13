@@ -376,6 +376,11 @@ export const BUILTIN_DYNAMIC_VARIABLES: readonly BuiltinVariableDescriptor[] = [
     getSampleValue: () => 'Random UUID v4 (e.g. 7f8c3d12-...)',
   },
   {
+    varName: '$randomUUID',
+    description: 'Random UUID v4 alias (generated at request dispatch)',
+    getSampleValue: () => 'Random UUID v4 (e.g. 7f8c3d12-...)',
+  },
+  {
     varName: '$timestamp',
     description: 'Current Unix timestamp in seconds',
     getSampleValue: () => `Current Unix timestamp (e.g. ${Math.floor(Date.now() / 1000)})`,
@@ -389,6 +394,91 @@ export const BUILTIN_DYNAMIC_VARIABLES: readonly BuiltinVariableDescriptor[] = [
     varName: '$randomInt',
     description: 'Random integer between 1 and 1000',
     getSampleValue: () => 'Random integer (1..1000)',
+  },
+  {
+    varName: '$randomBoolean',
+    description: 'Random boolean string (true or false)',
+    getSampleValue: () => 'true | false',
+  },
+  {
+    varName: '$randomAlphaNumeric',
+    description: 'Random 16-character alphanumeric string',
+    getSampleValue: () => 'Random 16-char alphanumeric (e.g. aB3xK9pQ2mR7nV4z)',
+  },
+  {
+    varName: '$randomHexColor',
+    description: 'Random hex color string (#rrggbb)',
+    getSampleValue: () => 'Random hex color (e.g. #3a7bd5)',
+  },
+  {
+    varName: '$randomIP',
+    description: 'Random IPv4 address',
+    getSampleValue: () => 'Random IPv4 (e.g. 192.0.2.42)',
+  },
+  {
+    varName: '$randomFirstName',
+    description: 'Random given name',
+    getSampleValue: () => 'Random first name (e.g. Alex)',
+  },
+  {
+    varName: '$randomLastName',
+    description: 'Random family name',
+    getSampleValue: () => 'Random last name (e.g. Morgan)',
+  },
+  {
+    varName: '$randomFullName',
+    description: 'Random full name (First Last)',
+    getSampleValue: () => 'Random full name (e.g. Jordan Lee)',
+  },
+  {
+    varName: '$randomUserName',
+    description: 'Random lowercase handle',
+    getSampleValue: () => 'Random username (e.g. alex_smith42)',
+  },
+  {
+    varName: '$randomEmail',
+    description: 'Random neutral example.com email address',
+    getSampleValue: () => 'Random email (e.g. alex.smith123@example.com)',
+  },
+  {
+    varName: '$randomPhoneNumber',
+    description: 'Random synthetic phone number (+1-XXX-XXX-XXXX)',
+    getSampleValue: () => 'Random phone (e.g. +1-555-234-5678)',
+  },
+  {
+    varName: '$randomWord',
+    description: 'Random lowercase English word',
+    getSampleValue: () => 'Random word (e.g. beacon)',
+  },
+  {
+    varName: '$randomCity',
+    description: 'Random city name',
+    getSampleValue: () => 'Random city (e.g. Seattle)',
+  },
+  {
+    varName: '$randomCountry',
+    description: 'Random country name',
+    getSampleValue: () => 'Random country (e.g. Canada)',
+  },
+  {
+    varName: '$randomUrl',
+    description: 'Random HTTPS URL on example.com',
+    getSampleValue: () => 'Random URL (e.g. https://example.com/beacon/4821)',
+  },
+  {
+    varName: '$randomDatePast',
+    description: 'Random ISO-8601 UTC date within the past year',
+    getSampleValue: () => 'Past ISO-8601 UTC date',
+  },
+  {
+    varName: '$randomDateFuture',
+    description: 'Random ISO-8601 UTC date within the next year',
+    getSampleValue: () => 'Future ISO-8601 UTC date',
+  },
+  {
+    varName: '$randomPrice',
+    description: 'Random decimal price between 1.00 and 999.99',
+    getSampleValue: () => 'Random price (e.g. 49.95)',
   },
 ];
 

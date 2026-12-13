@@ -6033,6 +6033,11 @@
             "type": "boolean",
             "example": false
           },
+          "refresh_expiration_days": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 7
+          },
           "source": {
             "type": "string",
             "enum": [
@@ -7239,6 +7244,28 @@
           },
           "needsReselection": {
             "type": "boolean"
+          },
+          "contentType": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Optional per-part MIME Content-Type (e.g., application/json)."
+          }
+        }
+      },
+      "RequestSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Synced per-request Single Request network settings (ignoreSslErrors is strictly local-only and rejected here).",
+        "properties": {
+          "followRedirects": {
+            "type": "boolean",
+            "default": true
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600000,
+            "description": "Timeout in milliseconds (0 = no timeout / infinite, 1..600000 = custom timeout)."
           }
         }
       },
@@ -8097,6 +8124,9 @@
               "null"
             ]
           },
+          "settings": {
+            "$ref": "#/components/schemas/RequestSettings"
+          },
           "examples": {
             "type": "array",
             "items": {
@@ -8704,6 +8734,9 @@
           },
           "post_response_script": {
             "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/RequestSettings"
           },
           "examples": {
             "type": "array",
@@ -10094,6 +10127,9 @@
               "string",
               "null"
             ]
+          },
+          "settings": {
+            "$ref": "#/components/schemas/RequestSettings"
           },
           "examples": {
             "type": "array",

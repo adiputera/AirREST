@@ -269,6 +269,7 @@ pub enum MultipartItem<'a> {
     Text {
         key: &'a str,
         value: &'a str,
+        content_type: Option<&'a str>,
     },
     File {
         key: &'a str,
@@ -304,10 +305,11 @@ pub fn build_deterministic_multipart_body(
             } => {
                 let k = sanitize_quoted_text(key);
                 let f = sanitize_quoted_text(file_name);
-                let ct = if mime_type.trim().is_empty() {
-                    "application/octet-stream"
+                let sanitized_ct = sanitize_quoted_text(mime_type).trim().to_owned();
+                let ct = if sanitized_ct.is_empty() {
+                    "application/octet-stream".to_owned()
                 } else {
-                    mime_type
+                    sanitized_ct
                 };
                 out.extend_from_slice(
                     format!(
@@ -318,12 +320,28 @@ pub fn build_deterministic_multipart_body(
                 out.extend_from_slice(bytes);
                 out.extend_from_slice(b"\r\n");
             }
-            MultipartItem::Text { key, value } => {
+            MultipartItem::Text {
+                key,
+                value,
+                content_type,
+            } => {
                 let k = sanitize_quoted_text(key);
-                out.extend_from_slice(
-                    format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n")
+                let sanitized_ct = content_type
+                    .map(|ct| sanitize_quoted_text(ct).trim().to_owned())
+                    .filter(|ct| !ct.is_empty());
+                if let Some(ct) = sanitized_ct {
+                    out.extend_from_slice(
+                        format!(
+                            "--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\nContent-Type: {ct}\r\n\r\n"
+                        )
                         .as_bytes(),
-                );
+                    );
+                } else {
+                    out.extend_from_slice(
+                        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n")
+                            .as_bytes(),
+                    );
+                }
                 out.extend_from_slice(value.as_bytes());
                 out.extend_from_slice(b"\r\n");
             }
@@ -677,5 +695,33 @@ mod tests {
         assert_eq!(q.get("X-Amz-Security-Token").map(String::as_str), Some("tok123"));
         assert_eq!(build_canonical_uri("/test%20file.txt", "s3"), "/test%20file.txt");
         assert_eq!(build_canonical_uri("/test%20file.txt", "execute-api"), "/test%2520file.txt");
+    }
+
+    #[test]
+    fn deterministic_multipart_includes_sanitized_per_part_content_type() {
+        let items = [
+            MultipartItem::Text {
+                key: "metadata",
+                value: "{\"id\":1}",
+                content_type: Some("application/json\r\nX-Injected: bad"),
+            },
+            MultipartItem::Text {
+                key: "plain",
+                value: "hello",
+                content_type: None,
+            },
+            MultipartItem::File {
+                key: "doc",
+                file_name: "spec.bin",
+                mime_type: "application/pdf",
+                bytes: b"%PDF",
+            },
+        ];
+        let (bytes, ct) = build_deterministic_multipart_body(&items, Some("TESTBOUNDARY"));
+        assert_eq!(ct, "multipart/form-data; boundary=TESTBOUNDARY");
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.contains("name=\"metadata\"\r\nContent-Type: application/json__X-Injected: bad\r\n\r\n{\"id\":1}"));
+        assert!(text.contains("name=\"plain\"\r\n\r\nhello"));
+        assert!(text.contains("name=\"doc\"; filename=\"spec.bin\"\r\nContent-Type: application/pdf\r\n\r\n%PDF"));
     }
 }

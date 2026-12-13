@@ -9,7 +9,11 @@ interface DataFilePanelProps {
   dataFile?: PerformanceDataFileMeta;
   hasRowsInMemory: boolean;
   onSelectNativeFile?: () => Promise<{ filename: string; content: string } | null>;
-  onChangeDataFile: (meta: PerformanceDataFileMeta, rows: Array<Record<string, string>>) => void;
+  onChangeDataFile: (
+    meta: PerformanceDataFileMeta,
+    rows: Array<Record<string, string>>,
+    rawRows?: Array<Record<string, unknown>>
+  ) => void;
   onChangeReadMode: (readMode: PerformanceDataFileReadMode) => void;
   onClearDataFile: () => void;
 }
@@ -42,7 +46,7 @@ export const DataFilePanel: React.FC<DataFilePanelProps> = ({
     try {
       const readMode = dataFile?.readMode || 'sequential';
       const parsed = parsePerformanceDataFile(filename, content, platformId, readMode);
-      onChangeDataFile(parsed.meta, parsed.rows);
+      onChangeDataFile(parsed.meta, parsed.rows, parsed.rawRows);
       setPreviewExpanded(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

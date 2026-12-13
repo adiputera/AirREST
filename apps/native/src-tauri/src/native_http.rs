@@ -114,12 +114,27 @@ pub async fn native_http_fetch(
     let method = Method::from_bytes(input.method.trim().to_ascii_uppercase().as_bytes())
         .map_err(|_| format!("Invalid HTTP method: {}", input.method))?;
 
-    let timeout_ms = input.timeout_ms.unwrap_or(180_000).clamp(500, 300_000);
     let mut client_builder = Client::builder()
         .tcp_nodelay(true)
-        .timeout(Duration::from_millis(timeout_ms))
-        .connect_timeout(Duration::from_millis(timeout_ms.min(15_000)))
         .redirect(redirect::Policy::none());
+
+    match input.timeout_ms {
+        Some(0) => {
+            client_builder = client_builder.connect_timeout(Duration::from_millis(15_000));
+        }
+        Some(ms) => {
+            let clamped = ms.clamp(500, 600_000);
+            client_builder = client_builder
+                .timeout(Duration::from_millis(clamped))
+                .connect_timeout(Duration::from_millis(clamped.min(15_000)));
+        }
+        None => {
+            let default_ms = 300_000;
+            client_builder = client_builder
+                .timeout(Duration::from_millis(default_ms))
+                .connect_timeout(Duration::from_millis(15_000));
+        }
+    }
 
     if input.ignore_ssl_errors {
         client_builder = client_builder

@@ -464,10 +464,10 @@ The backend stores one global policy per installation. It has no team/project/us
 
 #### Offline Session Security Policy (`session_policy`)
 Global feature policies are persisted in the singleton `feature_policies.policies` JSONB key-value store:
-- **Env Default -> Database Override Precedence**: When `session.*` keys are absent from `feature_policies.policies`, the backend resolves `session_policy` from environment variables (`SESSION_OFFLINE_GRACE_MINUTES=60`, `SESSION_OFFLINE_HARD_WIPE_HOURS=24`, `SESSION_REQUIRE_ONLINE_ON_STARTUP=false`) with `source: "env"`. Once updated via `PUT /api/v1/admin/feature-policy`, the persisted JSONB values take precedence with `source: "database"`.
+- **Env Default -> Database Override Precedence**: When `session.*` keys are absent from `feature_policies.policies`, the backend resolves `session_policy` from environment variables (`SESSION_OFFLINE_GRACE_MINUTES=60`, `SESSION_OFFLINE_HARD_WIPE_HOURS=24`, `SESSION_REQUIRE_ONLINE_ON_STARTUP=false`) with `source: "env"`. Once updated via `PUT /api/v1/admin/feature-policy`, the persisted JSONB values take precedence with `source: "database"`. Responses also include read-only `refresh_expiration_days` reflecting `JWT_REFRESH_EXPIRATION_DAYS` so Hub can show a non-blocking warning if `offline_hard_wipe_hours > refresh_expiration_days * 24`.
 - **2-Stage Client Enforcement**:
   - **Stage 1 (Soft Lock)**: Triggered when `now - lastOnlineVerifiedAt >= offline_grace_minutes * 60s` (or `offline_grace_minutes === 0` with an expired access token or network unavailability), when `require_online_on_startup` is `true` and startup online verification fails, or on system clock rollback (`> 60s`). Extension/Desktop cover the Cloud Workspace with a full lock overlay (retaining the refresh token for VPN reconnect auto-resume and allowing switching to Offline Workspace). Hub logs out directly to `/login`.
-  - **Stage 2 (Hard Wipe)**: Triggered when `offline_hard_wipe_hours > 0` and `now - lastOnlineVerifiedAt >= offline_hard_wipe_hours * 3600s`, on `401` (`SESSION_REVOKED`/`UNAUTHORIZED`), or via the Lock Overlay's **Sign Out & Clear Cloud Cache** action. Immediately clears session tokens and purges all local cloud caches including `cloudCacheArchives`.
+  - **Stage 2 (Hard Wipe)**: Triggered when `offline_hard_wipe_hours > 0` and `now - lastOnlineVerifiedAt >= offline_hard_wipe_hours * 3600s`, when a password session's rolling `refresh_token` expires, on `401` (`SESSION_REVOKED`/`UNAUTHORIZED`), or via the Lock Overlay's **Sign Out & Clear Cloud Cache** action. Immediately clears session tokens and purges all local cloud caches including `cloudCacheArchives`.
 
 Supported cloud clients fetch on login/session/server change, every cloud scope switch, and manual Sync Online; they also refresh after 30 minutes while active and immediately after `FEATURE_DISABLED`. They must not retry a denied mutation automatically. The backend is authoritative for move/delete on every request; `403 FORBIDDEN` from RBAC does not imply a policy refresh.
 
@@ -735,9 +735,25 @@ interface CollectionItem {
   body_content?: string;
   graphql_query?: string | null;
   graphql_variables?: string | null;
-  body_form_data?: any[];
+  body_form_data?: Array<{
+    id?: string;
+    key?: string;
+    type?: 'text' | 'file';
+    value?: string;
+    contentType?: string; // Optional per-part MIME Content-Type (max 255 chars, no control chars)
+    description?: string;
+    enabled?: boolean;
+    fileName?: string;
+    fileSize?: number;
+    fileType?: string;
+    needsReselection?: boolean;
+  }>;
   pre_request_script?: string | null;
   post_response_script?: string | null;
+  settings?: {
+    followRedirects?: boolean; // Default true (Desktop Single Request mode)
+    timeoutMs?: number; // 0 = no timeout, 1..600000 = custom ms (rejects unknown keys such as ignoreSslErrors)
+  } | null;
   version: number; // int64 OCC counter
   created_by?: string | null;
   created_by_name?: string | null;

@@ -105,6 +105,7 @@ func TestFeaturePolicyUpdateAcceptsSessionPolicy(t *testing.T) {
 		payload.Data.SessionPolicy.Source != domain.PolicySourceDatabase ||
 		payload.Data.SessionPolicy.OfflineGraceMinutes != 0 ||
 		payload.Data.SessionPolicy.OfflineHardWipeHours != 12 ||
+		payload.Data.SessionPolicy.RefreshExpirationDays != 7 ||
 		!payload.Data.SessionPolicy.RequireOnlineOnStartup {
 		t.Fatalf("unexpected session_policy response: %+v", payload.Data.SessionPolicy)
 	}

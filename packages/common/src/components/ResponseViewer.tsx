@@ -28,11 +28,14 @@ import {
   X,
   FlaskConical,
   XCircle,
+  Cookie,
 } from 'lucide-react';
 import { useApiStore, type SaveRequestToCollectionResult } from '../store/useApiStore';
 import { requestHostPermission } from '../lib/hostPermissions';
 import { usePlatformAdapter } from '../context';
 import { getTrackedBlob, getTrackedRawBody } from '../lib/blobManager';
+import { parseSetCookieString } from '../lib/cookieJar';
+import { ScriptConsolePanel } from './ScriptConsolePanel';
 import { useBackHandler } from '../lib/backNavigation';
 import { CodeEditor, CodeEditorHandle } from './editor/CodeEditor';
 import { SaveToCollectionModal } from './SaveToCollectionModal';
@@ -324,7 +327,7 @@ export const ResponseViewer: React.FC = () => {
   const netCategory = activeResponse?.netErrorCategory;
   const netCode = activeResponse?.netErrorCode;
 
-  const [activeTab, setActiveTab] = useState<'body' | 'headers' | 'scripts' | 'tests'>('body');
+  const [activeTab, setActiveTab] = useState<'body' | 'headers' | 'scripts' | 'tests' | 'cookies'>('body');
   const [viewMode, setViewMode] = useState<'pretty' | 'raw'>('pretty');
   const [copied, setCopied] = useState(false);
   const [imgDimensions, setImgDimensions] = useState<{ width: number; height: number } | null>(null);
@@ -369,8 +372,31 @@ export const ResponseViewer: React.FC = () => {
   const isSyntheticError = Boolean(
     activeResponse &&
       activeResponse.status === 0 &&
-      (activeResponse.isError || activeResponse.failureKind || activeResponse.scriptErrorStage === 'pre-request')
+      (activeResponse.isError || activeResponse.failureKind || activeResponse.scriptErrorStage === 'pre-request' || activeResponse.skippedByScript)
   );
+
+  const hasScriptsActivity = Boolean(
+    activeResponse &&
+      (activeResponse.scriptError ||
+        (activeResponse.scriptSubRequests && activeResponse.scriptSubRequests.length > 0) ||
+        (activeResponse.scriptLogs && activeResponse.scriptLogs.length > 0) ||
+        activeResponse.scriptAuthOverridden)
+  );
+  const rawSetCookieHeaders = activeResponse?.setCookieHeaders || [];
+  const hasCookiesTab = rawSetCookieHeaders.length > 0;
+  const parsedSetCookies = rawSetCookieHeaders.map((raw, idx) => ({
+    id: `${idx}_${raw.slice(0, 16)}`,
+    raw,
+    entry: parseSetCookieString(raw, activeResponse?.requestUrl || targetUrl || 'https://localhost/'),
+  }));
+  const effectiveActiveTab: 'body' | 'headers' | 'scripts' | 'tests' | 'cookies' =
+    activeTab === 'cookies' && !hasCookiesTab
+      ? 'body'
+      : activeTab === 'tests' && !(activeResponse?.testResults && activeResponse.testResults.length > 0)
+        ? 'body'
+        : activeTab === 'scripts' && !hasScriptsActivity
+          ? 'body'
+          : activeTab;
 
   const savedInfo = activeTabRequest ? findSavedRequestInCollections(collections, activeTabRequest.id) : null;
   const exampleEligibility = activeResponse ? evaluateResponseExampleEligibility(activeResponse) : null;
@@ -688,6 +714,14 @@ export const ResponseViewer: React.FC = () => {
 
   // Status badge styling helper
   const getStatusBadge = (status: number, statusText: string) => {
+    if (activeResponse?.skippedByScript) {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 font-mono text-xs font-bold text-sky-600 dark:text-sky-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
+          Skipped
+        </span>
+      );
+    }
     if (status >= 200 && status < 300) {
       return (
         <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">
@@ -791,36 +825,38 @@ export const ResponseViewer: React.FC = () => {
               )}
             </button>
 
-            {(activeResponse.scriptError ||
-              (activeResponse.scriptSubRequests && activeResponse.scriptSubRequests.length > 0) ||
-              activeResponse.scriptAuthOverridden) && (
-              <button
-                onClick={() => setActiveTab('scripts')}
-                className={`flex items-center gap-1.5 pb-1 border-b-2 transition ${
-                  activeTab === 'scripts'
-                    ? activeResponse.scriptError
-                      ? 'border-rose-500 text-rose-600 dark:text-rose-300 font-semibold'
-                      : 'border-sky-500 text-sky-600 dark:text-sky-300 font-semibold'
-                    : 'border-transparent hover:text-tx-secondary'
-                }`}
-              >
-                {activeResponse.scriptError && <AlertCircle className="h-3.5 w-3.5" />}
-                <span>Scripts</span>
-                {activeResponse.scriptError ? (
-                  <span className="rounded-full border border-rose-500/20 bg-rose-500/10 px-1.5 text-[10px] text-rose-600 dark:text-rose-300">
-                    failed
-                  </span>
-                ) : activeResponse.scriptSubRequests && activeResponse.scriptSubRequests.length > 0 ? (
-                  <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-1.5 text-[10px] text-sky-600 dark:text-sky-300">
-                    {activeResponse.scriptSubRequests.length}
-                  </span>
-                ) : (
-                  <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-1.5 text-[10px] text-sky-600 dark:text-sky-300">
-                    auth
-                  </span>
-                )}
-              </button>
-            )}
+            {hasScriptsActivity && (() => {
+              const totalActivityCount =
+                (activeResponse.scriptSubRequests?.length || 0) + (activeResponse.scriptLogs?.length || 0);
+              return (
+                <button
+                  onClick={() => setActiveTab('scripts')}
+                  className={`flex items-center gap-1.5 pb-1 border-b-2 transition ${
+                    effectiveActiveTab === 'scripts'
+                      ? activeResponse.scriptError
+                        ? 'border-rose-500 text-rose-600 dark:text-rose-300 font-semibold'
+                        : 'border-sky-500 text-sky-600 dark:text-sky-300 font-semibold'
+                      : 'border-transparent hover:text-tx-secondary'
+                  }`}
+                >
+                  {activeResponse.scriptError && <AlertCircle className="h-3.5 w-3.5" />}
+                  <span>Scripts</span>
+                  {activeResponse.scriptError ? (
+                    <span className="rounded-full border border-rose-500/20 bg-rose-500/10 px-1.5 text-[10px] text-rose-600 dark:text-rose-300">
+                      failed
+                    </span>
+                  ) : totalActivityCount > 0 ? (
+                    <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-1.5 text-[10px] text-sky-600 dark:text-sky-300">
+                      {totalActivityCount}
+                    </span>
+                  ) : (
+                    <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-1.5 text-[10px] text-sky-600 dark:text-sky-300">
+                      auth
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
 
             {exampleEligibility?.eligible && (
               <button
@@ -885,7 +921,7 @@ export const ResponseViewer: React.FC = () => {
                 setActiveTab('body');
               }}
               className={`flex items-center gap-1.5 whitespace-nowrap pb-1 border-b-2 transition ${
-                activeTab === 'body'
+                effectiveActiveTab === 'body'
                   ? 'border-sky-500 text-tx-primary font-semibold'
                   : 'border-transparent hover:text-tx-secondary'
               }`}
@@ -907,7 +943,7 @@ export const ResponseViewer: React.FC = () => {
             <button
               onClick={() => setActiveTab('headers')}
               className={`flex items-center gap-1.5 whitespace-nowrap pb-1 border-b-2 transition ${
-                activeTab === 'headers'
+                effectiveActiveTab === 'headers'
                   ? 'border-sky-500 text-tx-primary font-semibold'
                   : 'border-transparent hover:text-tx-secondary'
               }`}
@@ -919,6 +955,23 @@ export const ResponseViewer: React.FC = () => {
               </span>
             </button>
 
+            {hasCookiesTab && (
+              <button
+                onClick={() => setActiveTab('cookies')}
+                className={`flex items-center gap-1.5 whitespace-nowrap pb-1 border-b-2 transition ${
+                  effectiveActiveTab === 'cookies'
+                    ? 'border-sky-500 text-tx-primary font-semibold'
+                    : 'border-transparent hover:text-tx-secondary'
+                }`}
+              >
+                <Cookie className="h-3.5 w-3.5" />
+                <span>Cookies</span>
+                <span className="rounded-full bg-element px-1.5 text-[10px] text-tx-muted">
+                  {parsedSetCookies.length}
+                </span>
+              </button>
+            )}
+
             {activeResponse.testResults && activeResponse.testResults.length > 0 && (() => {
               const passed = activeResponse.testResults.filter((t) => t.passed).length;
               const total = activeResponse.testResults.length;
@@ -927,7 +980,7 @@ export const ResponseViewer: React.FC = () => {
                 <button
                   onClick={() => setActiveTab('tests')}
                   className={`flex items-center gap-1.5 whitespace-nowrap pb-1 border-b-2 transition ${
-                    activeTab === 'tests'
+                    effectiveActiveTab === 'tests'
                       ? 'border-sky-500 text-tx-primary font-semibold'
                       : 'border-transparent hover:text-tx-secondary'
                   }`}
@@ -948,7 +1001,7 @@ export const ResponseViewer: React.FC = () => {
             })()}
           </div>
 
-          {activeTab === 'body' && (
+          {effectiveActiveTab === 'body' && (
             <div className="flex items-center gap-1.5 ml-auto">
               {isJson && (
                 <div className="flex rounded-lg border border-line bg-element p-0.5 text-xs">
@@ -1228,7 +1281,7 @@ export const ResponseViewer: React.FC = () => {
               </button>
             </div>
           </div>
-        ) : activeTab === 'scripts' ? (
+        ) : effectiveActiveTab === 'scripts' ? (
           <div className="shrink-0 space-y-3">
             {activeResponse.scriptError && (
               <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-700 dark:text-rose-200 shadow-sm">
@@ -1253,6 +1306,8 @@ export const ResponseViewer: React.FC = () => {
                 Pre-request script dynamically overrode <span className="font-mono font-semibold">pm.request.auth</span> for this execution (saved request auth unchanged).
               </div>
             )}
+
+            <ScriptConsolePanel logs={activeResponse.scriptLogs} />
 
             {activeResponse.scriptSubRequests && activeResponse.scriptSubRequests.length > 0 && (
               <div className="rounded-xl border border-line bg-card p-4 text-xs shadow-sm space-y-2.5">
@@ -1308,7 +1363,7 @@ export const ResponseViewer: React.FC = () => {
               </div>
             )}
           </div>
-        ) : activeTab === 'body' ? (
+        ) : effectiveActiveTab === 'body' ? (
           <div
             className={
               activeResponse.isImage || activeResponse.isBinary
@@ -1316,6 +1371,17 @@ export const ResponseViewer: React.FC = () => {
                 : 'flex flex-col max-md:shrink-0 md:min-h-0 md:flex-1'
             }
           >
+            {activeResponse.skippedByScript && (
+              <div className="mb-4 shrink-0 rounded-xl border border-sky-500/30 bg-sky-500/10 p-4 text-xs text-sky-800 dark:text-sky-200 shadow-sm">
+                <div className="flex items-center gap-2 font-semibold text-sky-700 dark:text-sky-300">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-sky-500 dark:text-sky-400" />
+                  <span>Request skipped by pre-request script</span>
+                </div>
+                <p className="mt-1.5 leading-relaxed text-sky-800/90 dark:text-sky-200/90">
+                  The pre-request script called <code className="font-mono font-semibold">pm.execution.skipRequest()</code>, so HTTP dispatch and post-response execution were bypassed without error.
+                </p>
+              </div>
+            )}
             {activeResponse.isError && activeResponse.status === 0 && (
               <div className="mb-4 shrink-0">
                 {activeResponse.failureKind ? (
@@ -1655,6 +1721,9 @@ export const ResponseViewer: React.FC = () => {
                   </div>
                 );
               }
+              if (activeResponse.skippedByScript && !activeResponse.data) {
+                return null;
+              }
               return (
                 <div className="flex flex-col gap-1 md:min-h-0 md:flex-1">
                   <div
@@ -1696,7 +1765,7 @@ export const ResponseViewer: React.FC = () => {
               );
             })()}
           </div>
-        ) : activeTab === 'tests' ? (
+        ) : effectiveActiveTab === 'tests' ? (
           <div className="shrink-0 space-y-2">
             {activeResponse.testResults && activeResponse.testResults.length > 0 ? (
               activeResponse.testResults.map((t, idx) => (
@@ -1744,6 +1813,52 @@ export const ResponseViewer: React.FC = () => {
                 No test assertions recorded for this response.
               </div>
             )}
+          </div>
+        ) : effectiveActiveTab === 'cookies' ? (
+          /* Response Cookies Table */
+          <div className="shrink-0 overflow-x-auto rounded-xl border border-line bg-surface">
+            <table className="w-full min-w-[680px] text-left text-xs font-mono">
+              <thead className="border-b border-line bg-element text-tx-muted">
+                <tr>
+                  <th className="px-3 py-2 font-semibold">Name</th>
+                  <th className="px-3 py-2 font-semibold">Value</th>
+                  <th className="px-3 py-2 font-semibold">Domain</th>
+                  <th className="px-3 py-2 font-semibold">Path</th>
+                  <th className="px-3 py-2 font-semibold">Expires / Max-Age</th>
+                  <th className="px-3 py-2 font-semibold text-center">HttpOnly</th>
+                  <th className="px-3 py-2 font-semibold text-center">Secure</th>
+                  <th className="px-3 py-2 font-semibold">SameSite</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {parsedSetCookies.map(({ id, raw, entry }) =>
+                  entry ? (
+                    <tr key={id} className="hover:bg-hover transition">
+                      <td className="px-3 py-2 text-sky-600 dark:text-sky-400 font-medium break-all">{entry.name}</td>
+                      <td className="px-3 py-2 text-tx-primary break-all max-w-[220px]">{entry.value}</td>
+                      <td className="px-3 py-2 text-tx-secondary">{entry.domain}</td>
+                      <td className="px-3 py-2 text-tx-secondary">{entry.path}</td>
+                      <td className="px-3 py-2 text-tx-muted">
+                        {entry.expires
+                          ? new Date(entry.expires).toISOString()
+                          : typeof entry.maxAge === 'number'
+                            ? `${entry.maxAge}s`
+                            : 'Session'}
+                      </td>
+                      <td className="px-3 py-2 text-center text-tx-secondary">{entry.httpOnly ? 'Yes' : '-'}</td>
+                      <td className="px-3 py-2 text-center text-tx-secondary">{entry.secure ? 'Yes' : '-'}</td>
+                      <td className="px-3 py-2 text-tx-secondary">{entry.sameSite || '-'}</td>
+                    </tr>
+                  ) : (
+                    <tr key={id} className="hover:bg-hover transition">
+                      <td colSpan={8} className="px-3 py-2 text-tx-muted break-all">
+                        {raw}
+                      </td>
+                    </tr>
+                  )
+                )}
+              </tbody>
+            </table>
           </div>
         ) : (
           /* Response Headers Table */
@@ -1794,7 +1909,7 @@ export const ResponseViewer: React.FC = () => {
                     type="button"
                     onClick={() => setActiveTab('body')}
                     className={`flex items-center gap-1 pb-0.5 border-b-2 font-medium transition ${
-                      activeTab === 'body'
+                      effectiveActiveTab === 'body'
                         ? 'border-sky-500 text-tx-primary font-semibold'
                         : 'border-transparent text-tx-muted hover:text-tx-secondary'
                     }`}
@@ -1806,7 +1921,7 @@ export const ResponseViewer: React.FC = () => {
                     type="button"
                     onClick={() => setActiveTab('headers')}
                     className={`flex items-center gap-1 pb-0.5 border-b-2 font-medium transition ${
-                      activeTab === 'headers'
+                      effectiveActiveTab === 'headers'
                         ? 'border-sky-500 text-tx-primary font-semibold'
                         : 'border-transparent text-tx-muted hover:text-tx-secondary'
                     }`}
@@ -1817,6 +1932,36 @@ export const ResponseViewer: React.FC = () => {
                       {Object.keys(activeResponse.headers || {}).length}
                     </span>
                   </button>
+                  {hasCookiesTab && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('cookies')}
+                      className={`flex items-center gap-1 pb-0.5 border-b-2 font-medium transition ${
+                        effectiveActiveTab === 'cookies'
+                          ? 'border-sky-500 text-tx-primary font-semibold'
+                          : 'border-transparent text-tx-muted hover:text-tx-secondary'
+                      }`}
+                    >
+                      <Cookie className="h-3.5 w-3.5" />
+                      <span>Cookies</span>
+                      <span className="rounded-full bg-element px-1 text-[10px] text-tx-muted">
+                        {parsedSetCookies.length}
+                      </span>
+                    </button>
+                  )}
+                  {hasScriptsActivity && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('scripts')}
+                      className={`flex items-center gap-1 pb-0.5 border-b-2 font-medium transition ${
+                        effectiveActiveTab === 'scripts'
+                          ? 'border-sky-500 text-tx-primary font-semibold'
+                          : 'border-transparent text-tx-muted hover:text-tx-secondary'
+                      }`}
+                    >
+                      <span>Scripts</span>
+                    </button>
+                  )}
                   {activeResponse.testResults && activeResponse.testResults.length > 0 && (() => {
                     const passed = activeResponse.testResults.filter((t) => t.passed).length;
                     const total = activeResponse.testResults.length;
@@ -1826,7 +1971,7 @@ export const ResponseViewer: React.FC = () => {
                         type="button"
                         onClick={() => setActiveTab('tests')}
                         className={`flex items-center gap-1 pb-0.5 border-b-2 font-medium transition ${
-                          activeTab === 'tests'
+                          effectiveActiveTab === 'tests'
                             ? 'border-sky-500 text-tx-primary font-semibold'
                             : 'border-transparent text-tx-muted hover:text-tx-secondary'
                         }`}
@@ -1847,7 +1992,7 @@ export const ResponseViewer: React.FC = () => {
                   })()}
                 </div>
 
-                {activeTab === 'body' && isJson && (
+                {effectiveActiveTab === 'body' && isJson && (
                   <div className="flex rounded-lg border border-line bg-element p-0.5 text-xs ml-1">
                     <button
                       type="button"
@@ -1949,7 +2094,7 @@ export const ResponseViewer: React.FC = () => {
                   </button>
                 </div>
               )}
-              {activeTab === 'body' ? (
+              {effectiveActiveTab === 'body' ? (
                 (() => {
                   const modalImageSrc = resolveSafeImagePreviewSrc(activeResponse);
                   if (modalImageSrc) {
@@ -1990,7 +2135,55 @@ export const ResponseViewer: React.FC = () => {
                     />
                   );
                 })()
-              ) : activeTab === 'tests' ? (
+              ) : effectiveActiveTab === 'scripts' ? (
+                <div className="space-y-3 overflow-y-auto h-full pr-1">
+                  {activeResponse.scriptError && (
+                    <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-700 dark:text-rose-200">
+                      {activeResponse.scriptError}
+                    </div>
+                  )}
+                  <ScriptConsolePanel logs={activeResponse.scriptLogs} />
+                </div>
+              ) : effectiveActiveTab === 'cookies' ? (
+                <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+                  <table className="w-full min-w-[680px] text-left text-xs font-mono">
+                    <thead className="border-b border-line bg-element text-tx-muted">
+                      <tr>
+                        <th className="px-3 py-2 font-semibold">Name</th>
+                        <th className="px-3 py-2 font-semibold">Value</th>
+                        <th className="px-3 py-2 font-semibold">Domain</th>
+                        <th className="px-3 py-2 font-semibold">Path</th>
+                        <th className="px-3 py-2 font-semibold">Expires / Max-Age</th>
+                        <th className="px-3 py-2 font-semibold text-center">HttpOnly</th>
+                        <th className="px-3 py-2 font-semibold text-center">Secure</th>
+                        <th className="px-3 py-2 font-semibold">SameSite</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {parsedSetCookies.map(({ id, raw, entry }) =>
+                        entry ? (
+                          <tr key={id} className="hover:bg-hover transition">
+                            <td className="px-3 py-2 text-sky-600 dark:text-sky-400 font-medium break-all">{entry.name}</td>
+                            <td className="px-3 py-2 text-tx-primary break-all max-w-[220px]">{entry.value}</td>
+                            <td className="px-3 py-2 text-tx-secondary">{entry.domain}</td>
+                            <td className="px-3 py-2 text-tx-secondary">{entry.path}</td>
+                            <td className="px-3 py-2 text-tx-muted">
+                              {entry.expires ? new Date(entry.expires).toISOString() : typeof entry.maxAge === 'number' ? `${entry.maxAge}s` : 'Session'}
+                            </td>
+                            <td className="px-3 py-2 text-center text-tx-secondary">{entry.httpOnly ? 'Yes' : '-'}</td>
+                            <td className="px-3 py-2 text-center text-tx-secondary">{entry.secure ? 'Yes' : '-'}</td>
+                            <td className="px-3 py-2 text-tx-secondary">{entry.sameSite || '-'}</td>
+                          </tr>
+                        ) : (
+                          <tr key={id} className="hover:bg-hover transition">
+                            <td colSpan={8} className="px-3 py-2 text-tx-muted break-all">{raw}</td>
+                          </tr>
+                        )
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : effectiveActiveTab === 'tests' ? (
                 <div className="space-y-2 overflow-y-auto h-full pr-1">
                   {activeResponse.testResults && activeResponse.testResults.length > 0 ? (
                     activeResponse.testResults.map((t, idx) => (

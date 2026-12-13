@@ -66,6 +66,7 @@ type CollectionItem struct {
 	BodyFormData              *json.RawMessage      `json:"body_form_data,omitempty"`
 	PreRequestScript          *string               `json:"pre_request_script,omitempty"`
 	PostResponseScript        *string               `json:"post_response_script,omitempty"`
+	Settings                  *json.RawMessage      `json:"settings,omitempty"`
 	Examples                  OptionalRawJSON       `json:"examples,omitzero"`
 	ExampleSummaries          []SavedExampleSummary `json:"example_summaries,omitempty"`
 	ExampleCount              *int                  `json:"example_count,omitempty"`

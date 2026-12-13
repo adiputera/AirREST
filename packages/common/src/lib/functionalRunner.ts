@@ -8,7 +8,7 @@ import type {
   PerformanceRequestDescriptor,
   StoredOAuth2Token,
 } from '../types/api';
-import type { PlatformAdapter, RunnerCookieJarBridge, ScriptTestResult } from '../types/platform';
+import type { PlatformAdapter, RunnerCookieJarBridge, ScriptConsoleEntry, ScriptTestResult } from '../types/platform';
 import { interpolateVariables } from './fetcher';
 import {
   applyScriptMutatedRequest,
@@ -108,6 +108,7 @@ export interface StartFunctionalRunParams {
   config: FunctionalRunnerConfig;
   dataFileMeta?: PerformanceDataFileMeta;
   dataRows?: Array<Record<string, string>>;
+  rawDataRows?: Array<Record<string, unknown>>;
   initialVariables: Record<string, string>;
   /** Optional initial collection variables scoped to the target collection. */
   initialCollectionVariables?: Record<string, string>;
@@ -229,6 +230,7 @@ export async function startFunctionalRun(
     failOnHttpError: Boolean(params.config.failOnHttpError),
   };
   const safeDataRows = params.dataRows && params.dataRows.length > 0 ? params.dataRows : undefined;
+  const safeRawDataRows = params.rawDataRows && params.rawDataRows.length > 0 ? params.rawDataRows : undefined;
 
   const normalizedOnlyIterations =
     params.onlyIterations && params.onlyIterations.length > 0
@@ -412,6 +414,7 @@ export async function startFunctionalRun(
         const iterationNum = iterationPlan[planIdx];
         const dataRowIndex = safeDataRows ? (iterationNum - 1) % safeDataRows.length : undefined;
         const dataRow = safeDataRows && dataRowIndex !== undefined ? safeDataRows[dataRowIndex] : undefined;
+        const scriptDataRow = safeRawDataRows && dataRowIndex !== undefined ? safeRawDataRows[dataRowIndex] : dataRow;
 
         let cursor = 0;
         let iterStepCount = 0;
@@ -464,8 +467,10 @@ export async function startFunctionalRun(
 
           let reqToRun = item.request;
           let preScriptError: string | undefined;
+          let skippedByScript = false;
           let nextReqDirective: string | null | undefined;
           let mergedTestResults: ScriptTestResult[] = [];
+          const stepLogs: ScriptConsoleEntry[] = [];
 
           // Effective overlay matching pm.variables.get precedence: runVars > dataRow > runEnv > runColVars
           const buildEffectiveVars = (): Record<string, string> => ({
@@ -482,7 +487,14 @@ export async function startFunctionalRun(
               signal: abortController.signal,
               scriptExecutor,
               request: toScriptRequest(reqToRun),
-              iterationData: dataRow,
+              iterationData: scriptDataRow,
+              info: {
+                eventName: 'prerequest',
+                requestName: item.name,
+                requestId: item.itemId,
+                iteration: iterationNum - 1,
+                iterationCount: safeIterations,
+              },
               collectionVariables: runColVars,
               ...(preCookies.length > 0 ? { jarCookies: preCookies } : {}),
               sendRequest: createHostSendRequestHandler({
@@ -496,6 +508,11 @@ export async function startFunctionalRun(
             runEnv = { ...preRes.environment };
             runColVars = { ...(preRes.collectionVariables ?? runColVars) };
             runVars = { ...preRes.variables };
+            if (preRes.logs?.length) {
+              for (const entry of preRes.logs) {
+                stepLogs.push({ ...entry, stage: 'pre-request' });
+              }
+            }
             if (preRes.testResults?.length) {
               mergedTestResults = [...mergedTestResults, ...preRes.testResults];
             }
@@ -511,19 +528,94 @@ export async function startFunctionalRun(
               if (preRes.cookieMutations?.length && params.cookieJar) {
                 await params.cookieJar.applyMutations(preRes.cookieMutations).catch(() => {});
               }
+              if (preRes.skipRequest) {
+                skippedByScript = true;
+              }
             }
           }
 
           if (abortController.signal.aborted) break outerLoop;
 
-          if (preScriptError) {
+          if (skippedByScript) {
+            let hasCapturedSkip = false;
+            if (effectiveConfig.persistResponses && stepLogs.length > 0) {
+              const capRes = captureFunctionalExchange(runId, params.tabId, stepId, {
+                requestMethod: reqToRun.method,
+                requestUrl: sanitizeUrlSecrets(reqToRun.url || ''),
+                requestHeaders: {},
+                responseHeaders: {},
+                responseBody: '',
+                dataRow,
+                scriptLogs: stepLogs,
+              });
+              hasCapturedSkip = capRes.captured;
+            }
             recordStep({
               id: stepId,
               iteration: iterationNum,
               stepIndex: iterStepCount,
               itemId: item.itemId,
               name: item.name,
-              method: item.request.method,
+              method: reqToRun.method,
+              url: sanitizeUrlSecrets(reqToRun.url || ''),
+              status: 'skipped',
+              httpStatus: 0,
+              statusText: 'Skipped',
+              timeMs: 0,
+              sizeBytes: 0,
+              testResults: mergedTestResults,
+              testsPassed: mergedTestResults.filter((t) => t.passed).length,
+              testsFailed: mergedTestResults.filter((t) => !t.passed).length,
+              warningMessage: 'Skipped by pre-request script',
+              nextRequestTarget: nextReqDirective,
+              dataRowIndex,
+              hasCapturedExchange: hasCapturedSkip,
+              timestamp: Date.now(),
+            });
+
+            emitLiveUpdate(false);
+            iterStepCount += 1;
+            if (nextReqDirective === null) {
+              break;
+            }
+            if (typeof nextReqDirective === 'string') {
+              const targetIdx = resolveNextStepIndex(selectedItems, nextReqDirective);
+              if (targetIdx < 0) {
+                if (onlySet && resolveNextStepIndex(params.items || [], nextReqDirective) >= 0) {
+                  cursor += 1;
+                } else {
+                  break;
+                }
+              } else {
+                cursor = targetIdx;
+              }
+            } else {
+              cursor += 1;
+            }
+            continue;
+          }
+
+          if (preScriptError) {
+            let hasCapturedErr = false;
+            if (effectiveConfig.persistResponses && stepLogs.length > 0) {
+              const capRes = captureFunctionalExchange(runId, params.tabId, stepId, {
+                requestMethod: reqToRun.method,
+                requestUrl: sanitizeUrlSecrets(reqToRun.url || ''),
+                requestHeaders: {},
+                responseHeaders: {},
+                responseBody: '',
+                dataRow,
+                scriptLogs: stepLogs,
+              });
+              hasCapturedErr = capRes.captured;
+            }
+            recordStep({
+              id: stepId,
+              iteration: iterationNum,
+              stepIndex: iterStepCount,
+              itemId: item.itemId,
+              name: item.name,
+              method: reqToRun.method,
               url: sanitizeUrlSecrets(reqToRun.url || ''),
               status: 'error',
               httpStatus: 0,
@@ -536,7 +628,7 @@ export async function startFunctionalRun(
               scriptError: preScriptError,
               scriptErrorStage: 'pre-request',
               dataRowIndex,
-              hasCapturedExchange: false,
+              hasCapturedExchange: hasCapturedErr,
               timestamp: Date.now(),
             });
 
@@ -604,7 +696,14 @@ export async function startFunctionalRun(
               signal: abortController.signal,
               scriptExecutor,
               request: toScriptRequest(reqToRun),
-              iterationData: dataRow,
+              iterationData: scriptDataRow,
+              info: {
+                eventName: 'test',
+                requestName: item.name,
+                requestId: item.itemId,
+                iteration: iterationNum - 1,
+                iterationCount: safeIterations,
+              },
               collectionVariables: runColVars,
               ...(postCookies.length > 0 ? { jarCookies: postCookies } : {}),
               sendRequest: createHostSendRequestHandler({
@@ -618,6 +717,11 @@ export async function startFunctionalRun(
             runEnv = { ...postRes.environment };
             runColVars = { ...(postRes.collectionVariables ?? runColVars) };
             runVars = { ...postRes.variables };
+            if (postRes.logs?.length) {
+              for (const entry of postRes.logs) {
+                stepLogs.push({ ...entry, stage: 'post-response' });
+              }
+            }
             if (postRes.testResults?.length) {
               mergedTestResults = [...mergedTestResults, ...postRes.testResults];
             }
@@ -660,6 +764,7 @@ export async function startFunctionalRun(
               responseHeaders: httpRes.headers || {},
               responseBody: httpRes.data || '',
               dataRow,
+              ...(stepLogs.length > 0 ? { scriptLogs: stepLogs } : {}),
             });
             hasCapturedExchange = capRes.captured;
             if (!capRes.captured) {

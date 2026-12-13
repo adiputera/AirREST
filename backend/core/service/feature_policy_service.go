@@ -51,6 +51,9 @@ func (s *FeaturePolicyService) SetDefaultSessionPolicy(policy domain.SessionPoli
 		return
 	}
 	policy.Source = domain.PolicySourceEnv
+	if policy.RefreshExpirationDays <= 0 {
+		policy.RefreshExpirationDays = s.defaultSessionPolicy.RefreshExpirationDays
+	}
 	s.defaultSessionPolicy = policy
 }
 

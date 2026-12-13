@@ -63,6 +63,45 @@ test('rejects incomplete feature policy responses', async () => {
   );
 });
 
+test('accepts session_policy with refresh_expiration_days and rejects invalid refresh_expiration_days', async () => {
+  const api = loadCloudApi();
+  const withSessionPolicy = {
+    ...enabledPolicy,
+    session_policy: {
+      offline_grace_minutes: 60,
+      offline_hard_wipe_hours: 168,
+      require_online_on_startup: false,
+      refresh_expiration_days: 3,
+      source: 'database',
+    },
+  };
+  api.setCloudTransport({
+    fetch: async () => new Response(JSON.stringify({ data: withSessionPolicy }), { status: 200 }),
+  });
+  assert.deepEqual(
+    await api.fetchFeaturePolicy('https://example.com', 'token'),
+    withSessionPolicy,
+  );
+
+  api.setCloudTransport({
+    fetch: async () => new Response(JSON.stringify({
+      data: {
+        ...enabledPolicy,
+        session_policy: {
+          offline_grace_minutes: 60,
+          offline_hard_wipe_hours: 24,
+          require_online_on_startup: false,
+          refresh_expiration_days: 0,
+        },
+      },
+    }), { status: 200 }),
+  });
+  await assert.rejects(
+    api.fetchFeaturePolicy('https://example.com', 'token'),
+    /invalid feature policy/,
+  );
+});
+
 for (const [operation, invoke] of [
   ['move', (api) => api.moveScopeCollection('https://example.com', 'token', 'collection', { type: 'workspace', id: 'workspace' })],
   ['delete', (api) => api.deleteScopeCollection('https://example.com', 'token', 'collection')],

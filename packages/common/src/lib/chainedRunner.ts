@@ -15,7 +15,7 @@ import type {
   PerformanceNetworkOptions,
   StoredOAuth2Token,
 } from '../types/api';
-import type { PlatformAdapter, RunnerCookieJarBridge, ScriptTestResult } from '../types/platform';
+import type { PlatformAdapter, RunnerCookieJarBridge, ScriptConsoleEntry, ScriptTestResult } from '../types/platform';
 import {
   computeRetryDelayMs,
   evaluateResponseMatchRule,
@@ -126,6 +126,7 @@ export interface StartChainedRunParams {
   config: ChainedRunnerConfig;
   dataFileMeta?: PerformanceDataFileMeta;
   dataRows?: Array<Record<string, string>>;
+  rawDataRows?: Array<Record<string, unknown>>;
   initialEnvironmentVariables: Record<string, string>;
   initialCollectionVariables?: Record<string, string>;
   oauth2ScopeKey?: string;
@@ -291,6 +292,7 @@ export async function startChainedRun(
     initialVariables: (params.config.initialVariables || []).map((v) => ({ ...v })),
   };
   const safeDataRows = params.dataRows && params.dataRows.length > 0 ? params.dataRows : undefined;
+  const safeRawDataRows = params.rawDataRows && params.rawDataRows.length > 0 ? params.rawDataRows : undefined;
 
   const baseReport: ChainedRunReport = {
     id: runId,
@@ -472,6 +474,7 @@ export async function startChainedRun(
         const iterationNum = iterIdx + 1;
         const dataRowIndex = safeDataRows ? (iterationNum - 1) % safeDataRows.length : undefined;
         const dataRow = safeDataRows && dataRowIndex !== undefined ? safeDataRows[dataRowIndex] : undefined;
+        const scriptDataRow = safeRawDataRows && dataRowIndex !== undefined ? safeRawDataRows[dataRowIndex] : dataRow;
 
         if (iterIdx > 0) {
           chainVars = {};
@@ -680,6 +683,8 @@ export async function startChainedRun(
           let httpRes: SingleHttpExecutionResult | null = null;
           let pollEarlyFailedError: string | undefined;
           let pollExhaustedError: string | undefined;
+          let skippedByPreScript = false;
+          let stepLogs: ScriptConsoleEntry[] = [];
 
           // Attempt loop: Pre-request script + HTTP run per attempt; Post-response & pm.test run once on final attempt
           for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -689,6 +694,8 @@ export async function startChainedRun(
             const preScript = reqToRun.preRequestScript || '';
             preScriptError = undefined;
             runtimePermDeniedError = undefined;
+            skippedByPreScript = false;
+            stepLogs = [];
             const attemptPreTests: ScriptTestResult[] = [];
 
             if (preScript.trim()) {
@@ -701,7 +708,14 @@ export async function startChainedRun(
                 signal: abortController.signal,
                 scriptExecutor,
                 request: toScriptRequest(reqToRun),
-                iterationData: dataRow,
+                iterationData: scriptDataRow,
+                info: {
+                  eventName: 'prerequest',
+                  requestName: liveLookup.liveName,
+                  requestId: stepDef.itemId,
+                  iteration: iterationNum - 1,
+                  iterationCount: safeIterations,
+                },
                 collectionVariables: runColVars,
                 ...(preCookies.length > 0 ? { jarCookies: preCookies } : {}),
                 sendRequest: createHostSendRequestHandler({
@@ -744,6 +758,11 @@ export async function startChainedRun(
                   secretKeys.add(k);
                 }
               }
+              if (preRes.logs?.length) {
+                for (const entry of preRes.logs) {
+                  stepLogs.push({ ...entry, stage: 'pre-request' });
+                }
+              }
               if (preRes.testResults?.length) {
                 attemptPreTests.push(...preRes.testResults);
               }
@@ -755,6 +774,11 @@ export async function startChainedRun(
                 }
                 if (preRes.cookieMutations?.length && params.cookieJar) {
                   await params.cookieJar.applyMutations(preRes.cookieMutations).catch(() => {});
+                }
+                if (preRes.skipRequest) {
+                  skippedByPreScript = true;
+                  mergedTestResults = attemptPreTests;
+                  break;
                 }
               }
             }
@@ -1052,9 +1076,74 @@ export async function startChainedRun(
                 }
               : { attempts: 1 };
 
+          if (skippedByPreScript) {
+            if (iterationNum === 1) {
+              saveChainedStepVarSnapshot(runId, params.tabId, 'after', stepDef.stepId, {
+                env: runEnv,
+                vars: runVars,
+                chainVars,
+                secretKeys: Array.from(secretKeys),
+              });
+            }
+            let hasCapturedSkip = false;
+            if (effectiveConfig.persistResponses && stepLogs.length > 0) {
+              const capRes = captureChainedExchange(runId, params.tabId, stepResultId, {
+                requestMethod: reqToRun.method,
+                requestUrl: redactSensitiveUrlQueryParams(reqToRun.url || ''),
+                requestHeaders: {},
+                responseHeaders: {},
+                responseBody: '',
+                dataRow,
+                scriptLogs: stepLogs,
+              });
+              hasCapturedSkip = capRes.captured;
+            }
+            recordStep({
+              id: stepResultId,
+              iteration: iterationNum,
+              stepIndex: stepIdx,
+              stepId: stepDef.stepId,
+              collectionId: stepDef.collectionId,
+              itemId: stepDef.itemId,
+              name: liveLookup.liveName,
+              method: reqToRun.method,
+              url: redactSensitiveUrlQueryParams(reqToRun.url || ''),
+              status: 'skipped',
+              httpStatus: 0,
+              statusText: 'Skipped',
+              timeMs: 0,
+              sizeBytes: 0,
+              expectedStatus: stepDef.expectedStatus,
+              skippedReason: 'Skipped by pre-request script',
+              resolvedInputs,
+              extractedOutputs,
+              testResults: mergedTestResults,
+              testsPassed: mergedTestResults.filter((t) => t.passed).length,
+              testsFailed: mergedTestResults.filter((t) => !t.passed).length,
+              dataRowIndex,
+              hasCapturedExchange: hasCapturedSkip,
+              timestamp: Date.now(),
+            });
+            emitLiveUpdate(false);
+            continue;
+          }
+
           if (preScriptError) {
             if (Object.keys(stepRawSecrets).length > 0) {
               saveChainedStepSecrets(runId, params.tabId, stepResultId, stepRawSecrets);
+            }
+            let hasCapturedErr = false;
+            if (effectiveConfig.persistResponses && stepLogs.length > 0) {
+              const capRes = captureChainedExchange(runId, params.tabId, stepResultId, {
+                requestMethod: reqToRun.method,
+                requestUrl: redactSensitiveUrlQueryParams(reqToRun.url || ''),
+                requestHeaders: {},
+                responseHeaders: {},
+                responseBody: '',
+                dataRow,
+                scriptLogs: stepLogs,
+              });
+              hasCapturedErr = capRes.captured;
             }
             recordStep({
               id: stepResultId,
@@ -1081,7 +1170,7 @@ export async function startChainedRun(
               scriptError: preScriptError,
               scriptErrorStage: 'pre-request',
               dataRowIndex,
-              hasCapturedExchange: false,
+              hasCapturedExchange: hasCapturedErr,
               timestamp: Date.now(),
             });
 
@@ -1197,7 +1286,14 @@ export async function startChainedRun(
                 signal: abortController.signal,
                 scriptExecutor,
                 request: toScriptRequest(reqToRun),
-                iterationData: dataRow,
+                iterationData: scriptDataRow,
+                info: {
+                  eventName: 'test',
+                  requestName: liveLookup.liveName,
+                  requestId: stepDef.itemId,
+                  iteration: iterationNum - 1,
+                  iterationCount: safeIterations,
+                },
                 collectionVariables: runColVars,
                 ...(postCookies.length > 0 ? { jarCookies: postCookies } : {}),
                 sendRequest: createHostSendRequestHandler({
@@ -1211,6 +1307,11 @@ export async function startChainedRun(
             );
             runEnv = { ...postRes.environment };
             runColVars = { ...(postRes.collectionVariables ?? runColVars) };
+            if (postRes.logs?.length) {
+              for (const entry of postRes.logs) {
+                stepLogs.push({ ...entry, stage: 'post-response' });
+              }
+            }
             if (postRes.cookieMutations?.length && params.cookieJar) {
               await params.cookieJar.applyMutations(postRes.cookieMutations).catch(() => {});
             }
@@ -1339,6 +1440,7 @@ export async function startChainedRun(
               responseHeaders: httpRes.headers || {},
               responseBody: httpRes.data || '',
               dataRow,
+              ...(stepLogs.length > 0 ? { scriptLogs: stepLogs } : {}),
             });
             hasCapturedExchange = capRes.captured;
             if (!capRes.captured) {

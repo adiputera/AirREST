@@ -907,6 +907,61 @@ func validateFormDataArray(raw *json.RawMessage) error {
 				return newValidationError(fmt.Sprintf("body_form_data[%d].needsReselection", i), "must be a boolean")
 			}
 		}
+
+		if ctVal, exists := itemMap["contentType"]; exists && ctVal != nil {
+			ctStr, ok := ctVal.(string)
+			if !ok {
+				return newValidationError(fmt.Sprintf("body_form_data[%d].contentType", i), "must be a string")
+			}
+			if len(ctStr) > 255 {
+				return newValidationError(fmt.Sprintf("body_form_data[%d].contentType", i), "must not exceed 255 characters")
+			}
+			for _, r := range ctStr {
+				if r < 0x20 || r == 0x7f {
+					return newValidationError(fmt.Sprintf("body_form_data[%d].contentType", i), "must not contain control characters")
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func validateRequestSettings(raw *json.RawMessage) error {
+	if raw == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(string(*raw))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
+		return newValidationError("settings", "must be a JSON object")
+	}
+	if obj == nil {
+		return nil
+	}
+
+	for key, val := range obj {
+		switch key {
+		case "followRedirects":
+			if val != nil {
+				if _, ok := val.(bool); !ok {
+					return newValidationError("settings.followRedirects", "must be a boolean")
+				}
+			}
+		case "timeoutMs":
+			if val != nil {
+				num, ok := val.(float64)
+				if !ok || math.IsNaN(num) || math.IsInf(num, 0) || math.Trunc(num) != num || num < 0 || num > 600000 {
+					return newValidationError("settings.timeoutMs", "must be an integer between 0 and 600000")
+				}
+			}
+		default:
+			return newValidationError(fmt.Sprintf("settings.%s", key), "unsupported setting key")
+		}
 	}
 
 	return nil
@@ -947,6 +1002,9 @@ func ValidateCollectionItem(item *domain.CollectionItem) error {
 		return err
 	}
 	if err := validateFormDataArray(item.BodyFormData); err != nil {
+		return err
+	}
+	if err := validateRequestSettings(item.Settings); err != nil {
 		return err
 	}
 	if item.Examples.Present {
@@ -1001,6 +1059,9 @@ func ValidateImportItem(item *ImportItemRequest) error {
 		return err
 	}
 	if err := validateFormDataArray(item.BodyFormData); err != nil {
+		return err
+	}
+	if err := validateRequestSettings(item.Settings); err != nil {
 		return err
 	}
 	if item.Examples.Present {

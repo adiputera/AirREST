@@ -1,9 +1,12 @@
 # Chrome Web Store Listings — AirREST
 
-> Last Updated: 2026-12-09
+> Last Updated: 2026-12-13
 > Store URL: https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld
 
 > Chrome Web Store release notes describe browser-extension changes only. Do not include backend, Hub, or desktop release notes here.
+
+> **v1.20.1 (Unreleased):**
+> 1.20.1: Added a **Settings** tab in the Request Editor and a **Request Defaults** tab in global **Settings** supporting configurable per-request and global default timeouts (`0` for no timeout up to `600,000` ms) with clear **Desktop only** notices for manual redirect inspection and SSL certificate bypass (preserving synced redirect preferences), added an optional per-field **Content-Type** column on `form-data` text and file rows with full Postman v2.1, cURL (`;type=...`), and Cloud Sync round-trip support, added live session-only Script Console log capture, `pm.request.method` / `pm.request.body` mutation, frozen `pm.info` metadata, `pm.execution.skipRequest()`, native JSON `pm.iterationData` type fidelity, 22 zero-dependency dynamic `$random*` variables, a contextual Response **Cookies** tab, Headers / Query Params **Bulk Edit** mode, and consistent Cloud Mode cache wiping when a rolling refresh token expires.
 
 > **v1.20.0 Released (2026-12-09):**
 > 1.20.0: Added server-driven 2-stage offline session security for Cloud Mode: when the offline grace period expires, startup online verification is required while disconnected, or a system clock rollback is detected, the extension locks the Cloud Workspace behind a full lock screen (allowing connection/VPN re-verification, switching to Offline Workspace, or signing out with full cloud cache removal), and automatically wipes cached cloud workspaces and archives after exceeding the hard-wipe offline window or upon session revocation.
@@ -196,6 +199,8 @@ English
 # 2. Offline Edition (100% Offline & Local-Only)
 
 ### Release Notes
+
+> 1.20.1: Added a **Settings** tab in the Request Editor and a **Request Defaults** tab in global **Settings** supporting configurable per-request and global default timeouts (`0` for no timeout up to `600,000` ms) with clear **Desktop only** notices for manual redirect inspection and SSL certificate bypass, added an optional per-field **Content-Type** column on `form-data` text and file rows with local Postman v2.1 and cURL (`;type=...`) round-trip support, added live session-only Script Console log capture, `pm.request.method` / `pm.request.body` mutation, frozen `pm.info` metadata, `pm.execution.skipRequest()`, native JSON `pm.iterationData` type fidelity, 22 zero-dependency dynamic `$random*` variables, a contextual Response **Cookies** tab, and Headers / Query Params **Bulk Edit** mode.
 
 > 1.19.4: Updated small browser toolbar and offline extension icons (`16px` and `48px`) to use the simplified emerald `{...}` cloud mark for sharper legibility at compact sizes, while keeping the full `{ AirREST }` logo on the `128px` store and launcher icon.
 

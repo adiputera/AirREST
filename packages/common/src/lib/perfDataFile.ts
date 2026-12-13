@@ -18,30 +18,48 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
  * In-memory per-tab data rows store so uploaded datasets never bloat localStorage or cloud sync.
  */
 const tabDataRowsStore = new Map<string, Array<Record<string, string>>>();
+const tabRawDataRowsStore = new Map<string, Array<Record<string, unknown>>>();
 
-export function setPerformanceTabDataRows(tabId: string, rows: Array<Record<string, string>>): void {
+export function setPerformanceTabDataRows(
+  tabId: string,
+  rows: Array<Record<string, string>>,
+  rawRows?: Array<Record<string, unknown>>
+): void {
   if (!tabId) return;
   tabDataRowsStore.set(tabId, rows);
+  if (rawRows) {
+    tabRawDataRowsStore.set(tabId, rawRows);
+  } else {
+    tabRawDataRowsStore.delete(tabId);
+  }
 }
 
 export function getPerformanceTabDataRows(tabId: string): Array<Record<string, string>> | undefined {
   return tabDataRowsStore.get(tabId);
 }
 
+export function getPerformanceTabRawDataRows(tabId: string): Array<Record<string, unknown>> | undefined {
+  return tabRawDataRowsStore.get(tabId);
+}
+
 export function clearPerformanceTabDataRows(tabId: string): void {
   if (!tabId) return;
   tabDataRowsStore.delete(tabId);
+  tabRawDataRowsStore.delete(tabId);
 }
 
 export function clearAllPerformanceDataRows(): void {
   tabDataRowsStore.clear();
+  tabRawDataRowsStore.clear();
 }
 
 registerPerfDataRowsCleanup((tabId) => {
   if (tabId) {
     tabDataRowsStore.delete(tabId);
+    tabRawDataRowsStore.delete(tabId);
   } else {
     tabDataRowsStore.clear();
+    tabRawDataRowsStore.clear();
   }
 });
 
@@ -193,13 +211,32 @@ export function parseCsvDataFile(
   return { columns, rows };
 }
 
+function sanitizeRawJsonValue(val: unknown, depth = 0): unknown {
+  if (depth > 32 || val === null || val === undefined) return val === undefined ? undefined : null;
+  const t = typeof val;
+  if (t === 'string' || t === 'number' || t === 'boolean') return val;
+  if (Array.isArray(val)) {
+    return val.map((item) => sanitizeRawJsonValue(item, depth + 1));
+  }
+  if (t === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.has(k)) continue;
+      out[k] = sanitizeRawJsonValue(v, depth + 1);
+    }
+    return out;
+  }
+  return String(val);
+}
+
 /**
- * Parses a JSON array of objects into normalized string rows for template & pm.iterationData substitution.
+ * Parses a JSON array of objects into normalized string rows for template substitution
+ * plus raw typed rows preserving native JSON values for pm.iterationData.
  */
 export function parseJsonDataFile(
   rawContent: string,
   maxRows: number
-): { columns: string[]; rows: Array<Record<string, string>> } {
+): { columns: string[]; rows: Array<Record<string, string>>; rawRows: Array<Record<string, unknown>> } {
   const text = stripBom(rawContent).trim();
   if (!text) {
     throw new Error('JSON data file is empty.');
@@ -226,6 +263,7 @@ export function parseJsonDataFile(
 
   const colSet = new Set<string>();
   const rows: Array<Record<string, string>> = [];
+  const rawRows: Array<Record<string, unknown>> = [];
 
   for (let i = 0; i < parsed.length; i++) {
     const item = parsed[i];
@@ -233,13 +271,16 @@ export function parseJsonDataFile(
       throw new Error(`Row ${i + 1} in JSON data file must be an object.`);
     }
     const rowObj: Record<string, string> = {};
+    const rawObj: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(item as Record<string, unknown>)) {
       const trimmed = k.trim();
       if (!trimmed || FORBIDDEN_KEYS.has(trimmed)) continue;
       colSet.add(trimmed);
       rowObj[trimmed] = normalizeCellValue(v);
+      rawObj[trimmed] = sanitizeRawJsonValue(v);
     }
     rows.push(rowObj);
+    rawRows.push(rawObj);
   }
 
   const columns = Array.from(colSet);
@@ -249,7 +290,7 @@ export function parseJsonDataFile(
     }
   }
 
-  return { columns, rows };
+  return { columns, rows, rawRows };
 }
 
 export function detectDataFileFormat(filename: string, rawContent: string): PerformanceDataFileFormat {
@@ -266,7 +307,7 @@ export function parsePerformanceDataFile(
   content: string,
   platformId: 'desktop' | 'extension' | 'android' | 'web',
   readMode: PerformanceDataFileReadMode = 'sequential'
-): { meta: PerformanceDataFileMeta; rows: Array<Record<string, string>> } {
+): { meta: PerformanceDataFileMeta; rows: Array<Record<string, string>>; rawRows?: Array<Record<string, unknown>> } {
   const limits = getDataFileLimits(platformId);
   const fileBytes = getUtf8Bytes(content);
   if (fileBytes > limits.maxBytes) {
@@ -277,11 +318,23 @@ export function parsePerformanceDataFile(
   }
 
   const format = detectDataFileFormat(filename, content);
-  const parsed =
-    format === 'json'
-      ? parseJsonDataFile(content, limits.maxRows)
-      : parseCsvDataFile(content, limits.maxRows);
-
+  if (format === 'json') {
+    const parsed = parseJsonDataFile(content, limits.maxRows);
+    return {
+      meta: {
+        filename,
+        format,
+        fileBytes,
+        rowCount: parsed.rows.length,
+        columns: parsed.columns,
+        previewRows: parsed.rows.slice(0, PREVIEW_ROW_COUNT),
+        readMode,
+      },
+      rows: parsed.rows,
+      rawRows: parsed.rawRows,
+    };
+  }
+  const parsed = parseCsvDataFile(content, limits.maxRows);
   return {
     meta: {
       filename,

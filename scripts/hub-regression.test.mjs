@@ -2249,6 +2249,56 @@ test('Hub sends and persists session_policy and enforces offline lease logout', 
   assert.match(html, /Offline Grace Period/);
   assert.match(html, /Offline Hard Wipe After/);
   assert.match(html, /Require Online on Startup/);
+  assert.doesNotMatch(html, /exceeds the server refresh token lifetime/);
+
+  // FeaturePolicyView shows non-blocking amber warning (Save stays enabled) when hard wipe > refresh TTL
+  const warnPolicy = {
+    ...updated,
+    session_policy: {
+      offline_grace_minutes: 60,
+      offline_hard_wipe_hours: 168,
+      require_online_on_startup: false,
+      refresh_expiration_days: 3,
+      source: 'database',
+    },
+  };
+  const warnView = component('apps/hub/src/pages/FeaturePolicyView.tsx', 'FeaturePolicyView', {
+    featurePolicy: warnPolicy,
+    featureFlags: warnPolicy.flags,
+    sessionPolicy: warnPolicy.session_policy,
+  });
+  const warnTree = warnView.render();
+  const warnHtml = renderToStaticMarkup(warnTree);
+  assert.match(warnHtml, /Warning: Offline hard wipe \(168h\) exceeds the server refresh token lifetime \(3d \/ 72h\)/);
+  assert.match(warnHtml, /Server refresh token lifetime: 3d \(72h\)\./);
+  assert.doesNotMatch(warnHtml, /disabled=""[^>]*>.*Save controls/);
+});
+
+test('Hub fetchWithAuth skips /auth/refresh and logs out with SESSION_EXPIRED_MESSAGE when refresh JWT is expired', async () => {
+  const b64u = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const makeJwt = (expSec) => `${b64u({ alg: 'HS256', typ: 'JWT' })}.${b64u({ user_id: 'user', exp: expSec })}.sig`;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const requests = [];
+  const { api, store } = session(async (url) => {
+    requests.push(url);
+    return json({}, 401);
+  });
+  const { SESSION_EXPIRED_MESSAGE } = load('packages/common/src/lib/cloudApi.ts');
+
+  const expiredRefresh = makeJwt(nowSec - 10);
+  store.getState().setAuth(user, makeJwt(nowSec - 60), expiredRefresh, '2020-01-01T00:00:00Z');
+  const proactiveRes = await request(api, store);
+  assert.equal(proactiveRes.status, 401);
+  assert.equal(requests.length, 0);
+  assert.equal(store.getState().token, null);
+  assert.equal(store.getState().authNotice, SESSION_EXPIRED_MESSAGE);
+
+  store.getState().setAuth(user, makeJwt(nowSec + 3600), expiredRefresh, '2030-01-01T00:00:00Z');
+  const reactiveRes = await request(api, store);
+  assert.equal(reactiveRes.status, 401);
+  assert.deepEqual(requests, ['http://localhost:8080/api/v1/teams']);
+  assert.equal(store.getState().token, null);
+  assert.equal(store.getState().authNotice, SESSION_EXPIRED_MESSAGE);
 });
 
 test('TeamsView and ProjectsView render Access Management Only badge and block peer access_manager member actions when unassigned', () => {

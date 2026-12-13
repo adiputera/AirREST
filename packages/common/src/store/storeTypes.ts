@@ -34,6 +34,7 @@ import type {
   PerformanceRunReport,
   ProjectRole,
   RawType,
+  RequestSettings,
   RequestTab,
   SavedChain,
   SavedExample,
@@ -52,6 +53,7 @@ import type {
   CookieSettings,
   PlatformAdapter,
   ProxySettings,
+  RequestDefaultsSettings,
 } from '../types/platform';
 import type {
   NativeCredentialScope,
@@ -188,11 +190,13 @@ export interface ApiStoreState {
   updateParam: (id: string, updates: Partial<KeyValuePair>) => void;
   addParam: () => void;
   removeParam: (id: string) => void;
+  setParams: (params: KeyValuePair[]) => void;
   updatePathVariable: (id: string, updates: Partial<KeyValuePair>) => void;
 
   updateHeader: (id: string, updates: Partial<KeyValuePair>) => void;
   addHeader: () => void;
   removeHeader: (id: string) => void;
+  setHeaders: (headers: KeyValuePair[]) => void;
 
   updateAuth: (auth: Partial<AuthConfig>) => void;
   setBodyType: (type: BodyType) => void;
@@ -202,6 +206,7 @@ export interface ApiStoreState {
   setGraphqlVariables: (variables: string, isDiscrete?: boolean) => void;
   setPreRequestScript: (script: string, isDiscrete?: boolean) => void;
   setPostResponseScript: (script: string, isDiscrete?: boolean) => void;
+  updateRequestSettings: (updates: Partial<RequestSettings>) => void;
 
   // Form-Data & Binary Items
   updateFormDataItem: (id: string, updates: Partial<FormDataItem>) => void;
@@ -495,6 +500,7 @@ export interface ApiStoreState {
   hasProxyPassword: boolean;
   clientCertificates: ClientCertificateRule[];
   cookieSettings: CookieSettings;
+  requestDefaults: RequestDefaultsSettings;
   localCookies: CookieEntry[];
   networkSettingsHydrated: boolean;
   hydrateNetworkCookieSettings: () => Promise<void>;
@@ -511,6 +517,7 @@ export interface ApiStoreState {
   ) => Promise<{ success: boolean; error?: string }>;
   removeClientCertificate: (id: string) => Promise<void>;
   updateCookieSettings: (updates: Partial<CookieSettings>) => Promise<void>;
+  updateRequestDefaults: (updates: Partial<RequestDefaultsSettings>) => Promise<void>;
   refreshCookies: (urlOrDomain?: string) => Promise<CookieEntry[]>;
   upsertCookie: (
     cookie: Partial<CookieEntry> & { name: string; value: string },

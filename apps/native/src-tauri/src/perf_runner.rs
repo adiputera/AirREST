@@ -76,6 +76,7 @@ pub struct FormDataItemInput {
     #[serde(rename = "type")]
     pub item_type: String,
     pub value: String,
+    pub content_type: Option<String>,
     pub enabled: bool,
 }
 
@@ -760,11 +761,7 @@ fn pseudo_uuid_v4() -> String {
     )
 }
 
-fn iso_timestamp_utc() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+fn iso_timestamp_from_secs(secs: u64) -> String {
     // Civil date conversion from Unix epoch seconds (Howard Hinnant algorithm)
     let z = (secs / 86400) as i64 + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -786,6 +783,115 @@ fn iso_timestamp_utc() -> String {
     )
 }
 
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn resolve_dynamic_variable_rust(key: &str) -> Option<String> {
+    const FIRST_NAMES: &[&str] = &[
+        "Alex", "Jordan", "Taylor", "Morgan", "Casey", "Riley",
+        "Quinn", "Avery", "Sam", "Jamie", "Drew", "Parker",
+    ];
+    const LAST_NAMES: &[&str] = &[
+        "Smith", "Johnson", "Brown", "Lee", "Garcia", "Miller",
+        "Davis", "Wilson", "Martinez", "Anderson", "Thomas", "Moore",
+    ];
+    const WORDS: &[&str] = &[
+        "alpha", "beacon", "cobalt", "delta", "ember", "falcon",
+        "glacier", "horizon", "nimbus", "orbit", "prism", "quartz",
+    ];
+    const CITIES: &[&str] = &[
+        "Austin", "Seattle", "Denver", "Toronto", "London",
+        "Berlin", "Tokyo", "Sydney", "Dublin", "Singapore",
+    ];
+    const COUNTRIES: &[&str] = &[
+        "United States", "Canada", "United Kingdom", "Germany",
+        "Japan", "Australia", "Singapore", "Netherlands",
+    ];
+
+    match key {
+        "$guid" | "$randomUUID" => Some(pseudo_uuid_v4()),
+        "$timestamp" => Some(now_unix_secs().to_string()),
+        "$isoTimestamp" => Some(iso_timestamp_from_secs(now_unix_secs())),
+        "$randomInt" => Some(((pseudo_random_u64() % 1000) + 1).to_string()),
+        "$randomBoolean" => Some(if pseudo_random_u64() % 2 == 0 { "true" } else { "false" }.to_string()),
+        "$randomAlphaNumeric" => {
+            const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+            let mut out = String::with_capacity(16);
+            for _ in 0..16 {
+                let idx = (pseudo_random_u64() as usize) % CHARS.len();
+                out.push(CHARS[idx] as char);
+            }
+            Some(out)
+        }
+        "$randomHexColor" => Some(format!("#{:06x}", (pseudo_random_u64() & 0xff_ffff) as u32)),
+        "$randomIP" => Some(format!(
+            "{}.{}.{}.{}",
+            (pseudo_random_u64() % 223) + 1,
+            pseudo_random_u64() % 256,
+            pseudo_random_u64() % 256,
+            (pseudo_random_u64() % 254) + 1,
+        )),
+        "$randomFirstName" => {
+            Some(FIRST_NAMES[(pseudo_random_u64() as usize) % FIRST_NAMES.len()].to_string())
+        }
+        "$randomLastName" => {
+            Some(LAST_NAMES[(pseudo_random_u64() as usize) % LAST_NAMES.len()].to_string())
+        }
+        "$randomFullName" => Some(format!(
+            "{} {}",
+            FIRST_NAMES[(pseudo_random_u64() as usize) % FIRST_NAMES.len()],
+            LAST_NAMES[(pseudo_random_u64() as usize) % LAST_NAMES.len()],
+        )),
+        "$randomUserName" => Some(format!(
+            "{}_{}{}",
+            FIRST_NAMES[(pseudo_random_u64() as usize) % FIRST_NAMES.len()].to_ascii_lowercase(),
+            LAST_NAMES[(pseudo_random_u64() as usize) % LAST_NAMES.len()].to_ascii_lowercase(),
+            (pseudo_random_u64() % 90) + 10,
+        )),
+        "$randomEmail" => Some(format!(
+            "{}.{}{}@example.com",
+            FIRST_NAMES[(pseudo_random_u64() as usize) % FIRST_NAMES.len()].to_ascii_lowercase(),
+            LAST_NAMES[(pseudo_random_u64() as usize) % LAST_NAMES.len()].to_ascii_lowercase(),
+            (pseudo_random_u64() % 900) + 100,
+        )),
+        "$randomPhoneNumber" => Some(format!(
+            "+1-{}-{}-{}",
+            (pseudo_random_u64() % 800) + 200,
+            (pseudo_random_u64() % 900) + 100,
+            (pseudo_random_u64() % 9000) + 1000,
+        )),
+        "$randomWord" => Some(WORDS[(pseudo_random_u64() as usize) % WORDS.len()].to_string()),
+        "$randomCity" => Some(CITIES[(pseudo_random_u64() as usize) % CITIES.len()].to_string()),
+        "$randomCountry" => {
+            Some(COUNTRIES[(pseudo_random_u64() as usize) % COUNTRIES.len()].to_string())
+        }
+        "$randomUrl" => Some(format!(
+            "https://example.com/{}/{}",
+            WORDS[(pseudo_random_u64() as usize) % WORDS.len()],
+            (pseudo_random_u64() % 9000) + 1000,
+        )),
+        "$randomDatePast" => {
+            let days = (pseudo_random_u64() % 365) + 1;
+            let ts = now_unix_secs().saturating_sub(days * 86_400);
+            Some(iso_timestamp_from_secs(ts))
+        }
+        "$randomDateFuture" => {
+            let days = (pseudo_random_u64() % 365) + 1;
+            let ts = now_unix_secs().saturating_add(days * 86_400);
+            Some(iso_timestamp_from_secs(ts))
+        }
+        "$randomPrice" => {
+            let cents = (pseudo_random_u64() % 99_900) + 100;
+            Some(format!("{}.{:02}", cents / 100, cents % 100))
+        }
+        _ => None,
+    }
+}
+
 pub fn interpolate_variables(input: &str, vars: &HashMap<String, String>) -> String {
     if input.is_empty() || !input.contains("{{") {
         return input.to_string();
@@ -803,29 +909,19 @@ pub fn interpolate_variables(input: &str, vars: &HashMap<String, String>) -> Str
                 continue;
             }
             let key = token.trim();
-            match key {
-                "$guid" => out.push_str(&pseudo_uuid_v4()),
-                "$timestamp" => {
-                    let s = SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .map(|d| d.as_secs())
-                        .unwrap_or(0);
-                    out.push_str(&s.to_string());
+            if key.starts_with('$') {
+                if let Some(dyn_val) = resolve_dynamic_variable_rust(key) {
+                    out.push_str(&dyn_val);
+                    rest = &after_open[end + 2..];
+                    continue;
                 }
-                "$isoTimestamp" => out.push_str(&iso_timestamp_utc()),
-                "$randomInt" => {
-                    let v = (pseudo_random_u64() % 1000) + 1;
-                    out.push_str(&v.to_string());
-                }
-                _ => {
-                    if let Some(val) = vars.get(key) {
-                        out.push_str(val);
-                    } else {
-                        out.push_str("{{");
-                        out.push_str(token);
-                        out.push_str("}}");
-                    }
-                }
+            }
+            if let Some(val) = vars.get(key) {
+                out.push_str(val);
+            } else {
+                out.push_str("{{");
+                out.push_str(token);
+                out.push_str("}}");
             }
             rest = &after_open[end + 2..];
         } else {
@@ -1569,24 +1665,34 @@ fn prepare_reqwest(
             }
         } else if body_type == "form-data" {
             if need_raw_body_bytes || follow_redirects {
-                let mut text_storage: Vec<(String, String)> = Vec::new();
+                let mut text_storage: Vec<(String, String, Option<String>)> = Vec::new();
                 let mut file_indices: Vec<(String, String, String, &Vec<u8>)> = Vec::new();
                 for f in &req.body_form_data {
                     if !f.enabled || f.key.trim().is_empty() {
                         continue;
                     }
                     let k = interpolate_variables(f.key.trim(), vars);
+                    let custom_ct = f
+                        .content_type
+                        .as_deref()
+                        .map(|raw| interpolate_variables(raw, vars).replace(['\r', '\n', '\0'], "").trim().to_owned())
+                        .filter(|s| !s.is_empty());
                     if f.item_type == "file" {
                         if let Some((fname, mime, bytes)) = attachments.form_files.get(&f.id) {
-                            file_indices.push((k, fname.clone(), mime.clone(), bytes));
+                            let resolved_mime = custom_ct.unwrap_or_else(|| mime.clone());
+                            file_indices.push((k, fname.clone(), resolved_mime, bytes));
                         }
                     } else {
-                        text_storage.push((k, interpolate_variables(&f.value, vars)));
+                        text_storage.push((k, interpolate_variables(&f.value, vars), custom_ct));
                     }
                 }
                 let mut mp_items: Vec<MultipartItem<'_>> = Vec::new();
-                for (k, v) in &text_storage {
-                    mp_items.push(MultipartItem::Text { key: k, value: v });
+                for (k, v, ct) in &text_storage {
+                    mp_items.push(MultipartItem::Text {
+                        key: k,
+                        value: v,
+                        content_type: ct.as_deref(),
+                    });
                 }
                 for (k, fname, mime, bytes) in &file_indices {
                     mp_items.push(MultipartItem::File {
@@ -1608,16 +1714,31 @@ fn prepare_reqwest(
                         continue;
                     }
                     let k = interpolate_variables(f.key.trim(), vars);
+                    let custom_ct = f
+                        .content_type
+                        .as_deref()
+                        .map(|raw| interpolate_variables(raw, vars).replace(['\r', '\n', '\0'], "").trim().to_owned())
+                        .filter(|s| !s.is_empty());
                     if f.item_type == "file" {
                         if let Some((fname, mime, bytes)) = attachments.form_files.get(&f.id) {
+                            let resolved_mime = custom_ct.as_deref().unwrap_or(mime.as_str());
                             let part = reqwest::multipart::Part::bytes(bytes.clone())
                                 .file_name(fname.clone())
-                                .mime_str(mime)
+                                .mime_str(resolved_mime)
                                 .unwrap_or_else(|_| reqwest::multipart::Part::bytes(bytes.clone()));
                             form = form.part(k, part);
                         }
                     } else {
-                        form = form.text(k, interpolate_variables(&f.value, vars));
+                        let val = interpolate_variables(&f.value, vars);
+                        if let Some(ct) = custom_ct {
+                            if let Ok(part) = reqwest::multipart::Part::text(val.clone()).mime_str(&ct) {
+                                form = form.part(k, part);
+                            } else {
+                                form = form.text(k, val);
+                            }
+                        } else {
+                            form = form.text(k, val);
+                        }
                     }
                 }
                 deferred_multipart = Some(form);
@@ -2897,5 +3018,43 @@ mod tests {
             out,
             "https://[REDACTED]@api.example.com/v1/items?token=[REDACTED]&page=2&tpl={{apiToken}}"
         );
+    }
+
+    #[test]
+    fn interpolates_all_expanded_dynamic_variables() {
+        let tokens = [
+            "$guid",
+            "$randomUUID",
+            "$timestamp",
+            "$isoTimestamp",
+            "$randomInt",
+            "$randomBoolean",
+            "$randomAlphaNumeric",
+            "$randomHexColor",
+            "$randomIP",
+            "$randomFirstName",
+            "$randomLastName",
+            "$randomFullName",
+            "$randomUserName",
+            "$randomEmail",
+            "$randomPhoneNumber",
+            "$randomWord",
+            "$randomCity",
+            "$randomCountry",
+            "$randomUrl",
+            "$randomDatePast",
+            "$randomDateFuture",
+            "$randomPrice",
+        ];
+        let vars = HashMap::new();
+        for tok in tokens {
+            let tmpl = format!("{{{{{}}}}}", tok);
+            let res = interpolate_variables(&tmpl, &vars);
+            assert_ne!(res, tmpl, "token {} was not interpolated", tok);
+            assert!(!res.is_empty(), "token {} resolved to empty string", tok);
+        }
+        assert!(interpolate_variables("{{$randomEmail}}", &vars).ends_with("@example.com"));
+        assert!(interpolate_variables("{{$randomUrl}}", &vars).starts_with("https://example.com/"));
+        assert!(interpolate_variables("{{$randomHexColor}}", &vars).starts_with('#'));
     }
 }

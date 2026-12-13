@@ -2,6 +2,7 @@ import type {
   ClientCertificateRule,
   CookieSettings,
   ProxySettings,
+  RequestDefaultsSettings,
   ResolvedProxyConfig,
 } from '../types/platform';
 
@@ -24,11 +25,32 @@ export const DEFAULT_COOKIE_SETTINGS: CookieSettings = {
   saveCookies: true,
 };
 
+export const DEFAULT_REQUEST_DEFAULTS: RequestDefaultsSettings = {
+  followRedirects: true,
+  ignoreSslErrors: false,
+};
+
+/**
+ * Sanitizes persisted or user-entered global RequestDefaultsSettings.
+ */
+export function sanitizeRequestDefaults(raw?: Partial<RequestDefaultsSettings> | null): RequestDefaultsSettings {
+  const out: RequestDefaultsSettings = {
+    followRedirects: raw?.followRedirects !== false,
+    ignoreSslErrors: raw?.ignoreSslErrors === true,
+  };
+  if (typeof raw?.timeoutMs === 'number' && Number.isFinite(raw.timeoutMs)) {
+    const truncated = Math.trunc(raw.timeoutMs);
+    out.timeoutMs = truncated <= 0 ? 0 : Math.min(600_000, truncated);
+  }
+  return out;
+}
+
 export interface RuntimeNetworkSettingsSnapshot {
   proxy: ProxySettings;
   proxyPassword: string;
   clientCertificates: ClientCertificateRule[];
   cookieSettings: CookieSettings;
+  requestDefaults: RequestDefaultsSettings;
 }
 
 let runtimeNetworkState: RuntimeNetworkSettingsSnapshot = {
@@ -36,6 +58,7 @@ let runtimeNetworkState: RuntimeNetworkSettingsSnapshot = {
   proxyPassword: '',
   clientCertificates: [],
   cookieSettings: { ...DEFAULT_COOKIE_SETTINGS },
+  requestDefaults: { ...DEFAULT_REQUEST_DEFAULTS },
 };
 
 /**
@@ -56,6 +79,9 @@ export function setRuntimeNetworkSettings(partial: Partial<RuntimeNetworkSetting
     cookieSettings: partial.cookieSettings
       ? { ...partial.cookieSettings }
       : runtimeNetworkState.cookieSettings,
+    requestDefaults: partial.requestDefaults
+      ? sanitizeRequestDefaults(partial.requestDefaults)
+      : runtimeNetworkState.requestDefaults,
   };
 }
 
@@ -71,6 +97,7 @@ export function getRuntimeNetworkSettings(): RuntimeNetworkSettingsSnapshot {
     proxyPassword: runtimeNetworkState.proxyPassword,
     clientCertificates: runtimeNetworkState.clientCertificates.map((c) => ({ ...c })),
     cookieSettings: { ...runtimeNetworkState.cookieSettings },
+    requestDefaults: { ...runtimeNetworkState.requestDefaults },
   };
 }
 

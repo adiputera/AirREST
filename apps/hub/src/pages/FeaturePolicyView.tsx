@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, RotateCcw, Save, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, Loader2, RotateCcw, Save, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { formatDateTimeOrFallback } from '@airrest/common/date';
 import { useHubStore } from '../store/useHubStore';
 import { apiGetFeaturePolicy, apiUpdateFeaturePolicy } from '../lib/api';
@@ -26,6 +26,24 @@ export const FeaturePolicyView: React.FC = () => {
     sessionPolicy.offline_hard_wipe_hours > 0 &&
     sessionPolicy.offline_hard_wipe_hours * 60 < sessionPolicy.offline_grace_minutes
       ? 'Offline hard wipe hours * 60 must be at least the offline grace period (minutes), or set hard wipe to 0 to disable.'
+      : null;
+
+  const refreshExpirationDays =
+    typeof sessionPolicy?.refresh_expiration_days === 'number' &&
+    Number.isInteger(sessionPolicy.refresh_expiration_days) &&
+    sessionPolicy.refresh_expiration_days > 0
+      ? sessionPolicy.refresh_expiration_days
+      : typeof featurePolicy?.session_policy?.refresh_expiration_days === 'number' &&
+          Number.isInteger(featurePolicy.session_policy.refresh_expiration_days) &&
+          featurePolicy.session_policy.refresh_expiration_days > 0
+        ? featurePolicy.session_policy.refresh_expiration_days
+        : null;
+  const refreshExpirationHours = refreshExpirationDays !== null ? refreshExpirationDays * 24 : null;
+  const sessionPolicyRefreshWarning =
+    sessionPolicy &&
+    refreshExpirationHours !== null &&
+    sessionPolicy.offline_hard_wipe_hours > refreshExpirationHours
+      ? `Warning: Offline hard wipe (${sessionPolicy.offline_hard_wipe_hours}h) exceeds the server refresh token lifetime (${refreshExpirationDays}d / ${refreshExpirationHours}h). Password sessions will still expire and wipe local cloud data once the refresh token expires.`
       : null;
 
   const isAuthenticated = Boolean(token);
@@ -220,6 +238,16 @@ export const FeaturePolicyView: React.FC = () => {
                     </p>
                   )}
 
+                  {sessionPolicyRefreshWarning && (
+                    <div
+                      role="alert"
+                      className="mb-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-300"
+                    >
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      <span>{sessionPolicyRefreshWarning}</span>
+                    </div>
+                  )}
+
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <label className="flex flex-col justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
                       <span>
@@ -250,6 +278,9 @@ export const FeaturePolicyView: React.FC = () => {
                         <span className="block text-xs font-semibold text-zinc-200">Offline Hard Wipe After (hours)</span>
                         <span className="mt-1 block text-[11px] leading-relaxed text-zinc-500">
                           Sign out and wipe cached cloud data after this many offline hours (0 = disabled).
+                          {refreshExpirationHours !== null && (
+                            <> Server refresh token lifetime: {refreshExpirationDays}d ({refreshExpirationHours}h).</>
+                          )}
                         </span>
                       </span>
                       <input

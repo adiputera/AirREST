@@ -112,6 +112,7 @@ interface PostmanRequestBody {
     value?: string;
     type?: 'text' | 'file';
     src?: string | string[];
+    contentType?: string;
     disabled?: boolean;
     description?: PostmanDescription;
   }>;
@@ -176,6 +177,10 @@ interface PostmanRawItem {
   request?: PostmanRequestObject | string;
   event?: PostmanEvent[];
   auth?: PostmanAuth;
+  protocolProfileBehavior?: {
+    followRedirects?: boolean;
+    [key: string]: unknown;
+  };
   response?: unknown;
 }
 
@@ -1470,11 +1475,13 @@ export function convertPostmanItem(
           const rawSrc = Array.isArray(item?.src) ? (item.src[0] ?? '') : (item?.src ?? '');
           const nonEmptyValue = item?.value !== undefined && String(item.value).trim() !== '' ? String(item.value) : '';
           const resolvedValue = isFile ? String(rawSrc || nonEmptyValue) : String(item?.value ?? item?.src ?? '');
+          const rawContentType = typeof item?.contentType === 'string' ? item.contentType.trim() : '';
           return {
             id: generateId(),
             key: String(item?.key ?? ''),
             type: isFile ? 'file' : 'text',
             value: resolvedValue,
+            ...(rawContentType ? { contentType: rawContentType } : {}),
             ...(isFile && resolvedValue ? { fileName: resolvedValue } : {}),
             enabled: item?.disabled !== true,
           };
@@ -1590,6 +1597,11 @@ export function convertPostmanItem(
     normalizePostmanDescription(item.description) ??
     '';
 
+  const importedFollowRedirects =
+    item.protocolProfileBehavior && item.protocolProfileBehavior.followRedirects === false
+      ? false
+      : undefined;
+
   const apiRequest: ApiRequest = {
     id: resolvedId,
     name: item.name || 'Untitled Request',
@@ -1610,6 +1622,7 @@ export function convertPostmanItem(
     bodyUrlEncoded: bodyUrlEncoded.length > 0 ? bodyUrlEncoded : [{ id: generateId(), key: '', value: '', enabled: true }],
     preRequestScript,
     postResponseScript,
+    ...(importedFollowRedirects === false ? { settings: { followRedirects: false } } : {}),
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
@@ -2181,11 +2194,13 @@ function itemToPostmanJson(item: CollectionItem, redactSecrets: boolean = false)
         )
         .map((item) => {
           const resolvedFileName = item.file?.name || item.fileName || (item.type === 'file' ? String(item?.value ?? '') : undefined);
+          const trimmedContentType = typeof item.contentType === 'string' ? item.contentType.trim() : '';
           return {
             key: String(item?.key ?? ''),
             value: String(item?.value ?? ''),
             type: item.type,
             src: resolvedFileName,
+            ...(trimmedContentType ? { contentType: trimmedContentType } : {}),
             ...(item.enabled === false ? { disabled: true } : {}),
           };
         }),
@@ -2286,6 +2301,7 @@ function itemToPostmanJson(item: CollectionItem, redactSecrets: boolean = false)
       auth,
       ...(exportedDescription ? { description: exportedDescription } : {}),
     },
+    ...(req.settings?.followRedirects === false ? { protocolProfileBehavior: { followRedirects: false } } : {}),
     response: exportedExamples,
     event: event.length > 0 ? event : undefined,
   };

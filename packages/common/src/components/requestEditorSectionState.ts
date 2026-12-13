@@ -8,6 +8,7 @@ export const REQUEST_EDITOR_SECTIONS = [
   'body',
   'prerequest',
   'tests',
+  'settings',
 ] as const;
 
 export type RequestEditorSection = typeof REQUEST_EDITOR_SECTIONS[number];

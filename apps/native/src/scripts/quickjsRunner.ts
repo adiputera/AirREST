@@ -133,6 +133,7 @@ export async function runQuickJsGuest(
         const _Object_assign = Object.assign;
         const _Object_keys = Object.keys;
         const _Object_create = Object.create;
+        const _Object_freeze = Object.freeze;
         const _Object_defineProperty = Object.defineProperty;
         const _Object_prototype_hasOwnProperty = Object.prototype.hasOwnProperty;
         const _Object_getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
@@ -149,6 +150,8 @@ export async function runQuickJsGuest(
         const _String_prototype_toUpperCase = String.prototype.toUpperCase;
         const _String_prototype_trim = String.prototype.trim;
         const _Math_max = Math.max;
+        const _Math_floor = Math.floor;
+        const _Math_random = Math.random;
 
         // Stub console to prevent ReferenceError while avoiding unvetted host output
         const _noop = function() {};
@@ -283,6 +286,9 @@ export async function runQuickJsGuest(
 
         function safeSerializeMutatedReq(mut) {
           if (!mut || typeof mut !== 'object') return 'null';
+          const methodField = typeof mut.method === 'string' && mut.method
+            ? '"method":' + _JSON_stringify(_String(mut.method)) + ','
+            : '';
           const urlJson = _JSON_stringify(_String(mut.url || ''));
           const qList = _Array_isArray(mut.queryParams) ? mut.queryParams : [];
           let qJson = '[';
@@ -306,6 +312,35 @@ export async function runQuickJsGuest(
           }
           hJson += ']';
 
+          let bodyJson = '';
+          if (mut.body && typeof mut.body === 'object') {
+            let bParts = '';
+            let bFirst = true;
+            if (typeof mut.body.mode === 'string') {
+              bParts += '"mode":' + _JSON_stringify(_String(mut.body.mode));
+              bFirst = false;
+            }
+            if (typeof mut.body.raw === 'string') {
+              bParts += (bFirst ? '' : ',') + '"raw":' + _JSON_stringify(_String(mut.body.raw));
+              bFirst = false;
+            }
+            if (_Array_isArray(mut.body.urlencoded)) {
+              let uArr = '[';
+              for (let i = 0; i < mut.body.urlencoded.length; i++) {
+                if (i > 0) uArr += ',';
+                const u = mut.body.urlencoded[i];
+                const k = u && u.key !== undefined ? _String(u.key) : '';
+                const v = u && u.value !== undefined ? _String(u.value) : '';
+                uArr += '{"key":' + _JSON_stringify(k) + ',"value":' + _JSON_stringify(v) + '}';
+              }
+              uArr += ']';
+              bParts += (bFirst ? '' : ',') + '"urlencoded":' + uArr;
+            }
+            if (bParts) {
+              bodyJson = ',"body":{' + bParts + '}';
+            }
+          }
+
           let authJson = '';
           if (mut.auth && typeof mut.auth === 'object' && typeof mut.auth.type === 'string') {
             const aType = _JSON_stringify(_String(mut.auth.type));
@@ -316,7 +351,26 @@ export async function runQuickJsGuest(
             }
           }
 
-          return '{"url":' + urlJson + ',"queryParams":' + qJson + ',"headers":' + hJson + authJson + '}';
+          return '{' + methodField + '"url":' + urlJson + ',"queryParams":' + qJson + ',"headers":' + hJson + bodyJson + authJson + '}';
+        }
+
+        function safeSerializeLogs(list) {
+          if (!_Array_isArray(list) || list.length === 0) return 'null';
+          const count = list.length > 100 ? 100 : list.length;
+          let out = '[';
+          for (let i = 0; i < count; i++) {
+            if (i > 0) out += ',';
+            const entry = list[i] || {};
+            const levelStr = _JSON_stringify(_String(entry.level || 'log'));
+            let msgStr = _String(entry.message ?? '');
+            if (_getUtf8ByteLength(msgStr) > 16384) {
+              msgStr = _truncateUtf8(msgStr, 16384);
+            }
+            const ts = typeof entry.timestamp === 'number' && Number.isFinite(entry.timestamp) ? Math.round(entry.timestamp) : 0;
+            out += '{"level":' + levelStr + ',"message":' + _JSON_stringify(msgStr) + ',"timestamp":' + _String(ts) + '}';
+          }
+          out += ']';
+          return out;
         }
 
         function safeSerializeTestResults(list) {
@@ -377,7 +431,7 @@ export async function runQuickJsGuest(
         }
 
         // Safe envelope serialization that operates entirely on primitive strings
-        function safeSerializeEnvelope(success, error, env, colVars, vars, mutatedReq, testResults, hasNextReq, nextReqVal, cookieMuts) {
+        function safeSerializeEnvelope(success, error, env, colVars, vars, mutatedReq, testResults, hasNextReq, nextReqVal, cookieMuts, logs, skipReq) {
           const envJson = safeSerializeMap(env);
           const colVarsJson = safeSerializeMap(colVars);
           const varsJson = safeSerializeMap(vars);
@@ -389,6 +443,9 @@ export async function runQuickJsGuest(
           const mutJson = safeSerializeMutatedReq(mutatedReq);
           const testsJson = safeSerializeTestResults(testResults);
           const testsField = testsJson !== 'null' ? ',"testResults":' + testsJson : '';
+          const logsJson = safeSerializeLogs(logs);
+          const logsField = logsJson !== 'null' ? ',"logs":' + logsJson : '';
+          const skipField = skipReq === true ? ',"skipRequest":true' : '';
           const nextReqField = hasNextReq
             ? ',"nextRequest":' + (nextReqVal === null ? 'null' : _JSON_stringify(_String(nextReqVal)))
             : '';
@@ -396,13 +453,13 @@ export async function runQuickJsGuest(
           const cookieMutsField = mutsJson !== 'null' ? ',"cookieMutations":' + mutsJson : '';
 
           if (success) {
-            return '{"success":true,"environment":' + envJson + ',"collectionVariables":' + colVarsJson + ',"variables":' + varsJson + ',"mutatedRequest":' + mutJson + testsField + nextReqField + cookieMutsField + '}';
+            return '{"success":true,"environment":' + envJson + ',"collectionVariables":' + colVarsJson + ',"variables":' + varsJson + ',"mutatedRequest":' + mutJson + testsField + logsField + skipField + nextReqField + cookieMutsField + '}';
           } else {
             let errStr = _String(error || '');
             if (_getUtf8ByteLength(errStr) > 32768) {
               errStr = _truncateUtf8(errStr, 32768);
             }
-            return '{"success":false,"error":' + _JSON_stringify(errStr) + ',"environment":' + envJson + ',"collectionVariables":' + colVarsJson + ',"variables":' + varsJson + testsField + nextReqField + cookieMutsField + '}';
+            return '{"success":false,"error":' + _JSON_stringify(errStr) + ',"environment":' + envJson + ',"collectionVariables":' + colVarsJson + ',"variables":' + varsJson + testsField + logsField + nextReqField + cookieMutsField + '}';
           }
         }
 
@@ -480,12 +537,27 @@ export async function runQuickJsGuest(
             }
           }
 
-          const method = typeof rawReq.method === 'string' && rawReq.method
-            ? _Reflect_apply(_String_prototype_toUpperCase, rawReq.method, [])
+          const VALID_METHODS = { GET: 1, POST: 1, PUT: 1, PATCH: 1, DELETE: 1, HEAD: 1, OPTIONS: 1 };
+          let requestMethod = typeof rawReq.method === 'string' && rawReq.method
+            ? _Reflect_apply(_String_prototype_toUpperCase, _Reflect_apply(_String_prototype_trim, rawReq.method, []), [])
             : 'GET';
+          let methodMutated = false;
+
           const rawBodyObj = rawReq.body || {};
-          const bodyMode = _String(rawBodyObj.mode || 'none');
-          const rawBody = _String(rawBodyObj.raw || '');
+          let bodyModeState = _String(rawBodyObj.mode || 'none');
+          let rawBodyState = _String(rawBodyObj.raw || '');
+          let bodyMutated = false;
+          let urlencodedMutated = false;
+
+          const urlencodedList = [];
+          if (_Array_isArray(rawBodyObj.urlencoded)) {
+            for (let i = 0; i < rawBodyObj.urlencoded.length; i++) {
+              const u = rawBodyObj.urlencoded[i];
+              if (u && u.enabled !== false && typeof u.key === 'string' && !isForbiddenKey(u.key)) {
+                urlencodedList.push({ key: u.key, value: _String(u.value ?? '') });
+              }
+            }
+          }
 
           const query = {
             get: function(k) {
@@ -720,16 +792,146 @@ export async function runQuickJsGuest(
             }
           };
 
-          const body = {
-            mode: bodyMode,
-            raw: rawBody,
-            urlencoded: {
-              all: function() { return _Array_isArray(rawBodyObj.urlencoded) ? rawBodyObj.urlencoded : []; }
+          const urlencodedApi = {
+            all: function() {
+              const res = [];
+              for (let i = 0; i < urlencodedList.length; i++) {
+                res.push({ key: urlencodedList[i].key, value: urlencodedList[i].value });
+              }
+              return res;
             },
-            formdata: {
-              all: function() { return _Array_isArray(rawBodyObj.formdata) ? rawBodyObj.formdata : []; }
+            get: function(k) {
+              for (let i = 0; i < urlencodedList.length; i++) {
+                if (urlencodedList[i].key === k) return urlencodedList[i].value;
+              }
+              return undefined;
+            },
+            has: function(k) {
+              for (let i = 0; i < urlencodedList.length; i++) {
+                if (urlencodedList[i].key === k) return true;
+              }
+              return false;
+            },
+            set: function(k, v) {
+              if (!k || isForbiddenKey(k)) return;
+              const keyStr = _String(k);
+              const valStr = _String(v ?? '');
+              bodyMutated = true;
+              urlencodedMutated = true;
+              for (let i = 0; i < urlencodedList.length; i++) {
+                if (urlencodedList[i].key === keyStr) {
+                  urlencodedList[i].value = valStr;
+                  return;
+                }
+              }
+              urlencodedList.push({ key: keyStr, value: valStr });
+            },
+            upsert: function(item) {
+              if (!item || typeof item !== 'object') return;
+              urlencodedApi.set(item.key, item.value);
+            },
+            add: function(item) {
+              if (!item) return;
+              bodyMutated = true;
+              urlencodedMutated = true;
+              if (typeof item === 'string') {
+                const eq = item.indexOf('=');
+                const k = eq >= 0 ? item.substring(0, eq) : item;
+                const v = eq >= 0 ? item.substring(eq + 1) : '';
+                if (k && !isForbiddenKey(k)) urlencodedList.push({ key: k, value: v });
+              } else if (typeof item === 'object') {
+                const k = _String(item.key || '');
+                if (k && !isForbiddenKey(k)) urlencodedList.push({ key: k, value: _String(item.value ?? '') });
+              }
+            },
+            remove: function(k) {
+              bodyMutated = true;
+              urlencodedMutated = true;
+              for (let i = urlencodedList.length - 1; i >= 0; i--) {
+                if (urlencodedList[i].key === k) urlencodedList.splice(i, 1);
+              }
+            },
+            clear: function() {
+              urlencodedList.length = 0;
+              bodyMutated = true;
+              urlencodedMutated = true;
+            },
+            toString: function() {
+              const parts = [];
+              for (let i = 0; i < urlencodedList.length; i++) {
+                parts.push(encodeURIComponent(urlencodedList[i].key) + '=' + encodeURIComponent(urlencodedList[i].value));
+              }
+              return parts.join('&');
             }
           };
+
+          const body = {
+            urlencoded: urlencodedApi,
+            formdata: {
+              all: function() { return _Array_isArray(rawBodyObj.formdata) ? rawBodyObj.formdata : []; }
+            },
+            update: function(val) {
+              bodyMutated = true;
+              if (typeof val === 'string') {
+                rawBodyState = val;
+                if (bodyModeState === 'none' || bodyModeState === 'urlencoded' || bodyModeState === 'x-www-form-urlencoded') {
+                  bodyModeState = 'raw';
+                }
+                return body;
+              }
+              if (val && typeof val === 'object') {
+                if (typeof val.mode === 'string' && _Reflect_apply(_String_prototype_trim, val.mode, [])) {
+                  bodyModeState = _Reflect_apply(_String_prototype_toLowerCase, _Reflect_apply(_String_prototype_trim, val.mode, []), []);
+                }
+                if (val.raw !== undefined) {
+                  rawBodyState = typeof val.raw === 'string' ? val.raw : _JSON_stringify(val.raw);
+                }
+                if (_Array_isArray(val.urlencoded)) {
+                  urlencodedList.length = 0;
+                  for (let i = 0; i < val.urlencoded.length; i++) {
+                    const u = val.urlencoded[i];
+                    if (u && typeof u.key === 'string' && !isForbiddenKey(u.key)) {
+                      urlencodedList.push({ key: u.key, value: _String(u.value ?? '') });
+                    }
+                  }
+                  urlencodedMutated = true;
+                  if (typeof val.mode !== 'string') {
+                    bodyModeState = 'urlencoded';
+                  }
+                }
+              }
+              return body;
+            },
+            toString: function() {
+              if (bodyModeState === 'urlencoded' || bodyModeState === 'x-www-form-urlencoded') {
+                return urlencodedApi.toString();
+              }
+              return rawBodyState;
+            }
+          };
+          _Object_defineProperty(body, 'mode', {
+            enumerable: true,
+            configurable: true,
+            get: function() { return bodyModeState; },
+            set: function(v) {
+              if (typeof v === 'string' && _Reflect_apply(_String_prototype_trim, v, [])) {
+                bodyModeState = _Reflect_apply(_String_prototype_toLowerCase, _Reflect_apply(_String_prototype_trim, v, []), []);
+                bodyMutated = true;
+              }
+            }
+          });
+          _Object_defineProperty(body, 'raw', {
+            enumerable: true,
+            configurable: true,
+            get: function() { return rawBodyState; },
+            set: function(v) {
+              rawBodyState = typeof v === 'string' ? v : _String(v ?? '');
+              if (bodyModeState === 'none') {
+                bodyModeState = 'raw';
+              }
+              bodyMutated = true;
+            }
+          });
 
           const VALID_AUTH_TYPES = {
             none: true,
@@ -896,18 +1098,43 @@ export async function runQuickJsGuest(
             });
           }
 
-          return {
-            method: method,
+          const reqApi = {
             url: url,
             headers: headers,
             body: body,
             auth: auth,
+            __getMutatedMethod: function() {
+              return methodMutated ? requestMethod : undefined;
+            },
+            __getMutatedBody: function() {
+              if (!bodyMutated) return undefined;
+              const out = { mode: bodyModeState, raw: rawBodyState };
+              if (urlencodedMutated || bodyModeState === 'urlencoded' || bodyModeState === 'x-www-form-urlencoded') {
+                out.urlencoded = urlencodedApi.all();
+              }
+              return out;
+            },
             __getMutatedAuth: function() {
               if (!authState.mutated) return undefined;
               const p = toPlainMap(authState.params);
               return _Object_keys(p).length > 0 ? { type: authState.type, params: p } : { type: authState.type };
             }
           };
+          _Object_defineProperty(reqApi, 'method', {
+            enumerable: true,
+            configurable: true,
+            get: function() { return requestMethod; },
+            set: function(v) {
+              const next = typeof v === 'string'
+                ? _Reflect_apply(_String_prototype_toUpperCase, _Reflect_apply(_String_prototype_trim, v, []), [])
+                : '';
+              if (VALID_METHODS[next]) {
+                requestMethod = next;
+                methodMutated = true;
+              }
+            }
+          });
+          return reqApi;
         }
 
         function deepEqualValues(a, b, seen) {
@@ -1207,10 +1434,163 @@ export async function runQuickJsGuest(
           const currentCollectionVars = _Object_assign({}, payload.collectionVariables || {});
           const currentVars = _Object_assign({}, payload.variables || {});
           const currentIterationData = _Object_assign({}, payload.iterationData || {});
+          const rawInfo = payload.info && typeof payload.info === 'object' ? payload.info : {};
           const response = payload.response;
           const collectedTestResults = [];
+          const capturedLogs = [];
+          let capturedLogBytes = 0;
+          let skipRequestFlag = false;
           let nextRequestSet = false;
           let nextRequestTarget = null;
+
+          function formatConsoleArg(val) {
+            if (val === null) return 'null';
+            if (val === undefined) return 'undefined';
+            const t = typeof val;
+            if (t === 'string') return val;
+            if (t === 'number' || t === 'boolean' || t === 'bigint' || t === 'symbol') return _String(val);
+            if (t === 'function') return '[Function' + (val.name ? ': ' + val.name : '') + ']';
+            if (val instanceof Error) {
+              return val.stack ? _String(val.stack) : (val.name + ': ' + val.message);
+            }
+            try {
+              const seen = [];
+              return _JSON_stringify(val, function(_key, value) {
+                if (value && typeof value === 'object') {
+                  if (seen.indexOf(value) !== -1) return '[Circular]';
+                  seen.push(value);
+                }
+                return value;
+              }, 2);
+            } catch {
+              try {
+                return _String(val);
+              } catch {
+                return '[Unserializable]';
+              }
+            }
+          }
+
+          function captureConsole(level, argList) {
+            if (capturedLogs.length >= 100 || capturedLogBytes >= 65536) return;
+            const parts = [];
+            for (let i = 0; i < argList.length; i++) {
+              parts.push(formatConsoleArg(argList[i]));
+            }
+            let msg = parts.join(' ');
+            const remaining = 65536 - capturedLogBytes;
+            if (remaining <= 0) return;
+            const maxMsgBytes = Math.min(16384, remaining);
+            if (_getUtf8ByteLength(msg) > maxMsgBytes) {
+              msg = _truncateUtf8(msg, maxMsgBytes);
+            }
+            capturedLogBytes += Math.max(1, _getUtf8ByteLength(msg));
+            capturedLogs.push({
+              level: level,
+              message: msg,
+              timestamp: _Date.now()
+            });
+          }
+
+          globalThis.console = {
+            log: function() { captureConsole('log', arguments); },
+            info: function() { captureConsole('info', arguments); },
+            warn: function() { captureConsole('warn', arguments); },
+            error: function() { captureConsole('error', arguments); },
+            debug: function() { captureConsole('debug', arguments); }
+          };
+
+          function genUuidV4() {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+              const r = _Math_floor(_Math_random() * 16);
+              const v = c === 'x' ? r : ((r & 0x3) | 0x8);
+              return v.toString(16);
+            });
+          }
+
+          function pickRandom(arr) {
+            return arr[_Math_floor(_Math_random() * arr.length)];
+          }
+
+          function resolveDynamicVariable(token) {
+            switch (token) {
+              case '$guid':
+              case '$randomUUID':
+                return genUuidV4();
+              case '$timestamp':
+                return _String(_Math_floor(_Date.now() / 1000));
+              case '$isoTimestamp':
+                return new _Date().toISOString();
+              case '$randomInt':
+                return _String(_Math_floor(_Math_random() * 1000) + 1);
+              case '$randomBoolean':
+                return _Math_random() < 0.5 ? 'true' : 'false';
+              case '$randomAlphaNumeric': {
+                const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+                let out = '';
+                for (let i = 0; i < 16; i++) out += chars.charAt(_Math_floor(_Math_random() * chars.length));
+                return out;
+              }
+              case '$randomHexColor': {
+                const hex = _Math_floor(_Math_random() * 0xffffff).toString(16);
+                return '#' + '000000'.slice(hex.length) + hex;
+              }
+              case '$randomIP':
+                return [
+                  _Math_floor(_Math_random() * 223) + 1,
+                  _Math_floor(_Math_random() * 256),
+                  _Math_floor(_Math_random() * 256),
+                  _Math_floor(_Math_random() * 254) + 1
+                ].join('.');
+              case '$randomFirstName':
+                return pickRandom(['Alex', 'Jordan', 'Taylor', 'Morgan', 'Casey', 'Riley', 'Quinn', 'Avery', 'Sam', 'Jamie', 'Drew', 'Parker']);
+              case '$randomLastName':
+                return pickRandom(['Smith', 'Johnson', 'Brown', 'Lee', 'Garcia', 'Miller', 'Davis', 'Wilson', 'Martinez', 'Anderson', 'Thomas', 'Moore']);
+              case '$randomFullName':
+                return resolveDynamicVariable('$randomFirstName') + ' ' + resolveDynamicVariable('$randomLastName');
+              case '$randomUserName':
+                return (
+                  _Reflect_apply(_String_prototype_toLowerCase, resolveDynamicVariable('$randomFirstName'), []) +
+                  '_' +
+                  _Reflect_apply(_String_prototype_toLowerCase, resolveDynamicVariable('$randomLastName'), []) +
+                  _String(_Math_floor(_Math_random() * 90) + 10)
+                );
+              case '$randomEmail':
+                return (
+                  _Reflect_apply(_String_prototype_toLowerCase, resolveDynamicVariable('$randomFirstName'), []) +
+                  '.' +
+                  _Reflect_apply(_String_prototype_toLowerCase, resolveDynamicVariable('$randomLastName'), []) +
+                  _String(_Math_floor(_Math_random() * 900) + 100) +
+                  '@example.com'
+                );
+              case '$randomPhoneNumber': {
+                const a = _String(_Math_floor(_Math_random() * 800) + 200);
+                const b = _String(_Math_floor(_Math_random() * 900) + 100);
+                const c = _String(_Math_floor(_Math_random() * 9000) + 1000);
+                return '+1-' + a + '-' + b + '-' + c;
+              }
+              case '$randomWord':
+                return pickRandom(['alpha', 'beacon', 'cobalt', 'delta', 'ember', 'falcon', 'glacier', 'horizon', 'nimbus', 'orbit', 'prism', 'quartz']);
+              case '$randomCity':
+                return pickRandom(['Austin', 'Seattle', 'Denver', 'Toronto', 'London', 'Berlin', 'Tokyo', 'Sydney', 'Dublin', 'Singapore']);
+              case '$randomCountry':
+                return pickRandom(['United States', 'Canada', 'United Kingdom', 'Germany', 'Japan', 'Australia', 'Singapore', 'Netherlands']);
+              case '$randomUrl':
+                return 'https://example.com/' + resolveDynamicVariable('$randomWord') + '/' + _String(_Math_floor(_Math_random() * 9000) + 1000);
+              case '$randomDatePast': {
+                const offsetMs = (_Math_floor(_Math_random() * 365) + 1) * 86400000;
+                return new _Date(_Date.now() - offsetMs).toISOString();
+              }
+              case '$randomDateFuture': {
+                const offsetMs = (_Math_floor(_Math_random() * 365) + 1) * 86400000;
+                return new _Date(_Date.now() + offsetMs).toISOString();
+              }
+              case '$randomPrice':
+                return (_Math_random() * 998.99 + 1).toFixed(2);
+              default:
+                return undefined;
+            }
+          }
 
           function parseCookiesReadOnly(reqObj, respObj, initialJarCookies) {
             const cookieList = [];
@@ -1769,7 +2149,12 @@ export async function runQuickJsGuest(
               replaceIn: function(template) {
                 return _String(template ?? '').replace(/\\{\\{\\s*([^}\\s]+)\\s*\\}\\}/g, function(match, varName) {
                   const val = resolveVariableValue(varName);
-                  return val !== undefined ? _String(val) : match;
+                  if (val !== undefined) return _String(val);
+                  if (varName.charAt(0) === '$') {
+                    const dyn = resolveDynamicVariable(varName);
+                    if (dyn !== undefined) return dyn;
+                  }
+                  return match;
                 });
               },
               toObject: function() { return _Object_assign({}, currentVars); }
@@ -1795,10 +2180,20 @@ export async function runQuickJsGuest(
                 return res;
               }
             },
+            info: _Object_freeze({
+              eventName: rawInfo.eventName === 'test' ? 'test' : 'prerequest',
+              requestName: typeof rawInfo.requestName === 'string' ? rawInfo.requestName : '',
+              requestId: typeof rawInfo.requestId === 'string' ? rawInfo.requestId : '',
+              iteration: typeof rawInfo.iteration === 'number' && Number.isFinite(rawInfo.iteration) ? rawInfo.iteration : 0,
+              iterationCount: typeof rawInfo.iterationCount === 'number' && Number.isFinite(rawInfo.iterationCount) ? rawInfo.iterationCount : 1
+            }),
             execution: {
               setNextRequest: function(target) {
                 nextRequestSet = true;
                 nextRequestTarget = target === null ? null : _String(target);
+              },
+              skipRequest: function() {
+                skipRequestFlag = true;
               }
             },
             response: response ? {
@@ -1984,26 +2379,34 @@ export async function runQuickJsGuest(
             if (scriptSettled) return;
             scriptSettled = true;
             appendLegacyTests();
+            const mutatedMethod = pm.request && typeof pm.request.__getMutatedMethod === 'function'
+              ? pm.request.__getMutatedMethod()
+              : undefined;
+            const mutatedBody = pm.request && typeof pm.request.__getMutatedBody === 'function'
+              ? pm.request.__getMutatedBody()
+              : undefined;
             const mutatedAuth = pm.request && typeof pm.request.__getMutatedAuth === 'function'
               ? pm.request.__getMutatedAuth()
               : undefined;
             const mutatedReq = pm.request ? {
+              ...(mutatedMethod ? { method: mutatedMethod } : {}),
               url: pm.request.url.toString(),
               queryParams: pm.request.url.query.all(),
               headers: pm.request.headers.all(),
+              ...(mutatedBody ? { body: mutatedBody } : {}),
               ...(mutatedAuth ? { auth: mutatedAuth } : {})
             } : null;
             const cookieMuts = cookiesApi && typeof cookiesApi.__getMutations === 'function'
               ? cookiesApi.__getMutations()
               : [];
-            finalEnvelope = safeSerializeEnvelope(true, null, currentEnv, currentCollectionVars, currentVars, mutatedReq, collectedTestResults, nextRequestSet, nextRequestTarget, cookieMuts);
+            finalEnvelope = safeSerializeEnvelope(true, null, currentEnv, currentCollectionVars, currentVars, mutatedReq, collectedTestResults, nextRequestSet, nextRequestTarget, cookieMuts, capturedLogs, skipRequestFlag);
           }
 
           function finalizeErr(err) {
             if (scriptSettled) return;
             scriptSettled = true;
             appendLegacyTests();
-            finalEnvelope = safeSerializeEnvelope(false, _normalizeGuestError(err), currentEnv, currentCollectionVars, currentVars, null, collectedTestResults, nextRequestSet, nextRequestTarget);
+            finalEnvelope = safeSerializeEnvelope(false, _normalizeGuestError(err), currentEnv, currentCollectionVars, currentVars, null, collectedTestResults, nextRequestSet, nextRequestTarget, null, capturedLogs, false);
           }
 
           function tryFinalize() {
@@ -2209,6 +2612,7 @@ export async function runQuickJsGuest(
       collectionVariables: input.collectionVariables || {},
       variables: input.variables || {},
       iterationData: input.iterationData || {},
+      ...(input.info ? { info: input.info } : {}),
       ...(input.jarCookies ? { jarCookies: input.jarCookies } : {}),
       request: input.request,
       response: input.response,

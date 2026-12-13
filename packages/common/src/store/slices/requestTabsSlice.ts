@@ -7,6 +7,7 @@ import type {
   OpenContainerTab,
   OpenExampleTab,
   OpenPerformanceTab,
+  RequestSettings,
   RequestTab,
 } from '../../types/api';
 import type { ScriptRequest } from '../../types/platform';
@@ -28,7 +29,8 @@ import {
   stopFunctionalRunHook,
   syncVisualTabOrder,
 } from '../../lib/examples';
-import { executeApiRequest, interpolateVariables } from '../../lib/fetcher';
+import { executeApiRequest, interpolateVariables, MAX_REQUEST_TIMEOUT_MS } from '../../lib/fetcher';
+import { getLocalIgnoreSslErrors } from '../storeHelpers';
 import {
   materializeAuthForTransport,
   resolveEffectiveRequestAuth,
@@ -36,8 +38,13 @@ import {
 } from '../../lib/authHeaders';
 import { ensureFreshOAuth2Auth } from '../../lib/oauth2Client';
 import { executePostResponseScript, executePreRequestScript } from '../../lib/scriptRunner';
-import { authConfigToScriptAuth, createHostSendRequestHandler, scriptAuthToAuthConfig } from '../../lib/scriptAuth';
-import type { ScriptSubRequestTrace } from '../../types/platform';
+import {
+  applyScriptMutatedBodyAndMethod,
+  authConfigToScriptAuth,
+  createHostSendRequestHandler,
+  scriptAuthToAuthConfig,
+} from '../../lib/scriptAuth';
+import type { ScriptConsoleEntry, ScriptSubRequestTrace } from '../../types/platform';
 import {
   applyVariableUpdatesToCurrentValues,
   buildVariableMap,
@@ -73,10 +80,12 @@ export type RequestTabsSlice = Pick<
   | 'updateParam'
   | 'addParam'
   | 'removeParam'
+  | 'setParams'
   | 'updatePathVariable'
   | 'updateHeader'
   | 'addHeader'
   | 'removeHeader'
+  | 'setHeaders'
   | 'updateAuth'
   | 'setBodyType'
   | 'setRawType'
@@ -86,6 +95,7 @@ export type RequestTabsSlice = Pick<
   | 'setPreRequestScript'
   | 'setPostResponseScript'
   | 'setRequestDescription'
+  | 'updateRequestSettings'
   | 'updateFormDataItem'
   | 'addFormDataItem'
   | 'removeFormDataItem'
@@ -1041,6 +1051,29 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
       });
     },
 
+    setParams: (params) => {
+      set((state) => {
+        const currentTab = state.tabs.find((t) => t.id === state.activeTabId);
+        if (currentTab) {
+          pushTabSnapshot(currentTab.id, currentTab, false);
+        }
+        return {
+          tabs: state.tabs.map((tab) => {
+            if (tab.id !== state.activeTabId) return tab;
+            const updatedUrl = buildUrlWithParams(tab.url, params);
+            return {
+              ...tab,
+              params,
+              url: updatedUrl,
+              updatedAt: Date.now(),
+            };
+          }),
+          canUndoActiveRequest: (tabUndoHistory[state.activeTabId]?.past?.length ?? 0) > 0,
+          canRedoActiveRequest: (tabUndoHistory[state.activeTabId]?.future?.length ?? 0) > 0,
+        };
+      });
+    },
+
     updatePathVariable: (id, updates) => {
       set((state) => {
         const currentTab = state.tabs.find((t) => t.id === state.activeTabId);
@@ -1116,6 +1149,27 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             return {
               ...tab,
               headers: tab.headers.filter((h) => h.id !== id),
+              updatedAt: Date.now(),
+            };
+          }),
+          canUndoActiveRequest: (tabUndoHistory[state.activeTabId]?.past?.length ?? 0) > 0,
+          canRedoActiveRequest: (tabUndoHistory[state.activeTabId]?.future?.length ?? 0) > 0,
+        };
+      });
+    },
+
+    setHeaders: (headers) => {
+      set((state) => {
+        const currentTab = state.tabs.find((t) => t.id === state.activeTabId);
+        if (currentTab) {
+          pushTabSnapshot(currentTab.id, currentTab, false);
+        }
+        return {
+          tabs: state.tabs.map((tab) => {
+            if (tab.id !== state.activeTabId) return tab;
+            return {
+              ...tab,
+              headers,
               updatedAt: Date.now(),
             };
           }),
@@ -1330,6 +1384,39 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           tabs: state.tabs.map((tab) => {
             if (tab.id !== state.activeTabId) return tab;
             return { ...tab, description, updatedAt: Date.now() };
+          }),
+          canUndoActiveRequest: (tabUndoHistory[state.activeTabId]?.past?.length ?? 0) > 0,
+          canRedoActiveRequest: (tabUndoHistory[state.activeTabId]?.future?.length ?? 0) > 0,
+        };
+      });
+    },
+
+    updateRequestSettings: (updates) => {
+      set((state) => {
+        const currentTab = state.tabs.find((t) => t.id === state.activeTabId);
+        if (!currentTab) return state;
+        pushTabSnapshot(currentTab.id, currentTab, false);
+        const merged: RequestSettings = {
+          ...(currentTab.settings || {}),
+          ...updates,
+        };
+        const normalized: RequestSettings = {};
+        if (typeof merged.followRedirects === 'boolean') {
+          normalized.followRedirects = merged.followRedirects;
+        }
+        if (typeof merged.timeoutMs === 'number' && Number.isFinite(merged.timeoutMs)) {
+          const maxTimeoutMs =
+            typeof MAX_REQUEST_TIMEOUT_MS === 'number' && Number.isFinite(MAX_REQUEST_TIMEOUT_MS)
+              ? MAX_REQUEST_TIMEOUT_MS
+              : 600_000;
+          const truncated = Math.trunc(merged.timeoutMs);
+          normalized.timeoutMs = truncated <= 0 ? 0 : Math.min(maxTimeoutMs, truncated);
+        }
+        const nextSettings = Object.keys(normalized).length > 0 ? normalized : undefined;
+        return {
+          tabs: state.tabs.map((tab) => {
+            if (tab.id !== state.activeTabId) return tab;
+            return { ...tab, settings: nextSettings, updatedAt: Date.now() };
           }),
           canUndoActiveRequest: (tabUndoHistory[state.activeTabId]?.past?.length ?? 0) > 0,
           canRedoActiveRequest: (tabUndoHistory[state.activeTabId]?.future?.length ?? 0) > 0,
@@ -1657,6 +1744,13 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             signal: operation.controller.signal,
             scriptExecutor: boundAdapter?.scriptExecutor,
             request: scriptRequest,
+            info: {
+              eventName: 'prerequest',
+              requestName: activeReq.name,
+              requestId: activeReq.id,
+              iteration: 0,
+              iterationCount: 1,
+            },
             collectionVariables: colVarsMap,
             ...(preJarCookies.length > 0 ? { jarCookies: preJarCookies } : {}),
             sendRequest: createHostSendRequestHandler({
@@ -1668,6 +1762,11 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         );
 
         if (!isAsyncOperationCurrent(operation)) return;
+
+        const combinedScriptLogs: ScriptConsoleEntry[] = (scriptResult.logs || []).map((entry) => ({
+          ...entry,
+          stage: 'pre-request',
+        }));
 
         if (scriptResult.success && scriptResult.cookieMutations?.length && get().applyCookieMutations) {
           await get().applyCookieMutations(scriptResult.cookieMutations).catch(() => {});
@@ -1687,6 +1786,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             errorDetail: scriptError,
             scriptError,
             scriptErrorStage: 'pre-request',
+            scriptLogs: combinedScriptLogs.length > 0 ? [...combinedScriptLogs] : undefined,
             scriptSubRequests: scriptSubRequests.length > 0 ? [...scriptSubRequests] : undefined,
             requestUrl: activeReq.url,
             timestamp: Date.now(),
@@ -1745,7 +1845,38 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           localVariables: scriptResult.variables,
         });
 
-        // If the script mutated the request (query params, headers, url, auth):
+        if (scriptResult.skipRequest) {
+          const skippedResponse: ApiResponse = {
+            status: 0,
+            statusText: 'Skipped',
+            timeMs: 0,
+            sizeBytes: 0,
+            headers: {},
+            data: '',
+            isError: false,
+            skippedByScript: true,
+            testResults: scriptResult.testResults,
+            scriptLogs: combinedScriptLogs.length > 0 ? [...combinedScriptLogs] : undefined,
+            scriptSubRequests: scriptSubRequests.length > 0 ? [...scriptSubRequests] : undefined,
+            requestUrl: activeReq.url,
+            timestamp: Date.now(),
+          };
+
+          set((s) => {
+            const isCurrentTab = s.activeTabId === activeReq.id;
+            const tabStillExists = s.tabs.some((t) => t.id === activeReq.id);
+            return {
+              ...(isCurrentTab ? { activeResponse: skippedResponse } : {}),
+              tabResponses: tabStillExists
+                ? { ...(s.tabResponses || {}), [activeReq.id]: skippedResponse }
+                : (s.tabResponses || {}),
+              isLoading: false,
+            };
+          });
+          return;
+        }
+
+        // If the script mutated the request (method, query params, headers, url, body, auth):
         let reqToSend = resolvedActiveReq;
         let effectiveDispatchAuth: AuthConfig = resolvedAuth.effectiveAuth;
         let scriptAuthOverridden = false;
@@ -1796,8 +1927,11 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             scriptAuthOverridden = true;
           }
 
+          const mutatedBodyAndMethod = applyScriptMutatedBodyAndMethod(resolvedActiveReq, scriptResult.mutatedRequest);
+
           reqToSend = {
             ...resolvedActiveReq,
+            ...mutatedBodyAndMethod,
             url: effectiveUrl,
             params: effectiveParams,
             headers: effectiveHeaders,
@@ -1860,16 +1994,28 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
         let dispatchJarCookies = await resolveDispatchJarCookies(finalDispatchReq);
         if (!isAsyncOperationCurrent(operation)) return;
 
+        const globalDefaults = get().requestDefaults;
+        const supportsManualRedirects = Boolean(boundAdapter?.capabilities?.supportsManualRedirectResponse);
+        const supportsIgnoreSsl = Boolean(boundAdapter?.capabilities?.supportsIgnoreSslErrors);
+        const singleRequestOptions = {
+          sendCookies: cookieCfg.sendCookies !== false,
+          saveCookies: cookieCfg.saveCookies !== false,
+          jarCookies: dispatchJarCookies,
+          timeoutMs: finalDispatchReq.settings?.timeoutMs ?? globalDefaults?.timeoutMs,
+          followRedirects: supportsManualRedirects
+            ? (finalDispatchReq.settings?.followRedirects ?? globalDefaults?.followRedirects ?? true)
+            : true,
+          ignoreSslErrors:
+            supportsIgnoreSsl &&
+            (getLocalIgnoreSslErrors(activeReq.id) || Boolean(globalDefaults?.ignoreSslErrors)),
+        };
+
         let response = await executeApiRequest(
           finalDispatchReq,
           finalVariables,
           operation.controller.signal,
           boundAdapter,
-          {
-            sendCookies: cookieCfg.sendCookies !== false,
-            saveCookies: cookieCfg.saveCookies !== false,
-            jarCookies: dispatchJarCookies,
-          }
+          singleRequestOptions
         );
         pendingResponseCleanup = { blobUrl: response.blobUrl, rawBodyId: response.rawBodyId };
         if (!isAsyncOperationCurrent(operation)) {
@@ -1914,8 +2060,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
               operation.controller.signal,
               boundAdapter,
               {
-                sendCookies: cookieCfg.sendCookies !== false,
-                saveCookies: cookieCfg.saveCookies !== false,
+                ...singleRequestOptions,
                 jarCookies: dispatchJarCookies,
               }
             );
@@ -2018,6 +2163,13 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
               signal: operation.controller.signal,
               scriptExecutor: boundAdapter?.scriptExecutor,
               request: scriptRequest,
+              info: {
+                eventName: 'test',
+                requestName: activeReq.name,
+                requestId: activeReq.id,
+                iteration: 0,
+                iterationCount: 1,
+              },
               collectionVariables: postPreColVarsMap,
               ...(postJarCookies.length > 0 ? { jarCookies: postJarCookies } : {}),
               sendRequest: createHostSendRequestHandler({
@@ -2033,6 +2185,12 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
             safeReleaseRawBody(response.rawBodyId);
             pendingResponseCleanup = null;
             return;
+          }
+
+          if (postScriptResult.logs?.length) {
+            for (const entry of postScriptResult.logs) {
+              combinedScriptLogs.push({ ...entry, stage: 'post-response' });
+            }
           }
 
           if (postScriptResult.success && postScriptResult.cookieMutations?.length && get().applyCookieMutations) {
@@ -2095,11 +2253,17 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
           scriptError,
           scriptErrorStage,
           testResults: postScriptTestResults,
+          scriptLogs: combinedScriptLogs.length > 0 ? [...combinedScriptLogs] : undefined,
           scriptSubRequests: scriptSubRequests.length > 0 ? [...scriptSubRequests] : undefined,
           scriptAuthOverridden: scriptAuthOverridden || undefined,
           updatedEnvVars: updatedKeys.length > 0 ? updatedKeys : undefined,
           updatedCollectionVars: updatedCollectionKeys.length > 0 ? updatedCollectionKeys : undefined,
           capturedRequest: effectiveCapturedRequest,
+        };
+
+        const historyResponse: ApiResponse = {
+          ...finalResponse,
+          scriptLogs: undefined,
         };
 
         const historyEntry: HistoryItem = {
@@ -2114,7 +2278,7 @@ export function createRequestTabsSlice(ctx: StoreSliceContext): RequestTabsSlice
               ? capturedRequest
               : effectiveCapturedRequest
           ),
-          response: finalResponse,
+          response: historyResponse,
           timestamp: Date.now(),
         };
 

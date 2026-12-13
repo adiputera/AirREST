@@ -1726,3 +1726,127 @@ test('chainedRunner regression: CHAIN-01..08 cover initialVariables, unset, iter
   assert.match(junitXml, /<skipped message="Condition matched skip_if"/);
   assert.match(junitXml, /<failure message="Extractor failure: orderId: Not found"/);
 });
+
+test('chainedRunner WP-2: skipRequest(), session-only scriptLogs, and typed iterationData work cleanly', async () => {
+  const { chainedRunner, chainSessionStore, perfLaunch } = loadChainedModules();
+  let skippedFetched = false;
+  let sawInfo = null;
+  let sawIterData = null;
+
+  const collections = [
+    {
+      id: 'col_wp2',
+      name: 'WP2',
+      createdAt: 1,
+      updatedAt: 1,
+      items: [
+        {
+          id: 'req_skip',
+          name: 'Skip Step',
+          type: 'request',
+          request: {
+            id: 'req_skip',
+            name: 'Skip Step',
+            method: 'GET',
+            url: 'https://httpbin.org/should-skip',
+            params: [],
+            headers: [],
+            auth: { type: 'none' },
+            bodyType: 'none',
+            bodyContent: '',
+            preRequestScript: 'SKIP_SCRIPT',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+        {
+          id: 'req_ok',
+          name: 'Run Step',
+          type: 'request',
+          request: {
+            id: 'req_ok',
+            name: 'Run Step',
+            method: 'GET',
+            url: 'https://httpbin.org/get',
+            params: [],
+            headers: [],
+            auth: { type: 'none' },
+            bodyType: 'none',
+            bodyContent: '',
+            preRequestScript: 'OK_PRE',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      ],
+    },
+  ];
+
+  const report = await new Promise((resolve) => {
+    void chainedRunner.startChainedRun({
+      tabId: 'chain:wp2',
+      title: 'WP2 Chain',
+      sourceType: 'chain',
+      sourceId: 'chain_wp2',
+      collections,
+      steps: [
+        { stepId: 'st_1', enabled: true, collectionId: 'col_wp2', itemId: 'req_skip', fallbackName: 'Skip Step', fallbackMethod: 'GET', fallbackPath: '/should-skip', onError: 'stop', extractors: [] },
+        { stepId: 'st_2', enabled: true, collectionId: 'col_wp2', itemId: 'req_ok', fallbackName: 'Run Step', fallbackMethod: 'GET', fallbackPath: '/get', onError: 'stop', extractors: [] },
+      ],
+      config: { ...perfLaunch.createDefaultChainedRunnerConfig(), persistResponses: true },
+      dataFileMeta: { filename: 'rows.json', format: 'json', fileBytes: 32, rowCount: 1, columns: ['n'], previewRows: [], readMode: 'sequential' },
+      dataRows: [{ n: '12' }],
+      rawDataRows: [{ n: 12 }],
+      initialEnvironmentVariables: {},
+      adapter: {
+        platformId: 'web',
+        hasHostPermission: async () => true,
+        requestHostPermission: async () => true,
+        transport: {
+          fetch: async (rawUrl) => {
+            if (rawUrl.includes('/should-skip')) skippedFetched = true;
+            return new Response(JSON.stringify({ ok: true }), { status: 200, statusText: 'OK', headers: { 'Content-Type': 'application/json' } });
+          },
+          classifyError: async (e) => ({ category: 'other', detail: String(e) }),
+        },
+        scriptExecutor: {
+          execute: async (input) => {
+            if (input.script === 'SKIP_SCRIPT') {
+              return {
+                success: true,
+                skipRequest: true,
+                environment: input.environment,
+                variables: input.variables,
+                logs: [{ level: 'log', message: 'chained skip log', timestamp: 123 }],
+              };
+            }
+            sawInfo = input.info;
+            sawIterData = input.iterationData;
+            return {
+              success: true,
+              environment: input.environment,
+              variables: input.variables,
+              logs: [{ level: 'info', message: 'chained ok log', timestamp: 456 }],
+            };
+          },
+          dispose: () => {},
+        },
+      },
+      onUpdate: () => {},
+      onFinish: resolve,
+    });
+  });
+
+  assert.equal(skippedFetched, false);
+  assert.equal(report.stepsSkipped, 1);
+  assert.equal(report.stepsPassed, 1);
+  assert.equal(report.steps[0].status, 'skipped');
+  assert.equal(report.steps[0].skippedReason, 'Skipped by pre-request script');
+  assert.equal(sawInfo.iteration, 0);
+  assert.equal(sawInfo.iterationCount, 1);
+  assert.equal(sawIterData.n, 12);
+  const ex0 = chainSessionStore.getChainedCapturedExchange(report.id, report.steps[0].id);
+  const ex1 = chainSessionStore.getChainedCapturedExchange(report.id, report.steps[1].id);
+  assert.equal(ex0?.scriptLogs?.[0]?.message, 'chained skip log');
+  assert.equal(ex1?.scriptLogs?.[0]?.message, 'chained ok log');
+});

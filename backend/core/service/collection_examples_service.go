@@ -404,6 +404,7 @@ func (s *CollectionService) ReplaceCollection(
 				BodyFormData:       it.BodyFormData,
 				PreRequestScript:   it.PreRequestScript,
 				PostResponseScript: it.PostResponseScript,
+				Settings:           it.Settings,
 				Examples:           exBytes,
 			})
 			if len(it.Items) > 0 {

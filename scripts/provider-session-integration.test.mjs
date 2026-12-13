@@ -587,7 +587,7 @@ test('startup migration shares vault mutation ordering with logout, account swit
   assert.equal(readAfterWrite, 0);
 });
 
-test('refreshFeaturePolicy clears stale policy on error and startup expired refresh JWT evicts while archiving pending cloud data', async (t) => {
+test('refreshFeaturePolicy clears stale policy on error and startup expired refresh JWT evicts and wipes pending cloud data', async (t) => {
   const { load } = loadProductionModules();
   const { createAirrestRuntime } = load(path.join(root, 'runtime.ts'));
   const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -666,11 +666,9 @@ test('refreshFeaturePolicy clears stale policy on error and startup expired refr
 
   assert.equal(restarted.store.getState().cloudConfig.token, undefined);
   assert.equal(restarted.store.getState().workspaceMode, 'offline');
-  assert.match(restarted.store.getState().authRequiredNotice || '', /expired after 7 days/i);
+  assert.match(restarted.store.getState().authRequiredNotice || '', /expired without renewal/i);
   assert.equal(records.size, 0);
 
   const ownerKey = JSON.stringify(['https://api.example.com', 'u1']);
-  const archivedCols = restarted.store.getState().cloudCacheArchives.owners[ownerKey]?.scopeCache?.['workspace:ws-1']?.collections || [];
-  assert.equal(archivedCols.length, 1);
-  assert.equal(archivedCols[0].id, 'col-pending');
+  assert.equal(restarted.store.getState().cloudCacheArchives.owners[ownerKey], undefined);
 });

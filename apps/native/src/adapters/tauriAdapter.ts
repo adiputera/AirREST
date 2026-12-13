@@ -241,6 +241,7 @@ async function invokeDesktopNativeHttpFetch(params: {
   body: BodyInit | null | undefined;
   signal: AbortSignal;
   ignoreSslErrors: boolean;
+  timeoutMs?: number;
   proxy?: ResolvedProxyConfig;
   clientCert?: ClientCertificateRule;
   ntlm?: TestRequestOptions['ntlmAuth'];
@@ -273,6 +274,7 @@ async function invokeDesktopNativeHttpFetch(params: {
         headers: Array.from(params.headers.entries()),
         ...(bodyBase64 !== undefined ? { bodyBase64 } : {}),
         ignoreSslErrors: params.ignoreSslErrors,
+        ...(typeof params.timeoutMs === 'number' ? { timeoutMs: params.timeoutMs } : {}),
         ...(params.proxy ? { proxy: params.proxy } : {}),
         ...(params.clientCert
           ? {
@@ -338,6 +340,7 @@ export const tauriTestTransport: TestTransport = {
           body: hopBody,
           signal: init.signal,
           ignoreSslErrors: Boolean(options?.ignoreSslErrors),
+          timeoutMs: options?.timeoutMs,
           proxy: effectiveProxy,
           ...(matchedCert ? { clientCert: matchedCert } : {}),
           ...(ntlmCfg ? { ntlm: ntlmCfg } : {}),

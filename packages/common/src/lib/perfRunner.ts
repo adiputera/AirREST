@@ -65,7 +65,12 @@ import { PerfHistogram } from './perfHistogram';
 import { resolveOrderedSetupItems } from './perfLaunch';
 import { createAutoStopTracker, createStressAutoStopTracker, evaluatePerformanceThresholds } from './perfThresholds';
 import { executePostResponseScript, executePreRequestScript } from './scriptRunner';
-import { authConfigToScriptAuth, createHostSendRequestHandler, scriptAuthToAuthConfig } from './scriptAuth';
+import {
+  applyScriptMutatedBodyAndMethod,
+  authConfigToScriptAuth,
+  createHostSendRequestHandler,
+  scriptAuthToAuthConfig,
+} from './scriptAuth';
 import { sanitizeUrlSecrets } from './reportShare';
 import type { ScriptMutatedRequest } from '../types/platform';
 
@@ -98,13 +103,17 @@ export function toScriptRequest(req: ApiRequest): ScriptRequest {
   };
 }
 
+export { applyScriptMutatedBodyAndMethod };
+
 export function applyScriptMutatedRequest(
   req: ApiRequest,
   mutated?: ScriptMutatedRequest
 ): ApiRequest {
   if (!mutated) return req;
+  const bodyAndMethod = applyScriptMutatedBodyAndMethod(req, mutated);
   return {
     ...req,
+    ...bodyAndMethod,
     url: mutated.url ?? req.url,
     params: mutated.queryParams
       ? mutated.queryParams.map((p, idx) => ({ id: `mut_p_${idx}`, key: p.key, value: p.value, enabled: true }))
@@ -2009,6 +2018,13 @@ async function runJsPerformanceEngine(params: {
               scriptExecutor: adapter?.perfScriptExecutor || adapter?.scriptExecutor,
               request: toScriptRequest(reqToRun),
               iterationData: iterationRow,
+              info: {
+                eventName: 'prerequest',
+                requestName: item.name,
+                requestId: item.itemId,
+                iteration: Math.max(0, vuIteration - 1),
+                iterationCount: 1,
+              },
               collectionVariables: vuColVars,
             });
             vuEnv = { ...preRes.environment };
@@ -2022,6 +2038,9 @@ async function runJsPerformanceEngine(params: {
                 message: preRes.error || 'Pre-request script error',
                 url: sanitizeUrlSecrets(reqToRun.url),
               });
+              continue;
+            }
+            if (preRes.skipRequest) {
               continue;
             }
             reqToRun = applyScriptMutatedRequest(reqToRun, preRes.mutatedRequest);
@@ -2086,6 +2105,13 @@ async function runJsPerformanceEngine(params: {
                 scriptExecutor: adapter?.perfScriptExecutor || adapter?.scriptExecutor,
                 request: toScriptRequest(reqToRun),
                 iterationData: iterationRow,
+                info: {
+                  eventName: 'test',
+                  requestName: item.name,
+                  requestId: item.itemId,
+                  iteration: Math.max(0, vuIteration - 1),
+                  iterationCount: 1,
+                },
                 collectionVariables: vuColVars,
               }
             );

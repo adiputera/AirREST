@@ -80,6 +80,7 @@ import {
 import {
   clearPerformanceTabDataRows,
   getPerformanceTabDataRows,
+  getPerformanceTabRawDataRows,
   setPerformanceTabDataRows,
 } from '../../lib/perfDataFile';
 import { parseImportedPerformanceReport } from '../../lib/perfComparison';
@@ -631,6 +632,7 @@ export const PerformanceTabView: React.FC = () => {
   );
 
   const dataRowsInMemory = getPerformanceTabDataRows(tab.id);
+  const rawDataRowsInMemory = getPerformanceTabRawDataRows(tab.id);
 
   const resolveActiveEnvVariables = (): Record<string, string> => {
     const activeEnv = environments.find((e) => e.id === activeEnvironmentId);
@@ -857,6 +859,7 @@ export const PerformanceTabView: React.FC = () => {
       config: functionalConfig,
       dataFileMeta: tab.dataFile,
       dataRows: dataRowsInMemory,
+      rawDataRows: rawDataRowsInMemory,
       initialVariables,
       initialCollectionVariables,
       initialLocalVariables: chainedSnapshot?.vars,
@@ -977,6 +980,7 @@ export const PerformanceTabView: React.FC = () => {
       config: chainedConfig,
       dataFileMeta: tab.dataFile,
       dataRows: dataRowsInMemory,
+      rawDataRows: rawDataRowsInMemory,
       initialEnvironmentVariables: baseEnvVariables,
       initialCollectionVariables,
       oauth2ScopeKey: capturedScopeKey,
@@ -2431,8 +2435,8 @@ export const PerformanceTabView: React.FC = () => {
                     })
                 : undefined
             }
-            onChangeDataFile={(meta, rows) => {
-              setPerformanceTabDataRows(tab.id, rows);
+            onChangeDataFile={(meta, rows, rawRows) => {
+              setPerformanceTabDataRows(tab.id, rows, rawRows);
               updatePerformanceTab(tab.id, {
                 dataFile: meta,
                 ...(isFunctionalMode && rows.length > 0

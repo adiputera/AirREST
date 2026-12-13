@@ -319,19 +319,23 @@ export async function buildDeterministicMultipartBody(
 
   for (const item of activeItems) {
     const itemKey = sanitizeMultipartQuotedText(resolveVar(String(item.key).trim()));
+    const explicitContentType = item.contentType
+      ? sanitizeMultipartQuotedText(resolveVar(item.contentType)).trim()
+      : '';
     if (item.type === 'file') {
       if (!(item.file instanceof Blob)) {
         throw new Error(`Attachment for “${item.key || item.fileName || 'unnamed field'}” must be selected again.`);
       }
       const fileName = sanitizeMultipartQuotedText(item.file.name || item.fileName || 'file.bin');
-      const mimeType = item.file.type || 'application/octet-stream';
+      const mimeType = explicitContentType || item.file.type || 'application/octet-stream';
       const header = `--${boundary}\r\nContent-Disposition: form-data; name="${itemKey}"; filename="${fileName}"\r\nContent-Type: ${mimeType}\r\n\r\n`;
       chunks.push(UTF8_ENCODER.encode(header));
       chunks.push(new Uint8Array(await item.file.arrayBuffer()));
       chunks.push(UTF8_ENCODER.encode('\r\n'));
     } else {
       const value = resolveVar(String(item.value ?? ''));
-      const header = `--${boundary}\r\nContent-Disposition: form-data; name="${itemKey}"\r\n\r\n`;
+      const contentTypeLine = explicitContentType ? `Content-Type: ${explicitContentType}\r\n` : '';
+      const header = `--${boundary}\r\nContent-Disposition: form-data; name="${itemKey}"\r\n${contentTypeLine}\r\n`;
       chunks.push(UTF8_ENCODER.encode(header));
       chunks.push(UTF8_ENCODER.encode(value));
       chunks.push(UTF8_ENCODER.encode('\r\n'));

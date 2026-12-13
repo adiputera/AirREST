@@ -1060,4 +1060,17 @@ test('A3-A6: CodeEditor/PayloadBuilder Escape, Tab/Shift+Tab/Ctrl+Enter, last-wi
   assert.match(varTextareaSrcR7, /e\.ctrlKey && !e\.altKey && !e\.metaKey && e\.key === ' '/);
   assert.match(codeEditorAriaSrc, /key:\s*'Mod-Enter'/);
   assert.match(codeEditorAriaSrc, /key:\s*'Ctrl-Enter'/);
+
+  // WP-2: Expanded built-in dynamic variables match dynamicVariables.ts catalog
+  const dynMod = await loadTsModule('../packages/common/src/lib/dynamicVariables.ts');
+  const { BUILTIN_DYNAMIC_VARIABLES, getVariableSuggestions: getDynSuggestions } = await loadTsModule(
+    '../packages/common/src/lib/autocomplete.ts'
+  );
+  assert.equal(BUILTIN_DYNAMIC_VARIABLES.length, dynMod.DYNAMIC_VARIABLE_DESCRIPTORS.length);
+  assert.deepEqual(
+    BUILTIN_DYNAMIC_VARIABLES.map((d) => d.varName),
+    dynMod.DYNAMIC_VARIABLE_DESCRIPTORS.map((d) => d.varName)
+  );
+  const randomEmailSugg = getDynSuggestions('$randomEm', [], null);
+  assert.ok(randomEmailSugg.some((s) => s.varName === '$randomEmail'));
 });

@@ -53,6 +53,7 @@ function compileTsModule(relativePath, mockDeps = {}, globals = {}) {
 
 const authHeaders = compileTsModule('../packages/common/src/lib/authHeaders.ts');
 const urlParams = compileTsModule('../packages/common/src/lib/urlParams.ts');
+const dynamicVariables = compileTsModule('../packages/common/src/lib/dynamicVariables.ts');
 const formatters = compileTsModule('../packages/common/src/lib/formatters.ts');
 const variables = compileTsModule('../packages/common/src/lib/variables.ts');
 const examples = compileTsModule('../packages/common/src/lib/examples.ts', {
@@ -76,6 +77,7 @@ const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './asapAuth': {},
   './cookieJar': {},
   './urlParams': urlParams,
+  './dynamicVariables': dynamicVariables,
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '' },
 });

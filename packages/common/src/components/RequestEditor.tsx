@@ -32,6 +32,7 @@ import {
   Cookie,
   Shield,
   MoreHorizontal,
+  Settings,
 } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';
 import { useStoreContext } from '../store/storeContext';
@@ -47,7 +48,8 @@ import { generateCurlCommandAsync, tryParseCurlCommand } from '../lib/curl';
 import { exportRequestAsHttp } from '../lib/httpFile';
 import { VariableInput } from './VariableInput';
 import { VariableTextarea } from './VariableTextarea';
-import { interpolateVariables } from '../lib/fetcher';
+import { interpolateVariables, MAX_REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from '../lib/fetcher';
+import { getLocalIgnoreSslErrors, setLocalIgnoreSslErrors } from '../store/storeHelpers';
 import {
   analyzeHeadersForEditor,
   analyzeQueryParamsForEditor,
@@ -90,6 +92,54 @@ function formatFileSize(bytes: number): string {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
 }
 
+function serializeKeyValueBulkLines(items: KeyValuePair[]): string {
+  return (items || [])
+    .filter((item) => item.key || item.value)
+    .map((item) => `${item.enabled === false ? '// ' : ''}${item.key}: ${item.value}`)
+    .join('\n');
+}
+
+function parseKeyValueBulkLines(
+  text: string,
+  options: { allowEquals?: boolean; idPrefix: string; ensureOneRow?: boolean }
+): KeyValuePair[] {
+  const lines = text.split('\n');
+  const items: KeyValuePair[] = [];
+  for (const rawLine of lines) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    let enabled = true;
+    if (line.startsWith('//')) {
+      enabled = false;
+      line = line.slice(2).trim();
+      if (!line) continue;
+    }
+    let key = '';
+    let value = '';
+    const colonIdx = line.indexOf(':');
+    const eqIdx = options.allowEquals ? line.indexOf('=') : -1;
+    if (colonIdx >= 0 && (!options.allowEquals || eqIdx < 0 || colonIdx < eqIdx)) {
+      key = line.substring(0, colonIdx).trim();
+      value = line.substring(colonIdx + 1).trim();
+    } else if (options.allowEquals && eqIdx >= 0) {
+      key = line.substring(0, eqIdx).trim();
+      value = line.substring(eqIdx + 1).trim();
+    } else {
+      key = line;
+    }
+    items.push({
+      id: `${options.idPrefix}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      key,
+      value,
+      enabled,
+    });
+  }
+  if (items.length === 0 && options.ensureOneRow) {
+    items.push({ id: `${options.idPrefix}_${Date.now()}`, key: '', value: '', enabled: true });
+  }
+  return items;
+}
+
 export interface RequestEditorProps {
   onCollapseChange?: (collapsed: boolean) => void;
   mobileScrollContent?: React.ReactNode;
@@ -104,10 +154,12 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   const updateParam = useApiStore((state) => state.updateParam);
   const addParam = useApiStore((state) => state.addParam);
   const removeParam = useApiStore((state) => state.removeParam);
+  const setParams = useApiStore((state) => state.setParams);
   const updatePathVariable = useApiStore((state) => state.updatePathVariable);
   const updateHeader = useApiStore((state) => state.updateHeader);
   const addHeader = useApiStore((state) => state.addHeader);
   const removeHeader = useApiStore((state) => state.removeHeader);
+  const setHeaders = useApiStore((state) => state.setHeaders);
   const updateAuth = useApiStore((state) => state.updateAuth);
   const setBodyType = useApiStore((state) => state.setBodyType);
   const setRawType = useApiStore((state) => state.setRawType);
@@ -117,6 +169,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   const setPreRequestScript = useApiStore((state) => state.setPreRequestScript);
   const setPostResponseScript = useApiStore((state) => state.setPostResponseScript);
   const setRequestDescription = useApiStore((state) => state.setRequestDescription);
+  const updateRequestSettings = useApiStore((state) => state.updateRequestSettings);
   const openCollectionTab = useApiStore((state) => state.openCollectionTab);
   const openFolderTab = useApiStore((state) => state.openFolderTab);
   const updateFormDataItem = useApiStore((state) => state.updateFormDataItem);
@@ -140,12 +193,19 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   const canRedoActiveRequest = useApiStore((state) => state.canRedoActiveRequest);
   const openPerformanceTestTab = useApiStore((state) => state.openPerformanceTestTab);
   const localCookies = activeStore((state) => state.localCookies);
+  const requestDefaults = activeStore((state) => state.requestDefaults);
   const [isCookieModalOpen, setIsCookieModalOpen] = useState(false);
   const oauth2Tokens = useApiStore((state) => state.oauth2Tokens);
   const runtimeAdapter = usePlatformAdapter();
+  const supportsManualRedirects = Boolean(runtimeAdapter?.capabilities?.supportsManualRedirectResponse);
+  const supportsIgnoreSslErrors = Boolean(runtimeAdapter?.capabilities?.supportsIgnoreSslErrors);
 
   const [sectionsByRequestId, setSectionsByRequestId] = useState<Record<string, RequestEditorSection>>({});
   const activeTab = getRequestEditorSection(sectionsByRequestId, activeTabId);
+  const [localIgnoreSsl, setLocalIgnoreSsl] = useState<boolean>(() => getLocalIgnoreSslErrors(activeTabId));
+  useEffect(() => {
+    setLocalIgnoreSsl(getLocalIgnoreSslErrors(activeTabId));
+  }, [activeTabId]);
   const [isConfigCollapsed, setIsConfigCollapsed] = useState(() => {
     try {
       return localStorage.getItem('airrest:request_config_collapsed') === 'true';
@@ -206,6 +266,15 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   const [redactCopySecrets, setRedactCopySecrets] = useState(false);
   const [isUrlEncodedBulkEdit, setIsUrlEncodedBulkEdit] = useState(false);
   const [urlEncodedBulkText, setUrlEncodedBulkText] = useState('');
+  const [isParamsBulkEdit, setIsParamsBulkEdit] = useState(false);
+  const [paramsBulkText, setParamsBulkText] = useState('');
+  const [isHeadersBulkEdit, setIsHeadersBulkEdit] = useState(false);
+  const [headersBulkText, setHeadersBulkText] = useState('');
+  useEffect(() => {
+    setIsUrlEncodedBulkEdit(false);
+    setIsParamsBulkEdit(false);
+    setIsHeadersBulkEdit(false);
+  }, [activeTabId]);
   const [justSaved, setJustSaved] = useState(false);
   const [isNarrowScreen, setIsNarrowScreen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 450 : false
@@ -453,38 +522,33 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
 
   const handleToggleBulkEdit = () => {
     if (!isUrlEncodedBulkEdit) {
-      const list = currentTab?.bodyUrlEncoded || [];
-      const text = list
-        .filter((item) => item.key || item.value)
-        .map((item) => `${item.key}: ${item.value}`)
-        .join('\n');
-      setUrlEncodedBulkText(text);
+      setUrlEncodedBulkText(serializeKeyValueBulkLines(currentTab?.bodyUrlEncoded || []));
       setIsUrlEncodedBulkEdit(true);
     } else {
-      const lines = urlEncodedBulkText.split('\n');
-      const items: KeyValuePair[] = [];
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        let key = '';
-        let value = '';
-        const colonIdx = line.indexOf(':');
-        const eqIdx = line.indexOf('=');
-        if (colonIdx >= 0 && (eqIdx < 0 || colonIdx < eqIdx)) {
-          key = line.substring(0, colonIdx).trim();
-          value = line.substring(colonIdx + 1).trim();
-        } else if (eqIdx >= 0) {
-          key = line.substring(0, eqIdx).trim();
-          value = line.substring(eqIdx + 1).trim();
-        } else {
-          key = line.trim();
-        }
-        items.push({ id: `u_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`, key, value, enabled: true });
-      }
-      if (items.length === 0) {
-        items.push({ id: `u_${Date.now()}`, key: '', value: '', enabled: true });
-      }
-      setUrlEncodedItems(items);
+      setUrlEncodedItems(
+        parseKeyValueBulkLines(urlEncodedBulkText, { allowEquals: true, idPrefix: 'u', ensureOneRow: true })
+      );
       setIsUrlEncodedBulkEdit(false);
+    }
+  };
+
+  const handleToggleParamsBulkEdit = () => {
+    if (!isParamsBulkEdit) {
+      setParamsBulkText(serializeKeyValueBulkLines(currentTab?.params || []));
+      setIsParamsBulkEdit(true);
+    } else {
+      setParams(parseKeyValueBulkLines(paramsBulkText, { allowEquals: true, idPrefix: 'p' }));
+      setIsParamsBulkEdit(false);
+    }
+  };
+
+  const handleToggleHeadersBulkEdit = () => {
+    if (!isHeadersBulkEdit) {
+      setHeadersBulkText(serializeKeyValueBulkLines(currentTab?.headers || []));
+      setIsHeadersBulkEdit(true);
+    } else {
+      setHeaders(parseKeyValueBulkLines(headersBulkText, { allowEquals: false, idPrefix: 'h' }));
+      setIsHeadersBulkEdit(false);
     }
   };
 
@@ -1544,6 +1608,23 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => handleTabClick('settings')}
+              className={`flex items-center gap-1.5 pb-1.5 transition border-b-2 shrink-0 ${activeTab === 'settings' && !isConfigCollapsed
+                  ? 'border-sky-500 text-tx-primary font-semibold'
+                  : 'border-transparent hover:text-tx-secondary'
+                }`}
+            >
+              <Settings className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
+              <span>Settings</span>
+              {(typeof currentTab.settings?.followRedirects === 'boolean' ||
+                currentTab.settings?.timeoutMs !== undefined ||
+                (supportsIgnoreSslErrors && localIgnoreSsl)) && (
+                <span className="h-1.5 w-1.5 rounded-full bg-sky-400"></span>
+              )}
+            </button>
           </div>
 
           {/* Right controls: Cookies + Collapse / Expand */}
@@ -1670,17 +1751,45 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs font-semibold text-tx-secondary">
                     <span>Query Params</span>
+                    <button
+                      type="button"
+                      onClick={handleToggleParamsBulkEdit}
+                      className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                    >
+                      <Sliders className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
+                      <span>{isParamsBulkEdit ? 'Key-Value Edit' : 'Bulk Edit'}</span>
+                    </button>
                   </div>
-                  <KeyValueEditor
-                    items={Array.isArray(currentTab?.params) ? currentTab.params : []}
-                    onUpdate={updateParam}
-                    onAdd={addParam}
-                    onRemove={removeParam}
-                    keyPlaceholder="Parameter name"
-                    valuePlaceholder="Value or {{variable}}"
-                    readonlyRows={derivedQueryReadonlyRows}
-                    rowWarnings={queryRowWarnings}
-                  />
+                  {isParamsBulkEdit ? (
+                    <div className="flex flex-col space-y-1.5">
+                      <div className="text-[11px] text-tx-muted">
+                        Enter query params as <code className="text-sky-600 dark:text-sky-300">key: value</code> or <code className="text-sky-600 dark:text-sky-300">key=value</code> (prefix with <code className="text-sky-600 dark:text-sky-300">{'//'}</code> to disable):
+                      </div>
+                      <VariableTextarea
+                        value={paramsBulkText}
+                        onValueChange={setParamsBulkText}
+                        onKeyDown={(e) =>
+                          handleCodeEditorKeyDown(e, {
+                            onChange: (val) => setParamsBulkText(val),
+                          })
+                        }
+                        placeholder={'page: 1\nlimit=20\n// debug: true'}
+                        rows={6}
+                        className="w-full min-h-[140px] rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition resize-y"
+                      />
+                    </div>
+                  ) : (
+                    <KeyValueEditor
+                      items={Array.isArray(currentTab?.params) ? currentTab.params : []}
+                      onUpdate={updateParam}
+                      onAdd={addParam}
+                      onRemove={removeParam}
+                      keyPlaceholder="Parameter name"
+                      valuePlaceholder="Value or {{variable}}"
+                      readonlyRows={derivedQueryReadonlyRows}
+                      rowWarnings={queryRowWarnings}
+                    />
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -1747,17 +1856,50 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             )}
 
             {activeTab === 'headers' && (
-              <KeyValueEditor
-                items={Array.isArray(currentTab?.headers) ? currentTab.headers : []}
-                onUpdate={updateHeader}
-                onAdd={addHeader}
-                onRemove={removeHeader}
-                keyPlaceholder="Header name (e.g. Authorization)"
-                valuePlaceholder="Header value or {{token}}"
-                keyAutocompleteMode="header-name"
-                readonlyRows={derivedReadonlyRows}
-                rowWarnings={headerRowWarnings}
-              />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-tx-secondary">
+                  <span>Headers</span>
+                  <button
+                    type="button"
+                    onClick={handleToggleHeadersBulkEdit}
+                    className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
+                  >
+                    <Sliders className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
+                    <span>{isHeadersBulkEdit ? 'Key-Value Edit' : 'Bulk Edit'}</span>
+                  </button>
+                </div>
+                {isHeadersBulkEdit ? (
+                  <div className="flex flex-col space-y-1.5">
+                    <div className="text-[11px] text-tx-muted">
+                      Enter headers as <code className="text-sky-600 dark:text-sky-300">Header: Value</code> (prefix with <code className="text-sky-600 dark:text-sky-300">{'//'}</code> to disable):
+                    </div>
+                    <VariableTextarea
+                      value={headersBulkText}
+                      onValueChange={setHeadersBulkText}
+                      onKeyDown={(e) =>
+                        handleCodeEditorKeyDown(e, {
+                          onChange: (val) => setHeadersBulkText(val),
+                        })
+                      }
+                      placeholder={'Content-Type: application/json\nAuthorization: Bearer {{token}}\n// X-Debug: 1'}
+                      rows={6}
+                      className="w-full min-h-[140px] rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition resize-y"
+                    />
+                  </div>
+                ) : (
+                  <KeyValueEditor
+                    items={Array.isArray(currentTab?.headers) ? currentTab.headers : []}
+                    onUpdate={updateHeader}
+                    onAdd={addHeader}
+                    onRemove={removeHeader}
+                    keyPlaceholder="Header name (e.g. Authorization)"
+                    valuePlaceholder="Header value or {{token}}"
+                    keyAutocompleteMode="header-name"
+                    readonlyRows={derivedReadonlyRows}
+                    rowWarnings={headerRowWarnings}
+                  />
+                )}
+              </div>
             )}
 
             {activeTab === 'auth' && (
@@ -1896,14 +2038,23 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 {currentTab.bodyType === 'form-data' ? (
                   /* Multipart Form-Data with File Attachment Table */
                   <div className="space-y-2">
-                    <div className="overflow-hidden rounded-xl border border-line bg-surface">
-                      <table className="w-full text-left text-xs">
+                    <datalist id="airrest-formdata-content-types">
+                      <option value="application/json" />
+                      <option value="text/plain" />
+                      <option value="application/xml" />
+                      <option value="text/html" />
+                      <option value="application/octet-stream" />
+                      <option value="application/pdf" />
+                    </datalist>
+                    <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+                      <table className="w-full min-w-[600px] text-left text-xs">
                         <thead className="border-b border-line bg-element text-tx-muted">
                           <tr>
                             <th className="w-10 px-3 py-2 text-center">Use</th>
-                            <th className="w-1/3 px-3 py-2 font-medium">Field Key</th>
+                            <th className="w-1/4 px-3 py-2 font-medium">Field Key</th>
                             <th className="w-24 px-3 py-2 font-medium">Type</th>
                             <th className="px-3 py-2 font-medium">Value / Attachment</th>
+                            <th className="w-40 px-3 py-2 font-medium">Content-Type</th>
                             <th className="w-10 px-3 py-2 text-center"></th>
                           </tr>
                         </thead>
@@ -1973,6 +2124,22 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                                     size="sm"
                                   />
                                 )}
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="text"
+                                  list="airrest-formdata-content-types"
+                                  value={item.contentType || ''}
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    updateFormDataItem(item.id, {
+                                      contentType: raw.trim() === '' ? undefined : raw,
+                                    });
+                                  }}
+                                  placeholder="Auto"
+                                  title="Optional per-part MIME Content-Type (blank = Auto)"
+                                  className="w-full rounded-lg border border-line bg-card px-2 py-1 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none"
+                                />
                               </td>
                               <td className="px-2 py-1.5 text-center">
                                 <button
@@ -2460,6 +2627,152 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
 
                 <p className="text-[11px] text-tx-muted leading-relaxed shrink-0">
                   Use <code className="text-emerald-500 dark:text-emerald-400">pm.response.json()</code> to inspect payload and <code className="text-emerald-500 dark:text-emerald-400">pm.environment.set(&apos;token&apos;, token)</code> or <code className="text-indigo-500 dark:text-indigo-400">pm.collectionVariables.set(&apos;token&apos;, token)</code> to automatically persist tokens or IDs. Subsequent requests will immediately use <code className="text-sky-500 dark:text-sky-400">&#123;&#123;token&#125;&#125;</code> in Headers or Auth!
+                </p>
+              </div>
+            )}
+
+            {activeTab === 'settings' && (
+              <div className="space-y-3 text-xs">
+                <div className="rounded-xl border border-line bg-surface p-3 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-0.5 max-w-xl">
+                      <label htmlFor="req-settings-timeout" className="font-semibold text-tx-primary block">
+                        Request Timeout (ms)
+                      </label>
+                      <p className="text-[11px] text-tx-muted">
+                        Leave blank to inherit{' '}
+                        {typeof requestDefaults?.timeoutMs === 'number'
+                          ? `Global Default (${requestDefaults.timeoutMs.toLocaleString()} ms)`
+                          : `built-in default (${REQUEST_TIMEOUT_MS.toLocaleString()} ms)`}
+                        . Set <code className="font-mono">0</code> for no timeout (infinite), up to <code className="font-mono">{MAX_REQUEST_TIMEOUT_MS.toLocaleString()}</code> ms (10 min).
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="req-settings-timeout"
+                        type="number"
+                        min={0}
+                        max={MAX_REQUEST_TIMEOUT_MS}
+                        step={500}
+                        disabled={isReadOnly}
+                        value={currentTab.settings?.timeoutMs ?? ''}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          if (raw === '') {
+                            updateRequestSettings({ timeoutMs: undefined });
+                            return;
+                          }
+                          const parsed = Number(raw);
+                          if (!Number.isFinite(parsed)) return;
+                          const clamped = Math.trunc(parsed) <= 0 ? 0 : Math.min(MAX_REQUEST_TIMEOUT_MS, Math.trunc(parsed));
+                          updateRequestSettings({ timeoutMs: clamped });
+                        }}
+                        placeholder={
+                          typeof requestDefaults?.timeoutMs === 'number'
+                            ? `Global (${requestDefaults.timeoutMs})`
+                            : `Default (${REQUEST_TIMEOUT_MS})`
+                        }
+                        className="w-36 rounded-lg border border-line bg-card px-2.5 py-1.5 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none disabled:opacity-60"
+                      />
+                      {currentTab.settings?.timeoutMs !== undefined && !isReadOnly && (
+                        <button
+                          type="button"
+                          onClick={() => updateRequestSettings({ timeoutMs: undefined })}
+                          className="rounded-lg border border-line bg-card px-2 py-1 text-[11px] text-tx-muted hover:text-tx-primary hover:bg-hover transition"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="border-t border-line pt-3 flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-0.5 max-w-xl">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-tx-primary">Follow Redirects</span>
+                        {!supportsManualRedirects && (
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                            Desktop only
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-tx-muted">
+                        {supportsManualRedirects
+                          ? 'Automatically follow HTTP 3xx Location redirects. Turn off to inspect raw 301/302/307 responses.'
+                          : 'Desktop only: Browser Extension fetch() masks raw 3xx redirects as opaque responses, so redirects always follow here (synced value preserved).'}
+                      </p>
+                    </div>
+                    <select
+                      aria-label="Follow Redirects"
+                      disabled={isReadOnly || !supportsManualRedirects}
+                      value={
+                        currentTab.settings?.followRedirects === true
+                          ? 'on'
+                          : currentTab.settings?.followRedirects === false
+                            ? 'off'
+                            : 'inherit'
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        updateRequestSettings({
+                          followRedirects: val === 'on' ? true : val === 'off' ? false : undefined,
+                        });
+                      }}
+                      className="rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none disabled:opacity-60 cursor-pointer"
+                    >
+                      <option value="inherit">
+                        Inherit (Global: {requestDefaults?.followRedirects === false ? 'Off' : 'On'})
+                      </option>
+                      <option value="on">On (Follow)</option>
+                      <option value="off">Off (Disable)</option>
+                    </select>
+                  </div>
+
+                  <div className="border-t border-line pt-3 flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-0.5 max-w-xl">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-tx-primary">Ignore SSL Certificate Errors</span>
+                        <span className="rounded-full bg-slate-500/15 px-2 py-0.5 text-[10px] font-semibold text-tx-secondary">
+                          Local to this device (not synced)
+                        </span>
+                        {supportsIgnoreSslErrors && requestDefaults?.ignoreSslErrors && (
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                            Global bypass active
+                          </span>
+                        )}
+                        {!supportsIgnoreSslErrors && (
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                            Desktop only
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-tx-muted">
+                        {supportsIgnoreSslErrors
+                          ? 'Bypass TLS certificate verification for self-signed staging hosts on this machine only. Never uploaded to Cloud Sync or exported.'
+                          : 'Desktop only: Chrome Extension enforces browser TLS verification and cannot bypass invalid certificates.'}
+                      </p>
+                    </div>
+                    <label className={`inline-flex items-center gap-2 ${!supportsIgnoreSslErrors ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+                      <input
+                        type="checkbox"
+                        disabled={!supportsIgnoreSslErrors}
+                        checked={supportsIgnoreSslErrors && localIgnoreSsl}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setLocalIgnoreSslErrors(currentTab.id, next);
+                          setLocalIgnoreSsl(next);
+                        }}
+                        className="h-4 w-4 rounded border-line bg-card text-sky-500 accent-sky-500"
+                      />
+                      <span className="text-tx-secondary font-medium">
+                        {supportsIgnoreSslErrors && localIgnoreSsl ? 'Enabled' : 'Disabled'}
+                      </span>
+                    </label>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-tx-muted leading-relaxed">
+                  Applies to Single Request runs only. Functional, Chained, and Performance Runners use their own Network Settings.
                 </p>
               </div>
             )}

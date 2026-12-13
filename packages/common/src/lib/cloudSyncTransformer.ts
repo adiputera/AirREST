@@ -118,6 +118,7 @@ export function buildItemTree(
 
     // Parse request
     const reqDescription = typeof item.description === 'string' ? item.description : '';
+    const parsedSettings = safeRequestSettings(item.settings);
     const req: ApiRequest = {
       id: item.id,
       name: item.name,
@@ -137,6 +138,7 @@ export function buildItemTree(
       bodyUrlEncoded: item.body_type === 'x-www-form-urlencoded' ? safeJsonArray(item.body_form_data, []) : [],
       preRequestScript: item.pre_request_script || '',
       postResponseScript: item.post_response_script || '',
+      ...(parsedSettings ? { settings: parsedSettings } : {}),
       createdAt: itemCreatedAt ?? Date.now(),
       updatedAt: itemUpdatedAt ?? Date.now(),
       ...itemAudit,
@@ -270,6 +272,9 @@ export function safeFormDataArray(val: any, fallback: FormDataItem[]): FormDataI
         key: String(item.key ?? ''),
         type,
         value: String(item.value ?? ''),
+        ...(typeof item.contentType === 'string' && item.contentType.trim()
+          ? { contentType: item.contentType.trim() }
+          : {}),
         enabled: item.enabled !== false,
       };
       if (type === 'file') {
@@ -282,6 +287,28 @@ export function safeFormDataArray(val: any, fallback: FormDataItem[]): FormDataI
       }
       return entry;
     });
+}
+
+export function safeRequestSettings(val: any): ApiRequest['settings'] | undefined {
+  if (val === null || val === undefined) return undefined;
+  let parsed = val;
+  if (typeof val === 'string') {
+    try {
+      parsed = JSON.parse(val);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+  const out: NonNullable<ApiRequest['settings']> = {};
+  if (typeof parsed.followRedirects === 'boolean') {
+    out.followRedirects = parsed.followRedirects;
+  }
+  if (typeof parsed.timeoutMs === 'number' && Number.isFinite(parsed.timeoutMs)) {
+    const truncated = Math.trunc(parsed.timeoutMs);
+    out.timeoutMs = truncated <= 0 ? 0 : Math.min(600_000, truncated);
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export function safeJsonObject(val: any, fallback: Record<string, any>): Record<string, any> {

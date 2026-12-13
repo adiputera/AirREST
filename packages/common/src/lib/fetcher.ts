@@ -30,6 +30,7 @@ import { signOAuth1Request } from './oauth1Signer';
 import { createTrackedBlobUrl, createTrackedRawBody, getTrackedRawBody } from './blobManager';
 import { compileEffectiveJsonPayload } from './formatters';
 import { substitutePathVariables } from './urlParams';
+import { resolveDynamicVariable } from './dynamicVariables';
 
 const STANDARD_HTTP_REASON_PHRASES: Record<number, string> = {
   100: 'Continue', 101: 'Switching Protocols', 102: 'Processing', 103: 'Early Hints',
@@ -99,6 +100,37 @@ function resolveContentTypeCharset(rawHeader: string | undefined | null): { char
 export const RESPONSE_SIZE_LIMIT_BYTES = 10 * 1024 * 1024; // 10 MiB
 export const MAX_OUTBOUND_ATTACHMENT_BYTES = 25 * 1024 * 1024; // 25 MiB
 export const REQUEST_TIMEOUT_MS = 300_000; // 300 seconds (5 minutes)
+export const MAX_REQUEST_TIMEOUT_MS = 600_000; // 600 seconds (10 minutes)
+
+/**
+ * Normalizes an optional per-request timeout in ms:
+ * - undefined/null/NaN -> default REQUEST_TIMEOUT_MS (300_000)
+ * - <= 0 -> 0 (infinite / no automatic timeout)
+ * - > 0 -> clamped integer in [1, MAX_REQUEST_TIMEOUT_MS]
+ */
+export function normalizeRequestTimeoutMs(timeoutMs?: number | null): number {
+  if (timeoutMs === undefined || timeoutMs === null || !Number.isFinite(timeoutMs)) {
+    return REQUEST_TIMEOUT_MS;
+  }
+  const truncated = Math.trunc(timeoutMs);
+  if (truncated <= 0) return 0;
+  return Math.min(MAX_REQUEST_TIMEOUT_MS, truncated);
+}
+
+/**
+ * Sanitizes a user-supplied multipart Content-Type value by trimming and removing CR/LF
+ * and ASCII control characters to prevent multipart header injection.
+ */
+export function sanitizeMultipartContentType(raw?: string | null): string {
+  if (typeof raw !== 'string') return '';
+  let out = '';
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) continue;
+    out += raw[i];
+  }
+  return out.trim();
+}
 
 export class ResponseTooLargeError extends Error {
   constructor() {
@@ -171,7 +203,7 @@ export async function readResponseBody(
 
 /**
  * Replaces {{variable}} placeholders with values from variables map
- * and dynamic Postman-style variables: {{$guid}}, {{$timestamp}}, {{$isoTimestamp}}, {{$randomInt}}
+ * and dynamic Postman-style variables: {{$guid}}, {{$timestamp}}, {{$isoTimestamp}}, {{$randomInt}}, {{$random*}}
  */
 export function interpolateVariables(input: string, variables: Record<string, string> = {}): string {
   if (!input) return input;
@@ -180,19 +212,9 @@ export function interpolateVariables(input: string, variables: Record<string, st
     const trimmed = varName.trim();
 
     // Built-in dynamic variables
-    if (trimmed === '$guid') {
-      return typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-    }
-    if (trimmed === '$timestamp') {
-      return Math.floor(Date.now() / 1000).toString();
-    }
-    if (trimmed === '$isoTimestamp') {
-      return new Date().toISOString();
-    }
-    if (trimmed === '$randomInt') {
-      return (Math.floor(Math.random() * 1000) + 1).toString();
+    if (trimmed.startsWith('$')) {
+      const dynamicVal = resolveDynamicVariable(trimmed);
+      if (dynamicVal !== undefined) return dynamicVal;
     }
 
     // Custom environment or script variables
@@ -374,6 +396,9 @@ export function prepareRequest(
 
       for (const item of activeFormItems) {
         const itemKey = interpolateVariables(String(item.key).trim(), variables);
+        const resolvedContentType = sanitizeMultipartContentType(
+          item.contentType ? interpolateVariables(item.contentType, variables) : ''
+        );
         if (item.type === 'file') {
           if (!(item.file instanceof Blob)) {
             throw new Error(`Attachment for “${item.key || item.fileName || 'unnamed field'}” must be selected again.`);
@@ -383,9 +408,17 @@ export function prepareRequest(
               `Attachment “${item.fileName || item.key}” exceeds the 25 MB payload limit (size: ${(item.file.size / (1024 * 1024)).toFixed(1)} MB).`
             );
           }
-          formData.append(itemKey, item.file, item.file.name || item.fileName || 'file.bin');
+          const partBlob = resolvedContentType
+            ? new Blob([item.file], { type: resolvedContentType })
+            : item.file;
+          formData.append(itemKey, partBlob, item.file.name || item.fileName || 'file.bin');
         } else {
-          formData.append(itemKey, interpolateVariables(String(item.value ?? ''), variables));
+          const textValue = interpolateVariables(String(item.value ?? ''), variables);
+          if (resolvedContentType) {
+            formData.append(itemKey, new Blob([textValue], { type: resolvedContentType }));
+          } else {
+            formData.append(itemKey, textValue);
+          }
         }
       }
 
@@ -1116,13 +1149,17 @@ export async function executeApiRequest(
   let finalUrl = request?.url || '';
   const controller = new AbortController();
   let timedOut = false;
+  const effectiveTimeoutMs = normalizeRequestTimeoutMs(options?.timeoutMs);
   const abortFromCaller = () => controller.abort();
   if (signal?.aborted) controller.abort();
   signal?.addEventListener('abort', abortFromCaller, { once: true });
-  const timeoutId = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, REQUEST_TIMEOUT_MS);
+  const timeoutId =
+    effectiveTimeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, effectiveTimeoutMs)
+      : undefined;
 
   try {
     const { finalUrl: preparedUrl, finalHeaders, finalBody, signedAuthMeta: initialSignedAuthMeta } =
@@ -1218,6 +1255,7 @@ export async function executeApiRequest(
 
     const transportOptions: TestRequestOptions = {
       ...(options || {}),
+      timeoutMs: effectiveTimeoutMs,
       ...(ntlmAuth ? { ntlmAuth } : {}),
     };
 
@@ -1271,7 +1309,7 @@ export async function executeApiRequest(
             signal: controller.signal,
           };
           return resolvedAdapter
-            ? resolvedAdapter.transport.fetch(finalUrl, retryTransportInit, options)
+            ? resolvedAdapter.transport.fetch(finalUrl, retryTransportInit, transportOptions)
             : fetch(finalUrl, {
                 ...retryTransportInit,
                 redirect: options?.followRedirects === false ? 'manual' : 'follow',
@@ -1382,7 +1420,7 @@ export async function executeApiRequest(
         sizeBytes: 0,
         headers: {},
         data: timedOut
-          ? `Request timed out after ${REQUEST_TIMEOUT_MS / 1000} seconds.`
+          ? `Request timed out after ${effectiveTimeoutMs / 1000} seconds.`
           : 'Request was cancelled before a complete response was received.',
         isError: true,
         errorDetail: errorMsg,

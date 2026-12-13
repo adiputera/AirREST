@@ -284,6 +284,7 @@ test('FeaturePolicy session_policy schema stays synchronized across OpenAPI, API
   assert.ok(openapi.components.schemas.SessionPolicy?.properties?.offline_grace_minutes);
   assert.ok(openapi.components.schemas.SessionPolicy?.properties?.offline_hard_wipe_hours);
   assert.ok(openapi.components.schemas.SessionPolicy?.properties?.require_online_on_startup);
+  assert.ok(openapi.components.schemas.SessionPolicy?.properties?.refresh_expiration_days);
   assert.ok(openapi.components.schemas.SessionPolicy?.properties?.source);
   assert.ok(openapi.components.schemas.FeaturePolicy?.properties?.session_policy);
   assert.ok(openapi.components.schemas.UpdateFeaturePolicyRequest?.properties?.session_policy);
@@ -324,4 +325,25 @@ test('SecurityAuditLog nested schema and audit-logs filter route stay synchroniz
   assert.match(contract, /\/api\/v1\/admin\/audit-logs\/filters/);
   assert.match(contract, /resolved nested `actor`/);
   assert.ok(requests.find((item) => item.name === 'List Security Audit Log Filters'), 'Missing Postman request: List Security Audit Log Filters');
+});
+
+test('WP-1: RequestSettings and FormDataItem.contentType stay synchronized across OpenAPI, API_CONTRACT, and Postman', () => {
+  const openapi = JSON.parse(fs.readFileSync(new URL('../backend/openapi.json', import.meta.url), 'utf8'));
+  const contract = fs.readFileSync(new URL('../backend/API_CONTRACT.md', import.meta.url), 'utf8');
+  const collection = JSON.parse(fs.readFileSync(new URL('../backend/airrest_api_collection.json', import.meta.url), 'utf8'));
+  const requests = collectRequests(collection.item);
+
+  assert.ok(openapi.components.schemas.FormDataItem?.properties?.contentType, 'FormDataItem.contentType missing in OpenAPI');
+  const reqSettings = openapi.components.schemas.RequestSettings;
+  assert.ok(reqSettings?.properties?.followRedirects, 'RequestSettings.followRedirects missing in OpenAPI');
+  assert.ok(reqSettings?.properties?.timeoutMs, 'RequestSettings.timeoutMs missing in OpenAPI');
+  assert.equal(reqSettings?.properties?.ignoreSslErrors, undefined, 'ignoreSslErrors must never be in OpenAPI RequestSettings');
+  assert.equal(openapi.components.schemas.CollectionItem?.properties?.settings?.$ref, '#/components/schemas/RequestSettings');
+
+  assert.match(contract, /contentType\?: string/);
+  assert.match(contract, /followRedirects\?: boolean/);
+  assert.match(contract, /timeoutMs\?: number/);
+
+  const updateItemReq = requests.find((item) => item.name === 'Update Item (OCC)');
+  assert.match(updateItemReq?.request?.body?.raw || '', /"settings"/);
 });

@@ -19,6 +19,11 @@ export {
 } from './store/useApiStore';
 export * from './store/storeContext';
 export * from './lib/fetcher';
+export {
+  getLocalIgnoreSslErrors,
+  setLocalIgnoreSslErrors,
+  removeLocalIgnoreSslErrors,
+} from './store/storeHelpers';
 export * from './lib/examples';
 export * from './lib/authHeaders';
 export * from './lib/storage';

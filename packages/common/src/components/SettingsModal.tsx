@@ -14,6 +14,7 @@ import {
   Plus,
   Settings,
   ShieldCheck,
+  Sliders,
   Trash2,
   X,
 } from 'lucide-react';
@@ -21,11 +22,12 @@ import { useApiStore } from '../store/useApiStore';
 import { useStoreContext } from '../store/storeContext';
 import { usePlatformAdapter } from '../context';
 import { useBackHandler } from '../lib/backNavigation';
+import { MAX_REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from '../lib/fetcher';
 import type { ProxyProtocol } from '../types/platform';
 
 export interface SettingsModalProps {
   isOpen: boolean;
-  initialTab?: 'certificates' | 'proxy';
+  initialTab?: 'certificates' | 'proxy' | 'defaults';
   onClose: () => void;
   onOpenCookies?: () => void;
 }
@@ -48,12 +50,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const proxySettings = activeStore((s) => s.proxySettings);
   const hasProxyPassword = activeStore((s) => s.hasProxyPassword);
   const clientCertificates = activeStore((s) => s.clientCertificates);
+  const requestDefaults = activeStore((s) => s.requestDefaults);
   const updateProxySettings = activeStore((s) => s.updateProxySettings);
   const addClientCertificate = activeStore((s) => s.addClientCertificate);
   const updateClientCertificate = activeStore((s) => s.updateClientCertificate);
   const removeClientCertificate = activeStore((s) => s.removeClientCertificate);
+  const updateRequestDefaults = activeStore((s) => s.updateRequestDefaults);
 
-  const [activeTab, setActiveTab] = useState<'certificates' | 'proxy'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'certificates' | 'proxy' | 'defaults'>(initialTab);
   const [certHost, setCertHost] = useState('');
   const [certPort, setCertPort] = useState('');
   const [certPath, setCertPath] = useState('');
@@ -77,6 +81,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [proxyError, setProxyError] = useState<string | null>(null);
   const [proxySavedNotice, setProxySavedNotice] = useState<string | null>(null);
 
+  const [defaultTimeoutInput, setDefaultTimeoutInput] = useState('');
+  const [defaultFollowRedirects, setDefaultFollowRedirects] = useState(true);
+  const [defaultIgnoreSsl, setDefaultIgnoreSsl] = useState(false);
+  const [defaultsSavedNotice, setDefaultsSavedNotice] = useState<string | null>(null);
+
   useBackHandler(isOpen, onClose);
 
   useEffect(() => {
@@ -86,6 +95,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setCertSuccess(null);
     setProxyError(null);
     setProxySavedNotice(null);
+    setDefaultsSavedNotice(null);
     setProxyEnabled(Boolean(proxySettings?.enabled));
     setProxyProtocol(proxySettings?.protocol === 'https' ? 'https' : 'http');
     setProxyHost(proxySettings?.host || '');
@@ -96,13 +106,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setShowProxyPassword(false);
     setClearSavedPassword(false);
     setProxyBypassText((proxySettings?.bypassList || ['localhost', '127.0.0.1']).join(', '));
-  }, [isOpen, initialTab, proxySettings]);
+    setDefaultTimeoutInput(
+      typeof requestDefaults?.timeoutMs === 'number' ? String(requestDefaults.timeoutMs) : ''
+    );
+    setDefaultFollowRedirects(requestDefaults?.followRedirects !== false);
+    setDefaultIgnoreSsl(Boolean(requestDefaults?.ignoreSslErrors));
+  }, [isOpen, initialTab, proxySettings, requestDefaults]);
 
   if (!isOpen) return null;
 
   const isDesktopNative = adapter?.platformId === 'desktop';
   const supportsCerts = Boolean(adapter?.capabilities?.supportsClientCertificates);
   const supportsProxy = Boolean(adapter?.capabilities?.supportsCustomProxy);
+  const supportsManualRedirects = Boolean(adapter?.capabilities?.supportsManualRedirectResponse);
+  const supportsIgnoreSslErrors = Boolean(adapter?.capabilities?.supportsIgnoreSslErrors);
+
+  const handleSaveRequestDefaults = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDefaultsSavedNotice(null);
+    const trimmed = defaultTimeoutInput.trim();
+    let parsedTimeout: number | undefined = undefined;
+    if (trimmed !== '') {
+      const n = Number(trimmed);
+      if (Number.isFinite(n)) {
+        const t = Math.trunc(n);
+        parsedTimeout = t <= 0 ? 0 : Math.min(MAX_REQUEST_TIMEOUT_MS, t);
+      }
+    }
+    await updateRequestDefaults({
+      timeoutMs: parsedTimeout,
+      followRedirects: defaultFollowRedirects,
+      ignoreSslErrors: defaultIgnoreSsl,
+    });
+    setDefaultsSavedNotice('Global request defaults saved locally.');
+  };
 
   const pickPemFile = async (setter: (path: string) => void) => {
     if (!adapter?.pickFilePath) {
@@ -285,6 +322,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <span>Proxy</span>
             {proxySettings?.enabled && (
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" title="Custom proxy active" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('defaults')}
+            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition cursor-pointer ${
+              activeTab === 'defaults'
+                ? 'border-sky-500 text-sky-500'
+                : 'border-transparent text-tx-muted hover:text-tx-primary'
+            }`}
+          >
+            <Sliders className="h-3.5 w-3.5" />
+            <span>Request Defaults</span>
+            {(requestDefaults?.timeoutMs !== undefined ||
+              requestDefaults?.followRedirects === false ||
+              (supportsIgnoreSslErrors && requestDefaults?.ignoreSslErrors)) && (
+              <span className="h-1.5 w-1.5 rounded-full bg-sky-500" title="Custom request defaults active" />
             )}
           </button>
         </div>
@@ -663,6 +717,156 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="rounded-lg bg-sky-600 hover:bg-sky-500 px-4 py-1.5 text-xs font-medium text-white transition cursor-pointer"
                 >
                   Save Proxy Settings
+                </button>
+              </div>
+            </form>
+          )}
+
+          {activeTab === 'defaults' && (
+            <form onSubmit={handleSaveRequestDefaults} className="space-y-4">
+              <div className="flex items-start gap-2 rounded-xl border border-line bg-element/40 p-3 text-xs text-tx-secondary">
+                <Info className="h-4 w-4 text-sky-500 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-medium text-tx-primary">
+                    Global Single-Request Defaults (Local Only)
+                  </div>
+                  <p className="text-[11px] text-tx-muted mt-0.5 leading-relaxed">
+                    Applied to Single Request runs when not overridden in a request&apos;s Settings tab (Per-Request &gt; Global Default &gt; Built-in Default). Functional, Chained, and Performance Runners still use their own Network Settings.
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-line bg-surface p-3.5 space-y-4 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-0.5 max-w-md">
+                    <label htmlFor="global-default-timeout" className="font-semibold text-tx-primary block">
+                      Default Request Timeout (ms)
+                    </label>
+                    <p className="text-[11px] text-tx-muted">
+                      Leave blank for built-in default ({REQUEST_TIMEOUT_MS.toLocaleString()} ms). Set <code className="font-mono">0</code> for no timeout (infinite), up to <code className="font-mono">{MAX_REQUEST_TIMEOUT_MS.toLocaleString()}</code> ms.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="global-default-timeout"
+                      type="number"
+                      min={0}
+                      max={MAX_REQUEST_TIMEOUT_MS}
+                      step={500}
+                      value={defaultTimeoutInput}
+                      onChange={(e) => {
+                        setDefaultTimeoutInput(e.target.value);
+                        setDefaultsSavedNotice(null);
+                      }}
+                      placeholder={`Default (${REQUEST_TIMEOUT_MS})`}
+                      className="w-36 rounded-lg border border-line bg-card px-2.5 py-1.5 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none"
+                    />
+                    {defaultTimeoutInput.trim() !== '' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDefaultTimeoutInput('');
+                          setDefaultsSavedNotice(null);
+                        }}
+                        className="rounded-lg border border-line bg-card px-2 py-1 text-[11px] text-tx-muted hover:text-tx-primary hover:bg-hover transition cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="border-t border-line pt-3.5 flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-0.5 max-w-md">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-tx-primary">Follow Redirects by Default</span>
+                      {!supportsManualRedirects && (
+                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                          Desktop only
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-tx-muted">
+                      {supportsManualRedirects
+                        ? 'Default HTTP 3xx redirect behavior when a request does not specify an override.'
+                        : 'Desktop only: Browser Extension fetch() cannot expose raw 3xx redirect responses.'}
+                    </p>
+                  </div>
+                  <label className={`inline-flex items-center gap-2 ${!supportsManualRedirects ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+                    <input
+                      type="checkbox"
+                      disabled={!supportsManualRedirects}
+                      checked={defaultFollowRedirects}
+                      onChange={(e) => {
+                        setDefaultFollowRedirects(e.target.checked);
+                        setDefaultsSavedNotice(null);
+                      }}
+                      className="h-4 w-4 rounded border-line bg-card text-sky-500 accent-sky-500"
+                    />
+                    <span className="text-tx-secondary font-medium">
+                      {defaultFollowRedirects ? 'On' : 'Off'}
+                    </span>
+                  </label>
+                </div>
+
+                <div className="border-t border-line pt-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-0.5 max-w-md">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-tx-primary">Ignore SSL Certificate Errors Globally</span>
+                        {!supportsIgnoreSslErrors && (
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                            Desktop only
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-tx-muted">
+                        {supportsIgnoreSslErrors
+                          ? 'Bypass TLS certificate verification for all Single Requests on this machine (local only, never synced).'
+                          : 'Desktop only: Chrome Extension enforces browser TLS verification.'}
+                      </p>
+                    </div>
+                    <label className={`inline-flex items-center gap-2 ${!supportsIgnoreSslErrors ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+                      <input
+                        type="checkbox"
+                        disabled={!supportsIgnoreSslErrors}
+                        checked={supportsIgnoreSslErrors && defaultIgnoreSsl}
+                        onChange={(e) => {
+                          setDefaultIgnoreSsl(e.target.checked);
+                          setDefaultsSavedNotice(null);
+                        }}
+                        className="h-4 w-4 rounded border-line bg-card text-sky-500 accent-sky-500"
+                      />
+                      <span className="text-tx-secondary font-medium">
+                        {supportsIgnoreSslErrors && defaultIgnoreSsl ? 'Enabled' : 'Disabled'}
+                      </span>
+                    </label>
+                  </div>
+
+                  {supportsIgnoreSslErrors && defaultIgnoreSsl && (
+                    <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-700 dark:text-amber-300">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        Security Warning: TLS certificate verification is disabled globally for all Single Requests on this device. Cloud Sync remains strictly verified.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {defaultsSavedNotice && (
+                <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-500">
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{defaultsSavedNotice}</span>
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="rounded-lg bg-sky-600 hover:bg-sky-500 px-4 py-1.5 text-xs font-medium text-white transition cursor-pointer"
+                >
+                  Save Request Defaults
                 </button>
               </div>
             </form>

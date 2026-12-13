@@ -1,14 +1,17 @@
 import type {
+  ApiRequest,
   AsapAlgorithm,
   AsapConfig,
   AuthConfig,
   AwsV4Config,
+  BodyType,
   DigestAlgorithm,
   DigestAuthConfig,
   DigestQop,
   EdgeGridConfig,
   HawkAlgorithm,
   HawkConfig,
+  HttpMethod,
   JwtAlgorithm,
   JwtConfig,
   NtlmConfig,
@@ -19,6 +22,7 @@ import type {
 import type {
   ScriptAuth,
   ScriptAuthType,
+  ScriptMutatedRequest,
   ScriptSendRequestHandler,
   ScriptSendRequestPayload,
   ScriptSendRequestResponse,
@@ -671,5 +675,86 @@ export function createHostSendRequestHandler(config: HostSendRequestOptions): Sc
         options.signal.removeEventListener('abort', onParentAbort);
       }
     }
+  };
+}
+
+const VALID_SCRIPT_METHODS = new Set<HttpMethod>(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+
+function mapScriptBodyMode(rawMode: string | undefined, currentBodyType: BodyType): BodyType {
+  const mode = (rawMode || '').trim().toLowerCase();
+  if (mode === 'urlencoded' || mode === 'x-www-form-urlencoded') return 'x-www-form-urlencoded';
+  if (mode === 'json') return 'json';
+  if (mode === 'xml') return 'xml';
+  if (mode === 'graphql') return 'graphql';
+  if (mode === 'formdata' || mode === 'form-data') return 'form-data';
+  if (mode === 'raw') {
+    return currentBodyType === 'json' || currentBodyType === 'xml' || currentBodyType === 'graphql'
+      ? currentBodyType
+      : 'raw';
+  }
+  return currentBodyType;
+}
+
+/**
+ * Applies script-mutated HTTP method and request body (`pm.request.method` / `pm.request.body`)
+ * onto an ephemeral request snapshot without altering the saved tab draft.
+ */
+export function applyScriptMutatedBodyAndMethod(
+  req: ApiRequest,
+  mutated?: ScriptMutatedRequest
+): Pick<ApiRequest, 'method' | 'bodyType' | 'bodyContent' | 'graphqlQuery' | 'bodyUrlEncoded'> {
+  if (!mutated) {
+    return {
+      method: req.method,
+      bodyType: req.bodyType,
+      bodyContent: req.bodyContent,
+      graphqlQuery: req.graphqlQuery,
+      bodyUrlEncoded: req.bodyUrlEncoded,
+    };
+  }
+  const upperMethod = mutated.method ? mutated.method.trim().toUpperCase() : '';
+  const nextMethod: HttpMethod = VALID_SCRIPT_METHODS.has(upperMethod as HttpMethod)
+    ? (upperMethod as HttpMethod)
+    : req.method;
+
+  let nextBodyType: BodyType = req.bodyType;
+  let nextBodyContent = req.bodyContent;
+  let nextGraphqlQuery = req.graphqlQuery;
+  let nextBodyUrlEncoded = req.bodyUrlEncoded;
+
+  if (mutated.body) {
+    nextBodyType = mapScriptBodyMode(mutated.body.mode, req.bodyType);
+    if (mutated.body.raw !== undefined) {
+      if (nextBodyType === 'graphql') {
+        nextGraphqlQuery = mutated.body.raw;
+      }
+      nextBodyContent = mutated.body.raw;
+      if (nextBodyType === 'none' && mutated.body.raw !== '') {
+        nextBodyType = 'raw';
+      }
+    }
+    if (mutated.body.urlencoded !== undefined) {
+      nextBodyUrlEncoded = mutated.body.urlencoded.map((u, idx) => ({
+        id: `mut_ue_${idx}`,
+        key: u.key,
+        value: u.value,
+        enabled: true,
+      }));
+      if (
+        mutated.body.mode === 'urlencoded' ||
+        mutated.body.mode === 'x-www-form-urlencoded' ||
+        nextBodyType === 'none'
+      ) {
+        nextBodyType = 'x-www-form-urlencoded';
+      }
+    }
+  }
+
+  return {
+    method: nextMethod,
+    bodyType: nextBodyType,
+    bodyContent: nextBodyContent,
+    graphqlQuery: nextGraphqlQuery,
+    bodyUrlEncoded: nextBodyUrlEncoded,
   };
 }

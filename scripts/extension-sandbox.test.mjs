@@ -38,6 +38,7 @@ function createSandboxHarness(location) {
       variables = {},
       request,
       iterationData,
+      info,
       jarCookies,
       ports,
       hasSendRequest = false,
@@ -54,6 +55,7 @@ function createSandboxHarness(location) {
           collectionVariables,
           variables,
           iterationData,
+          info,
           jarCookies,
           request,
           response,
@@ -514,4 +516,112 @@ test('WP-3: extension sandbox supports seeded jarCookies, pm.cookies mutations, 
   assert.equal(portReplies[0].cookieMutations[1].name, 'sid');
   assert.equal(portReplies[0].cookieMutations[2].op, 'unset');
   assert.equal(portReplies[0].cookieMutations[2].name, 'csrf');
+});
+
+test('WP-2: extension sandbox captures console logs, mutates method/body, exposes pm.info, skipRequest, typed iterationData, and dynamic replaceIn', () => {
+  const harness = createSandboxHarness({ protocol: 'chrome-extension:', hostname: 'example-extension' });
+  const portReplies = [];
+  const mockPort = {
+    postMessage(data) {
+      portReplies.push(data);
+    },
+    close() {},
+  };
+
+  harness.dispatch({
+    origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop',
+    ports: [mockPort],
+    info: {
+      eventName: 'prerequest',
+      requestName: 'Create Order',
+      requestId: 'req-42',
+      iteration: 2,
+      iterationCount: 5,
+    },
+    iterationData: {
+      count: 42,
+      active: true,
+      nested: { tier: 'gold' },
+      tags: ['alpha', 'beta'],
+      nothing: null,
+    },
+    request: {
+      url: 'https://httpbin.org/anything',
+      method: 'GET',
+      body: {
+        mode: 'urlencoded',
+        urlencoded: [{ key: 'old', value: '1' }],
+      },
+      auth: { type: 'none' },
+    },
+    script: `
+      const cyc = { name: 'self' };
+      cyc.self = cyc;
+      console.log('hello', 123, { ok: true }, cyc);
+      console.warn('warning text');
+      console.error(new Error('oops'));
+      pm.request.method = 'post';
+      pm.request.body.urlencoded.set('added', 'val');
+      pm.request.body.urlencoded.remove('old');
+      pm.request.body.raw = '{"mutated":true}';
+      pm.environment.set('ev', pm.info.eventName + ':' + pm.info.requestName + ':' + pm.info.iteration + '/' + pm.info.iterationCount);
+      pm.environment.set('email', pm.variables.replaceIn('{{$randomEmail}}'));
+      pm.environment.set('uuid', pm.variables.replaceIn('{{$randomUUID}}'));
+      pm.test('typed iterationData', () => {
+        pm.expect(typeof pm.iterationData.get('count')).to.equal('number');
+        pm.expect(pm.iterationData.get('count')).to.equal(42);
+        pm.expect(pm.iterationData.get('active')).to.equal(true);
+        pm.expect(pm.iterationData.get('nested').tier).to.equal('gold');
+        pm.expect(pm.iterationData.get('nothing')).to.equal(null);
+      });
+      pm.execution.skipRequest();
+    `,
+  });
+
+  assert.equal(portReplies.length, 1);
+  const res = portReplies[0];
+  assert.equal(res.success, true, res.error);
+  assert.equal(res.testResults.every((t) => t.passed), true, JSON.stringify(res.testResults));
+  assert.equal(res.skipRequest, true);
+  assert.equal(res.mutatedRequest.method, 'POST');
+  assert.equal(res.mutatedRequest.body.raw, '{"mutated":true}');
+  assert.deepEqual(JSON.parse(JSON.stringify(res.mutatedRequest.body.urlencoded)), [{ key: 'added', value: 'val' }]);
+  assert.equal(res.environment.ev, 'prerequest:Create Order:2/5');
+  assert.match(res.environment.email, /^[^@\s]+@example\.com$/);
+  assert.match(res.environment.uuid, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.equal(res.logs.length, 3);
+  assert.equal(res.logs[0].level, 'log');
+  assert.match(res.logs[0].message, /\[Circular\]/);
+  assert.equal(res.logs[1].level, 'warn');
+  assert.equal(res.logs[2].level, 'error');
+  assert.match(res.logs[2].message, /oops/);
+});
+
+test('WP-2: extension sandbox caps console logs at 100 entries and retains logs on thrown script errors', () => {
+  const harness = createSandboxHarness({ protocol: 'chrome-extension:', hostname: 'example-extension' });
+  const portReplies = [];
+  const mockPort = {
+    postMessage(data) {
+      portReplies.push(data);
+    },
+    close() {},
+  };
+
+  harness.dispatch({
+    origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop',
+    ports: [mockPort],
+    script: `
+      for (let i = 0; i < 150; i++) {
+        console.debug('entry-' + i);
+      }
+      throw new Error('after logs');
+    `,
+  });
+
+  assert.equal(portReplies.length, 1);
+  assert.equal(portReplies[0].success, false);
+  assert.match(portReplies[0].error, /after logs/);
+  assert.equal(portReplies[0].logs.length, 100);
+  assert.equal(portReplies[0].logs[0].level, 'debug');
+  assert.equal(portReplies[0].logs[99].message, 'entry-99');
 });

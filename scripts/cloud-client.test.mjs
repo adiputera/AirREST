@@ -999,13 +999,14 @@ test('runtime startup and focus guard evicts expired refresh JWTs, keeps valid r
       clearTimeout,
     });
     let evictCount = 0;
+    const evictOptions = [];
     const state = {
       cloudConfig: { ...initialConfig },
       syncError: null,
       authRequiredNotice: null,
       getCloudSessionGeneration: () => 1,
-      evictCloudSession: () => { evictCount++; state.cloudConfig = { apiUrl: state.cloudConfig.apiUrl }; },
-      logoutCloud: () => { evictCount++; state.cloudConfig = { apiUrl: state.cloudConfig.apiUrl }; },
+      evictCloudSession: (_scope, options) => { evictCount++; evictOptions.push(options); state.cloudConfig = { apiUrl: state.cloudConfig.apiUrl }; },
+      logoutCloud: (options) => { evictCount++; evictOptions.push(options); state.cloudConfig = { apiUrl: state.cloudConfig.apiUrl }; },
     };
     const store = {
       getState: () => state,
@@ -1015,7 +1016,7 @@ test('runtime startup and focus guard evicts expired refresh JWTs, keeps valid r
       dispose: noop,
     };
     const runtime = exports.createAirrestRuntime({ adapter: { dispose: noop }, store, cloudClient });
-    return { runtime, state, events, focusListeners, getEvictCount: () => evictCount };
+    return { runtime, state, events, focusListeners, getEvictCount: () => evictCount, getEvictOptions: () => evictOptions };
   };
 
   const nowSec = Math.floor(Date.now() / 1000);
@@ -1043,6 +1044,7 @@ test('runtime startup and focus guard evicts expired refresh JWTs, keeps valid r
   await expiredCase.runtime.credentialReady;
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(expiredCase.getEvictCount(), 1);
+  assert.equal(expiredCase.getEvictOptions()[0]?.purgeArchives, true);
   assert.equal(expiredCase.state.cloudConfig.token, undefined);
   assert.equal(expiredCase.state.authRequiredNotice, realCloudApi.SESSION_EXPIRED_MESSAGE);
   assert.equal(expiredCase.events[0]?.detail?.reason, realCloudApi.SESSION_EXPIRED_MESSAGE);
@@ -1062,6 +1064,7 @@ test('runtime startup and focus guard evicts expired refresh JWTs, keeps valid r
   focusCase.state.cloudConfig.refreshToken = makeCloudTestJwt(nowSec - 5);
   for (const cb of focusCase.focusListeners) cb();
   assert.equal(focusCase.getEvictCount(), 1);
+  assert.equal(focusCase.getEvictOptions()[0]?.purgeArchives, true);
   focusCase.runtime.dispose();
 
   // 4. Provider session -> never evicted by local JWT check
@@ -1075,6 +1078,48 @@ test('runtime startup and focus guard evicts expired refresh JWTs, keeps valid r
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(providerCase.getEvictCount(), 0);
   providerCase.runtime.dispose();
+});
+
+test('fetchWithAuth skips /auth/refresh and emits SESSION_EXPIRED_MESSAGE when refresh JWT is already expired', async () => {
+  const { createCloudClient, SESSION_EXPIRED_MESSAGE } = loadCloudApi();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const requests = [];
+  const evictions = [];
+  const client = createCloudClient({
+    transport: {
+      fetch: async (url) => {
+        requests.push(url);
+        return new Response('Unauthorized', { status: 401 });
+      },
+    },
+  });
+  client.registerAuthEvictedCallback((reason, failedToken) => evictions.push({ reason, failedToken }));
+
+  // 1. Proactive refresh skipped when refresh JWT is expired
+  const expiredAccess = makeCloudTestJwt(nowSec - 60);
+  const expiredRefresh = makeCloudTestJwt(nowSec - 10);
+  const proactiveRes = await client.fetchWithAuth('/api/v1/workspaces', {
+    apiUrl: 'https://api.example.com',
+    token: expiredAccess,
+    refreshToken: expiredRefresh,
+  });
+  assert.equal(proactiveRes.status, 401);
+  assert.equal(requests.length, 0);
+  assert.equal(evictions.length, 1);
+  assert.equal(evictions[0].reason, SESSION_EXPIRED_MESSAGE);
+
+  // 2. Reactive 401 path also skips /auth/refresh when refresh JWT is expired
+  const validAccess = makeCloudTestJwt(nowSec + 3600);
+  const reactiveRes = await client.fetchWithAuth('/api/v1/workspaces', {
+    apiUrl: 'https://api.example.com',
+    token: validAccess,
+    refreshToken: expiredRefresh,
+  });
+  assert.equal(reactiveRes.status, 401);
+  assert.deepEqual(requests, ['https://api.example.com/api/v1/workspaces']);
+  assert.equal(evictions.length, 2);
+  assert.equal(evictions[1].reason, SESSION_EXPIRED_MESSAGE);
+  client.dispose();
 });
 
 test('CloudAuthModal hides custom server input and locks sign-in to configured apiUrl when allowCustomUrl is false', async () => {

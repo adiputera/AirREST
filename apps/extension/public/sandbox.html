@@ -142,7 +142,7 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
         if (!event.source || event.source !== window.parent) return;
         if (!isValidOrigin(event.origin)) return;
         if (!event.data || typeof event.data !== 'object') return;
-        const { id, script, request, response, environment = {}, collectionVariables = {}, variables = {}, iterationData = {}, jarCookies = [], hasSendRequest = false } = event.data;
+        const { id, script, request, response, environment = {}, collectionVariables = {}, variables = {}, iterationData = {}, info, jarCookies = [], hasSendRequest = false } = event.data;
         if (!id || !script) return;
 
         const currentEnv = createNullPrototypeMap(environment);
@@ -153,6 +153,178 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
         const safeInitialCollectionVars = toSafePlainObject(currentCollectionVars);
         const safeInitialVars = toSafePlainObject(currentVars);
         const replyPort = event.ports && event.ports.length > 0 ? event.ports[0] : null;
+
+        const MAX_CONSOLE_LOGS = 100;
+        const MAX_CONSOLE_LOG_BYTES = 64 * 1024;
+        const capturedLogs = [];
+        let capturedLogBytes = 0;
+
+        function formatConsoleArg(val) {
+          if (val === null) return 'null';
+          if (val === undefined) return 'undefined';
+          const t = typeof val;
+          if (t === 'string') return val;
+          if (t === 'number' || t === 'boolean' || t === 'bigint' || t === 'symbol') return String(val);
+          if (t === 'function') return '[Function' + (val.name ? ': ' + val.name : '') + ']';
+          if (val instanceof Error) {
+            return val.stack ? String(val.stack) : (val.name + ': ' + val.message);
+          }
+          try {
+            const seen = [];
+            return _jsonStringify(val, function (_key, value) {
+              if (value && typeof value === 'object') {
+                if (seen.indexOf(value) !== -1) return '[Circular]';
+                seen.push(value);
+              }
+              return value;
+            }, 2);
+          } catch {
+            try {
+              return String(val);
+            } catch {
+              return '[Unserializable]';
+            }
+          }
+        }
+
+        function captureConsole(level, argList) {
+          if (capturedLogs.length >= MAX_CONSOLE_LOGS || capturedLogBytes >= MAX_CONSOLE_LOG_BYTES) return;
+          const parts = [];
+          for (let i = 0; i < argList.length; i++) {
+            parts.push(formatConsoleArg(argList[i]));
+          }
+          let msg = parts.join(' ');
+          const remaining = MAX_CONSOLE_LOG_BYTES - capturedLogBytes;
+          if (remaining <= 0) return;
+          const maxMsgBytes = Math.min(16384, remaining);
+          if (measurePayloadUtf8Bytes(msg) - 2 > maxMsgBytes) {
+            let cut = msg.slice(0, maxMsgBytes);
+            while (cut.length > 0 && measurePayloadUtf8Bytes(cut) - 2 > maxMsgBytes) {
+              cut = cut.slice(0, Math.max(0, cut.length - 64));
+            }
+            msg = cut + '... (truncated)';
+          }
+          const entryBytes = Math.max(1, measurePayloadUtf8Bytes(msg) - 2);
+          capturedLogBytes += entryBytes;
+          capturedLogs.push({
+            level: level,
+            message: msg,
+            timestamp: Date.now()
+          });
+        }
+
+        const _globalObj = typeof globalThis !== 'undefined' ? globalThis : window;
+        const _origConsole = _globalObj ? _globalObj.console : undefined;
+        const sandboxConsole = {
+          log: function () { captureConsole('log', arguments); },
+          info: function () { captureConsole('info', arguments); },
+          warn: function () { captureConsole('warn', arguments); },
+          error: function () { captureConsole('error', arguments); },
+          debug: function () { captureConsole('debug', arguments); }
+        };
+        if (_globalObj) {
+          _globalObj.console = sandboxConsole;
+        }
+        function restoreConsole() {
+          if (_globalObj && typeof _origConsole !== 'undefined') {
+            _globalObj.console = _origConsole;
+          }
+        }
+
+        function genUuidV4() {
+          if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+            return crypto.randomUUID();
+          }
+          return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+            const r = Math.floor(Math.random() * 16);
+            const v = c === 'x' ? r : ((r & 0x3) | 0x8);
+            return v.toString(16);
+          });
+        }
+
+        function pickRandom(arr) {
+          return arr[Math.floor(Math.random() * arr.length)];
+        }
+
+        function resolveDynamicVariable(token) {
+          switch (token) {
+            case '$guid':
+            case '$randomUUID':
+              return genUuidV4();
+            case '$timestamp':
+              return String(Math.floor(Date.now() / 1000));
+            case '$isoTimestamp':
+              return new Date().toISOString();
+            case '$randomInt':
+              return String(Math.floor(Math.random() * 1000) + 1);
+            case '$randomBoolean':
+              return Math.random() < 0.5 ? 'true' : 'false';
+            case '$randomAlphaNumeric': {
+              const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+              let out = '';
+              for (let i = 0; i < 16; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
+              return out;
+            }
+            case '$randomHexColor': {
+              const hex = Math.floor(Math.random() * 0xffffff).toString(16);
+              return '#' + '000000'.slice(hex.length) + hex;
+            }
+            case '$randomIP':
+              return [
+                Math.floor(Math.random() * 223) + 1,
+                Math.floor(Math.random() * 256),
+                Math.floor(Math.random() * 256),
+                Math.floor(Math.random() * 254) + 1
+              ].join('.');
+            case '$randomFirstName':
+              return pickRandom(['Alex', 'Jordan', 'Taylor', 'Morgan', 'Casey', 'Riley', 'Quinn', 'Avery', 'Sam', 'Jamie', 'Drew', 'Parker']);
+            case '$randomLastName':
+              return pickRandom(['Smith', 'Johnson', 'Brown', 'Lee', 'Garcia', 'Miller', 'Davis', 'Wilson', 'Martinez', 'Anderson', 'Thomas', 'Moore']);
+            case '$randomFullName':
+              return resolveDynamicVariable('$randomFirstName') + ' ' + resolveDynamicVariable('$randomLastName');
+            case '$randomUserName':
+              return (
+                resolveDynamicVariable('$randomFirstName').toLowerCase() +
+                '_' +
+                resolveDynamicVariable('$randomLastName').toLowerCase() +
+                String(Math.floor(Math.random() * 90) + 10)
+              );
+            case '$randomEmail':
+              return (
+                resolveDynamicVariable('$randomFirstName').toLowerCase() +
+                '.' +
+                resolveDynamicVariable('$randomLastName').toLowerCase() +
+                String(Math.floor(Math.random() * 900) + 100) +
+                '@example.com'
+              );
+            case '$randomPhoneNumber': {
+              const a = String(Math.floor(Math.random() * 800) + 200);
+              const b = String(Math.floor(Math.random() * 900) + 100);
+              const c = String(Math.floor(Math.random() * 9000) + 1000);
+              return '+1-' + a + '-' + b + '-' + c;
+            }
+            case '$randomWord':
+              return pickRandom(['alpha', 'beacon', 'cobalt', 'delta', 'ember', 'falcon', 'glacier', 'horizon', 'nimbus', 'orbit', 'prism', 'quartz']);
+            case '$randomCity':
+              return pickRandom(['Austin', 'Seattle', 'Denver', 'Toronto', 'London', 'Berlin', 'Tokyo', 'Sydney', 'Dublin', 'Singapore']);
+            case '$randomCountry':
+              return pickRandom(['United States', 'Canada', 'United Kingdom', 'Germany', 'Japan', 'Australia', 'Singapore', 'Netherlands']);
+            case '$randomUrl':
+              return 'https://example.com/' + resolveDynamicVariable('$randomWord') + '/' + String(Math.floor(Math.random() * 9000) + 1000);
+            case '$randomDatePast': {
+              const offsetMs = (Math.floor(Math.random() * 365) + 1) * 86400000;
+              return new Date(Date.now() - offsetMs).toISOString();
+            }
+            case '$randomDateFuture': {
+              const offsetMs = (Math.floor(Math.random() * 365) + 1) * 86400000;
+              return new Date(Date.now() + offsetMs).toISOString();
+            }
+            case '$randomPrice':
+              return (Math.random() * 998.99 + 1).toFixed(2);
+            default:
+              return undefined;
+          }
+        }
 
         function createPmRequest(rawReq) {
           if (!rawReq || typeof rawReq !== 'object') return undefined;
@@ -213,10 +385,25 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             }
           }
 
-          const method = typeof rawReq.method === 'string' && rawReq.method ? rawReq.method.toUpperCase() : 'GET';
+          const VALID_METHODS = { GET: 1, POST: 1, PUT: 1, PATCH: 1, DELETE: 1, HEAD: 1, OPTIONS: 1 };
+          let requestMethod = typeof rawReq.method === 'string' && rawReq.method ? rawReq.method.trim().toUpperCase() : 'GET';
+          let methodMutated = false;
+
           const rawBodyObj = rawReq.body || {};
-          const bodyMode = String(rawBodyObj.mode || 'none');
-          const rawBody = String(rawBodyObj.raw || '');
+          let bodyModeState = String(rawBodyObj.mode || 'none');
+          let rawBodyState = String(rawBodyObj.raw || '');
+          let bodyMutated = false;
+          let urlencodedMutated = false;
+
+          const urlencodedList = [];
+          if (Array.isArray(rawBodyObj.urlencoded)) {
+            for (let i = 0; i < rawBodyObj.urlencoded.length; i++) {
+              const u = rawBodyObj.urlencoded[i];
+              if (u && u.enabled !== false && typeof u.key === 'string' && !isForbiddenKey(u.key)) {
+                urlencodedList.push({ key: u.key, value: String(u.value ?? '') });
+              }
+            }
+          }
 
           const query = {
             get: function (k) {
@@ -426,16 +613,146 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             }
           };
 
-          const body = {
-            mode: bodyMode,
-            raw: rawBody,
-            urlencoded: {
-              all: function () { return Array.isArray(rawBodyObj.urlencoded) ? rawBodyObj.urlencoded : []; }
+          const urlencodedApi = {
+            all: function () {
+              const res = [];
+              for (let i = 0; i < urlencodedList.length; i++) {
+                res.push({ key: urlencodedList[i].key, value: urlencodedList[i].value });
+              }
+              return res;
             },
-            formdata: {
-              all: function () { return Array.isArray(rawBodyObj.formdata) ? rawBodyObj.formdata : []; }
+            get: function (k) {
+              for (let i = 0; i < urlencodedList.length; i++) {
+                if (urlencodedList[i].key === k) return urlencodedList[i].value;
+              }
+              return undefined;
+            },
+            has: function (k) {
+              for (let i = 0; i < urlencodedList.length; i++) {
+                if (urlencodedList[i].key === k) return true;
+              }
+              return false;
+            },
+            set: function (k, v) {
+              if (!k || isForbiddenKey(k)) return;
+              const keyStr = String(k);
+              const valStr = String(v ?? '');
+              bodyMutated = true;
+              urlencodedMutated = true;
+              for (let i = 0; i < urlencodedList.length; i++) {
+                if (urlencodedList[i].key === keyStr) {
+                  urlencodedList[i].value = valStr;
+                  return;
+                }
+              }
+              urlencodedList.push({ key: keyStr, value: valStr });
+            },
+            upsert: function (item) {
+              if (!item || typeof item !== 'object') return;
+              urlencodedApi.set(item.key, item.value);
+            },
+            add: function (item) {
+              if (!item) return;
+              bodyMutated = true;
+              urlencodedMutated = true;
+              if (typeof item === 'string') {
+                const eq = item.indexOf('=');
+                const k = eq >= 0 ? item.substring(0, eq) : item;
+                const v = eq >= 0 ? item.substring(eq + 1) : '';
+                if (k && !isForbiddenKey(k)) urlencodedList.push({ key: k, value: v });
+              } else if (typeof item === 'object') {
+                const k = String(item.key || '');
+                if (k && !isForbiddenKey(k)) urlencodedList.push({ key: k, value: String(item.value ?? '') });
+              }
+            },
+            remove: function (k) {
+              bodyMutated = true;
+              urlencodedMutated = true;
+              for (let i = urlencodedList.length - 1; i >= 0; i--) {
+                if (urlencodedList[i].key === k) urlencodedList.splice(i, 1);
+              }
+            },
+            clear: function () {
+              urlencodedList.length = 0;
+              bodyMutated = true;
+              urlencodedMutated = true;
+            },
+            toString: function () {
+              const parts = [];
+              for (let i = 0; i < urlencodedList.length; i++) {
+                parts.push(encodeURIComponent(urlencodedList[i].key) + '=' + encodeURIComponent(urlencodedList[i].value));
+              }
+              return parts.join('&');
             }
           };
+
+          const body = {
+            urlencoded: urlencodedApi,
+            formdata: {
+              all: function () { return Array.isArray(rawBodyObj.formdata) ? rawBodyObj.formdata : []; }
+            },
+            update: function (val) {
+              bodyMutated = true;
+              if (typeof val === 'string') {
+                rawBodyState = val;
+                if (bodyModeState === 'none' || bodyModeState === 'urlencoded' || bodyModeState === 'x-www-form-urlencoded') {
+                  bodyModeState = 'raw';
+                }
+                return body;
+              }
+              if (val && typeof val === 'object') {
+                if (typeof val.mode === 'string' && val.mode.trim()) {
+                  bodyModeState = val.mode.trim().toLowerCase();
+                }
+                if (val.raw !== undefined) {
+                  rawBodyState = typeof val.raw === 'string' ? val.raw : _jsonStringify(val.raw);
+                }
+                if (Array.isArray(val.urlencoded)) {
+                  urlencodedList.length = 0;
+                  for (let i = 0; i < val.urlencoded.length; i++) {
+                    const u = val.urlencoded[i];
+                    if (u && typeof u.key === 'string' && !isForbiddenKey(u.key)) {
+                      urlencodedList.push({ key: u.key, value: String(u.value ?? '') });
+                    }
+                  }
+                  urlencodedMutated = true;
+                  if (typeof val.mode !== 'string') {
+                    bodyModeState = 'urlencoded';
+                  }
+                }
+              }
+              return body;
+            },
+            toString: function () {
+              if (bodyModeState === 'urlencoded' || bodyModeState === 'x-www-form-urlencoded') {
+                return urlencodedApi.toString();
+              }
+              return rawBodyState;
+            }
+          };
+          _defineProperty(body, 'mode', {
+            enumerable: true,
+            configurable: true,
+            get: function () { return bodyModeState; },
+            set: function (v) {
+              if (typeof v === 'string' && v.trim()) {
+                bodyModeState = v.trim().toLowerCase();
+                bodyMutated = true;
+              }
+            }
+          });
+          _defineProperty(body, 'raw', {
+            enumerable: true,
+            configurable: true,
+            get: function () { return rawBodyState; },
+            set: function (v) {
+              rawBodyState = typeof v === 'string' ? v : String(v ?? '');
+              if (bodyModeState === 'none') {
+                bodyModeState = 'raw';
+              }
+              bodyMutated = true;
+            }
+          });
 
           const VALID_AUTH_TYPES = {
             none: true,
@@ -589,18 +906,41 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             });
           }
 
-          return {
-            method: method,
+          const reqApi = {
             url: url,
             headers: headers,
             body: body,
             auth: auth,
+            __getMutatedMethod: function () {
+              return methodMutated ? requestMethod : undefined;
+            },
+            __getMutatedBody: function () {
+              if (!bodyMutated) return undefined;
+              const out = { mode: bodyModeState, raw: rawBodyState };
+              if (urlencodedMutated || bodyModeState === 'urlencoded' || bodyModeState === 'x-www-form-urlencoded') {
+                out.urlencoded = urlencodedApi.all();
+              }
+              return out;
+            },
             __getMutatedAuth: function () {
               if (!authState.mutated) return undefined;
               const p = toSafePlainObject(authState.params);
               return _objectKeys(p).length > 0 ? { type: authState.type, params: p } : { type: authState.type };
             }
           };
+          _defineProperty(reqApi, 'method', {
+            enumerable: true,
+            configurable: true,
+            get: function () { return requestMethod; },
+            set: function (v) {
+              const next = typeof v === 'string' ? v.trim().toUpperCase() : '';
+              if (VALID_METHODS[next]) {
+                requestMethod = next;
+                methodMutated = true;
+              }
+            }
+          });
+          return reqApi;
         }
 
         function deepEqualValues(a, b, seen) {
@@ -892,6 +1232,7 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
         }
 
         const collectedTestResults = [];
+        let skipRequestFlag = false;
         let nextRequestSet = false;
         let nextRequestTarget = null;
 
@@ -1448,7 +1789,12 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
             replaceIn: function (template) {
               return String(template ?? '').replace(/\{\{\s*([^}\s]+)\s*\}\}/g, function (match, varName) {
                 const val = resolveVariableValue(varName);
-                return val !== undefined ? String(val) : match;
+                if (val !== undefined) return String(val);
+                if (varName.charAt(0) === '$') {
+                  const dyn = resolveDynamicVariable(varName);
+                  if (dyn !== undefined) return dyn;
+                }
+                return match;
               });
             },
             toObject: function () {
@@ -1476,10 +1822,20 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
               return res;
             }
           },
+          info: Object.freeze({
+            eventName: info && info.eventName === 'test' ? 'test' : 'prerequest',
+            requestName: info && typeof info.requestName === 'string' ? info.requestName : '',
+            requestId: info && typeof info.requestId === 'string' ? info.requestId : '',
+            iteration: info && typeof info.iteration === 'number' && Number.isFinite(info.iteration) ? info.iteration : 0,
+            iterationCount: info && typeof info.iterationCount === 'number' && Number.isFinite(info.iterationCount) ? info.iterationCount : 1
+          }),
           execution: {
             setNextRequest: function (target) {
               nextRequestSet = true;
               nextRequestTarget = target === null ? null : String(target);
+            },
+            skipRequest: function () {
+              skipRequestFlag = true;
             }
           },
           response: response ? {
@@ -1683,14 +2039,23 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
         function finalizeSuccess() {
           if (scriptSettled) return;
           scriptSettled = true;
+          restoreConsole();
           appendLegacyTests();
+          const mutatedMethod = pm.request && typeof pm.request.__getMutatedMethod === 'function'
+            ? pm.request.__getMutatedMethod()
+            : undefined;
+          const mutatedBody = pm.request && typeof pm.request.__getMutatedBody === 'function'
+            ? pm.request.__getMutatedBody()
+            : undefined;
           const mutatedAuth = pm.request && typeof pm.request.__getMutatedAuth === 'function'
             ? pm.request.__getMutatedAuth()
             : undefined;
           const mutatedRequest = pm.request ? {
+            ...(mutatedMethod ? { method: mutatedMethod } : {}),
             url: pm.request.url.toString(),
             queryParams: pm.request.url.query.all(),
             headers: pm.request.headers.all(),
+            ...(mutatedBody ? { body: mutatedBody } : {}),
             ...(mutatedAuth ? { auth: mutatedAuth } : {})
           } : undefined;
 
@@ -1711,6 +2076,12 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
           if (collectedTestResults.length > 0) {
             outPayload.testResults = collectedTestResults;
           }
+          if (capturedLogs.length > 0) {
+            outPayload.logs = capturedLogs.slice();
+          }
+          if (skipRequestFlag) {
+            outPayload.skipRequest = true;
+          }
           if (nextRequestSet) {
             outPayload.nextRequest = nextRequestTarget;
           }
@@ -1720,6 +2091,7 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
         function finalizeError(err) {
           if (scriptSettled) return;
           scriptSettled = true;
+          restoreConsole();
           appendLegacyTests();
           let errorMessage = 'Script execution failed.';
           try {
@@ -1742,6 +2114,9 @@ c.mode.CTRGladman=function(){var t=c.lib.BlockCipherMode.extend();function e(t){
           };
           if (collectedTestResults.length > 0) {
             errPayload.testResults = collectedTestResults;
+          }
+          if (capturedLogs.length > 0) {
+            errPayload.logs = capturedLogs.slice();
           }
           if (nextRequestSet) {
             errPayload.nextRequest = nextRequestTarget;

@@ -310,7 +310,7 @@ export interface ApiFetchOptions extends RequestInit {
 
 export const ACCESS_TOKEN_REFRESH_BUFFER_MS = 2 * 60 * 1000;
 export const SESSION_EXPIRED_MESSAGE =
-  'Your cloud session expired after 7 days without renewal. Please sign in again.';
+  'Your cloud session expired without renewal. Please sign in again.';
 const AUTH_EVICTED_MESSAGE = 'Your session has expired or been revoked. Please sign in again.';
 
 function decodeBase64Url(segment: string): string | null {
@@ -698,20 +698,25 @@ export async function fetchWithAuth(
   }
 
   if (refreshToken && client.passwordRefresh && shouldProactivelyRefreshAccessToken(token, rawToken, tokenExpiresAt)) {
+    if (isJwtExpired(refreshToken)) {
+      notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
+      ensureCurrentSession();
+      return createSyntheticUnauthorizedResponse(SESSION_EXPIRED_MESSAGE);
+    }
     const refreshResult = await handleSilentRefresh(base, refreshToken, client, token);
     ensureCurrentSession();
     if (refreshResult.token) {
       const resolved = resolveActiveSessionTokens(base, refreshResult.token, refreshToken, client);
       token = resolved.token || refreshResult.token;
       refreshToken = resolved.refreshToken || refreshToken;
-    } else if (refreshResult.evicted) {
-      notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
-      ensureCurrentSession();
-      return createSyntheticUnauthorizedResponse(AUTH_EVICTED_MESSAGE);
     } else if (isJwtExpired(refreshToken)) {
       notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
       ensureCurrentSession();
       return createSyntheticUnauthorizedResponse(SESSION_EXPIRED_MESSAGE);
+    } else if (refreshResult.evicted) {
+      notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
+      ensureCurrentSession();
+      return createSyntheticUnauthorizedResponse(AUTH_EVICTED_MESSAGE);
     } else if (refreshResult.networkError) {
       notifyNetworkError(refreshResult.networkError, client);
       if (isJwtExpired(token, 0)) {
@@ -742,6 +747,18 @@ export async function fetchWithAuth(
 
   // If 401 Unauthorized, attempt background refresh if refreshToken is available
   if (response.status === 401 && refreshToken && client.passwordRefresh) {
+    if (isJwtExpired(refreshToken)) {
+      try {
+        if (response.body && !response.bodyUsed) {
+          await response.body.cancel();
+        }
+      } catch {
+        // ignore stream cancel error
+      }
+      notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
+      ensureCurrentSession();
+      return createSyntheticUnauthorizedResponse(SESSION_EXPIRED_MESSAGE);
+    }
     try {
       const result = await handleSilentRefresh(base, refreshToken, client, token);
       ensureCurrentSession();
@@ -770,10 +787,10 @@ export async function fetchWithAuth(
         ensureCurrentSession();
         if (response.status === 401) notifyAuthEvicted(AUTH_EVICTED_MESSAGE, result.token, client);
         else if (response.ok) notifyOnlineVerified(client);
-      } else if (result.evicted) {
-        notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
       } else if (isJwtExpired(refreshToken)) {
         notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
+      } else if (result.evicted) {
+        notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
       } else if (result.networkError) {
         notifyNetworkError(result.networkError, client);
       }
@@ -985,7 +1002,11 @@ export async function fetchFeaturePolicy(
       typeof sessionPolicy.offline_hard_wipe_hours !== 'number' ||
       !Number.isInteger(sessionPolicy.offline_hard_wipe_hours) ||
       sessionPolicy.offline_hard_wipe_hours < 0 ||
-      typeof sessionPolicy.require_online_on_startup !== 'boolean'
+      typeof sessionPolicy.require_online_on_startup !== 'boolean' ||
+      (sessionPolicy.refresh_expiration_days !== undefined &&
+        (typeof sessionPolicy.refresh_expiration_days !== 'number' ||
+          !Number.isInteger(sessionPolicy.refresh_expiration_days) ||
+          sessionPolicy.refresh_expiration_days < 1))
     ) {
       throw new Error('Cloud server returned an invalid feature policy.');
     }
@@ -1477,12 +1498,28 @@ export async function reorderCollectionItems(
   return unwrapData<any>(json);
 }
 
+function sanitizeRequestSettingsForCloud(settings: any): Record<string, unknown> {
+  if (!settings || typeof settings !== 'object') return {};
+  const out: Record<string, unknown> = {};
+  if (typeof settings.followRedirects === 'boolean') {
+    out.followRedirects = settings.followRedirects;
+  }
+  if (typeof settings.timeoutMs === 'number' && Number.isFinite(settings.timeoutMs)) {
+    const truncated = Math.trunc(settings.timeoutMs);
+    out.timeoutMs = truncated <= 0 ? 0 : Math.min(600_000, truncated);
+  }
+  return out;
+}
+
 function formatImportItem(item: any, includeExamples = true): any {
   const itemType = item.type || 'request';
   const resolvedDescription =
     itemType === 'request'
       ? (item.request?.description ?? item.description ?? '')
       : (item.description ?? '');
+  const sanitizedSettings = itemType === 'request'
+    ? sanitizeRequestSettingsForCloud(item.request?.settings)
+    : {};
   const formatted: any = {
     id: item.id,
     type: itemType,
@@ -1504,6 +1541,7 @@ function formatImportItem(item: any, includeExamples = true): any {
       : item.request?.bodyFormData || [],
     pre_request_script: item.request?.preRequestScript || '',
     post_response_script: item.request?.postResponseScript || '',
+    ...(Object.keys(sanitizedSettings).length > 0 ? { settings: sanitizedSettings } : {}),
     items: (item.items || []).map((child: any) => formatImportItem(child, includeExamples)),
   };
   if (

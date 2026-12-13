@@ -56,6 +56,7 @@ function compileTsModule(relPath, mocks = {}, globals = {}) {
 const awsSigV4 = compileTsModule('../packages/common/src/lib/awsSigV4.ts');
 const authHeaders = compileTsModule('../packages/common/src/lib/authHeaders.ts');
 const urlParams = compileTsModule('../packages/common/src/lib/urlParams.ts');
+const dynamicVariables = compileTsModule('../packages/common/src/lib/dynamicVariables.ts');
 const formatters = compileTsModule('../packages/common/src/lib/formatters.ts');
 const variables = compileTsModule('../packages/common/src/lib/variables.ts');
 const examples = compileTsModule('../packages/common/src/lib/examples.ts', {
@@ -75,6 +76,7 @@ const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './asapAuth': {},
   './cookieJar': {},
   './urlParams': urlParams,
+  './dynamicVariables': dynamicVariables,
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '', createTrackedRawBody: () => '', getTrackedRawBody: () => undefined },
 });
@@ -422,4 +424,91 @@ test('UI contract: AuthConfigFields displays Beta badge notice for OAuth 2.0 and
   assert.match(src, /activeType === 'awsv4'/);
   assert.match(src, /Beta/);
   assert.match(src, /AwsV4ConfigPanel/);
+});
+
+test('deterministic multipart supports per-field contentType for text and file rows', async () => {
+  const fileBlob = new File(['%PDF-1.4'], 'report.pdf', { type: 'application/octet-stream' });
+  const res = await awsSigV4.buildDeterministicMultipartBody(
+    [
+      { id: '1', key: 'meta', type: 'text', value: '{"ok":true}', contentType: 'application/json', enabled: true },
+      { id: '2', key: 'plain', type: 'text', value: 'abc', enabled: true },
+      { id: '3', key: 'attachment', type: 'file', value: 'report.pdf', file: fileBlob, contentType: 'application/pdf', enabled: true },
+    ],
+    (v) => v,
+    'BOUNDARY123'
+  );
+  const wire = new TextDecoder().decode(res.bytes);
+  assert.match(wire, /name="meta"\r\nContent-Type: application\/json\r\n\r\n\{"ok":true\}/);
+  assert.match(wire, /name="plain"\r\n\r\nabc/);
+  assert.match(wire, /name="attachment"; filename="report\.pdf"\r\nContent-Type: application\/pdf\r\n\r\n%PDF-1\.4/);
+});
+
+test('Postman v2.1 round-trip, duplicate, and requestDiff preserve form-data contentType and settings', () => {
+  const sourceCol = {
+    id: 'col-wp1',
+    name: 'WP-1 Collection',
+    items: [
+      {
+        id: 'req-wp1',
+        name: 'Multipart Upload',
+        type: 'request',
+        request: {
+          id: 'req-wp1',
+          name: 'Multipart Upload',
+          method: 'POST',
+          url: 'https://httpbin.org/post',
+          params: [],
+          headers: [],
+          auth: { type: 'none' },
+          bodyType: 'form-data',
+          bodyContent: '',
+          bodyFormData: [
+            { id: 'f1', key: 'meta', type: 'text', value: '{"a":1}', contentType: 'application/json', enabled: true },
+            { id: 'f2', key: 'doc', type: 'file', value: 'doc.pdf', fileName: 'doc.pdf', contentType: 'application/pdf', enabled: true },
+          ],
+          settings: { followRedirects: false, timeoutMs: 0 },
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
+    ],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  const exportedJson = postman.exportPostmanCollection(sourceCol);
+  const importedCol = postman.importPostmanCollection(exportedJson);
+  const importedReq = importedCol.items[0].request;
+  assert.equal(importedReq.bodyFormData[0].contentType, 'application/json');
+  assert.equal(importedReq.bodyFormData[1].contentType, 'application/pdf');
+  assert.equal(importedReq.settings?.followRedirects, false);
+
+  const dup = duplicate.duplicateCollectionTree(sourceCol, { sameContainer: true });
+  assert.equal(dup.items[0].request.bodyFormData[0].contentType, 'application/json');
+  assert.equal(dup.items[0].request.settings?.timeoutMs, 0);
+
+  const modifiedReq = {
+    ...sourceCol.items[0].request,
+    bodyFormData: [
+      { id: 'f1', key: 'meta', type: 'text', value: '{"a":1}', contentType: 'text/plain', enabled: true },
+      { id: 'f2', key: 'doc', type: 'file', value: 'doc.pdf', fileName: 'doc.pdf', contentType: 'application/pdf', enabled: true },
+    ],
+  };
+  assert.equal(requestDiff.isRequestModified(modifiedReq, [sourceCol]), true);
+  assert.equal(requestDiff.isRequestModified(sourceCol.items[0].request, [sourceCol]), false);
+  assert.equal(
+    requestDiff.isBlankRequest({
+      id: 'blank-with-settings',
+      name: 'New Request',
+      method: 'GET',
+      url: '',
+      params: [],
+      headers: [],
+      auth: { type: 'none' },
+      bodyType: 'none',
+      bodyContent: '',
+      settings: { timeoutMs: 0 },
+    }),
+    false
+  );
 });

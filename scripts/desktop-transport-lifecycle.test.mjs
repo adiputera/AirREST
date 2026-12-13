@@ -51,9 +51,20 @@ function loadProductionFormatters() {
   return exports;
 }
 
+function loadProductionDynamicVariables() {
+  const src = fs.readFileSync(new URL('../packages/common/src/lib/dynamicVariables.ts', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  vm.runInNewContext(compiled, { exports, Math, Date, crypto: globalThis.crypto }, { filename: 'dynamicVariables.ts' });
+  return exports;
+}
+
 function loadProductionFetcher() {
   const authHeaders = loadProductionAuthHeaders();
   const formatters = loadProductionFormatters();
+  const dynamicVariables = loadProductionDynamicVariables();
   const fetcherSrc = fs.readFileSync(new URL('../packages/common/src/lib/fetcher.ts', import.meta.url), 'utf8');
   const compiled = ts.transpileModule(fetcherSrc, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -66,6 +77,7 @@ function loadProductionFetcher() {
       require: (id) => {
         if (id.includes('authHeaders')) return authHeaders;
         if (id.includes('formatters')) return formatters;
+        if (id.includes('dynamicVariables')) return dynamicVariables;
         return {};
       },
       console,
@@ -871,6 +883,7 @@ test('D3 (P2): Multi-runtime isolation with production runtime and store instanc
       if (id.includes('hostPermissions')) return { hasHostPermission: async () => true };
       if (id.includes('scriptAuth')) return runModule('../packages/common/src/lib/scriptAuth.ts', sandbox);
       if (id.includes('urlParams')) return runModule('../packages/common/src/lib/urlParams.ts', sandbox);
+      if (id.includes('dynamicVariables')) return runModule('../packages/common/src/lib/dynamicVariables.ts', sandbox);
       if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts', sandbox);
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts', sandbox);
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
@@ -1104,6 +1117,7 @@ test('V1 (P1): Cross-origin refresh isolation - separate origins do not join or 
         if (id.includes('hostPermissions')) return { hasHostPermission: async () => true };
         if (id.includes('scriptAuth')) return runModule('../packages/common/src/lib/scriptAuth.ts');
         if (id.includes('urlParams')) return runModule('../packages/common/src/lib/urlParams.ts');
+        if (id.includes('dynamicVariables')) return runModule('../packages/common/src/lib/dynamicVariables.ts');
       if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
         if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
@@ -1263,6 +1277,7 @@ test('V2 (P2): Retried 401 after silent token rotation evicts the rotated token 
       if (id.includes('hostPermissions')) return { hasHostPermission: async () => true };
       if (id.includes('scriptAuth')) return runModule('../packages/common/src/lib/scriptAuth.ts');
       if (id.includes('urlParams')) return runModule('../packages/common/src/lib/urlParams.ts');
+      if (id.includes('dynamicVariables')) return runModule('../packages/common/src/lib/dynamicVariables.ts');
       if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
@@ -1471,6 +1486,7 @@ test('V5 (P2): runtime.dispose() aborts in-flight request signals and prevents l
       if (id.includes('hostPermissions')) return { hasHostPermission: async () => true };
       if (id.includes('scriptAuth')) return runModule('../packages/common/src/lib/scriptAuth.ts');
       if (id.includes('urlParams')) return runModule('../packages/common/src/lib/urlParams.ts');
+      if (id.includes('dynamicVariables')) return runModule('../packages/common/src/lib/dynamicVariables.ts');
       if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
@@ -1628,6 +1644,7 @@ test('R2 (P2): debounced environment cloud sync pending in transport is aborted 
       if (id.includes('hostPermissions')) return { hasHostPermission: async () => true };
       if (id.includes('scriptAuth')) return runModule('../packages/common/src/lib/scriptAuth.ts');
       if (id.includes('urlParams')) return runModule('../packages/common/src/lib/urlParams.ts');
+      if (id.includes('dynamicVariables')) return runModule('../packages/common/src/lib/dynamicVariables.ts');
       if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
@@ -1794,6 +1811,7 @@ export async function setupRuntimeModules(customStorage = null) {
       if (id.includes('hostPermissions')) return { hasHostPermission: async () => true };
       if (id.includes('scriptAuth')) return runModule('../packages/common/src/lib/scriptAuth.ts');
       if (id.includes('urlParams')) return runModule('../packages/common/src/lib/urlParams.ts');
+      if (id.includes('dynamicVariables')) return runModule('../packages/common/src/lib/dynamicVariables.ts');
       if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
@@ -3095,6 +3113,7 @@ test('native HTTP propagates cancellation and invalid-header errors before IPC',
 test('T-NAT-LIFECYCLE: tauriAdapter.dispose aborts active workers, dialogFilters converts MIME, and outbound body limits enforced', async () => {
   // 1. Verify outbound attachment limits in fetcher
   const authHeadersExports = loadProductionAuthHeaders();
+  const dynamicVariablesExports = loadProductionDynamicVariables();
   const fetcherSrc = fs.readFileSync(new URL('../packages/common/src/lib/fetcher.ts', import.meta.url), 'utf8');
   const compiledFetcher = ts.transpileModule(fetcherSrc, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -3102,7 +3121,11 @@ test('T-NAT-LIFECYCLE: tauriAdapter.dispose aborts active workers, dialogFilters
   const fetcherExports = {};
   vm.runInNewContext(compiledFetcher, {
     exports: fetcherExports,
-    require: (id) => (id.includes('authHeaders') ? authHeadersExports : {}),
+    require: (id) => {
+      if (id.includes('authHeaders')) return authHeadersExports;
+      if (id.includes('dynamicVariables')) return dynamicVariablesExports;
+      return {};
+    },
     console,
     Blob,
     FormData,
@@ -3619,4 +3642,14 @@ test('WP-3: tauriTestTransport routes mTLS domains via native_http_fetch, applie
   assert.equal(tauriFetchCalls.length, 3);
   assert.equal(tauriFetchCalls[2].opts.proxy, undefined);
   assert.equal(nativeInvokeCalls.length, 1);
+
+  // 5. tauriTestTransport forwards per-request timeoutMs, followRedirects=false, and ignoreSslErrors to native_http_fetch
+  await exports.tauriTestTransport.fetch(
+    'https://mtls.example.com/custom-settings',
+    { method: 'GET', headers: {}, signal: new AbortController().signal },
+    { timeoutMs: 0, followRedirects: false, ignoreSslErrors: true }
+  );
+  assert.equal(nativeInvokeCalls.length, 2);
+  assert.equal(nativeInvokeCalls[1].payload.input.timeoutMs, 0);
+  assert.equal(nativeInvokeCalls[1].payload.input.ignoreSslErrors, true);
 });

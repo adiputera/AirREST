@@ -41,6 +41,7 @@ import { isSensitiveVariableName, REDACTED_SECRET_LABEL } from '../../lib/chainE
 import { formatDateTimeOrFallback } from '../../lib/dateFormat';
 import { getChainedCapturedExchange, getChainedSessionSecret } from '../../lib/chainSessionStore';
 import { MethodBadge } from '../MethodBadge';
+import { ScriptConsolePanel } from '../ScriptConsolePanel';
 import { JsonPathPicker } from './JsonPathPicker';
 import { SessionOnlyReportBanner } from './SessionOnlyReportBanner';
 import {
@@ -83,7 +84,7 @@ interface ChainedReportViewProps {
   };
 }
 
-type InspectorTab = 'variables' | 'response' | 'request' | 'tests' | 'attempts';
+type InspectorTab = 'variables' | 'response' | 'request' | 'tests' | 'console' | 'attempts';
 type StepFilter = 'all' | FunctionalStepStatus;
 
 function tryPrettyBody(raw: string): string {
@@ -735,13 +736,17 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                       { id: 'response', label: 'Response' },
                       { id: 'request', label: 'Request' },
                       { id: 'tests', label: `Tests (${selectedStep.testResults.length})` },
+                      ...(capturedExchange?.scriptLogs && capturedExchange.scriptLogs.length > 0
+                        ? [{ id: 'console' as InspectorTab, label: `Console (${capturedExchange.scriptLogs.length})` }]
+                        : []),
                       ...((selectedStep.attemptHistory?.length ?? 0) > 1
                         ? [{ id: 'attempts' as InspectorTab, label: `Attempts (${selectedStep.attemptHistory!.length})` }]
                         : []),
                     ] as Array<{ id: InspectorTab; label: string }>
                   ).map((t) => {
                     const effectiveTab: InspectorTab =
-                      inspectorTab === 'attempts' && (selectedStep.attemptHistory?.length ?? 0) <= 1
+                      (inspectorTab === 'attempts' && (selectedStep.attemptHistory?.length ?? 0) <= 1) ||
+                      (inspectorTab === 'console' && !(capturedExchange?.scriptLogs && capturedExchange.scriptLogs.length > 0))
                         ? 'variables'
                         : inspectorTab;
                     return (
@@ -1017,6 +1022,10 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                       ))
                     )}
                   </div>
+                )}
+
+                {inspectorTab === 'console' && capturedExchange?.scriptLogs && capturedExchange.scriptLogs.length > 0 && (
+                  <ScriptConsolePanel logs={capturedExchange.scriptLogs} compact />
                 )}
 
                 {inspectorTab === 'attempts' && selectedStep.attemptHistory && selectedStep.attemptHistory.length > 1 && (

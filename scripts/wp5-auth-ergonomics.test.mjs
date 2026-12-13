@@ -62,6 +62,7 @@ const jwt = compileTsModule('../packages/common/src/lib/jwt.ts');
 const authHeaders = compileTsModule('../packages/common/src/lib/authHeaders.ts');
 const digestAuth = compileTsModule('../packages/common/src/lib/digestAuth.ts');
 const urlParams = compileTsModule('../packages/common/src/lib/urlParams.ts');
+const dynamicVariables = compileTsModule('../packages/common/src/lib/dynamicVariables.ts');
 const formatters = compileTsModule('../packages/common/src/lib/formatters.ts');
 const examples = compileTsModule('../packages/common/src/lib/examples.ts', {
   './urlParams': urlParams,
@@ -96,6 +97,7 @@ const fetcher = compileTsModule('../packages/common/src/lib/fetcher.ts', {
   './oauth2Storage': {},
   './cookieJar': {},
   './urlParams': urlParams,
+  './dynamicVariables': dynamicVariables,
   './formatters': formatters,
   './blobManager': {
     createTrackedBlobUrl: () => '',

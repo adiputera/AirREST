@@ -15,7 +15,7 @@ import {
   resolveEffectiveAuthQueryParam,
   resolveManualHeaders,
 } from './authHeaders';
-import { interpolateVariables, prepareRequestAsync } from './fetcher';
+import { interpolateVariables, prepareRequestAsync, sanitizeMultipartContentType } from './fetcher';
 import { compileEffectiveJsonPayload } from './formatters';
 import {
   REDACTED_PLACEHOLDER,
@@ -625,6 +625,14 @@ export function parseCurlCommand(rawCurl: string): Partial<ApiRequest> {
         if (eqIdx > 0) {
           const k = formEntry.substring(0, eqIdx).trim();
           let v = formEntry.substring(eqIdx + 1).trim();
+          let contentType: string | undefined;
+          if (flag !== '--form-string') {
+            const typeMatch = v.match(/;\s*type=([^;\s]+)\s*$/i);
+            if (typeMatch) {
+              contentType = typeMatch[1].trim();
+              v = v.slice(0, typeMatch.index).trim();
+            }
+          }
           const isFile = flag !== '--form-string' && v.startsWith('@');
           if (isFile) {
             v = v.substring(1).trim();
@@ -634,6 +642,7 @@ export function parseCurlCommand(rawCurl: string): Partial<ApiRequest> {
             key: k,
             type: isFile ? 'file' : 'text',
             value: v,
+            ...(contentType ? { contentType } : {}),
             enabled: true,
           });
           bodyType = 'form-data';
@@ -1201,17 +1210,25 @@ function serializeCurlCommandParts(input: {
       for (const item of request.bodyFormData || []) {
         if (item.enabled && item.key.trim()) {
           const k = interpolateVariables(item.key.trim(), variables);
+          const ct = item.contentType
+            ? sanitizeMultipartContentType(interpolateVariables(item.contentType, variables)).replace(/;/g, '').trim()
+            : '';
           if (item.type === 'file') {
             const fileName =
               item.file?.name ||
               item.fileName ||
               interpolateVariables(item.value || '', variables) ||
               'file.bin';
-            parts.push(`-F ${quoteCurlShellArg(`${k}=@${fileName}`)}`);
+            const typeSuffix = ct ? `;type=${ct}` : '';
+            parts.push(`-F ${quoteCurlShellArg(`${k}=@${fileName}${typeSuffix}`)}`);
           } else {
             const v = interpolateVariables(item.value || '', variables);
-            const flag = v.startsWith('@') || v.startsWith('<') || v.includes(';') ? '--form-string' : '-F';
-            parts.push(`${flag} ${quoteCurlShellArg(`${k}=${v}`)}`);
+            if (ct) {
+              parts.push(`-F ${quoteCurlShellArg(`${k}=${v};type=${ct}`)}`);
+            } else {
+              const flag = v.startsWith('@') || v.startsWith('<') || v.includes(';') ? '--form-string' : '-F';
+              parts.push(`${flag} ${quoteCurlShellArg(`${k}=${v}`)}`);
+            }
           }
         }
       }

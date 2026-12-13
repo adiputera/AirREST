@@ -57,6 +57,7 @@ type ReplaceFlatItem struct {
 	BodyFormData       *json.RawMessage
 	PreRequestScript   *string
 	PostResponseScript *string
+	Settings           *json.RawMessage
 	Examples           json.RawMessage
 }
 
@@ -163,7 +164,7 @@ func (r *CollectionRepository) PatchItemExamples(
 			SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.description, ci.sort_order,
 			       ci.method, ci.url, ci.params, ci.path_variables, ci.headers, ci.auth, ci.body_type, ci.raw_type,
 			       ci.body_content, ci.graphql_query, ci.graphql_variables, ci.body_form_data,
-			       ci.pre_request_script, ci.post_response_script, ci.examples, ci.version,
+			       ci.pre_request_script, ci.post_response_script, ci.settings, ci.examples, ci.version,
 			       ci.created_by, ci.last_modified_by, ci.created_at, ci.updated_at, ci.deleted_at, ci.deleted_by,
 			       %s
 			FROM collection_items ci
@@ -174,7 +175,7 @@ func (r *CollectionRepository) PatchItemExamples(
 			&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.Description, &item.SortOrder,
 			&item.Method, &item.URL, &item.Params, &item.PathVariables, &item.Headers, &item.Auth, &item.BodyType, &item.RawType,
 			&item.BodyContent, &item.GraphQLQuery, &item.GraphQLVariables, &item.BodyFormData,
-			&item.PreRequestScript, &item.PostResponseScript, &item.Examples, &item.Version,
+			&item.PreRequestScript, &item.PostResponseScript, &item.Settings, &item.Examples, &item.Version,
 			&item.CreatedBy, &item.LastModifiedBy, &item.CreatedAt, &item.UpdatedAt, &item.DeletedAt, &item.DeletedBy,
 			&item.CreatedByName, &item.CreatedByEmail, &item.CreatedByInactive,
 			&item.LastModifiedByName, &item.LastModifiedByEmail, &item.LastModifiedByInactive,
@@ -526,14 +527,14 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 			id, collection_id, parent_id, type, name, description, sort_order,
 			method, url, params, path_variables, headers, auth, body_type, raw_type,
 			body_content, graphql_query, graphql_variables, body_form_data,
-			pre_request_script, post_response_script, examples, version, created_by, last_modified_by,
+			pre_request_script, post_response_script, settings, examples, version, created_by, last_modified_by,
 			created_at, updated_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7,
 			$8, $9, $10, $11, $12, $13, $14, $15,
 			$16, $17, $18, $19,
-			$20, $21, $22::jsonb, 1, $23, $23,
-			$24, $24
+			$20, $21, COALESCE($22, '{}'::jsonb), $23::jsonb, 1, $24, $24,
+			$25, $25
 		)
 		ON CONFLICT (id) DO UPDATE SET
 			collection_id = EXCLUDED.collection_id,
@@ -558,6 +559,7 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 			body_form_data = EXCLUDED.body_form_data,
 			pre_request_script = EXCLUDED.pre_request_script,
 			post_response_script = EXCLUDED.post_response_script,
+			settings = EXCLUDED.settings,
 			examples = EXCLUDED.examples,
 			version = collection_items.version + 1,
 			last_modified_by = EXCLUDED.last_modified_by,
@@ -575,7 +577,7 @@ func (r *CollectionRepository) ReplaceCollectionAtomic(
 			item.Method, item.URL, item.Params, item.PathVariables, item.Headers, item.Auth,
 			item.BodyType, item.RawType, item.BodyContent, item.GraphQLQuery,
 			item.GraphQLVariables, item.BodyFormData, item.PreRequestScript,
-			item.PostResponseScript, exArg, actorID, now,
+			item.PostResponseScript, item.Settings, exArg, actorID, now,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to upsert item during replace: %w", err)

@@ -95,6 +95,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 		OfflineGraceMinutes:    cfg.SessionOfflineGraceMinutes,
 		OfflineHardWipeHours:   cfg.SessionOfflineHardWipeHours,
 		RequireOnlineOnStartup: cfg.SessionRequireOnlineOnStartup,
+		RefreshExpirationDays:  cfg.JWTRefreshExpirationDays,
 		Source:                 domain.PolicySourceEnv,
 	})
 	featurePolicyService.SetAuditLogRepository(auditLogRepo)

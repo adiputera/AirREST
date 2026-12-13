@@ -38,6 +38,7 @@ function cloneItemsPreservingAttachments(items: CollectionItem[]): CollectionIte
       bodyFormData: item.request.bodyFormData?.map((field) => ({ ...field })),
       bodyUrlEncoded: item.request.bodyUrlEncoded?.map((pair) => ({ ...pair })),
       bodyBinaryFile: item.request.bodyBinaryFile ? { ...item.request.bodyBinaryFile } : undefined,
+      ...(item.request.settings ? { settings: { ...item.request.settings } } : {}),
     } : undefined,
     examples: cloneSavedExamplesList(item.examples),
     exampleSummaries: cloneSavedExampleSummaries(item.exampleSummaries),

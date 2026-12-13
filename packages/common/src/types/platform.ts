@@ -68,6 +68,15 @@ export interface CookieSettings {
   saveCookies: boolean;
 }
 
+export interface RequestDefaultsSettings {
+  /** Default Single-Request timeout in ms: 0 = infinite, 1..600000 = custom ms, undefined = built-in 300000 ms. */
+  timeoutMs?: number;
+  /** Default followRedirects for Single Requests on Desktop (default true). */
+  followRedirects: boolean;
+  /** Global TLS verification bypass for Single Requests on Desktop (default false, strictly local-only). */
+  ignoreSslErrors: boolean;
+}
+
 export interface CookieMutation {
   op: 'set' | 'unset' | 'clear';
   url?: string;
@@ -101,6 +110,7 @@ export interface ResolvedNtlmConfig {
 export interface TestRequestOptions {
   ignoreSslErrors?: boolean; // Default false
   followRedirects?: boolean; // Default true
+  timeoutMs?: number; // 0 = no timeout, 1..600000 = custom ms, undefined = default
   sendCookies?: boolean; // Default true
   saveCookies?: boolean; // Default true
   ntlmAuth?: ResolvedNtlmConfig;
@@ -203,10 +213,35 @@ export interface ScriptRequest {
   };
 }
 
+export type ScriptConsoleLevel = 'log' | 'info' | 'warn' | 'error' | 'debug';
+
+export interface ScriptConsoleEntry {
+  level: ScriptConsoleLevel;
+  message: string;
+  timestamp: number;
+  stage?: 'pre-request' | 'post-response';
+}
+
+export interface ScriptExecutionInfo {
+  eventName: 'prerequest' | 'test';
+  requestName: string;
+  requestId?: string;
+  iteration: number;
+  iterationCount: number;
+}
+
+export interface ScriptMutatedRequestBody {
+  mode?: string;
+  raw?: string;
+  urlencoded?: Array<{ key: string; value: string }>;
+}
+
 export interface ScriptMutatedRequest {
+  method?: string;
   url?: string;
   queryParams?: Array<{ key: string; value: string }>;
   headers?: Array<{ key: string; value: string }>;
+  body?: ScriptMutatedRequestBody;
   auth?: ScriptAuth;
 }
 
@@ -224,7 +259,9 @@ export interface ScriptInput {
   environment: Record<string, string>;
   collectionVariables?: Record<string, string>;
   variables: Record<string, string>;
-  iterationData?: Record<string, string>;
+  iterationData?: Record<string, unknown>;
+  /** Execution metadata surfaced via read-only pm.info. */
+  info?: ScriptExecutionInfo;
   /** Local jar cookies matching the active request domain/URL before script execution. */
   jarCookies?: CookieEntry[];
 }
@@ -237,6 +274,10 @@ export interface ScriptResult {
   error?: string;
   mutatedRequest?: ScriptMutatedRequest;
   testResults?: ScriptTestResult[];
+  /** Ephemeral script console output (never persisted). */
+  logs?: ScriptConsoleEntry[];
+  /** When true, pre-request script called pm.execution.skipRequest(). */
+  skipRequest?: boolean;
   /** undefined = normal sequential flow; null = stop iteration; string = target request name or ID. */
   nextRequest?: string | null;
   /** Sanitized summary of pm.sendRequest calls executed during this script run (never includes secret headers/bodies). */

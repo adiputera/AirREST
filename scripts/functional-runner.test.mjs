@@ -947,6 +947,97 @@ test('functionalRunner skips keepVariableValues on manual Stop, supports session
     assert.equal(jumpStopReport.status, 'failed');
     assert.equal(jumpStopReport.requestsSkipped, 1);
     assert.equal(jumpStopReport.steps.find((s) => s.itemId === 'js2')?.status, 'skipped');
+
+    // WP-2: pm.execution.skipRequest(), session-only scriptLogs, typed iterationData, & method/body mutations
+    let skippedEndpointHit = false;
+    let capturedScriptInput = null;
+    const wp2Report = await new Promise((resolve) => {
+      void functionalRunner.startFunctionalRun({
+        tabId: 'func:wp2',
+        title: 'WP-2 Functional',
+        sourceType: 'collection',
+        sourceId: 'c1',
+        items: [
+          makeDescriptor('w1', 'Skip Me', 'GET', `${baseUrl}/should-not-send`, { preRequestScript: 'DO_SKIP' }),
+          makeDescriptor('w2', 'Mutate Me', 'GET', `${baseUrl}/login`, {
+            preRequestScript: 'DO_MUTATE',
+            postResponseScript: 'DO_POST',
+          }),
+        ],
+        config: {
+          ...perfLaunch.createDefaultFunctionalRunnerConfig(),
+          persistResponses: true,
+        },
+        dataFileMeta: { filename: 'data.json', format: 'json', fileBytes: 64, rowCount: 1, columns: ['count', 'ok'], previewRows: [], readMode: 'sequential' },
+        dataRows: [{ count: '42', ok: 'true' }],
+        rawDataRows: [{ count: 42, ok: true }],
+        initialVariables: {},
+        adapter: {
+          ...mockAdapter,
+          transport: {
+            fetch: async (rawUrl, init) => {
+              if (rawUrl.includes('/should-not-send')) {
+                skippedEndpointHit = true;
+              }
+              return mockAdapter.transport.fetch(rawUrl, init);
+            },
+            classifyError: mockAdapter.transport.classifyError,
+          },
+          scriptExecutor: {
+            execute: async (input) => {
+              if (input.script === 'DO_SKIP') {
+                return {
+                  success: true,
+                  skipRequest: true,
+                  environment: input.environment,
+                  variables: input.variables,
+                  logs: [{ level: 'info', message: 'skipping step w1', timestamp: 1000 }],
+                  testResults: [],
+                };
+              }
+              if (input.script === 'DO_MUTATE') {
+                capturedScriptInput = input;
+                return {
+                  success: true,
+                  environment: input.environment,
+                  variables: input.variables,
+                  mutatedRequest: { method: 'POST', body: { mode: 'raw', raw: '{"mutated":1}' } },
+                  logs: [{ level: 'log', message: 'pre log', timestamp: 2000 }],
+                  testResults: [],
+                };
+              }
+              return {
+                success: true,
+                environment: input.environment,
+                variables: input.variables,
+                logs: [{ level: 'warn', message: 'post log', timestamp: 3000 }],
+                testResults: [],
+              };
+            },
+            dispose: () => {},
+          },
+        },
+        onUpdate: () => {},
+        onFinish: resolve,
+      });
+    });
+
+    assert.equal(skippedEndpointHit, false, 'Skipped step must not invoke HTTP transport');
+    assert.equal(wp2Report.requestsSkipped, 1);
+    assert.equal(wp2Report.requestsPassed, 1);
+    assert.equal(wp2Report.steps[0].status, 'skipped');
+    assert.equal(wp2Report.steps[1].method, 'POST');
+    assert.equal(typeof capturedScriptInput.iterationData.count, 'number');
+    assert.equal(capturedScriptInput.iterationData.count, 42);
+    assert.equal(capturedScriptInput.info.iteration, 0);
+    assert.equal(capturedScriptInput.info.iterationCount, 1);
+    const skipExchange = functionalSessionStore.getFunctionalCapturedExchange(wp2Report.id, wp2Report.steps[0].id);
+    assert.equal(skipExchange?.scriptLogs?.length, 1);
+    assert.equal(skipExchange?.scriptLogs?.[0]?.stage, 'pre-request');
+    const mutExchange = functionalSessionStore.getFunctionalCapturedExchange(wp2Report.id, wp2Report.steps[1].id);
+    assert.equal(mutExchange?.scriptLogs?.length, 2);
+    assert.equal(mutExchange?.scriptLogs?.[0]?.stage, 'pre-request');
+    assert.equal(mutExchange?.scriptLogs?.[1]?.stage, 'post-response');
   } finally {
     server.close();
   }

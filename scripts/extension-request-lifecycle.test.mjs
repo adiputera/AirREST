@@ -8,7 +8,7 @@ import ts from 'typescript';
 
 const require = createRequire(import.meta.url);
 
-function loadStore({ executePreRequestScript, executeApiRequest, cloudApi = {}, isOfflineOnly = true }) {
+function loadStore({ executePreRequestScript, executeApiRequest, cloudApi = {}, isOfflineOnly = true, adapter = undefined }) {
   const appStorage = {
     getItem: async () => null,
     setItem: async () => {},
@@ -428,7 +428,11 @@ function loadStore({ executePreRequestScript, executeApiRequest, cloudApi = {}, 
     return modExports;
   };
 
-  return loadStoreFile('../packages/common/src/store/useApiStore.ts').useApiStore;
+  const storeMod = loadStoreFile('../packages/common/src/store/useApiStore.ts');
+  if (adapter) {
+    return storeMod.createApiStore({ adapter });
+  }
+  return storeMod.useApiStore;
 }
 
 function configureRequest(store) {
@@ -1349,4 +1353,83 @@ test('T-EXT-SANDBOX: reserved sandbox parameter redeclaration explains how to fi
   assert.equal(mockParent.lastData.success, false);
   assert.match(mockParent.lastData.error, /Parameter 'response' is already used by the internal sandbox/);
   assert.match(mockParent.lastData.error, /responseJson/);
+});
+
+test('WP-1: sendRequest resolves Per-Request > Global Default > Built-in Default precedence cleanly', async () => {
+  const capturedOptions = [];
+  const desktopAdapter = {
+    platformId: 'desktop',
+    capabilities: {
+      supportsCustomForbiddenHeaders: true,
+      supportsIgnoreSslErrors: true,
+      supportsNativeFileSystem: true,
+      supportsManualRedirectResponse: true,
+    },
+    hasHostPermission: async () => true,
+    transport: {
+      fetch: async () => new Response('ok', { status: 200 }),
+      classifyError: async () => ({ category: 'other', detail: 'err' }),
+    },
+  };
+  const store = loadStore({
+    executePreRequestScript: async () => ({ success: true, environment: {}, variables: {} }),
+    executeApiRequest: async (_req, _vars, _sig, _adapter, options) => {
+      capturedOptions.push(options);
+      return { status: 200, statusText: 'OK', timeMs: 1, sizeBytes: 2, headers: {}, data: '{}', timestamp: Date.now() };
+    },
+    adapter: desktopAdapter,
+  });
+
+  store.getState().updateActiveRequest({ url: 'https://example.com/a', preRequestScript: '' });
+  await store.getState().updateRequestDefaults({
+    timeoutMs: 12_000,
+    followRedirects: false,
+    ignoreSslErrors: true,
+  });
+
+  // 1. No per-request overrides -> inherits all global defaults
+  await store.getState().sendRequest();
+  assert.equal(capturedOptions[0].timeoutMs, 12_000);
+  assert.equal(capturedOptions[0].followRedirects, false);
+  assert.equal(capturedOptions[0].ignoreSslErrors, true);
+
+  // 2. Per-request overrides (timeoutMs=0, followRedirects=true) win over global defaults
+  store.getState().updateRequestSettings({ timeoutMs: 0, followRedirects: true });
+  await store.getState().sendRequest();
+  assert.equal(capturedOptions[1].timeoutMs, 0);
+  assert.equal(capturedOptions[1].followRedirects, true);
+  assert.equal(capturedOptions[1].ignoreSslErrors, true);
+
+  // 3. Extension adapter suppresses followRedirects=false and ignoreSslErrors=true even when global defaults set them
+  const extStore = loadStore({
+    executePreRequestScript: async () => ({ success: true, environment: {}, variables: {} }),
+    executeApiRequest: async (_req, _vars, _sig, _adapter, options) => {
+      capturedOptions.push(options);
+      return { status: 200, statusText: 'OK', timeMs: 1, sizeBytes: 2, headers: {}, data: '{}', timestamp: Date.now() };
+    },
+    adapter: {
+      platformId: 'extension',
+      capabilities: {
+        supportsCustomForbiddenHeaders: false,
+        supportsIgnoreSslErrors: false,
+        supportsNativeFileSystem: false,
+        supportsManualRedirectResponse: false,
+      },
+      hasHostPermission: async () => true,
+      transport: {
+        fetch: async () => new Response('ok', { status: 200 }),
+        classifyError: async () => ({ category: 'other', detail: 'err' }),
+      },
+    },
+  });
+  extStore.getState().updateActiveRequest({ url: 'https://example.com/b', preRequestScript: '' });
+  await extStore.getState().updateRequestDefaults({
+    timeoutMs: 45_000,
+    followRedirects: false,
+    ignoreSslErrors: true,
+  });
+  await extStore.getState().sendRequest();
+  assert.equal(capturedOptions[2].timeoutMs, 45_000);
+  assert.equal(capturedOptions[2].followRedirects, true);
+  assert.equal(capturedOptions[2].ignoreSslErrors, false);
 });

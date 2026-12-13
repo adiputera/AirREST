@@ -111,6 +111,7 @@ type DuplicateImportItem struct {
 	BodyFormData       *json.RawMessage
 	PreRequestScript   *string
 	PostResponseScript *string
+	Settings           *json.RawMessage
 	Examples           domain.OptionalRawJSON
 	Items              []DuplicateImportItem
 }
@@ -1159,7 +1160,7 @@ func loadActiveCollectionItemsInTx(ctx context.Context, tx pgx.Tx, collectionID 
 		SELECT id, collection_id, parent_id, type, name, description, sort_order,
 		       method, url, params, path_variables, headers, auth, body_type, raw_type,
 		       body_content, graphql_query, graphql_variables, body_form_data,
-		       pre_request_script, post_response_script, examples
+		       pre_request_script, post_response_script, settings, examples
 		FROM collection_items
 		WHERE collection_id = $1 AND deleted_at IS NULL
 		ORDER BY sort_order ASC, created_at ASC
@@ -1177,7 +1178,7 @@ func loadActiveCollectionItemsInTx(ctx context.Context, tx pgx.Tx, collectionID 
 			&it.ID, &it.CollectionID, &it.ParentID, &typeStr, &it.Name, &it.Description, &it.SortOrder,
 			&it.Method, &it.URL, &it.Params, &it.PathVariables, &it.Headers, &it.Auth, &it.BodyType, &it.RawType,
 			&it.BodyContent, &it.GraphQLQuery, &it.GraphQLVariables, &it.BodyFormData,
-			&it.PreRequestScript, &it.PostResponseScript, &it.Examples,
+			&it.PreRequestScript, &it.PostResponseScript, &it.Settings, &it.Examples,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan collection item: %w", err)
 		}
@@ -1251,6 +1252,7 @@ type clonedItemRow struct {
 	bodyFormData       *json.RawMessage
 	preRequestScript   *string
 	postResponseScript *string
+	settings           *json.RawMessage
 	examples           json.RawMessage
 }
 
@@ -1337,6 +1339,7 @@ func buildClonedCollectionTree(
 				bodyFormData:       ch.BodyFormData,
 				preRequestScript:   ch.PreRequestScript,
 				postResponseScript: ch.PostResponseScript,
+				settings:           ch.Settings,
 				examples:           regenerateExamplesForDuplicate(ch.Examples, ch.Type),
 			})
 			if ch.Type == domain.ItemTypeFolder {
@@ -1396,6 +1399,7 @@ func buildClonedSubtree(
 		bodyFormData:       rootItem.BodyFormData,
 		preRequestScript:   rootItem.PreRequestScript,
 		postResponseScript: rootItem.PostResponseScript,
+		settings:           rootItem.Settings,
 		examples:           regenerateExamplesForDuplicate(rootItem.Examples, rootItem.Type),
 	}}
 
@@ -1443,6 +1447,7 @@ func buildClonedSubtree(
 				bodyFormData:       ch.BodyFormData,
 				preRequestScript:   ch.PreRequestScript,
 				postResponseScript: ch.PostResponseScript,
+				settings:           ch.Settings,
 				examples:           regenerateExamplesForDuplicate(ch.Examples, ch.Type),
 			})
 			if ch.Type == domain.ItemTypeFolder {
@@ -1510,6 +1515,7 @@ func flattenImportDuplicateItems(items []DuplicateImportItem) ([]clonedItemRow, 
 				bodyFormData:       it.BodyFormData,
 				preRequestScript:   it.PreRequestScript,
 				postResponseScript: it.PostResponseScript,
+				settings:           it.Settings,
 				examples:           regenerateExamplesForDuplicate(it.Examples, itemType),
 			})
 			if itemType == domain.ItemTypeFolder && len(it.Items) > 0 {
@@ -1543,14 +1549,14 @@ func insertClonedItemsInTx(
 			id, collection_id, parent_id, type, name, description, sort_order,
 			method, url, params, path_variables, headers, auth, body_type, raw_type,
 			body_content, graphql_query, graphql_variables, body_form_data,
-			pre_request_script, post_response_script, examples, version, created_by, last_modified_by,
+			pre_request_script, post_response_script, settings, examples, version, created_by, last_modified_by,
 			created_at, updated_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7,
 			$8, $9, $10, $11, $12, $13, $14, $15,
 			$16, $17, $18, $19,
-			$20, $21, $22::jsonb, 1, $23, $23,
-			$24, $24
+			$20, $21, COALESCE($22, '{}'::jsonb), $23::jsonb, 1, $24, $24,
+			$25, $25
 		)
 	`
 	for _, row := range rows {
@@ -1562,7 +1568,7 @@ func insertClonedItemsInTx(
 			row.newID, collectionID, row.newParentID, string(row.itemType), row.name, row.description, row.sortOrder,
 			row.method, row.url, row.params, row.pathVariables, row.headers, row.auth, row.bodyType, row.rawType,
 			row.bodyContent, row.graphqlQuery, row.graphqlVariables, row.bodyFormData,
-			row.preRequestScript, row.postResponseScript, exArg, userID, now,
+			row.preRequestScript, row.postResponseScript, row.settings, exArg, userID, now,
 		); err != nil {
 			return fmt.Errorf("failed to insert duplicated item %s: %w", row.name, err)
 		}

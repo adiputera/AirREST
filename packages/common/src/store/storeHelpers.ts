@@ -142,6 +142,7 @@ export function cloneRequestPreservingAttachments(request: ApiRequest): ApiReque
     bodyFormData: request.bodyFormData?.map((item) => ({ ...item })),
     bodyUrlEncoded: request.bodyUrlEncoded?.map((item) => ({ ...item })),
     bodyBinaryFile: request.bodyBinaryFile ? { ...request.bodyBinaryFile } : undefined,
+    settings: request.settings ? { ...request.settings } : undefined,
   };
 }
 
@@ -300,6 +301,7 @@ export function serializeHistoryAttachments(history: HistoryItem[]): HistoryItem
         ...entry.response,
         blobUrl: undefined,
         rawBodyId: undefined,
+        scriptLogs: undefined,
         capturedRequest: entry.response.capturedRequest
           ? serializeRequestAttachments(entry.response.capturedRequest)
           : undefined,
@@ -317,6 +319,7 @@ export function normalizeHistoryAttachments(history: HistoryItem[]): HistoryItem
         ...entry.response,
         blobUrl: undefined,
         rawBodyId: undefined,
+        scriptLogs: undefined,
         capturedRequest: entry.response.capturedRequest
           ? normalizePersistedRequestAttachments(entry.response.capturedRequest)
           : undefined,
@@ -461,4 +464,86 @@ export function buildServerAuditSyncPatch(remote: any, includeModified = true): 
   }
 
   return patch;
+}
+
+const LOCAL_SSL_STORAGE_KEY = 'airrest_local_ssl_bypass_v1';
+const MAX_LOCAL_SSL_ENTRIES = 500;
+const localSslMemoryFallback = new Map<string, boolean>();
+
+function readLocalSslStoreMap(): Record<string, boolean> {
+  if (typeof globalThis.localStorage === 'undefined') {
+    return Object.fromEntries(localSslMemoryFallback.entries());
+  }
+  try {
+    const raw = globalThis.localStorage.getItem(LOCAL_SSL_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: Record<string, boolean> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof key === 'string' && key && value === true) {
+        result[key] = true;
+      }
+    }
+    return result;
+  } catch {
+    return Object.fromEntries(localSslMemoryFallback.entries());
+  }
+}
+
+function writeLocalSslStoreMap(map: Record<string, boolean>): void {
+  const entries = Object.entries(map).filter(([, value]) => value === true);
+  const bounded =
+    entries.length > MAX_LOCAL_SSL_ENTRIES
+      ? entries.slice(entries.length - MAX_LOCAL_SSL_ENTRIES)
+      : entries;
+
+  localSslMemoryFallback.clear();
+  for (const [k, v] of bounded) {
+    localSslMemoryFallback.set(k, v);
+  }
+
+  if (typeof globalThis.localStorage === 'undefined') return;
+  try {
+    if (bounded.length === 0) {
+      globalThis.localStorage.removeItem(LOCAL_SSL_STORAGE_KEY);
+    } else {
+      globalThis.localStorage.setItem(LOCAL_SSL_STORAGE_KEY, JSON.stringify(Object.fromEntries(bounded)));
+    }
+  } catch {
+    // Ignore storage quota or private-mode access errors; memory fallback remains active.
+  }
+}
+
+/**
+ * Returns whether local TLS certificate verification bypass is enabled on this device
+ * for the given request ID. Never synced to Cloud or exported.
+ */
+export function getLocalIgnoreSslErrors(requestId?: string | null): boolean {
+  const id = String(requestId || '').trim();
+  if (!id) return false;
+  return readLocalSslStoreMap()[id] === true;
+}
+
+/**
+ * Persists device-local TLS certificate verification bypass for the given request ID.
+ */
+export function setLocalIgnoreSslErrors(requestId: string | undefined | null, enabled: boolean): void {
+  const id = String(requestId || '').trim();
+  if (!id) return;
+  const map = readLocalSslStoreMap();
+  if (enabled) {
+    delete map[id];
+    map[id] = true;
+  } else {
+    delete map[id];
+  }
+  writeLocalSslStoreMap(map);
+}
+
+/**
+ * Removes any device-local TLS bypass flag for a deleted request/tab ID.
+ */
+export function removeLocalIgnoreSslErrors(requestId?: string | null): void {
+  setLocalIgnoreSslErrors(requestId, false);
 }

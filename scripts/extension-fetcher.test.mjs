@@ -31,6 +31,19 @@ function loadAuthHeaders() {
 }
 const authHeaders = loadAuthHeaders();
 
+function loadDynamicVariables() {
+  const source = fs.readFileSync(new URL('../packages/common/src/lib/dynamicVariables.ts', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  vm.runInNewContext(compiled, { exports, Math, Date, crypto: globalThis.crypto }, {
+    filename: 'packages/common/src/lib/dynamicVariables.ts',
+  });
+  return exports;
+}
+const dynamicVariables = loadDynamicVariables();
+
 function loadFormatters() {
   const source = fs.readFileSync(new URL('../packages/common/src/lib/formatters.ts', import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, {
@@ -92,6 +105,9 @@ function loadFetcher(fetchImpl, hostPermissionResult = null, blobs = new Map(), 
       }
       if (id.includes('urlParams')) {
         return urlParams;
+      }
+      if (id.includes('dynamicVariables')) {
+        return dynamicVariables;
       }
       if (id === '@/lib/hostPermissions') {
         return { hasHostPermission: async () => hostPermissionResult };
@@ -491,6 +507,8 @@ function loadDownload(response, blobs, saveFile, rawBodies = new Map(), options 
     '../lib/hostPermissions': { requestHostPermission: async () => true },
     './editor/CodeEditor': { CodeEditor: () => null },
     './SaveToCollectionModal': { SaveToCollectionModal: () => null },
+    './ScriptConsolePanel': { ScriptConsolePanel: () => null },
+    '../lib/cookieJar': { parseSetCookieString: () => null },
     '../lib/requestDiff': { findSavedRequestInCollections: () => null },
     '../lib/jwt': { canModifyCollection: () => true, hasScopePermission: () => true },
     '../lib/examples': examplesExports,
@@ -954,4 +972,171 @@ test('WP-3: chromeAdapter wires credentials policy and chrome.cookies CRUD clean
   assert.equal((await jar.list()).length, 2);
   await jar.remove({ name: 'csrf', domain: 'api.example.com', path: '/' });
   assert.equal((await jar.list()).length, 1);
+});
+
+test('fetcher WP-1: normalizeRequestTimeoutMs, custom timeoutMs, and form-data per-field contentType', async () => {
+  let capturedOptions = null;
+  const fetcher = loadFetcher(async (url, init) => {
+    capturedOptions = { url, method: init.method, body: init.body };
+    return new Response('ok', { status: 200 });
+  });
+
+  assert.equal(fetcher.normalizeRequestTimeoutMs(undefined), 300_000);
+  assert.equal(fetcher.normalizeRequestTimeoutMs(0), 0);
+  assert.equal(fetcher.normalizeRequestTimeoutMs(-50), 0);
+  assert.equal(fetcher.normalizeRequestTimeoutMs(900_000), 600_000);
+  assert.equal(fetcher.normalizeRequestTimeoutMs(1500), 1500);
+  assert.equal(fetcher.sanitizeMultipartContentType(' application/json\r\nX-Evil: 1 '), 'application/jsonX-Evil: 1');
+
+  const jsonBlob = new Blob(['{"a":1}'], { type: 'text/plain' });
+  const prepared = fetcher.prepareRequest({
+    id: 'req-mp',
+    name: 'Multipart',
+    method: 'POST',
+    url: 'https://httpbin.org/post',
+    params: [],
+    headers: [],
+    auth: { type: 'none' },
+    bodyType: 'form-data',
+    bodyContent: '',
+    bodyFormData: [
+      { id: '1', key: 'payload', type: 'text', value: '{"ok":true}', contentType: 'application/json', enabled: true },
+      { id: '2', key: 'doc', type: 'file', value: 'doc.bin', file: new File([jsonBlob], 'doc.bin', { type: 'text/plain' }), contentType: 'application/pdf', enabled: true },
+    ],
+    createdAt: 1,
+    updatedAt: 1,
+  });
+
+  assert.ok(prepared.finalBody instanceof FormData);
+  const payloadPart = prepared.finalBody.get('payload');
+  const filePart = prepared.finalBody.get('doc');
+  assert.ok(payloadPart instanceof Blob);
+  assert.equal(payloadPart.type, 'application/json');
+  assert.equal(await payloadPart.text(), '{"ok":true}');
+  assert.ok(filePart instanceof Blob);
+  assert.equal(filePart.type, 'application/pdf');
+
+  // Timeout abort test using custom timeoutMs
+  const slowFetcher = loadFetcher(async (_url, init) => {
+    return await new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+    });
+  });
+  const timedOutRes = await slowFetcher.executeApiRequest(
+    {
+      id: 'req-to',
+      name: 'Timeout',
+      method: 'GET',
+      url: 'https://httpbin.org/delay/5',
+      params: [],
+      headers: [],
+      auth: { type: 'none' },
+      bodyType: 'none',
+      bodyContent: '',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {},
+    undefined,
+    undefined,
+    { timeoutMs: 40 }
+  );
+  assert.equal(timedOutRes.failureKind, 'timeout');
+  assert.match(timedOutRes.data, /0\.04 seconds/);
+
+  // Ensure timeoutMs = 0 disables timeout timer and passes timeoutMs: 0 to adapter
+  let forwardedOpts = null;
+  const zeroAdapter = {
+    platformId: 'desktop',
+    capabilities: {
+      supportsCustomForbiddenHeaders: true,
+      supportsIgnoreSslErrors: true,
+      supportsNativeFileSystem: true,
+      supportsManualRedirectResponse: true,
+    },
+    hasHostPermission: async () => true,
+    transport: {
+      fetch: async (_url, _init, opts) => {
+        forwardedOpts = opts;
+        return new Response('ok', { status: 200 });
+      },
+      classifyError: async () => ({ category: 'other', detail: 'err' }),
+    },
+  };
+  const zeroRes = await fetcher.executeApiRequest(
+    {
+      id: 'req-inf',
+      name: 'Infinite',
+      method: 'GET',
+      url: 'https://httpbin.org/get',
+      params: [],
+      headers: [],
+      auth: { type: 'none' },
+      bodyType: 'none',
+      bodyContent: '',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {},
+    undefined,
+    zeroAdapter,
+    { timeoutMs: 0, followRedirects: false, ignoreSslErrors: true }
+  );
+  assert.equal(zeroRes.status, 200);
+  assert.equal(forwardedOpts.timeoutMs, 0);
+  assert.equal(forwardedOpts.followRedirects, false);
+  assert.equal(forwardedOpts.ignoreSslErrors, true);
+  void capturedOptions;
+});
+
+test('WP-2: interpolateVariables resolves all 22 zero-dependency dynamic variables', () => {
+  const fetcher = loadFetcher(async () => new Response('ok', { status: 200 }));
+  const tokens = [
+    '$guid',
+    '$randomUUID',
+    '$timestamp',
+    '$isoTimestamp',
+    '$randomInt',
+    '$randomBoolean',
+    '$randomAlphaNumeric',
+    '$randomHexColor',
+    '$randomIP',
+    '$randomFirstName',
+    '$randomLastName',
+    '$randomFullName',
+    '$randomUserName',
+    '$randomEmail',
+    '$randomPhoneNumber',
+    '$randomWord',
+    '$randomCity',
+    '$randomCountry',
+    '$randomUrl',
+    '$randomDatePast',
+    '$randomDateFuture',
+    '$randomPrice',
+  ];
+
+  for (const token of tokens) {
+    const resolved = fetcher.interpolateVariables(`{{${token}}}`, {});
+    assert.notEqual(resolved, `{{${token}}}`, `Expected ${token} to resolve`);
+    assert.ok(resolved.length > 0, `Expected non-empty value for ${token}`);
+  }
+  assert.match(fetcher.interpolateVariables('{{$randomHexColor}}', {}), /^#[0-9a-f]{6}$/);
+  assert.match(fetcher.interpolateVariables('{{$randomEmail}}', {}), /^[^@\s]+@example\.com$/);
+  assert.match(fetcher.interpolateVariables('{{$randomUrl}}', {}), /^https:\/\/example\.com\//);
+  assert.match(fetcher.interpolateVariables('{{$randomPrice}}', {}), /^\d+\.\d{2}$/);
+  assert.match(fetcher.interpolateVariables('{{$randomIP}}', {}), /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/);
+});
+
+test('WP-2 UI contract: ResponseViewer Cookies/Console/Skip & RequestEditor Headers/Params Bulk Edit', () => {
+  const rvSrc = fs.readFileSync(new URL('../packages/common/src/components/ResponseViewer.tsx', import.meta.url), 'utf8');
+  assert.match(rvSrc, /skippedByScript/);
+  assert.match(rvSrc, /Request skipped by pre-request script/);
+  assert.match(rvSrc, /hasCookiesTab/);
+  assert.match(rvSrc, /ScriptConsolePanel/);
+
+  const reSrc = fs.readFileSync(new URL('../packages/common/src/components/RequestEditor.tsx', import.meta.url), 'utf8');
+  assert.match(reSrc, /handleToggleParamsBulkEdit/);
+  assert.match(reSrc, /handleToggleHeadersBulkEdit/);
+  assert.match(reSrc, /line\.startsWith\('\/\/'\)/);
 });

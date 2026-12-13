@@ -33,6 +33,7 @@ import type {
 import { getFunctionalCapturedExchange } from '../../lib/functionalSessionStore';
 import { formatDateTimeOrFallback } from '../../lib/dateFormat';
 import { MethodBadge } from '../MethodBadge';
+import { ScriptConsolePanel } from '../ScriptConsolePanel';
 import { SessionOnlyReportBanner } from './SessionOnlyReportBanner';
 import {
   CloudReportHistoryDropdownContent,
@@ -69,7 +70,7 @@ interface FunctionalReportViewProps {
 }
 
 type StepFilter = 'all' | FunctionalStepStatus;
-type InspectorTab = 'tests' | 'response' | 'request' | 'data';
+type InspectorTab = 'tests' | 'response' | 'request' | 'data' | 'console';
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';
@@ -909,24 +910,33 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                   { id: 'tests', label: `Tests (${selectedStep.testResults.length})` },
                   { id: 'response', label: 'Response' },
                   { id: 'request', label: 'Request' },
+                  ...(capturedExchange?.scriptLogs && capturedExchange.scriptLogs.length > 0
+                    ? [{ id: 'console' as InspectorTab, label: `Console (${capturedExchange.scriptLogs.length})` }]
+                    : []),
                   ...(selectedStep.dataRowIndex !== undefined
                     ? [{ id: 'data' as InspectorTab, label: 'Data Row' }]
                     : []),
                 ] as Array<{ id: InspectorTab; label: string }>
-              ).map((tabItem) => (
-                <button
-                  key={tabItem.id}
-                  type="button"
-                  onClick={() => setInspectorTab(tabItem.id)}
-                  className={`border-b-2 py-2 font-medium transition ${
-                    inspectorTab === tabItem.id
-                      ? 'border-emerald-500 text-tx-primary font-semibold'
-                      : 'border-transparent text-tx-muted hover:text-tx-secondary'
-                  }`}
-                >
-                  {tabItem.label}
-                </button>
-              ))}
+              ).map((tabItem) => {
+                const effectiveTab: InspectorTab =
+                  inspectorTab === 'console' && !(capturedExchange?.scriptLogs && capturedExchange.scriptLogs.length > 0)
+                    ? 'tests'
+                    : inspectorTab;
+                return (
+                  <button
+                    key={tabItem.id}
+                    type="button"
+                    onClick={() => setInspectorTab(tabItem.id)}
+                    className={`border-b-2 py-2 font-medium transition ${
+                      effectiveTab === tabItem.id
+                        ? 'border-emerald-500 text-tx-primary font-semibold'
+                        : 'border-transparent text-tx-muted hover:text-tx-secondary'
+                    }`}
+                  >
+                    {tabItem.label}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto p-3.5 text-xs space-y-3">
@@ -1070,6 +1080,10 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                     </>
                   )}
                 </>
+              )}
+
+              {inspectorTab === 'console' && capturedExchange?.scriptLogs && capturedExchange.scriptLogs.length > 0 && (
+                <ScriptConsolePanel logs={capturedExchange.scriptLogs} compact />
               )}
 
               {inspectorTab === 'data' && (

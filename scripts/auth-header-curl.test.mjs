@@ -40,6 +40,7 @@ function loadModule(relativePath, mockDeps = {}) {
 
 const authHeaders = loadModule('../packages/common/src/lib/authHeaders.ts');
 const urlParams = loadModule('../packages/common/src/lib/urlParams.ts');
+const dynamicVariables = loadModule('../packages/common/src/lib/dynamicVariables.ts');
 const formatters = loadModule('../packages/common/src/lib/formatters.ts');
 const fetcher = loadModule('../packages/common/src/lib/fetcher.ts', {
   './authHeaders': authHeaders,
@@ -52,6 +53,7 @@ const fetcher = loadModule('../packages/common/src/lib/fetcher.ts', {
   './asapAuth': {},
   './cookieJar': {},
   './urlParams': urlParams,
+  './dynamicVariables': dynamicVariables,
   './formatters': formatters,
   './blobManager': { createTrackedBlobUrl: () => '' },
 });
@@ -59,6 +61,7 @@ const secretRedaction = loadModule('../packages/common/src/lib/secretRedaction.t
 const curl = loadModule('../packages/common/src/lib/curl.ts', {
   './authHeaders': authHeaders,
   './urlParams': urlParams,
+  './dynamicVariables': dynamicVariables,
   './formatters': formatters,
   './fetcher': fetcher,
   './secretRedaction': secretRedaction,
@@ -659,5 +662,35 @@ test('C4-C7: form-data file @filename, API key #fragment, cURL parser (-d/-b/--j
   assert.equal(parsedUtf8Curl.auth.type, 'basic');
   assert.equal(parsedUtf8Curl.auth.basicUsername, utf8User);
   assert.equal(parsedUtf8Curl.auth.basicPassword, utf8Pass);
+});
+
+test('cURL export/import preserves form-data per-field contentType (;type=...)', () => {
+  const mpReq = {
+    ...baseRequest,
+    method: 'POST',
+    url: 'https://httpbin.org/post',
+    headers: [],
+    auth: { type: 'none' },
+    bodyType: 'form-data',
+    bodyFormData: [
+      { id: '1', key: 'meta', type: 'text', value: '{"a":1}', contentType: 'application/json', enabled: true },
+      { id: '2', key: 'doc', type: 'file', value: 'report.pdf', fileName: 'report.pdf', contentType: 'application/pdf', enabled: true },
+    ],
+  };
+  const cmd = curl.generateCurlCommand(mpReq);
+  assert.ok(cmd.includes('meta={"a":1};type=application/json'), `Expected ;type=application/json in cURL: ${cmd}`);
+  assert.ok(cmd.includes('doc=@report.pdf;type=application/pdf'), `Expected ;type=application/pdf in cURL: ${cmd}`);
+
+  const parsed = curl.tryParseCurlCommand(cmd);
+  assert.ok(parsed);
+  assert.equal(parsed.bodyType, 'form-data');
+  assert.equal(parsed.bodyFormData[0].key, 'meta');
+  assert.equal(parsed.bodyFormData[0].type, 'text');
+  assert.equal(parsed.bodyFormData[0].value, '{"a":1}');
+  assert.equal(parsed.bodyFormData[0].contentType, 'application/json');
+  assert.equal(parsed.bodyFormData[1].key, 'doc');
+  assert.equal(parsed.bodyFormData[1].type, 'file');
+  assert.equal(parsed.bodyFormData[1].value, 'report.pdf');
+  assert.equal(parsed.bodyFormData[1].contentType, 'application/pdf');
 });
 

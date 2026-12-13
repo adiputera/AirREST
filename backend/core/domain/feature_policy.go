@@ -33,6 +33,7 @@ type SessionPolicy struct {
 	OfflineGraceMinutes    int    `json:"offline_grace_minutes"`
 	OfflineHardWipeHours   int    `json:"offline_hard_wipe_hours"`
 	RequireOnlineOnStartup bool   `json:"require_online_on_startup"`
+	RefreshExpirationDays  int    `json:"refresh_expiration_days,omitempty"`
 	Source                 string `json:"source,omitempty"`
 }
 
@@ -65,6 +66,7 @@ func DefaultSessionPolicy() SessionPolicy {
 		OfflineGraceMinutes:    60,
 		OfflineHardWipeHours:   24,
 		RequireOnlineOnStartup: false,
+		RefreshExpirationDays:  7,
 		Source:                 PolicySourceEnv,
 	}
 }

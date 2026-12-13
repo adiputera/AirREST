@@ -102,10 +102,12 @@ test('urlParams: substitutePathVariables', () => {
 
 test('fetcher & curl: prepareRequest and generateCurlCommand with path variables', () => {
   const urlParams = loadModule('../packages/common/src/lib/urlParams.ts');
+  const dynamicVariables = loadModule('../packages/common/src/lib/dynamicVariables.ts');
   const authHeaders = loadModule('../packages/common/src/lib/authHeaders.ts');
   const formatters = loadModule('../packages/common/src/lib/formatters.ts');
   const fetcher = loadModule('../packages/common/src/lib/fetcher.ts', {
     './urlParams': urlParams,
+    './dynamicVariables': dynamicVariables,
     './authHeaders': authHeaders,
     './awsSigV4': {},
     './digestAuth': {},

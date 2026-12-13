@@ -221,4 +221,30 @@ test('WP-3: store persists proxySettings, clientCertificates, and localCookies l
   assert.equal(cookiesForApi[0].name, 'csrf');
   const cookiesForMtls = await state.getCookiesForRequestUrl('https://mtls.local/');
   assert.equal(cookiesForMtls.length, 0);
+
+  // Global Request Defaults persist locally and clamp timeoutMs (0..600000)
+  await state.updateRequestDefaults({
+    timeoutMs: 900_000,
+    followRedirects: false,
+    ignoreSslErrors: true,
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(state.requestDefaults)), {
+    timeoutMs: 600_000,
+    followRedirects: false,
+    ignoreSslErrors: true,
+  });
+  assert.equal(networkSettings.getRuntimeNetworkSettings().requestDefaults.timeoutMs, 600_000);
+  assert.equal(networkSettings.getRuntimeNetworkSettings().requestDefaults.followRedirects, false);
+  assert.equal(networkSettings.getRuntimeNetworkSettings().requestDefaults.ignoreSslErrors, true);
+
+  // Resetting timeoutMs to undefined restores built-in default while keeping other flags
+  await state.updateRequestDefaults({ timeoutMs: undefined, ignoreSslErrors: false });
+  assert.equal(state.requestDefaults.timeoutMs, undefined);
+  assert.equal(state.requestDefaults.followRedirects, false);
+  assert.equal(state.requestDefaults.ignoreSslErrors, false);
+
+  const persistedAfterDefaults = JSON.parse(storageMap.get(networkSettings.NETWORK_SETTINGS_STORAGE_KEY));
+  assert.equal(persistedAfterDefaults.requestDefaults.followRedirects, false);
+  assert.equal(persistedAfterDefaults.requestDefaults.ignoreSslErrors, false);
+  assert.equal(persistedAfterDefaults.requestDefaults.timeoutMs, undefined);
 });

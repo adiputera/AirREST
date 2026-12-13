@@ -1111,3 +1111,77 @@ test('WP-3: QuickJS sandbox supports jarCookies, pm.cookies mutations, and pm.co
   assert.equal(res.cookieMutations[2].op, 'clear');
   assert.equal(res.cookieMutations[3].op, 'unset');
 });
+
+test('WP-2: QuickJS sandbox captures console logs, mutates method/body, exposes pm.info, skipRequest, typed iterationData, and dynamic replaceIn', async () => {
+  const res = await runScriptInQuickJS({
+    script: `
+      const cyc = { name: 'self' };
+      cyc.self = cyc;
+      console.log('msg', 7, cyc);
+      console.info('info-line');
+      pm.request.method = 'PUT';
+      pm.request.body.update({ mode: 'raw', raw: '{"ok":true}' });
+      pm.environment.set('infoStr', pm.info.eventName + '|' + pm.info.requestName + '|' + pm.info.iteration + '|' + pm.info.iterationCount);
+      pm.environment.set('dynHex', pm.variables.replaceIn('{{$randomHexColor}}'));
+      pm.environment.set('dynPrice', pm.variables.replaceIn('{{$randomPrice}}'));
+      pm.test('typed iterationData in QuickJS', () => {
+        pm.expect(typeof pm.iterationData.get('num')).to.equal('number');
+        pm.expect(pm.iterationData.get('num')).to.equal(99);
+        pm.expect(pm.iterationData.get('flag')).to.equal(false);
+        pm.expect(pm.iterationData.get('meta').role).to.equal('admin');
+      });
+      pm.execution.skipRequest();
+    `,
+    info: {
+      eventName: 'prerequest',
+      requestName: 'Update Item',
+      requestId: 'item-9',
+      iteration: 1,
+      iterationCount: 3,
+    },
+    iterationData: {
+      num: 99,
+      flag: false,
+      meta: { role: 'admin' },
+    },
+    request: { url: 'https://httpbin.org/put', method: 'GET', body: { mode: 'none', raw: '' }, auth: { type: 'none' } },
+    environment: {},
+    variables: {},
+  });
+
+  assert.equal(res.success, true, res.error);
+  assert.equal(res.testResults.every((t) => t.passed), true, JSON.stringify(res.testResults));
+  assert.equal(res.skipRequest, true);
+  assert.equal(res.mutatedRequest.method, 'PUT');
+  assert.equal(res.mutatedRequest.body.mode, 'raw');
+  assert.equal(res.mutatedRequest.body.raw, '{"ok":true}');
+  assert.equal(res.environment.infoStr, 'prerequest|Update Item|1|3');
+  assert.match(res.environment.dynHex, /^#[0-9a-f]{6}$/);
+  assert.match(res.environment.dynPrice, /^\d+\.\d{2}$/);
+  assert.equal(res.logs.length, 2);
+  assert.equal(res.logs[0].level, 'log');
+  assert.match(res.logs[0].message, /\[Circular\]/);
+  assert.equal(res.logs[1].level, 'info');
+});
+
+test('WP-2: QuickJS validateScriptOutput sanitizes method, body, and bounded logs cleanly', () => {
+  const validated = validateScriptOutput({
+    success: true,
+    environment: {},
+    variables: {},
+    skipRequest: true,
+    mutatedRequest: {
+      method: 'TRACE',
+      url: 'https://httpbin.org/get',
+      queryParams: [],
+      headers: [],
+      body: { mode: 'urlencoded', urlencoded: [{ key: 'a', value: '1' }, { key: '__proto__', value: 'bad' }] },
+    },
+    logs: Array.from({ length: 120 }, (_, i) => ({ level: 'log', message: `line-${i}`, timestamp: 1000 + i })),
+  });
+  assert.equal(validated.success, true);
+  assert.equal(validated.skipRequest, true);
+  assert.equal(validated.mutatedRequest.method, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(validated.mutatedRequest.body.urlencoded)), [{ key: 'a', value: '1' }]);
+  assert.equal(validated.logs.length, 100);
+});

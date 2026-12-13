@@ -100,6 +100,7 @@ export interface SessionPolicy {
   offline_grace_minutes: number;
   offline_hard_wipe_hours: number;
   require_online_on_startup: boolean;
+  refresh_expiration_days?: number;
   source?: SessionPolicySource;
 }
 

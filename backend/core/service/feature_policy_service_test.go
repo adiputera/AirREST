@@ -101,6 +101,7 @@ func TestFeaturePolicyServiceSessionPolicyPrecedenceAndValidation(t *testing.T) 
 		OfflineGraceMinutes:    45,
 		OfflineHardWipeHours:   12,
 		RequireOnlineOnStartup: false,
+		RefreshExpirationDays:  3,
 	})
 
 	// 1. Without DB overrides, falls back to env default
@@ -109,7 +110,8 @@ func TestFeaturePolicyServiceSessionPolicyPrecedenceAndValidation(t *testing.T) 
 		t.Fatalf("Get() unexpected error: %v", err)
 	}
 	if got.SessionPolicy == nil || got.SessionPolicy.Source != domain.PolicySourceEnv ||
-		got.SessionPolicy.OfflineGraceMinutes != 45 || got.SessionPolicy.OfflineHardWipeHours != 12 || got.SessionPolicy.RequireOnlineOnStartup {
+		got.SessionPolicy.OfflineGraceMinutes != 45 || got.SessionPolicy.OfflineHardWipeHours != 12 ||
+		got.SessionPolicy.RefreshExpirationDays != 3 || got.SessionPolicy.RequireOnlineOnStartup {
 		t.Fatalf("expected env default session policy, got %+v", got.SessionPolicy)
 	}
 
@@ -126,20 +128,21 @@ func TestFeaturePolicyServiceSessionPolicyPrecedenceAndValidation(t *testing.T) 
 		t.Fatalf("expected ErrInvalidFeaturePolicy for wipe*60 < grace, got %v", err)
 	}
 
-	// 3. DB override to 0 / true takes precedence over env default
+	// 3. DB override to 0 / true takes precedence over env default and allows wipe > refresh TTL (warn-only in UI)
 	zeroGrace := 0
-	wipe48 := 48
+	wipe168 := 168
 	startupTrue := true
 	updated, err := svc.Update(context.Background(), domain.DefaultFeatureFlags(), &domain.SessionPolicyOverrides{
 		OfflineGraceMinutes:    &zeroGrace,
-		OfflineHardWipeHours:   &wipe48,
+		OfflineHardWipeHours:   &wipe168,
 		RequireOnlineOnStartup: &startupTrue,
 	}, 1, uuid.New())
 	if err != nil {
 		t.Fatalf("Update() unexpected error: %v", err)
 	}
 	if updated.SessionPolicy == nil || updated.SessionPolicy.Source != domain.PolicySourceDatabase ||
-		updated.SessionPolicy.OfflineGraceMinutes != 0 || updated.SessionPolicy.OfflineHardWipeHours != 48 || !updated.SessionPolicy.RequireOnlineOnStartup {
+		updated.SessionPolicy.OfflineGraceMinutes != 0 || updated.SessionPolicy.OfflineHardWipeHours != 168 ||
+		updated.SessionPolicy.RefreshExpirationDays != 3 || !updated.SessionPolicy.RequireOnlineOnStartup {
 		t.Fatalf("expected DB override session policy, got %+v", updated.SessionPolicy)
 	}
 
@@ -149,7 +152,8 @@ func TestFeaturePolicyServiceSessionPolicyPrecedenceAndValidation(t *testing.T) 
 		t.Fatalf("Update() without sessionOverrides unexpected error: %v", err)
 	}
 	if updated2.SessionPolicy == nil || updated2.SessionPolicy.Source != domain.PolicySourceDatabase ||
-		updated2.SessionPolicy.OfflineGraceMinutes != 0 || updated2.SessionPolicy.OfflineHardWipeHours != 48 || !updated2.SessionPolicy.RequireOnlineOnStartup {
+		updated2.SessionPolicy.OfflineGraceMinutes != 0 || updated2.SessionPolicy.OfflineHardWipeHours != 168 ||
+		updated2.SessionPolicy.RefreshExpirationDays != 3 || !updated2.SessionPolicy.RequireOnlineOnStartup {
 		t.Fatalf("expected preserved DB override session policy, got %+v", updated2.SessionPolicy)
 	}
 }

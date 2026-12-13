@@ -305,7 +305,7 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
         const isProviderSession = state.cloudConfig.sessionKind === 'provider';
         const purgeArchives = evictOptions?.purgeArchives ?? (
           reason === OFFLINE_HARD_WIPE_MESSAGE ||
-          (!isProviderSession && reason !== SESSION_EXPIRED_MESSAGE)
+          !isProviderSession
         );
         if (state.evictCloudSession) {
           state.evictCloudSession(scope || undefined, { purgeArchives });
@@ -374,7 +374,7 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
       }
 
       if (cfg.sessionKind !== 'provider' && cfg.refreshToken && isJwtExpired(cfg.refreshToken)) {
-        evictSession(SESSION_EXPIRED_MESSAGE, cfg.token, { purgeArchives: false });
+        evictSession(SESSION_EXPIRED_MESSAGE, cfg.token, { purgeArchives: true });
         return;
       }
 

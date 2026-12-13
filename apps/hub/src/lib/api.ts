@@ -142,23 +142,24 @@ export async function fetchWithAuth(endpoint: string, options: ApiFetchOptions):
   let { activeToken, activeRefreshToken } = resolveLatestAuth();
 
   if (activeRefreshToken && isJwtExpired(activeToken, ACCESS_TOKEN_REFRESH_BUFFER_MS)) {
+    if (isJwtExpired(activeRefreshToken)) {
+      if (generation === sessionGeneration && onAuthEvicted) {
+        onAuthEvicted({
+          token: activeToken,
+          refreshToken: activeRefreshToken,
+          reason: SESSION_EXPIRED_MESSAGE,
+        });
+      }
+      return new Response(JSON.stringify({ success: false, error: SESSION_EXPIRED_MESSAGE }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     const proactiveResult = await handleSilentRefresh(baseUrl, activeRefreshToken);
     if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
     if (proactiveResult.token) {
       activeToken = proactiveResult.token;
       activeRefreshToken = proactiveResult.refreshToken || activeRefreshToken;
-    } else if (proactiveResult.evicted) {
-      if (generation === sessionGeneration && onAuthEvicted) {
-        onAuthEvicted({
-          token: activeToken,
-          refreshToken: activeRefreshToken,
-          reason: 'Your session has expired or been revoked. Please sign in again.',
-        });
-      }
-      return new Response(JSON.stringify({ success: false, error: 'Your session has expired or been revoked. Please sign in again.' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
     } else if (isJwtExpired(activeRefreshToken)) {
       if (generation === sessionGeneration && onAuthEvicted) {
         onAuthEvicted({
@@ -168,6 +169,18 @@ export async function fetchWithAuth(endpoint: string, options: ApiFetchOptions):
         });
       }
       return new Response(JSON.stringify({ success: false, error: SESSION_EXPIRED_MESSAGE }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    } else if (proactiveResult.evicted) {
+      if (generation === sessionGeneration && onAuthEvicted) {
+        onAuthEvicted({
+          token: activeToken,
+          refreshToken: activeRefreshToken,
+          reason: 'Your session has expired or been revoked. Please sign in again.',
+        });
+      }
+      return new Response(JSON.stringify({ success: false, error: 'Your session has expired or been revoked. Please sign in again.' }), {
         status: 401,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -215,6 +228,24 @@ export async function fetchWithAuth(endpoint: string, options: ApiFetchOptions):
   }
 
   if (response.status === 401 && activeRefreshToken) {
+    if (isJwtExpired(activeRefreshToken)) {
+      try {
+        if (response.body && !response.bodyUsed) await response.body.cancel();
+      } catch {
+        // Ignore stream cancellation failures.
+      }
+      if (generation === sessionGeneration && onAuthEvicted) {
+        onAuthEvicted({
+          token: activeToken,
+          refreshToken: activeRefreshToken,
+          reason: SESSION_EXPIRED_MESSAGE,
+        });
+      }
+      return new Response(JSON.stringify({ success: false, error: SESSION_EXPIRED_MESSAGE }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     try {
       const result = await handleSilentRefresh(baseUrl, activeRefreshToken);
       if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
@@ -236,13 +267,13 @@ export async function fetchWithAuth(endpoint: string, options: ApiFetchOptions):
         if (response.status === 401 && generation === sessionGeneration) {
           onAuthEvicted?.({ token: result.token, refreshToken: result.refreshToken || activeRefreshToken });
         }
-      } else if (result.evicted) {
-        if (generation === sessionGeneration && onAuthEvicted) {
-          onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken });
-        }
       } else if (isJwtExpired(activeRefreshToken)) {
         if (generation === sessionGeneration && onAuthEvicted) {
           onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken, reason: SESSION_EXPIRED_MESSAGE });
+        }
+      } else if (result.evicted) {
+        if (generation === sessionGeneration && onAuthEvicted) {
+          onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken });
         }
       }
     } catch {

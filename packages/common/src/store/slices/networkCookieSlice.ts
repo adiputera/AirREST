@@ -6,6 +6,7 @@ import type {
   CookieMutation,
   CookieSettings,
   ProxySettings,
+  RequestDefaultsSettings,
 } from '../../types/platform';
 import {
   applyCookieMutationsToList,
@@ -19,8 +20,10 @@ import {
 import {
   DEFAULT_COOKIE_SETTINGS,
   DEFAULT_PROXY_SETTINGS,
+  DEFAULT_REQUEST_DEFAULTS,
   LOCAL_COOKIE_JAR_STORAGE_KEY,
   NETWORK_SETTINGS_STORAGE_KEY,
+  sanitizeRequestDefaults,
   setRuntimeNetworkSettings,
   validateCertificatePathFormat,
   validateProxySettings,
@@ -30,6 +33,7 @@ interface PersistedNetworkSettingsPayload {
   proxySettings?: Partial<ProxySettings>;
   clientCertificates?: ClientCertificateRule[];
   cookieSettings?: Partial<CookieSettings>;
+  requestDefaults?: Partial<RequestDefaultsSettings>;
 }
 
 const FALLBACK_NETWORK_KEY = NETWORK_SETTINGS_STORAGE_KEY || 'airrest_network_settings_v1';
@@ -56,6 +60,27 @@ function cloneDefaultCookieSettings(): CookieSettings {
   return DEFAULT_COOKIE_SETTINGS
     ? { ...DEFAULT_COOKIE_SETTINGS }
     : { sendCookies: true, saveCookies: true };
+}
+
+function cloneDefaultRequestDefaults(): RequestDefaultsSettings {
+  return DEFAULT_REQUEST_DEFAULTS
+    ? { ...DEFAULT_REQUEST_DEFAULTS }
+    : { followRedirects: true, ignoreSslErrors: false };
+}
+
+function sanitizeLocalRequestDefaults(raw?: Partial<RequestDefaultsSettings> | null): RequestDefaultsSettings {
+  if (typeof sanitizeRequestDefaults === 'function') {
+    return sanitizeRequestDefaults(raw);
+  }
+  const out: RequestDefaultsSettings = {
+    followRedirects: raw?.followRedirects !== false,
+    ignoreSslErrors: raw?.ignoreSslErrors === true,
+  };
+  if (typeof raw?.timeoutMs === 'number' && Number.isFinite(raw.timeoutMs)) {
+    const truncated = Math.trunc(raw.timeoutMs);
+    out.timeoutMs = truncated <= 0 ? 0 : Math.min(600_000, truncated);
+  }
+  return out;
 }
 
 function sanitizeProxyForPersistence(raw?: Partial<ProxySettings>): ProxySettings {
@@ -97,7 +122,8 @@ function syncRuntimeFromState(
   proxySettings: ProxySettings,
   proxyPassword: string,
   clientCertificates: ClientCertificateRule[],
-  cookieSettings: CookieSettings
+  cookieSettings: CookieSettings,
+  requestDefaults?: RequestDefaultsSettings
 ): void {
   if (typeof setRuntimeNetworkSettings === 'function') {
     setRuntimeNetworkSettings({
@@ -105,6 +131,7 @@ function syncRuntimeFromState(
       proxyPassword,
       clientCertificates,
       cookieSettings,
+      ...(requestDefaults ? { requestDefaults } : {}),
     });
   }
 }
@@ -122,6 +149,7 @@ export function createNetworkCookieSlice(ctx: StoreSliceContext) {
         sendCookies: s.cookieSettings?.sendCookies !== false,
         saveCookies: s.cookieSettings?.saveCookies !== false,
       },
+      requestDefaults: sanitizeLocalRequestDefaults(s.requestDefaults),
     };
     try {
       await customStorage.setItem(FALLBACK_NETWORK_KEY, JSON.stringify(payload));
@@ -147,6 +175,7 @@ export function createNetworkCookieSlice(ctx: StoreSliceContext) {
     hasProxyPassword: false,
     clientCertificates: [] as ClientCertificateRule[],
     cookieSettings: cloneDefaultCookieSettings(),
+    requestDefaults: cloneDefaultRequestDefaults(),
     localCookies: [] as CookieEntry[],
     networkSettingsHydrated: false,
 
@@ -164,6 +193,7 @@ export function createNetworkCookieSlice(ctx: StoreSliceContext) {
           sendCookies: parsedSettings?.cookieSettings?.sendCookies !== false,
           saveCookies: parsedSettings?.cookieSettings?.saveCookies !== false,
         };
+        const requestDefaults = sanitizeLocalRequestDefaults(parsedSettings?.requestDefaults);
 
         let resolvedPw = '';
         if (typeof boundAdapter?.resolveProxyPassword === 'function') {
@@ -190,10 +220,11 @@ export function createNetworkCookieSlice(ctx: StoreSliceContext) {
           hasProxyPassword: Boolean(resolvedPw),
           clientCertificates,
           cookieSettings,
+          requestDefaults,
           localCookies: loadedCookies,
           networkSettingsHydrated: true,
         });
-        syncRuntimeFromState(proxySettings, inMemoryProxyPassword, clientCertificates, cookieSettings);
+        syncRuntimeFromState(proxySettings, inMemoryProxyPassword, clientCertificates, cookieSettings, requestDefaults);
       } catch {
         if (!refs.isStoreDisposed) {
           set({ networkSettingsHydrated: true });
@@ -239,7 +270,7 @@ export function createNetworkCookieSlice(ctx: StoreSliceContext) {
         proxySettings: next,
         hasProxyPassword: Boolean(inMemoryProxyPassword),
       });
-      syncRuntimeFromState(next, inMemoryProxyPassword, get().clientCertificates || [], get().cookieSettings || cloneDefaultCookieSettings());
+      syncRuntimeFromState(next, inMemoryProxyPassword, get().clientCertificates || [], get().cookieSettings || cloneDefaultCookieSettings(), get().requestDefaults);
       await persistNetworkSettings();
       return { success: true };
     },
@@ -316,7 +347,28 @@ export function createNetworkCookieSlice(ctx: StoreSliceContext) {
         saveCookies: updates.saveCookies ?? get().cookieSettings?.saveCookies ?? true,
       };
       set({ cookieSettings: next });
-      syncRuntimeFromState(get().proxySettings, inMemoryProxyPassword, get().clientCertificates, next);
+      syncRuntimeFromState(get().proxySettings, inMemoryProxyPassword, get().clientCertificates, next, get().requestDefaults);
+      await persistNetworkSettings();
+    },
+
+    updateRequestDefaults: async (updates: Partial<RequestDefaultsSettings>): Promise<void> => {
+      const current = get().requestDefaults || cloneDefaultRequestDefaults();
+      const merged: Partial<RequestDefaultsSettings> = {
+        ...current,
+        ...updates,
+      };
+      if ('timeoutMs' in updates && updates.timeoutMs === undefined) {
+        delete merged.timeoutMs;
+      }
+      const next = sanitizeLocalRequestDefaults(merged);
+      set({ requestDefaults: next });
+      syncRuntimeFromState(
+        get().proxySettings,
+        inMemoryProxyPassword,
+        get().clientCertificates,
+        get().cookieSettings || cloneDefaultCookieSettings(),
+        next
+      );
       await persistNetworkSettings();
     },
 
