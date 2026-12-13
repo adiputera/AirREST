@@ -33,6 +33,7 @@ import {
   Link2,
   Play,
   Plus,
+  Settings,
 } from 'lucide-react';
 import { useApiStore, type SelectedSavedExample } from '../store/useApiStore';
 import { CollectionItem, ApiRequest, Collection, RunnerMode, SavedChain } from '../types/api';
@@ -1272,12 +1273,17 @@ const FolderItem: React.FC<FolderItemProps> = ({
 
 export interface SidebarProps {
   onClose?: () => void;
+  onOpenSettings?: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => {
   const runtimeAdapter = usePlatformAdapter();
   const productPolicy = useProductPolicy();
   const isOfflineOnly = !productPolicy.workspace.cloud;
+  const requestDefaults = useApiStore((state) => state.requestDefaults);
+  const isGlobalSslBypassed = Boolean(
+    runtimeAdapter?.capabilities?.supportsIgnoreSslErrors && requestDefaults?.ignoreSslErrors
+  );
   const sidebarTab = useApiStore((state) => state.sidebarTab);
   const setSidebarTab = useApiStore((state) => state.setSidebarTab);
   const collections = useApiStore((state) => state.collections);
@@ -2039,10 +2045,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
         width: isDesktop ? `${sidebarWidth}px` : undefined,
       }}
     >
-      {/* Workspace Switcher, Sync & Account Section (Mobile only) */}
-      <div className="md:hidden border-b border-line p-2 pt-[max(env(safe-area-inset-top),10px)] bg-surface/90">
+      {/* Workspace Switcher, Settings & Account Section (Mobile only) */}
+      <div className="md:hidden border-b border-line p-2 pt-[max(env(safe-area-inset-top),10px)] bg-surface/90 space-y-2">
+        {/* Row 1: Workspace Switcher + Close */}
         <div className="flex items-center gap-1.5 w-full">
-          {/* Workspace Switcher */}
           <div className="flex-1 min-w-0">
             <ScopeSwitcher
               onOpenModeSelector={() => setIsModeSelectorOpen(true)}
@@ -2050,12 +2056,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
             />
           </div>
 
-          {/* User Account Menu */}
-          <div className="shrink-0">
-            <UserMenu onOpenLogin={() => setIsCloudAuthOpen(true)} />
-          </div>
-
-          {/* Close Sidebar Drawer Button */}
           {onClose && (
             <button
               type="button"
@@ -2065,6 +2065,40 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
             >
               <X className="h-4 w-4" />
             </button>
+          )}
+        </div>
+
+        {/* Row 2: Settings + Account */}
+        <div className="flex items-center justify-between gap-2 w-full min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              onClose?.();
+              if (onOpenSettings) {
+                onOpenSettings();
+              } else {
+                window.dispatchEvent(new CustomEvent('airrest:open-settings'));
+              }
+            }}
+            aria-label="Open Settings"
+            className={`relative flex items-center justify-center gap-1.5 rounded-lg border border-line bg-card/90 px-2.5 py-1.5 text-xs font-medium text-tx-secondary hover:text-tx-primary hover:bg-hover transition shrink-0 cursor-pointer ${
+              isOfflineOnly ? 'w-full' : ''
+            }`}
+          >
+            <Settings className="h-3.5 w-3.5 text-tx-muted shrink-0" />
+            <span>Settings</span>
+            {isGlobalSslBypassed && (
+              <span
+                className="h-2 w-2 rounded-full bg-amber-500 shrink-0"
+                title="Global SSL bypass active"
+              />
+            )}
+          </button>
+
+          {!isOfflineOnly && (
+            <div className="min-w-0 flex-1 flex justify-end">
+              <UserMenu showMobileLabel onOpenLogin={() => setIsCloudAuthOpen(true)} />
+            </div>
           )}
         </div>
       </div>

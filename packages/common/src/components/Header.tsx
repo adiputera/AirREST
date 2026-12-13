@@ -137,6 +137,16 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
     return () => window.removeEventListener('airrest:auth-required', handleAuthRequired);
   }, [isOfflineOnly, activeStore, setAuthRequiredNotice]);
 
+  useEffect(() => {
+    const handleOpenSettings = (event: Event) => {
+      const detail = (event as CustomEvent<{ store?: typeof activeStore }>).detail;
+      if (detail?.store && detail.store !== activeStore) return;
+      setIsSettingsOpen(true);
+    };
+    window.addEventListener('airrest:open-settings', handleOpenSettings);
+    return () => window.removeEventListener('airrest:open-settings', handleOpenSettings);
+  }, [activeStore]);
+
   return (
     <>
       <header className="relative z-30 flex h-14 w-full items-center justify-between border-b border-line bg-surface/80 px-3 backdrop-blur-md md:px-4">

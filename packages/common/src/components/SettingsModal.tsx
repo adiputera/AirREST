@@ -60,13 +60,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const updateRequestDefaults = activeStore((s) => s.updateRequestDefaults);
 
   const isDesktopNative = adapter?.platformId === 'desktop';
+  const isAndroidNative = adapter?.platformId === 'android';
   const desktopUpdater = isDesktopNative && adapter?.capabilities?.supportsAutoUpdate
     ? adapter.desktopUpdater
     : undefined;
   const supportsAutoUpdate = Boolean(desktopUpdater);
   const appVersionBadge = formatAppVersionBadge(getAppVersion());
+  const resolveAllowedInitialTab = (): 'certificates' | 'proxy' | 'defaults' | 'updates' => {
+    if (isAndroidNative && (initialTab === 'certificates' || initialTab === 'proxy')) {
+      return 'defaults';
+    }
+    if (initialTab === 'updates' && !supportsAutoUpdate) {
+      return isAndroidNative ? 'defaults' : 'certificates';
+    }
+    return initialTab;
+  };
 
-  const [activeTab, setActiveTab] = useState<'certificates' | 'proxy' | 'defaults' | 'updates'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'certificates' | 'proxy' | 'defaults' | 'updates'>(resolveAllowedInitialTab);
   const [certHost, setCertHost] = useState('');
   const [certPort, setCertPort] = useState('');
   const [certPath, setCertPath] = useState('');
@@ -110,7 +120,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setActiveTab(initialTab === 'updates' && !supportsAutoUpdate ? 'certificates' : initialTab);
+    setActiveTab(
+      isAndroidNative && (initialTab === 'certificates' || initialTab === 'proxy')
+        ? 'defaults'
+        : initialTab === 'updates' && !supportsAutoUpdate
+          ? (isAndroidNative ? 'defaults' : 'certificates')
+          : initialTab
+    );
     setCertError(null);
     setCertSuccess(null);
     setProxyError(null);
@@ -136,7 +152,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setAutoUpdateEnabled(desktopUpdater.getAutoUpdateEnabled());
       setUpdaterSnapshot(desktopUpdater.getStatusSnapshot());
     }
-  }, [isOpen, initialTab, proxySettings, requestDefaults, supportsAutoUpdate, desktopUpdater]);
+  }, [isOpen, initialTab, proxySettings, requestDefaults, supportsAutoUpdate, desktopUpdater, isAndroidNative]);
 
   useEffect(() => {
     if (!isOpen || !desktopUpdater) return;
@@ -337,17 +353,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     >
       <div className="flex flex-col w-full max-w-3xl max-h-[88vh] rounded-2xl border border-line bg-card shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-line bg-element/40">
-          <div className="flex items-center gap-2.5">
-            <Settings className="h-4 w-4 text-sky-500" />
-            <div>
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-line bg-element/40">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Settings className="h-4 w-4 text-sky-500 shrink-0" />
+            <div className="min-w-0">
               <h2 className="text-sm font-semibold text-tx-primary">Settings</h2>
-              <p className="text-[11px] text-tx-muted">
-                Local device network, TLS certificates, and proxy settings (never synced to Cloud)
+              <p className="text-[11px] text-tx-muted truncate sm:whitespace-normal">
+                {isAndroidNative
+                  ? 'Local device request defaults and cookie settings (never synced to Cloud)'
+                  : 'Local device network, TLS certificates, and proxy settings (never synced to Cloud)'}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {onOpenCookies && (
               <button
                 type="button"
@@ -355,7 +373,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onClose();
                   onOpenCookies();
                 }}
-                className="rounded-lg border border-line px-2.5 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
+                className="rounded-lg border border-line px-2.5 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer whitespace-nowrap"
               >
                 Manage Cookies
               </button>
@@ -372,43 +390,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Tabs */}
-        <div className="flex items-center gap-1 px-5 pt-2.5 border-b border-line bg-element/20">
-          <button
-            type="button"
-            onClick={() => setActiveTab('certificates')}
-            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition cursor-pointer ${
-              activeTab === 'certificates'
-                ? 'border-sky-500 text-sky-500'
-                : 'border-transparent text-tx-muted hover:text-tx-primary'
-            }`}
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Certificates (mTLS)</span>
-            {(clientCertificates?.length || 0) > 0 && (
-              <span className="rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-500">
-                {clientCertificates.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('proxy')}
-            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition cursor-pointer ${
-              activeTab === 'proxy'
-                ? 'border-sky-500 text-sky-500'
-                : 'border-transparent text-tx-muted hover:text-tx-primary'
-            }`}
-          >
-            <Network className="h-3.5 w-3.5" />
-            <span>Proxy</span>
-            {proxySettings?.enabled && (
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" title="Custom proxy active" />
-            )}
-          </button>
+        <div className="flex items-center gap-1 px-4 sm:px-5 pt-2.5 border-b border-line bg-element/20 overflow-x-auto whitespace-nowrap">
+          {!isAndroidNative && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab('certificates')}
+                className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition cursor-pointer shrink-0 ${
+                  activeTab === 'certificates'
+                    ? 'border-sky-500 text-sky-500'
+                    : 'border-transparent text-tx-muted hover:text-tx-primary'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Certificates (mTLS)</span>
+                {(clientCertificates?.length || 0) > 0 && (
+                  <span className="rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-500">
+                    {clientCertificates.length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('proxy')}
+                className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition cursor-pointer shrink-0 ${
+                  activeTab === 'proxy'
+                    ? 'border-sky-500 text-sky-500'
+                    : 'border-transparent text-tx-muted hover:text-tx-primary'
+                }`}
+              >
+                <Network className="h-3.5 w-3.5" />
+                <span>Proxy</span>
+                {proxySettings?.enabled && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" title="Custom proxy active" />
+                )}
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => setActiveTab('defaults')}
-            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition cursor-pointer shrink-0 ${
               activeTab === 'defaults'
                 ? 'border-sky-500 text-sky-500'
                 : 'border-transparent text-tx-muted hover:text-tx-primary'
@@ -426,7 +448,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('updates')}
-              className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition cursor-pointer shrink-0 ${
                 activeTab === 'updates'
                   ? 'border-sky-500 text-sky-500'
                   : 'border-transparent text-tx-muted hover:text-tx-primary'
@@ -1048,7 +1070,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       updaterSnapshot.phase === 'installing'
                     }
                     onClick={() => void handleCheckForUpdates()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-primary hover:bg-hover disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+                    className="inline-flex min-w-[148px] items-center justify-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-primary hover:bg-hover disabled:bg-element disabled:text-tx-muted disabled:cursor-not-allowed transition-colors cursor-pointer"
                   >
                     <RefreshCw
                       className={`h-3.5 w-3.5 text-sky-500 ${

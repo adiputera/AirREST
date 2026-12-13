@@ -14,9 +14,10 @@ import { CloudAuthModal } from './CloudAuthModal';
 
 interface UserMenuProps {
   onOpenLogin?: () => void;
+  showMobileLabel?: boolean;
 }
 
-export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin }) => {
+export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin, showMobileLabel = false }) => {
   const productPolicy = useProductPolicy();
   const authProvider = useAuthProvider();
   const store = useStoreContext() || useApiStore;
@@ -105,7 +106,11 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin }) => {
             <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-zinc-500 ring-2 ring-card" />
           </div>
 
-          <span className="hidden lg:inline text-xs font-medium text-tx-secondary group-hover:text-tx-primary transition">
+          <span
+            className={`${
+              showMobileLabel ? 'inline' : 'hidden lg:inline'
+            } text-xs font-medium text-tx-secondary group-hover:text-tx-primary transition whitespace-nowrap`}
+          >
             Sign In
           </span>
         </button>
@@ -143,16 +148,17 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin }) => {
 
   return (
     <>
-      <div className="relative" ref={menuRef}>
+      <div className="relative max-w-full min-w-0" ref={menuRef}>
         {/* User Avatar Button (Top Right) */}
         <button
           onClick={() => setIsOpen(!isOpen)}
           aria-expanded={isOpen}
           aria-label="User Profile Menu"
-          className="group flex items-center gap-1.5 rounded-full border border-line bg-card/90 p-1 pr-2 hover:border-line-strong hover:bg-hover transition shadow-sm focus:outline-none focus:ring-1 focus:ring-sky-500"
+          title={displayName}
+          className="group flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-line bg-card/90 p-1 pr-2 hover:border-line-strong hover:bg-hover transition shadow-sm focus:outline-none focus:ring-1 focus:ring-sky-500"
         >
           {/* Dummy Avatar Graphic or Real Avatar */}
-          <div className="relative flex h-7 w-7 items-center justify-center rounded-full overflow-hidden border border-line bg-gradient-to-tr from-sky-500/20 via-element to-indigo-500/20 text-sky-600 dark:text-sky-300 font-semibold text-[11px] shadow-inner">
+          <div className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full overflow-hidden border border-line bg-gradient-to-tr from-sky-500/20 via-element to-indigo-500/20 text-sky-600 dark:text-sky-300 font-semibold text-[11px] shadow-inner">
             {user?.avatar_url && !avatarError ? (
               <img
                 src={user.avatar_url}
@@ -174,11 +180,15 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin }) => {
             <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-card" />
           </div>
 
-          <span className="hidden lg:inline-block max-w-[85px] xl:max-w-[120px] truncate text-xs font-medium text-tx-secondary group-hover:text-tx-primary transition">
+          <span
+            className={`${
+              showMobileLabel ? 'inline-block min-w-0 flex-1' : 'hidden lg:inline-block max-w-[85px] xl:max-w-[120px]'
+            } truncate text-xs font-medium text-tx-secondary group-hover:text-tx-primary transition`}
+          >
             {displayName}
           </span>
           <ChevronDown
-            className={`h-3 w-3 text-tx-muted group-hover:text-tx-primary transition-transform duration-150 ${
+            className={`h-3 w-3 shrink-0 text-tx-muted group-hover:text-tx-primary transition-transform duration-150 ${
               isOpen ? 'rotate-180' : ''
             }`}
           />
@@ -186,7 +196,11 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin }) => {
 
         {/* Dropdown Menu */}
         {isOpen && (
-          <div className="absolute right-0 top-full mt-2 w-64 rounded-2xl border border-line bg-surface/95 backdrop-blur-xl p-2 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-100">
+          <div
+            className={`absolute right-0 top-full mt-2 w-64 ${
+              showMobileLabel ? 'max-w-[min(16rem,calc(85vw-1rem))]' : ''
+            } rounded-2xl border border-line bg-surface/95 backdrop-blur-xl p-2 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-100`}
+          >
             {/* Profile Info Header */}
             <div className="flex items-center gap-3 p-2.5 rounded-xl bg-card border border-line mb-1.5">
               <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl overflow-hidden border border-line bg-gradient-to-tr from-sky-500/20 via-element to-indigo-500/20 text-sky-600 dark:text-sky-300 font-bold text-xs shadow-inner">

@@ -535,6 +535,7 @@ export const DesktopUpdateBanner: React.FC = () => {
     });
 
     const unregisterManualCheck = registerDesktopUpdateCheckHandler(async () => {
+      clearTimeout(timer);
       if (!isMounted) {
         return { status: 'error', message: 'Desktop updater is unavailable.' };
       }

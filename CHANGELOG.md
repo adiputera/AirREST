@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.21.1] - 2026-12-14
+
+### Added
+- **Mobile Sidebar Settings & Account Row (Android, Desktop & Extension)**: Reorganized the compact/mobile sidebar top area into two rows—giving the Workspace Switcher full width on the top row alongside the close button, and placing a **Settings** button alongside the truncated Account menu on the second row—making **Settings** and **Manage Cookies** accessible on narrow screens and Android devices, while hiding Desktop-only **Certificates (mTLS)** and **Proxy** tabs on Android.
+
+### Fixed
+- **Desktop Updater Ready Dismissal & Check Button Repaint (Desktop)**: Preserved downloaded updates across **Later** dismissals so they remain ready for restart or window-close installation, prevented startup checks from colliding with manual **Check for Updates** requests, and stabilized the **Check for Updates** button width and disabled styling to eliminate repaint ghosting while checking.
+
 ## [1.21.0] - 2026-12-14
 
 ### Added
