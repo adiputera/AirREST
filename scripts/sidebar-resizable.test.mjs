@@ -66,7 +66,11 @@ test('Sidebar has drag-to-resize handle with storage persistence and accessibili
   assert.match(sidebarContent, /\{sidebarWidth\}px/);
 
   // History URL truncation expanded
-  assert.match(sidebarContent, /truncate flex-1 min-w-0 mr-2/);
+  const historyPanelContent = fs.readFileSync(
+    new URL('../packages/common/src/components/sidebar/HistoryPanel.tsx', import.meta.url),
+    'utf8'
+  );
+  assert.match(historyPanelContent, /truncate flex-1 min-w-0 mr-2/);
 });
 
 test('App workspace layout preserves sidebar width with md:shrink-0', () => {

@@ -350,18 +350,20 @@ test('Static contract: MoveFolderModal component contract and UI safeguards', ()
 
 test('Static contract: Sidebar.tsx integrates Move Folder menu item and modal', () => {
   const sidebarPath = path.resolve(rootDir, 'packages/common/src/components/Sidebar.tsx');
+  const folderItemPath = path.resolve(rootDir, 'packages/common/src/components/sidebar/FolderItem.tsx');
   const content = fs.readFileSync(sidebarPath, 'utf-8');
+  const folderContent = fs.readFileSync(folderItemPath, 'utf-8');
 
   // Must import MoveFolderModal
   assert.match(content, /import\s*\{\s*MoveFolderModal\s*\}\s*from\s*'\.\/MoveFolderModal'/);
 
   // FolderItemProps must declare onRequestMoveFolder
-  assert.match(content, /onRequestMoveFolder\?:\s*\(item:\s*CollectionItem,\s*collectionId:\s*string\)\s*=>\s*void/);
+  assert.match(folderContent, /onRequestMoveFolder\?:\s*\(item:\s*CollectionItem,\s*collectionId:\s*string\)\s*=>\s*void/);
 
   // Folder 3-dots dropdown must render Move Folder button with FolderInput icon
-  assert.match(content, /<FolderInput className="h-3\.5 w-3\.5 text-amber-500/);
-  assert.match(content, /<span>Move Folder<\/span>/);
-  assert.match(content, /onRequestMoveFolder\?\.\(item,\s*collectionId\)/);
+  assert.match(folderContent, /<FolderInput className="h-3\.5 w-3\.5 text-amber-500/);
+  assert.match(folderContent, /<span>Move Folder<\/span>/);
+  assert.match(folderContent, /onRequestMoveFolder\?\.\(item,\s*collectionId\)/);
 
   // Sidebar must declare folderToMove state
   assert.match(content, /const \[folderToMove, setFolderToMove\] = useState</);

@@ -168,12 +168,6 @@ export interface ApiStoreState {
   discardEnvironmentOccConflict: () => void;
   overwriteEnvironmentOccConflict: () => Promise<void>;
   importEnvironmentFromJson: (jsonStr: string) => { success: boolean; error?: string; environment?: Environment };
-  importAnyPostmanJson: (jsonStr: string) => Promise<{
-    success: boolean;
-    type?: 'collection' | 'environment';
-    name?: string;
-    error?: string;
-  }>;
 
   // Navigation & Tabs
   setSidebarTab: (tab: 'collections' | 'chains' | 'history') => void;
@@ -244,7 +238,6 @@ export interface ApiStoreState {
   saveActiveRequest: () => { success: boolean; isDirectSaved: boolean };
   addCollection: (collection: Collection, options?: { target?: ImportTargetBinding; isRetry?: boolean }) => Promise<void> | void;
   replaceCollection: (existingId: string, newCollection: Collection, options?: { target?: ImportTargetBinding }) => Promise<void>;
-  importCollectionFromJson: (jsonStr: string) => Promise<{ success: boolean; error?: string }>;
   deleteCollection: (id: string) => Promise<{ success: boolean; error?: string }>;
   updateCollectionPermission: (
     collectionId: string,
@@ -375,8 +368,6 @@ export interface ApiStoreState {
     collectionId: string,
     options?: { includeBody?: boolean }
   ) => Promise<HydrateCollectionExamplesResult>;
-  retryPendingExampleIntent: (operationId: string) => Promise<SavedExampleActionResult>;
-  clearPendingExampleIntent: (operationId: string) => void;
   pendingDuplicateIntents: Record<string, PendingDuplicateIntent>;
   /** Runtime-only IDs of duplicate operations actively in flight in this session (never persisted). */
   activeDuplicateOperationIds: Record<string, boolean>;
@@ -403,7 +394,6 @@ export interface ApiStoreState {
   ) => Promise<{ success: boolean; error?: string }>;
   openRequestInTab: (request: ApiRequest, initialResponse?: ApiResponse) => void;
   clearHistory: () => void;
-  deleteHistoryItem: (id: string) => void;
 
   // Offline Workspaces
   offlineWorkspaces?: OfflineWorkspace[];
@@ -488,7 +478,6 @@ export interface ApiStoreState {
   fetchProjectsForTeam: (teamId: string, force?: boolean) => Promise<CloudProject[]>;
   logoutCloud: (options?: { purgeArchives?: boolean }) => void;
   setAuthRequiredNotice: (notice: string | null) => void;
-  setSyncStatus: (status: SyncStatus, error?: string | null) => void;
   pullCloudDelta: () => Promise<void>;
   importLocalToCloud: () => Promise<{ success: boolean; message: string }>;
   createCloudWorkspace: (name: string, description?: string) => Promise<{ success: boolean; workspace?: CloudWorkspace; error?: string }>;
@@ -502,7 +491,6 @@ export interface ApiStoreState {
   cookieSettings: CookieSettings;
   requestDefaults: RequestDefaultsSettings;
   localCookies: CookieEntry[];
-  networkSettingsHydrated: boolean;
   hydrateNetworkCookieSettings: () => Promise<void>;
   updateProxySettings: (
     updates: Partial<ProxySettings>,

@@ -1,32 +1,31 @@
+use crate::crypto_utils::{hmac_sha256, now_unix_secs};
 use base64::Engine as _;
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use sha2::{Sha256, Sha384, Sha512};
+use sha2::{Sha384, Sha512};
 use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-type HmacSha256 = Hmac<Sha256>;
 type HmacSha384 = Hmac<Sha384>;
 type HmacSha512 = Hmac<Sha512>;
 
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct JwtConfigInput {
-    pub algorithm: Option<String>,
-    pub secret: Option<String>,
-    pub is_secret_base64_encoded: Option<bool>,
+pub(crate) struct JwtConfigInput {
+    pub(crate) algorithm: Option<String>,
+    pub(crate) secret: Option<String>,
+    pub(crate) is_secret_base64_encoded: Option<bool>,
     #[allow(dead_code)]
-    pub private_key: Option<String>,
-    pub payload: Option<String>,
-    pub headers: Option<String>,
-    pub add_token_to: Option<String>,
-    pub header_name: Option<String>,
-    pub header_prefix: Option<String>,
-    pub query_param_key: Option<String>,
-    pub auto_iat: Option<bool>,
-    pub auto_jti: Option<bool>,
-    pub expires_in_seconds: Option<i64>,
+    pub(crate) private_key: Option<String>,
+    pub(crate) payload: Option<String>,
+    pub(crate) headers: Option<String>,
+    pub(crate) add_token_to: Option<String>,
+    pub(crate) header_name: Option<String>,
+    pub(crate) header_prefix: Option<String>,
+    pub(crate) query_param_key: Option<String>,
+    pub(crate) auto_iat: Option<bool>,
+    pub(crate) auto_jti: Option<bool>,
+    pub(crate) expires_in_seconds: Option<i64>,
 }
 
 fn decode_base64_flexible(raw: &str) -> Result<Vec<u8>, String> {
@@ -63,12 +62,7 @@ fn parse_json_object(raw: &str, label: &str) -> Result<Map<String, Value>, Strin
 
 fn sign_hmac(alg: &str, key_bytes: &[u8], signing_input: &[u8]) -> Result<Vec<u8>, String> {
     match alg {
-        "HS256" => {
-            let mut mac = HmacSha256::new_from_slice(key_bytes)
-                .map_err(|_| "Invalid HMAC-SHA256 key.".to_owned())?;
-            mac.update(signing_input);
-            Ok(mac.finalize().into_bytes().to_vec())
-        }
+        "HS256" => Ok(hmac_sha256(key_bytes, signing_input).to_vec()),
         "HS384" => {
             let mut mac = HmacSha384::new_from_slice(key_bytes)
                 .map_err(|_| "Invalid HMAC-SHA384 key.".to_owned())?;
@@ -88,7 +82,7 @@ fn sign_hmac(alg: &str, key_bytes: &[u8], signing_input: &[u8]) -> Result<Vec<u8
     }
 }
 
-pub fn sign_hs_jwt_token<F, J>(
+fn sign_hs_jwt_token<F, J>(
     config: Option<&JwtConfigInput>,
     vars: &HashMap<String, String>,
     interpolate: F,
@@ -130,12 +124,7 @@ where
     let custom_headers = parse_json_object(&headers_raw, "header")?;
     let mut payload_obj = parse_json_object(&payload_raw, "payload")?;
 
-    let now_secs = now_secs_override.unwrap_or_else(|| {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0)
-    });
+    let now_secs = now_secs_override.unwrap_or_else(|| now_unix_secs() as i64);
 
     if cfg.auto_iat.unwrap_or(false) && !payload_obj.contains_key("iat") {
         payload_obj.insert("iat".to_owned(), Value::from(now_secs));
@@ -211,7 +200,7 @@ where
     ))
 }
 
-pub fn attach_hs_jwt_to_request<F, J>(
+pub(crate) fn attach_hs_jwt_to_request<F, J>(
     config: Option<&JwtConfigInput>,
     parsed_url: &mut url::Url,
     auth_header: &mut Option<(String, String)>,

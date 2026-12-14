@@ -138,7 +138,9 @@ const httpEnv = compileTsModule('../packages/common/src/lib/httpEnv.ts', {
   './secretRedaction': secretRedaction,
 });
 
+const postmanAuth = compileTsModule('../packages/common/src/lib/postmanAuth.ts', {});
 const postman = compileTsModule('../packages/common/src/lib/postman.ts', {
+  './postmanAuth': postmanAuth,
   './urlParams': urlParams,
   './examples': examples,
   './secretRedaction': secretRedaction,

@@ -159,7 +159,11 @@ test('postman: import and export path variables with Postman collection', () => 
   const examples = loadModule('../packages/common/src/lib/examples.ts', {
     '../types/api': {},
   });
+  const postmanAuth = loadModule('../packages/common/src/lib/postmanAuth.ts', {
+    '../types/api': {},
+  });
   const postman = loadModule('../packages/common/src/lib/postman.ts', {
+    './postmanAuth': postmanAuth,
     './urlParams': urlParams,
     './examples': examples,
     '../types/api': {},

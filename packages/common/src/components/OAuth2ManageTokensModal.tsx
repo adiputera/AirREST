@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useEffect, useState } from 'react';
 import { Check, Eye, EyeOff, KeyRound, RefreshCw, ShieldAlert, Trash2, X } from 'lucide-react';
 import type { StoredOAuth2Token } from '../types/api';

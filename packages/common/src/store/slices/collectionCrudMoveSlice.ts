@@ -17,7 +17,6 @@ import {
 import { validateDescriptionSafety } from '../../lib/markdownRenderer';
 import { normalizeCollectionAuth, normalizeItemAuth } from '../../lib/authHeaders';
 import { canModifyCollection, getUserScopeRank, hasScopePermission } from '../../lib/jwt';
-import { detectPostmanJsonType, importPostmanCollection } from '../../lib/postman';
 import {
   alignCollectionItemIds,
   collectAllItemIds,
@@ -66,8 +65,6 @@ export type CollectionCrudMoveSlice = Pick<
   | 'saveActiveRequest'
   | 'addCollection'
   | 'replaceCollection'
-  | 'importAnyPostmanJson'
-  | 'importCollectionFromJson'
   | 'deleteCollection'
   | 'updateCollectionPermission'
   | 'moveRequest'
@@ -2260,67 +2257,6 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         }
       } else {
         await flushStorePersistence();
-      }
-    },
-
-    importAnyPostmanJson: async (jsonStr) => {
-      try {
-        const { workspaceMode, cloudConfig } = get();
-        const detected = detectPostmanJsonType(jsonStr);
-        if (detected === 'environment') {
-          if (workspaceMode === 'cloud' && cloudConfig.activeScope?.type === 'project') {
-            if (!hasScopePermission(cloudConfig.activeScope, 'env:write', workspaceMode, cloudConfig.user?.role)) {
-              return { success: false, error: 'Insufficient permission to import environments into this scope (requires env:write)' };
-            }
-          }
-          const res = get().importEnvironmentFromJson(jsonStr);
-          if (res.success && res.environment) {
-            return { success: true, type: 'environment', name: res.environment.name };
-          }
-          return { success: false, error: res.error };
-        } else {
-          if (workspaceMode === 'cloud' && cloudConfig.activeScope?.type === 'project') {
-            if (!hasScopePermission(cloudConfig.activeScope, 'collection:write', workspaceMode, cloudConfig.user?.role)) {
-              return { success: false, error: 'Insufficient permission to import collections into this scope (requires collection:write)' };
-            }
-          }
-          const col = importPostmanCollection(jsonStr);
-          await get().addCollection(col);
-          return { success: true, type: 'collection', name: col.name };
-        }
-      } catch (err: unknown) {
-        return {
-          success: false,
-          error: err instanceof Error ? err.message : 'Failed to import Postman file',
-        };
-      }
-    },
-
-    importCollectionFromJson: async (jsonStr) => {
-      try {
-        const { workspaceMode, cloudConfig } = get();
-        if (detectPostmanJsonType(jsonStr) === 'environment') {
-          const envRes = get().importEnvironmentFromJson(jsonStr);
-          if (envRes.success) {
-            return { success: true };
-          }
-          return { success: false, error: envRes.error };
-        }
-
-        if (workspaceMode === 'cloud' && cloudConfig.activeScope?.type === 'project') {
-          if (!hasScopePermission(cloudConfig.activeScope, 'collection:write', workspaceMode, cloudConfig.user?.role)) {
-            return { success: false, error: 'Insufficient permission to import collections into this scope (requires collection:write)' };
-          }
-        }
-
-        const imported = importPostmanCollection(jsonStr);
-        await get().addCollection(imported);
-        return { success: true };
-      } catch (err: unknown) {
-        return {
-          success: false,
-          error: err instanceof Error ? err.message : 'Failed to parse Postman collection',
-        };
       }
     },
 

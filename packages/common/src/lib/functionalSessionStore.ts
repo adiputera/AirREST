@@ -130,17 +130,6 @@ export function getFunctionalCapturedExchange(
   return sessionCaptures.get(runId)?.exchanges.get(stepId);
 }
 
-export function getFunctionalSessionStats(runId: string): {
-  capturedCount: number;
-  totalBytes: number;
-} {
-  const bucket = sessionCaptures.get(runId);
-  return {
-    capturedCount: bucket?.capturedCount ?? 0,
-    totalBytes: bucket?.totalBytes ?? 0,
-  };
-}
-
 export function saveFunctionalRunEnvSnapshot(
   runId: string,
   tabId: string,

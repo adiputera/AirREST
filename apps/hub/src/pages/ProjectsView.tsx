@@ -54,28 +54,13 @@ import {
   CollectionItem,
 } from '../types';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { renderHubModal } from '../components/HubModal';
+import { renderEditMemberRoleModal } from '../components/EditMemberRoleModal';
+import { renderMemberMultiSelectPicker } from '../components/MemberMultiSelectPicker';
 import { AuditMetadataBanner } from '../components/AuditMetadataBanner';
 import { normalizeEnvironmentVariables } from '../lib/environmentVariables';
-
-async function mapConcurrent<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let index = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (index < items.length) {
-      const i = index++;
-      results[i] = await fn(items[i]);
-    }
-  });
-  await Promise.all(workers);
-  return results;
-}
-
-const ROLE_RANK: Record<ProjectRole, number> = {
-  reader: 1,
-  contributor: 2,
-  maintainer: 3,
-  admin: 4,
-};
+import { mapConcurrent, toErrorMessage, getErrorStatus, getErrorCode, getConflictVersion } from '../lib/hubHelpers';
+import { ROLE_RANK } from '@airrest/common/jwt';
 
 export const ProjectsView: React.FC = () => {
   const apiUrl = useHubStore((state) => state.apiUrl);
@@ -215,8 +200,8 @@ export const ProjectsView: React.FC = () => {
         } else {
           setSelectedProjectId(null);
         }
-      } catch (err: any) {
-        if (!cancelled && seq === projectsSeqRef.current) setErrorMsg(err.message || 'Failed to load projects');
+      } catch (err: unknown) {
+        if (!cancelled && seq === projectsSeqRef.current) setErrorMsg(toErrorMessage(err, 'Failed to load projects'));
       } finally {
         if (!cancelled && seq === projectsSeqRef.current) setIsLoadingProjects(false);
       }
@@ -279,7 +264,7 @@ export const ProjectsView: React.FC = () => {
           try {
             return await apiGetCollection(apiUrl, latest.token || live.token!, c.id, latest.refreshToken || undefined);
           } catch {
-            return { ...c, items: [], detailsLoadFailed: true } as Collection & { detailsLoadFailed?: boolean };
+            return { ...c, items: [], detailsLoadFailed: true };
           }
         });
         if (cancelled || seq !== resourcesSeqRef.current || useHubStore.getState().selectedProjectId !== selectedProjectId) return;
@@ -292,7 +277,7 @@ export const ProjectsView: React.FC = () => {
           setEnvironments([]);
         }
         if (!cancelled && seq === resourcesSeqRef.current) {
-          const status = (err as any)?.status;
+          const status = getErrorStatus(err);
           const isRestrictedNonBypass =
             (hasSystemCapability(live.user, 'projects:manage_all') || hasSystemCapability(live.user, 'projects:read_all')) &&
             !hasSystemCapability(live.user, 'workspace:bypass');
@@ -327,7 +312,7 @@ export const ProjectsView: React.FC = () => {
         try {
           return await apiGetCollection(apiUrl, latest.token || live.token!, c.id, latest.refreshToken || undefined);
         } catch {
-          return { ...c, items: [], detailsLoadFailed: true } as Collection & { detailsLoadFailed?: boolean };
+          return { ...c, items: [], detailsLoadFailed: true };
         }
       });
       if (useHubStore.getState().selectedProjectId !== targetProjectId) return;
@@ -335,7 +320,7 @@ export const ProjectsView: React.FC = () => {
       setCollections(colDetails);
       setEnvironments(envData);
     } catch (err) {
-      const status = (err as any)?.status;
+      const status = getErrorStatus(err);
       const isRestrictedNonBypass =
         (hasSystemCapability(live.user, 'projects:manage_all') || hasSystemCapability(live.user, 'projects:read_all')) &&
         !hasSystemCapability(live.user, 'workspace:bypass');
@@ -441,12 +426,13 @@ export const ProjectsView: React.FC = () => {
       if (selectedProjectId) {
         await refreshResources();
       }
-    } catch (err: any) {
-      if (err?.code === 'FEATURE_DISABLED' || err?.message?.includes('FEATURE_DISABLED')) {
+    } catch (err: unknown) {
+      const msg = toErrorMessage(err, 'Failed to move collection');
+      if (getErrorCode(err) === 'FEATURE_DISABLED' || msg.includes('FEATURE_DISABLED')) {
         await refreshFeaturePolicy();
         setErrorMsg('This feature has been disabled by an administrator.');
       } else {
-        setErrorMsg(err.message || 'Failed to move collection');
+        setErrorMsg(msg);
       }
     } finally {
       setIsMovingCol(false);
@@ -514,9 +500,9 @@ export const ProjectsView: React.FC = () => {
         );
       }
       handleClosePermModal();
-    } catch (err: any) {
-      if (err?.status === 409 && (err?.data?.version || err?.data)) {
-        const newVersion = err.data.version || (permModalItem.version + 1);
+    } catch (err: unknown) {
+      const newVersion = getConflictVersion(err, permModalItem.version + 1);
+      if (newVersion !== null) {
         setPermModalItem((prev) => (prev ? { ...prev, version: newVersion } : null));
         if (permModalItem.type === 'collection') {
           setCollections((prev) =>
@@ -529,7 +515,7 @@ export const ProjectsView: React.FC = () => {
         }
         setErrorMsg(`Conflict: Modified by another user. Version updated to ${newVersion}. Please review and click Save again.`);
       } else {
-        setErrorMsg(err.message || 'Failed to update permission');
+        setErrorMsg(toErrorMessage(err, 'Failed to update permission'));
       }
     } finally {
       setIsUpdatingPerm(false);
@@ -587,7 +573,7 @@ export const ProjectsView: React.FC = () => {
   };
 
   const renderCollectionItems = (items: CollectionItem[] = []) => {
-    const activeItems = (items || []).filter((i) => !(i as any)?.deleted_at);
+    const activeItems = (items || []).filter((i) => !i?.deleted_at);
     if (activeItems.length === 0) {
       return (
         <div className="py-6 text-center text-xs text-zinc-500">
@@ -597,7 +583,7 @@ export const ProjectsView: React.FC = () => {
     }
 
     const sortByOrder = (list: CollectionItem[]) =>
-      [...list].sort((a, b) => Number((a as any).sort_order ?? 0) - Number((b as any).sort_order ?? 0));
+      [...list].sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0));
 
     const rootItems = sortByOrder(activeItems.filter((i) => !i.parent_id));
     if (rootItems.length === 0 && activeItems.length > 0) {
@@ -654,7 +640,7 @@ export const ProjectsView: React.FC = () => {
       const method = (typeof item.method === 'string' && item.method ? item.method : 'GET').toUpperCase();
       const displayUrl = typeof item.url === 'string'
         ? item.url
-        : (item.url && typeof (item.url as any).raw === 'string' ? (item.url as any).raw : '');
+        : (item.url && typeof item.url.raw === 'string' ? item.url.raw : '');
       return (
         <div
           key={item.id}
@@ -722,8 +708,8 @@ export const ProjectsView: React.FC = () => {
       );
       setProjects((previous) => previous.map((p) => (p.id === selectedProjectId ? { ...p, ...updated } : p)));
       handleCloseEditProject();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to update project');
+    } catch (err: unknown) {
+      setErrorMsg(toErrorMessage(err, 'Failed to update project'));
     } finally {
       setIsUpdatingProj(false);
     }
@@ -769,8 +755,8 @@ export const ProjectsView: React.FC = () => {
       setSelectedProjectId(newProj.id);
       setMobileView('detail');
       handleCloseCreateProj();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to create project');
+    } catch (err: unknown) {
+      setErrorMsg(toErrorMessage(err, 'Failed to create project'));
     } finally {
       setIsCreatingProj(false);
     }
@@ -872,8 +858,8 @@ export const ProjectsView: React.FC = () => {
         const prefix = successfulIds.size > 0 ? `Successfully assigned ${successfulIds.size} member(s). ` : '';
         setAssignMemberError(`${prefix}Failed to assign ${failedAssignments.length} member(s):\n${errorList}`);
       }
-    } catch (err: any) {
-      setAssignMemberError(err.message || 'Failed to assign project member');
+    } catch (err: unknown) {
+      setAssignMemberError(toErrorMessage(err, 'Failed to assign project member'));
     } finally {
       setIsAssigningMember(false);
     }
@@ -900,8 +886,8 @@ export const ProjectsView: React.FC = () => {
       setProjectMembers((previous) => previous.filter((m) => m.user_id !== memberToRemove.user_id));
       setMemberToRemove(null);
       setConfirmError(null);
-    } catch (err: any) {
-      setConfirmError(err.message || 'Failed to unassign member');
+    } catch (err: unknown) {
+      setConfirmError(toErrorMessage(err, 'Failed to unassign member'));
     } finally {
       setIsRemovingMember(false);
     }
@@ -926,8 +912,8 @@ export const ProjectsView: React.FC = () => {
       }
       setProjectToDelete(null);
       setConfirmError(null);
-    } catch (err: any) {
-      setConfirmError(err.message || 'Failed to delete project');
+    } catch (err: unknown) {
+      setConfirmError(toErrorMessage(err, 'Failed to delete project'));
     } finally {
       setIsDeletingProject(false);
     }
@@ -944,12 +930,13 @@ export const ProjectsView: React.FC = () => {
       setCollections((prev) => prev.filter((c) => c.id !== collectionToDelete.id));
       setCollectionToDelete(null);
       setConfirmError(null);
-    } catch (err: any) {
-      if (err?.code === 'FEATURE_DISABLED' || err?.message?.includes('FEATURE_DISABLED')) {
+    } catch (err: unknown) {
+      const msg = toErrorMessage(err, 'Failed to delete collection');
+      if (getErrorCode(err) === 'FEATURE_DISABLED' || msg.includes('FEATURE_DISABLED')) {
         await refreshFeaturePolicy();
         setConfirmError('This feature has been disabled by an administrator.');
       } else {
-        setConfirmError(err.message || 'Failed to delete collection');
+        setConfirmError(msg);
       }
     } finally {
       setIsDeletingCollection(false);
@@ -966,8 +953,8 @@ export const ProjectsView: React.FC = () => {
       setEnvironments((prev) => prev.filter((e) => e.id !== environmentToDelete.id));
       setEnvironmentToDelete(null);
       setConfirmError(null);
-    } catch (err: any) {
-      setConfirmError(err.message || 'Failed to delete environment');
+    } catch (err: unknown) {
+      setConfirmError(toErrorMessage(err, 'Failed to delete environment'));
     } finally {
       setIsDeletingEnvironment(false);
     }
@@ -1033,8 +1020,8 @@ export const ProjectsView: React.FC = () => {
         await refreshResources();
       }
       handleCloseEditMember();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to update project member role');
+    } catch (err: unknown) {
+      setErrorMsg(toErrorMessage(err, 'Failed to update project member role'));
     } finally {
       setIsUpdatingRole(false);
     }
@@ -1566,7 +1553,7 @@ export const ProjectsView: React.FC = () => {
                       const isCollapsed = !!collapsedCollections[col.id];
                       const minRole = col.min_role || 'reader';
                       const roleBadge = getMinRoleBadge(minRole);
-                      const reqCount = (col.items || []).filter((i) => !(i as any)?.deleted_at && i.type === 'request').length;
+                      const reqCount = (col.items || []).filter((i) => !i?.deleted_at && i.type === 'request').length;
 
                       return (
                         <div
@@ -1640,13 +1627,13 @@ export const ProjectsView: React.FC = () => {
                                     {canDeleteCollection && (
                                       <button
                                         type="button"
-                                        disabled={(col as any).detailsLoadFailed}
+                                        disabled={col.detailsLoadFailed}
                                         onClick={() => {
                                           setConfirmError(null);
                                           setCollectionToDelete(col);
                                         }}
                                         className="flex items-center gap-1 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-400 hover:text-red-300 hover:bg-red-500/20 transition disabled:opacity-50"
-                                        title={(col as any).detailsLoadFailed ? 'Cannot delete collection while details failed to load' : 'Delete Collection'}
+                                        title={col.detailsLoadFailed ? 'Cannot delete collection while details failed to load' : 'Delete Collection'}
                                       >
                                         <Trash2 className="h-3 w-3" />
                                         <span>Delete</span>
@@ -1669,7 +1656,7 @@ export const ProjectsView: React.FC = () => {
                             />
                           </div>
 
-                          {(col as any).detailsLoadFailed ? (
+                          {col.detailsLoadFailed ? (
                             <div className="flex items-center gap-2 p-3 text-xs text-amber-400 bg-amber-500/10 rounded-xl border border-amber-500/20 m-3">
                               <AlertCircle className="h-4 w-4 shrink-0" />
                               <span>Failed to load requests for this collection.</span>
@@ -1679,8 +1666,8 @@ export const ProjectsView: React.FC = () => {
                                   try {
                                     const detailed = await apiGetCollection(apiUrl, token!, col.id, refreshToken || undefined);
                                     setCollections((prev) => prev.map((item) => (item.id === col.id ? detailed : item)));
-                                  } catch (err: any) {
-                                    setErrorMsg(err.message || 'Retry failed to load collection');
+                                  } catch (err: unknown) {
+                                    setErrorMsg(toErrorMessage(err, 'Retry failed to load collection'));
                                   }
                                 }}
                                 className="ml-auto underline font-semibold hover:text-amber-300"
@@ -1924,525 +1911,270 @@ export const ProjectsView: React.FC = () => {
       </div>
 
       {/* Modal: Create Project */}
-      {isCreateProjOpen && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isCreatingProj) {
-              handleCloseCreateProj();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <FolderGit2 className="h-5 w-5 text-sky-400" />
-                <span>Create New Project</span>
-              </h3>
-              <button
-                onClick={handleCloseCreateProj}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateProject} className="space-y-4">
-              {errorMsg && (
-                <div className="flex items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-400">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
-                  <span className="flex-1">{errorMsg}</span>
-                </div>
-              )}
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Project Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Payment Gateway APIs"
-                  value={newProjName}
-                  onChange={(e) => setNewProjName(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Description (Optional)</label>
-                <textarea
-                  placeholder="Project purpose and endpoint scopes"
-                  rows={3}
-                  value={newProjDesc}
-                  onChange={(e) => setNewProjDesc(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={handleCloseCreateProj}
-                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCreatingProj}
-                  className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
-                >
-                  {isCreatingProj ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Create Project'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Assign Team Member to Project */}
-      {isAssignMemberOpen && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isAssigningMember) {
-              handleCloseAssignMember();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-zinc-950 p-4 sm:p-6 shadow-2xl flex flex-col max-h-[90dvh]">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <UserCheck className="h-5 w-5 text-sky-400" />
-                <span>Assign Members to Project</span>
-              </h3>
-              <button
-                onClick={handleCloseAssignMember}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleAssignMember} className="space-y-4 flex flex-col flex-1 overflow-hidden">
-              {assignMemberError && (
-                <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300 shrink-0">
-                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
-                  <span className="flex-1 whitespace-pre-line">{assignMemberError}</span>
-                  <button
-                    type="button"
-                    onClick={() => setAssignMemberError(null)}
-                    className="text-rose-400 hover:text-rose-200"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
-
-              {/* Filter search */}
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Search Team Members
-                </label>
-                <div className="relative">
-                  <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-400" />
-                  <input
-                    type="text"
-                    placeholder="Filter by name or email..."
-                    value={memberFilterQuery}
-                    onChange={(e) => setMemberFilterQuery(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-9 pr-8 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                  />
-                  {memberFilterQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setMemberFilterQuery('')}
-                      className="absolute right-2.5 top-2 text-zinc-500 hover:text-zinc-300 p-0.5"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Members Selection List */}
-              {(() => {
-                const query = memberFilterQuery.trim().toLowerCase();
-                const selfId = user?.id;
-                const selfEmail = user?.email?.toLowerCase();
-                const filteredTeamMembers = sortMembersByRoleAndName(
-                  teamMembers.filter((tm) => {
-                    const tmEmail = (tm.user?.email || tm.email || '').toLowerCase();
-                    if (selfId && tm.user_id === selfId) return false;
-                    if (selfEmail && tmEmail === selfEmail) return false;
-                    if (!query) return true;
-                    const name = (tm.user?.name || tm.name || '').toLowerCase();
-                    return name.includes(query) || tmEmail.includes(query);
-                  })
-                );
-
-                const eligibleList = filteredTeamMembers.filter((tm) => {
-                  const isSuper = tm.user?.role === 'superadmin' || (tm as any).user_role === 'superadmin';
-                  const isUamRestricted =
-                    isNonBypassUamProject && (tm.user_id === user?.id || tm.user?.role === 'access_manager');
-                  return !isSuper && !isUamRestricted && !projectMembers.some((pm) => pm.user_id === tm.user_id);
-                });
-                const allEligibleSelected =
-                  eligibleList.length > 0 &&
-                  eligibleList.every((tm) => selectedUserIdsToAssign.includes(tm.user_id));
-
-                return (
-                  <div className="flex flex-col flex-1 min-h-[140px] max-h-52 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/60">
-                    {/* Header with select all */}
-                    <div className="flex items-center justify-between px-3 py-2 border-b border-zinc-800 bg-zinc-900/90 text-[11px] text-zinc-400">
-                      <label className="flex items-center gap-2 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          disabled={eligibleList.length === 0}
-                          checked={allEligibleSelected}
-                          onChange={() => handleSelectAllTeamMembers(eligibleList)}
-                          className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-800 text-sky-500 focus:ring-sky-500 focus:ring-offset-zinc-950 cursor-pointer disabled:cursor-not-allowed"
-                        />
-                        <span className="font-medium text-zinc-300">
-                          {allEligibleSelected ? 'Deselect All' : 'Select All Available'}
-                        </span>
-                      </label>
-                      <span>
-                        {eligibleList.length} available · {filteredTeamMembers.length - eligibleList.length} assigned / superadmin
-                      </span>
-                    </div>
-
-                    {/* Member rows */}
-                    {filteredTeamMembers.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-zinc-500">
-                        No team members found matching "{memberFilterQuery}"
-                      </div>
-                    ) : (
-                      <div className="overflow-y-auto divide-y divide-zinc-800/60 p-1">
-                        {filteredTeamMembers.map((tm) => {
-                          const tmName = tm.user?.name || tm.name || 'Member';
-                          const tmEmail = tm.user?.email || tm.email || '';
-                          const isSuper = tm.user?.role === 'superadmin' || (tm as any).user_role === 'superadmin';
-                          const isUamRestricted =
-                            isNonBypassUamProject && (tm.user_id === user?.id || tm.user?.role === 'access_manager');
-                          const isAlreadyAssigned = isSuper || isUamRestricted || projectMembers.some((pm) => pm.user_id === tm.user_id);
-                          const isChecked = selectedUserIdsToAssign.includes(tm.user_id);
-
-                          return (
-                            <label
-                              key={tm.user_id}
-                              className={`flex items-center justify-between px-3 py-2 rounded-md transition select-none ${
-                                isAlreadyAssigned
-                                  ? 'opacity-40 cursor-not-allowed bg-zinc-900/30'
-                                  : isChecked
-                                  ? 'bg-sky-500/10 cursor-pointer hover:bg-sky-500/15'
-                                  : 'hover:bg-zinc-800/60 cursor-pointer'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <input
-                                  type="checkbox"
-                                  disabled={isAlreadyAssigned}
-                                  checked={isChecked}
-                                  onChange={() => !isAlreadyAssigned && toggleSelectTeamMember(tm.user_id)}
-                                  className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-800 text-sky-500 focus:ring-sky-500 focus:ring-offset-zinc-950 cursor-pointer disabled:cursor-not-allowed"
-                                />
-                                <div className="truncate">
-                                  <div className="text-xs font-semibold text-zinc-200 truncate">{tmName}</div>
-                                  {tmEmail && (
-                                    <div className="text-[11px] text-zinc-400 truncate">{tmEmail}</div>
-                                  )}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                {isSuper ? (
-                                  <span className="text-[10px] uppercase font-bold tracking-wider text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/20 inline-flex items-center gap-1" title="Superadmin automatically has permanent admin access to all projects">
-                                    <Shield className="h-2.5 w-2.5" />
-                                    Superadmin
-                                  </span>
-                                ) : isUamRestricted ? (
-                                  <span className="text-[10px] uppercase font-semibold tracking-wider text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded border border-indigo-500/20">
-                                    UAM Restricted
-                                  </span>
-                                ) : isAlreadyAssigned ? (
-                                  <span className="text-[10px] uppercase font-semibold tracking-wider text-amber-400/80 bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/20">
-                                    In Project
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] text-zinc-500 capitalize">
-                                    {tm.role}
-                                  </span>
-                                )}
-                              </div>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* Selected Chips */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-semibold text-zinc-300">
-                    Selected Members ({selectedUserIdsToAssign.length})
-                  </label>
-                  {selectedUserIdsToAssign.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedUserIdsToAssign([])}
-                      className="text-[11px] text-zinc-400 hover:text-red-400 transition"
-                    >
-                      Clear all
-                    </button>
-                  )}
-                </div>
-
-                {selectedUserIdsToAssign.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-zinc-800 p-3 text-center text-xs text-zinc-500">
-                    No members selected yet. Choose one or more members above.
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 rounded-lg border border-zinc-800 bg-zinc-900/50">
-                    {selectedUserIdsToAssign.map((userId) => {
-                      const tm = teamMembers.find((m) => m.user_id === userId);
-                      const name = tm?.user?.name || tm?.name || 'Member';
-                      return (
-                        <span
-                          key={userId}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 border border-sky-500/30 px-2.5 py-0.5 text-[11px] text-sky-200"
-                        >
-                          <span className="font-medium truncate max-w-[120px]">{name}</span>
-                          <button
-                            type="button"
-                            onClick={() => toggleSelectTeamMember(userId)}
-                            className="text-sky-400 hover:text-white transition"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Project Role selection */}
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Project Role (RBAC)</label>
-                <select
-                  value={assignedRole}
-                  onChange={(e) => setAssignedRole(e.target.value as any)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                >
-                  <option value="reader">Reader (Read-Only Collections)</option>
-                  <option value="contributor">Contributor (Read &amp; Write Collections)</option>
-                  <option value="maintainer">Maintainer (Move, Delete &amp; Manage Collections)</option>
-                  <option value="admin">Admin (Manage Project &amp; Assign Members)</option>
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
-                <button
-                  type="button"
-                  onClick={handleCloseAssignMember}
-                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={selectedUserIdsToAssign.length === 0 || isAssigningMember}
-                  className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
-                >
-                  {isAssigningMember ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    `Confirm Assign ${selectedUserIdsToAssign.length > 0 ? `${selectedUserIdsToAssign.length} ` : ''}Member${
-                      selectedUserIdsToAssign.length > 1 ? 's' : ''
-                    }`
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-      {/* Modal: Edit Project Member Role */}
-      {editingMember && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isUpdatingRole) {
-              handleCloseEditMember();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <Shield className="h-4 w-4 text-sky-400" />
-                <span>Edit Project Role (RBAC)</span>
-              </h3>
-              <button
-                onClick={handleCloseEditMember}
-                className="text-zinc-500 hover:text-zinc-300"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mb-4 rounded-lg bg-zinc-900/60 border border-zinc-800/80 p-3 text-xs">
-              <div className="font-semibold text-zinc-200">
-                {editingMember.user?.name || editingMember.name || 'Member'}
-              </div>
-              <div className="text-zinc-400 text-[11px] truncate">
-                {editingMember.user?.email || editingMember.email}
-              </div>
-            </div>
-
+      {renderHubModal({
+        isOpen: isCreateProjOpen,
+        onClose: handleCloseCreateProj,
+        disableBackdropClose: isCreatingProj,
+        title: 'Create New Project',
+        icon: <FolderGit2 className="h-5 w-5 text-sky-400" />,
+        children: (
+          <form onSubmit={handleCreateProject} className="space-y-4">
             {errorMsg && (
-              <div className="mb-4 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+              <div className="flex items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-400">
+                <AlertCircle className="h-4 w-4 shrink-0" />
                 <span className="flex-1">{errorMsg}</span>
               </div>
             )}
-
-            <form onSubmit={handleUpdateRole} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Project Role (RBAC)
-                </label>
-                <select
-                  value={editRole}
-                  onChange={(e) => setEditRole(e.target.value as any)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                >
-                  <option value="reader">Reader (Read-Only Collections)</option>
-                  <option value="contributor">Contributor (Read &amp; Write Collections)</option>
-                  <option value="maintainer">Maintainer (Move, Delete &amp; Manage Collections)</option>
-                  <option value="admin">Admin (Manage Project &amp; Assign Members)</option>
-                </select>
-              </div>
-
-              {editingMember.user_id === user?.id && editRole !== editingMember.role && (
-                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200 space-y-2">
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
-                    <span>
-                      Changing your own project role from <strong>{editingMember.role}</strong> to <strong>{editRole}</strong> may immediately revoke your administrative access.
-                    </span>
-                  </div>
-                  <label className="flex items-center gap-2 cursor-pointer select-none text-[11px] font-medium">
-                    <input
-                      type="checkbox"
-                      checked={selfDemoteConfirmed}
-                      onChange={(e) => setSelfDemoteConfirmed(e.target.checked)}
-                      className="h-3.5 w-3.5 rounded border-amber-500/50 bg-zinc-900 text-amber-500 focus:ring-amber-500"
-                    />
-                    <span>I understand and want to change my own role</span>
-                  </label>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={handleCloseEditMember}
-                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={
-                    isUpdatingRole ||
-                    (editingMember.user_id === user?.id && editRole !== editingMember.role && !selfDemoteConfirmed)
-                  }
-                  className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
-                >
-                  {isUpdatingRole ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-      {/* Modal: Edit Project */}
-      {isEditProjOpen && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isUpdatingProj) {
-              handleCloseEditProject();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <Pencil className="h-5 w-5 text-sky-400" />
-                <span>Edit Project</span>
-              </h3>
-              <button
-                onClick={handleCloseEditProject}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
+            <div>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">Project Name</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Payment Gateway APIs"
+                value={newProjName}
+                onChange={(e) => setNewProjName(e.target.value)}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+              />
             </div>
 
-            {errorMsg && (
-              <div className="mb-4 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
+            <div>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">Description (Optional)</label>
+              <textarea
+                placeholder="Project purpose and endpoint scopes"
+                rows={3}
+                value={newProjDesc}
+                onChange={(e) => setNewProjDesc(e.target.value)}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+              />
+            </div>
 
-            <form onSubmit={handleUpdateProject} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Project Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Payments Microservice"
-                  value={editProjName}
-                  onChange={(e) => setEditProjName(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={handleCloseCreateProj}
+                className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isCreatingProj}
+                className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
+              >
+                {isCreatingProj ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Create Project'}
+              </button>
+            </div>
+          </form>
+        ),
+      })}
 
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Description (Optional)</label>
-                <textarea
-                  placeholder="Project scope or documentation details"
-                  rows={3}
-                  value={editProjDesc}
-                  onChange={(e) => setEditProjDesc(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
+      {/* Modal: Assign Team Member to Project */}
+      {renderHubModal({
+        isOpen: isAssignMemberOpen,
+        onClose: handleCloseAssignMember,
+        maxWidthClass: 'max-w-lg',
+        bodyClassName: 'p-4 sm:p-6 flex flex-col max-h-[90dvh]',
+        disableBackdropClose: isAssigningMember,
+        title: 'Assign Members to Project',
+        icon: <UserCheck className="h-5 w-5 text-sky-400" />,
+        error: assignMemberError,
+        onDismissError: () => setAssignMemberError(null),
+        children: (
+          <form onSubmit={handleAssignMember} className="space-y-4 flex flex-col flex-1 overflow-hidden">
+            {(() => {
+              const query = memberFilterQuery.trim().toLowerCase();
+              const selfId = user?.id;
+              const selfEmail = user?.email?.toLowerCase();
+              const filteredTeamMembers = sortMembersByRoleAndName(
+                teamMembers.filter((tm) => {
+                  const tmEmail = (tm.user?.email || tm.email || '').toLowerCase();
+                  if (selfId && tm.user_id === selfId) return false;
+                  if (selfEmail && tmEmail === selfEmail) return false;
+                  if (!query) return true;
+                  const name = (tm.user?.name || tm.name || '').toLowerCase();
+                  return name.includes(query) || tmEmail.includes(query);
+                })
+              );
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={handleCloseEditProject}
-                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isUpdatingProj || !editProjName.trim()}
-                  className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
-                >
-                  {isUpdatingProj ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+              const eligibleList = filteredTeamMembers.filter((tm) => {
+                const isSuper = tm.user?.role === 'superadmin' || tm.user_role === 'superadmin';
+                const isUamRestricted =
+                  isNonBypassUamProject && (tm.user_id === user?.id || tm.user?.role === 'access_manager');
+                return !isSuper && !isUamRestricted && !projectMembers.some((pm) => pm.user_id === tm.user_id);
+              });
+              const allEligibleSelected =
+                eligibleList.length > 0 &&
+                eligibleList.every((tm) => selectedUserIdsToAssign.includes(tm.user_id));
+
+              return renderMemberMultiSelectPicker({
+                searchLabel: 'Search Team Members',
+                searchPlaceholder: 'Filter by name or email...',
+                searchValue: memberFilterQuery,
+                onSearchChange: setMemberFilterQuery,
+                listItems: filteredTeamMembers.map((tm) => {
+                  const tmName = tm.user?.name || tm.name || 'Member';
+                  const tmEmail = tm.user?.email || tm.email || '';
+                  const isSuper = tm.user?.role === 'superadmin' || tm.user_role === 'superadmin';
+                  const isUamRestricted =
+                    isNonBypassUamProject && (tm.user_id === user?.id || tm.user?.role === 'access_manager');
+                  const isAlreadyAssigned =
+                    isSuper || isUamRestricted || projectMembers.some((pm) => pm.user_id === tm.user_id);
+                  return {
+                    id: tm.user_id,
+                    name: tmName,
+                    email: tmEmail,
+                    disabled: isAlreadyAssigned,
+                    checked: selectedUserIdsToAssign.includes(tm.user_id),
+                    badge: isSuper
+                      ? {
+                          label: 'Superadmin',
+                          tone: 'superadmin',
+                          title: 'Superadmin automatically has permanent admin access to all projects',
+                        }
+                      : isUamRestricted
+                      ? { label: 'UAM Restricted', tone: 'uam' }
+                      : isAlreadyAssigned
+                      ? { label: 'In Project', tone: 'assigned' }
+                      : undefined,
+                    subtitleBadge: tm.role,
+                  };
+                }),
+                eligibleCount: eligibleList.length,
+                allEligibleSelected,
+                onToggleSelectAll: () => handleSelectAllTeamMembers(eligibleList),
+                selectAllLabel: 'Select All Available',
+                deselectAllLabel: 'Deselect All',
+                unavailableCountLabel: `${eligibleList.length} available · ${filteredTeamMembers.length - eligibleList.length} assigned / superadmin`,
+                emptyListMessage: `No team members found matching "${memberFilterQuery}"`,
+                onToggleItem: toggleSelectTeamMember,
+                selectedChips: selectedUserIdsToAssign.map((userId) => {
+                  const tm = teamMembers.find((m) => m.user_id === userId);
+                  return { id: userId, name: tm?.user?.name || tm?.name || 'Member' };
+                }),
+                onRemoveChip: toggleSelectTeamMember,
+                onClearSelected: () => setSelectedUserIdsToAssign([]),
+                emptySelectionMessage: 'No members selected yet. Choose one or more members above.',
+              });
+            })()}
+
+            <div>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">Project Role (RBAC)</label>
+              <select
+                value={assignedRole}
+                onChange={(e) => setAssignedRole(e.target.value as ProjectRole)}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+              >
+                <option value="reader">Reader (Read-Only Collections)</option>
+                <option value="contributor">Contributor (Read &amp; Write Collections)</option>
+                <option value="maintainer">Maintainer (Move, Delete &amp; Manage Collections)</option>
+                <option value="admin">Admin (Manage Project &amp; Assign Members)</option>
+              </select>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+              <button
+                type="button"
+                onClick={handleCloseAssignMember}
+                className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={selectedUserIdsToAssign.length === 0 || isAssigningMember}
+                className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
+              >
+                {isAssigningMember ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  `Confirm Assign ${selectedUserIdsToAssign.length > 0 ? `${selectedUserIdsToAssign.length} ` : ''}Member${
+                    selectedUserIdsToAssign.length > 1 ? 's' : ''
+                  }`
+                )}
+              </button>
+            </div>
+          </form>
+        ),
+      })}
+
+      {/* Modal: Edit Project Member Role */}
+      {renderEditMemberRoleModal<ProjectRole>({
+        isOpen: !!editingMember,
+        title: 'Edit Project Role (RBAC)',
+        roleLabel: 'Project Role (RBAC)',
+        memberName: editingMember?.user?.name || editingMember?.name || 'Member',
+        memberEmail: editingMember?.user?.email || editingMember?.email,
+        currentRole: editingMember?.role || 'reader',
+        selectedRole: editRole,
+        roleOptions: [
+          { value: 'reader', label: 'Reader (Read-Only Collections)' },
+          { value: 'contributor', label: 'Contributor (Read & Write Collections)' },
+          { value: 'maintainer', label: 'Maintainer (Move, Delete & Manage Collections)' },
+          { value: 'admin', label: 'Admin (Manage Project & Assign Members)' },
+        ],
+        isSelfTarget: editingMember?.user_id === user?.id,
+        selfDemoteConfirmed,
+        selfDemoteWarning: `Changing your own project role from ${editingMember?.role || ''} to ${editRole} may immediately revoke your administrative access.`,
+        isUpdating: isUpdatingRole,
+        error: errorMsg,
+        onSelectRole: setEditRole,
+        onSelfDemoteConfirmChange: setSelfDemoteConfirmed,
+        onClose: handleCloseEditMember,
+        onSubmit: handleUpdateRole,
+      })}
+
+      {/* Modal: Edit Project */}
+      {renderHubModal({
+        isOpen: isEditProjOpen,
+        onClose: handleCloseEditProject,
+        disableBackdropClose: isUpdatingProj,
+        title: 'Edit Project',
+        icon: <Pencil className="h-5 w-5 text-sky-400" />,
+        error: errorMsg,
+        children: (
+          <form onSubmit={handleUpdateProject} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">Project Name</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Payments Microservice"
+                value={editProjName}
+                onChange={(e) => setEditProjName(e.target.value)}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">Description (Optional)</label>
+              <textarea
+                placeholder="Project scope or documentation details"
+                rows={3}
+                value={editProjDesc}
+                onChange={(e) => setEditProjDesc(e.target.value)}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={handleCloseEditProject}
+                className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isUpdatingProj || !editProjName.trim()}
+                className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
+              >
+                {isUpdatingProj ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        ),
+      })}
 
       {/* Confirmation Modal for Unassigning Member */}
       <ConfirmModal
@@ -2532,32 +2264,14 @@ export const ProjectsView: React.FC = () => {
       />
 
       {/* Modal: Change Permission for Collection or Environment */}
-      {permModalItem && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isUpdatingPerm) {
-              handleClosePermModal();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <Shield className="h-5 w-5 text-sky-400" />
-                <span>
-                  Change {permModalItem.type === 'collection' ? 'Collection' : 'Environment'} Permission
-                </span>
-              </h3>
-              <button
-                type="button"
-                onClick={handleClosePermModal}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 transition"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
+      {renderHubModal({
+        isOpen: !!permModalItem,
+        onClose: handleClosePermModal,
+        disableBackdropClose: isUpdatingPerm,
+        title: `Change ${permModalItem?.type === 'collection' ? 'Collection' : 'Environment'} Permission`,
+        icon: <Shield className="h-5 w-5 text-sky-400" />,
+        children: permModalItem && (
+          <>
             <p className="text-xs text-zinc-400 mb-4">
               Configure the minimum project role required to view and sync{' '}
               <strong className="text-zinc-200">"{permModalItem.name}"</strong>.
@@ -2650,101 +2364,90 @@ export const ProjectsView: React.FC = () => {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        ),
+      })}
 
       {/* Move Collection Modal */}
-      {moveColItem && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isMovingCol) {
-              handleCloseMoveCollection();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between pb-4 border-b border-zinc-800/80 mb-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-400">
-                  <FolderInput className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-zinc-100">Move Collection</h3>
-                  <p className="text-xs text-zinc-400 mt-0.5">
-                    Relocate <span className="font-semibold text-zinc-200">"{moveColItem.name}"</span> to another project.
+      {renderHubModal({
+        isOpen: !!moveColItem,
+        onClose: handleCloseMoveCollection,
+        disableBackdropClose: isMovingCol,
+        error: errorMsg,
+        header: (
+          <div className="flex items-center justify-between pb-4 border-b border-zinc-800/80 mb-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-400">
+                <FolderInput className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-zinc-100">Move Collection</h3>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Relocate <span className="font-semibold text-zinc-200">"{moveColItem?.name}"</span> to another project.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleCloseMoveCollection}
+              className="rounded-lg p-1 text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900 transition"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        ),
+        children: (
+          <form onSubmit={handleConfirmMoveCollection} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                Destination Project (Same Team: {activeTeam?.name})
+              </label>
+              {eligibleTargetProjects.length === 0 ? (
+                <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 text-center">
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    No other eligible projects found in this team. You must have at least Maintainer role in the destination project.
                   </p>
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-2">
+                  <select
+                    value={targetMoveProjectId}
+                    onChange={(e) => setTargetMoveProjectId(e.target.value)}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 p-2.5 text-xs text-zinc-200 focus:border-sky-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="" disabled>Select a destination project...</option>
+                    {eligibleTargetProjects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} {p.user_role ? `(${p.user_role.toUpperCase()})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-zinc-500">
+                    Collection and all requests will be relocated to the selected project.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800/80">
               <button
                 type="button"
                 onClick={handleCloseMoveCollection}
-                className="rounded-lg p-1 text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900 transition"
+                className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 transition"
               >
-                <X className="h-4 w-4" />
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isMovingCol || eligibleTargetProjects.length === 0 || !targetMoveProjectId}
+                className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
+              >
+                {isMovingCol ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Move Collection'}
               </button>
             </div>
-
-            {errorMsg && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-400">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleConfirmMoveCollection} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                  Destination Project (Same Team: {activeTeam?.name})
-                </label>
-                {eligibleTargetProjects.length === 0 ? (
-                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 text-center">
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      No other eligible projects found in this team. You must have at least Maintainer role in the destination project.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <select
-                      value={targetMoveProjectId}
-                      onChange={(e) => setTargetMoveProjectId(e.target.value)}
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900 p-2.5 text-xs text-zinc-200 focus:border-sky-500 focus:outline-none cursor-pointer"
-                    >
-                      <option value="" disabled>Select a destination project...</option>
-                      {eligibleTargetProjects.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} {p.user_role ? `(${p.user_role.toUpperCase()})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="text-[11px] text-zinc-500">
-                      Collection and all requests will be relocated to the selected project.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800/80">
-                <button
-                  type="button"
-                  onClick={handleCloseMoveCollection}
-                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isMovingCol || eligibleTargetProjects.length === 0 || !targetMoveProjectId}
-                  className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
-                >
-                  {isMovingCol ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Move Collection'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </form>
+        ),
+      })}
     </div>
   );
 };

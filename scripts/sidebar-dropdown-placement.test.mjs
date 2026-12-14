@@ -5,43 +5,46 @@ import vm from 'node:vm';
 import ts from 'typescript';
 
 test('Sidebar component implements smart upward/downward dropdown detection', () => {
-  for (const filePath of [
-    'packages/common/src/components/Sidebar.tsx',
-  ]) {
-    const content = fs.readFileSync(new URL(`../${filePath}`, import.meta.url), 'utf8');
+  const sidebarContent = fs.readFileSync(new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  const folderContent = fs.readFileSync(new URL('../packages/common/src/components/sidebar/FolderItem.tsx', import.meta.url), 'utf8');
+  const utilsContent = fs.readFileSync(new URL('../packages/common/src/components/sidebar/sidebarUtils.ts', import.meta.url), 'utf8');
 
-    // Verify calculateOpenUpward function definition
-    assert.match(
-      content,
-      /export function calculateOpenUpward\(/,
-      `${filePath} must export calculateOpenUpward function`
-    );
+  // Verify calculateOpenUpward function definition and re-export
+  assert.match(
+    utilsContent,
+    /export function calculateOpenUpward\(/,
+    'sidebarUtils.ts must export calculateOpenUpward function'
+  );
+  assert.match(
+    sidebarContent,
+    /export\s*\{[^}]*calculateOpenUpward/,
+    'Sidebar.tsx must re-export calculateOpenUpward'
+  );
 
-    // Verify detection compares spaceBelow vs menuHeight and spaceAbove > spaceBelow
-    assert.match(
-      content,
-      /spaceBelow < menuHeight && spaceAbove > spaceBelow/,
-      `${filePath} must check if downward space is insufficient and upward space is greater`
-    );
+  // Verify detection compares spaceBelow vs menuHeight and spaceAbove > spaceBelow
+  assert.match(
+    utilsContent,
+    /spaceBelow < menuHeight && spaceAbove > spaceBelow/,
+    'sidebarUtils.ts must check if downward space is insufficient and upward space is greater'
+  );
 
-    // Verify request menu uses dynamic openUpward styling
-    assert.match(
-      content,
-      /openUpward \? 'bottom-full mb-1 origin-bottom-right' : 'top-full mt-1 origin-top-right'/,
-      `${filePath} must conditionally apply upward or downward positioning to request menu`
-    );
+  // Verify request menu uses dynamic openUpward styling
+  assert.match(
+    folderContent,
+    /openUpward \? 'bottom-full mb-1 origin-bottom-right' : 'top-full mt-1 origin-top-right'/,
+    'FolderItem.tsx must conditionally apply upward or downward positioning to request menu'
+  );
 
-    // Verify collection menu uses dynamic colMenuOpenUpward styling
-    assert.match(
-      content,
-      /colMenuOpenUpward \? 'bottom-full mb-1 origin-bottom-right' : 'top-full mt-1 origin-top-right'/,
-      `${filePath} must conditionally apply upward or downward positioning to collection menu`
-    );
-  }
+  // Verify collection menu uses dynamic colMenuOpenUpward styling
+  assert.match(
+    sidebarContent,
+    /colMenuOpenUpward \? 'bottom-full mb-1 origin-bottom-right' : 'top-full mt-1 origin-top-right'/,
+    'Sidebar.tsx must conditionally apply upward or downward positioning to collection menu'
+  );
 });
 
 test('calculateOpenUpward logic correctly detects boundary collision and flips direction', () => {
-  const content = fs.readFileSync(new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  const content = fs.readFileSync(new URL('../packages/common/src/components/sidebar/sidebarUtils.ts', import.meta.url), 'utf8');
 
   // Extract calculateOpenUpward function from source
   const fnMatch = content.match(/export function calculateOpenUpward\([\s\S]*?\n\}/);

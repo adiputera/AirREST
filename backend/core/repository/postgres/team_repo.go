@@ -255,18 +255,6 @@ func (r *TeamRepository) AddMember(ctx context.Context, m *domain.TeamMember) er
 	return nil
 }
 
-func (r *TeamRepository) UpdateMemberRole(ctx context.Context, teamID, userID uuid.UUID, role domain.TeamRole) error {
-	query := `UPDATE team_members SET role = $1, updated_at = $2 WHERE team_id = $3 AND user_id = $4`
-	result, err := r.pool.Exec(ctx, query, string(role), time.Now().UTC(), teamID, userID)
-	if err != nil {
-		return fmt.Errorf("failed to update member role: %w", err)
-	}
-	if result.RowsAffected() == 0 {
-		return ErrTeamMemberNotFound
-	}
-	return nil
-}
-
 func (r *TeamRepository) RemoveMember(ctx context.Context, teamID, userID uuid.UUID) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {

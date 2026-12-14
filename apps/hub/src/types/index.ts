@@ -148,12 +148,17 @@ export interface Team {
   user_role?: 'admin' | 'member';
 }
 
+export interface HubMessageResponse {
+  message?: string;
+}
+
 export interface TeamMember {
   id?: string;
   user_id: string;
   email?: string;
   name?: string;
   role: 'admin' | 'member';
+  user_role?: SystemRole;
   joined_at?: string;
   user?: {
     id: string;
@@ -218,8 +223,9 @@ export interface CollectionItem {
   name: string;
   sort_order: number;
   method?: string | null;
-  url?: string | null;
+  url?: string | { raw?: string } | null;
   version?: number;
+  deleted_at?: string | null;
   created_at?: string;
   updated_at?: string;
   items?: CollectionItem[];
@@ -233,6 +239,7 @@ export interface Collection {
   description?: string | null;
   min_role?: ProjectRole;
   version: number;
+  detailsLoadFailed?: boolean;
   created_by?: string;
   created_by_name?: string | null;
   created_by_email?: string | null;

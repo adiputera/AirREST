@@ -1,35 +1,33 @@
-use hmac::{Hmac, Mac};
+use crate::crypto_utils::{civil_utc_from_unix_secs, hmac_sha256, now_unix_secs, percent_encode_rfc3986};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-type HmacSha256 = Hmac<Sha256>;
-
-pub const EMPTY_PAYLOAD_SHA256: &str =
+const EMPTY_PAYLOAD_SHA256: &str =
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct AwsV4ConfigInput {
-    pub access_key: Option<String>,
-    pub secret_key: Option<String>,
-    pub region: Option<String>,
-    pub service: Option<String>,
-    pub session_token: Option<String>,
-    pub add_auth_data_to_query: Option<bool>,
-    pub expires: Option<i64>,
+pub(crate) struct AwsV4ConfigInput {
+    pub(crate) access_key: Option<String>,
+    pub(crate) secret_key: Option<String>,
+    pub(crate) region: Option<String>,
+    pub(crate) service: Option<String>,
+    pub(crate) session_token: Option<String>,
+    pub(crate) add_auth_data_to_query: Option<bool>,
+    pub(crate) expires: Option<i64>,
 }
 
-pub struct ResolvedAwsV4Settings {
-    pub access_key: String,
-    pub secret_key: String,
-    pub region: String,
-    pub service: String,
-    pub session_token: String,
-    pub add_auth_data_to_query: bool,
-    pub expires: i64,
+pub(crate) struct ResolvedAwsV4Settings {
+    pub(crate) access_key: String,
+    pub(crate) secret_key: String,
+    pub(crate) region: String,
+    pub(crate) service: String,
+    pub(crate) session_token: String,
+    pub(crate) add_auth_data_to_query: bool,
+    pub(crate) expires: i64,
 }
 
 fn is_aws_region_label(label: &str) -> bool {
@@ -52,7 +50,7 @@ fn is_aws_region_label(label: &str) -> bool {
             .all(|mid| !mid.is_empty() && mid.bytes().all(|b| b.is_ascii_lowercase()))
 }
 
-pub fn infer_aws_region_and_service(url: &url::Url) -> (String, String) {
+fn infer_aws_region_and_service(url: &url::Url) -> (String, String) {
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
     if !host.ends_with(".amazonaws.com") {
         return ("us-east-1".to_owned(), "execute-api".to_owned());
@@ -90,44 +88,11 @@ pub fn infer_aws_region_and_service(url: &url::Url) -> (String, String) {
     ("us-east-1".to_owned(), "execute-api".to_owned())
 }
 
-pub fn format_amz_date(unix_secs: u64) -> (String, String) {
-    let days = (unix_secs / 86_400) as i64;
-    let secs_of_day = unix_secs % 86_400;
-    let hour = secs_of_day / 3_600;
-    let min = (secs_of_day % 3_600) / 60;
-    let sec = secs_of_day % 60;
-
-    // Howard Hinnant civil-from-days algorithm (UTC)
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = (yoe as i64) + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + if m <= 2 { 1 } else { 0 };
-
-    let date_stamp = format!("{year:04}{m:02}{d:02}");
-    let amz_date = format!("{date_stamp}T{hour:02}{min:02}{sec:02}Z");
+fn format_amz_date(unix_secs: u64) -> (String, String) {
+    let dt = civil_utc_from_unix_secs(unix_secs);
+    let date_stamp = format!("{:04}{:02}{:02}", dt.year, dt.month, dt.day);
+    let amz_date = format!("{date_stamp}T{:02}{:02}{:02}Z", dt.hour, dt.min, dt.sec);
     (date_stamp, amz_date)
-}
-
-pub fn encode_sigv4_component(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for byte in input.as_bytes() {
-        let ch = *byte;
-        let is_unreserved = ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_' | b'.' | b'~');
-        if is_unreserved {
-            out.push(ch as char);
-        } else {
-            out.push('%');
-            let upper_hex = format!("{ch:02X}");
-            out.push_str(&upper_hex);
-        }
-    }
-    out
 }
 
 fn percent_decode_segment(seg: &str) -> String {
@@ -152,7 +117,7 @@ fn percent_decode_segment(seg: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-pub fn build_canonical_uri(raw_path: &str, service: &str) -> String {
+fn build_canonical_uri(raw_path: &str, service: &str) -> String {
     let clean = if raw_path.starts_with('/') {
         raw_path.to_owned()
     } else {
@@ -172,7 +137,7 @@ pub fn build_canonical_uri(raw_path: &str, service: &str) -> String {
     if is_s3 {
         let encoded: Vec<String> = segments
             .into_iter()
-            .map(|s| encode_sigv4_component(&percent_decode_segment(s)))
+            .map(|s| percent_encode_rfc3986(&percent_decode_segment(s)))
             .collect();
         return format!(
             "/{}{}",
@@ -200,7 +165,7 @@ pub fn build_canonical_uri(raw_path: &str, service: &str) -> String {
         }
         ends_with_dot = false;
         let decoded = percent_decode_segment(seg);
-        let double_encoded = encode_sigv4_component(&encode_sigv4_component(&decoded));
+        let double_encoded = percent_encode_rfc3986(&percent_encode_rfc3986(&decoded));
         stack.push(double_encoded);
     }
     if stack.is_empty() {
@@ -217,13 +182,13 @@ pub fn build_canonical_uri(raw_path: &str, service: &str) -> String {
     )
 }
 
-pub fn build_canonical_query_string(entries: &[(String, String)]) -> String {
+fn build_canonical_query_string(entries: &[(String, String)]) -> String {
     if entries.is_empty() {
         return String::new();
     }
     let mut encoded: Vec<(String, String)> = entries
         .iter()
-        .map(|(k, v)| (encode_sigv4_component(k), encode_sigv4_component(v)))
+        .map(|(k, v)| (percent_encode_rfc3986(k), percent_encode_rfc3986(v)))
         .collect();
     encoded.sort();
     encoded
@@ -255,17 +220,11 @@ fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
-fn hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
-    let mut mac = HmacSha256::new_from_slice(key).expect("HMAC accepts any key size");
-    mac.update(data);
-    mac.finalize().into_bytes().to_vec()
-}
-
 fn sanitize_quoted_text(s: &str) -> String {
     s.replace(['\r', '\n', '"'], "_")
 }
 
-pub enum MultipartItem<'a> {
+pub(crate) enum MultipartItem<'a> {
     Text {
         key: &'a str,
         value: &'a str,
@@ -279,7 +238,7 @@ pub enum MultipartItem<'a> {
     },
 }
 
-pub fn build_deterministic_multipart_body(
+pub(crate) fn build_deterministic_multipart_body(
     items: &[MultipartItem<'_>],
     boundary_override: Option<&str>,
 ) -> (Vec<u8>, String) {
@@ -352,24 +311,19 @@ pub fn build_deterministic_multipart_body(
     (out, ct)
 }
 
-pub fn sign_request_in_place(
+pub(crate) fn sign_request_in_place(
     method: &str,
     parsed_url: &mut url::Url,
     headers: &mut HeaderMap,
     body_bytes: &[u8],
     settings: &ResolvedAwsV4Settings,
-    now_unix_secs: Option<u64>,
+    now_unix_secs_override: Option<u64>,
 ) -> Result<(), String> {
     if settings.access_key.is_empty() || settings.secret_key.is_empty() {
         return Err("AWS Signature v4 requires both Access Key and Secret Key.".to_owned());
     }
 
-    let ts_secs = now_unix_secs.unwrap_or_else(|| {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0)
-    });
+    let ts_secs = now_unix_secs_override.unwrap_or_else(now_unix_secs);
     let (date_stamp, amz_date) = format_amz_date(ts_secs);
     let credential_scope = format!("{date_stamp}/{}/{}/aws4_request", settings.region, settings.service);
 
@@ -566,7 +520,7 @@ pub fn sign_request_in_place(
     Ok(())
 }
 
-pub fn resolve_settings_with_vars<F>(
+pub(crate) fn resolve_settings_with_vars<F>(
     config: Option<&AwsV4ConfigInput>,
     url: &url::Url,
     vars: &HashMap<String, String>,

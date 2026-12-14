@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useState, useRef, useMemo, useEffect, useCallback, useId } from 'react';
 import { useApiStore } from '../store/useApiStore';
 import {

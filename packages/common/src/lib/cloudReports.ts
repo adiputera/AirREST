@@ -20,7 +20,6 @@ import {
 } from './reportShare';
 
 export const MAX_CLOUD_REPORT_BYTES = 4 * 1024 * 1024; // 4 MiB uncompressed JSON
-export const MAX_CLOUD_REPORT_GZIP_BYTES = 2 * 1024 * 1024; // 2 MiB gzipped payload
 
 type AnyReport = PerformanceRunReport | FunctionalRunReport | ChainedRunReport;
 

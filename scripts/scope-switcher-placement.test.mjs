@@ -60,7 +60,7 @@ test('Responsive Header and Sidebar layout parity (Mobile vs Desktop)', () => {
     // 4. Verify Sidebar top Workspace & Account section is strictly mobile-only (md:hidden)
     assert.match(
       sidebarContent,
-      /<div className="md:hidden border-b border-(?:zinc-800|line)[^"]*bg-(?:zinc-900\/40|surface\/90)">/,
+      /<div className="md:hidden border-b border-(?:zinc-800|line)[^"]*bg-(?:zinc-900\/40|surface\/90)[^"]*">/,
       `${sidebar} top workspace & account section must be md:hidden so desktop sidebar is untouched`
     );
     assert.match(

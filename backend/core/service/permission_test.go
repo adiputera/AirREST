@@ -156,80 +156,7 @@ func TestReorderItemPermissionRules(t *testing.T) {
 	}
 }
 
-func TestEnvironmentAccessRules(t *testing.T) {
-	// 1. Reader role
-	if !CanAccessEnv(domain.ProjectRoleReader, domain.ProjectRoleReader) {
-		t.Fatalf("reader should be able to access reader-level environment")
-	}
-	if CanAccessEnv(domain.ProjectRoleReader, domain.ProjectRoleContributor) {
-		t.Fatalf("reader should NOT be able to access contributor-level environment")
-	}
-	if CanAccessEnv(domain.ProjectRoleReader, domain.ProjectRoleMaintainer) {
-		t.Fatalf("reader should NOT be able to access maintainer-level environment")
-	}
-	if CanAccessEnv(domain.ProjectRoleReader, domain.ProjectRoleAdmin) {
-		t.Fatalf("reader should NOT be able to access admin-level environment")
-	}
-
-	// 2. Contributor role
-	if !CanAccessEnv(domain.ProjectRoleContributor, domain.ProjectRoleReader) {
-		t.Fatalf("contributor should be able to access reader-level environment")
-	}
-	if !CanAccessEnv(domain.ProjectRoleContributor, domain.ProjectRoleContributor) {
-		t.Fatalf("contributor should be able to access contributor-level environment")
-	}
-	if CanAccessEnv(domain.ProjectRoleContributor, domain.ProjectRoleMaintainer) {
-		t.Fatalf("contributor should NOT be able to access maintainer-level environment")
-	}
-	if CanAccessEnv(domain.ProjectRoleContributor, domain.ProjectRoleAdmin) {
-		t.Fatalf("contributor should NOT be able to access admin-level environment")
-	}
-
-	// 3. Maintainer role
-	if !CanAccessEnv(domain.ProjectRoleMaintainer, domain.ProjectRoleReader) {
-		t.Fatalf("maintainer should be able to access reader-level environment")
-	}
-	if !CanAccessEnv(domain.ProjectRoleMaintainer, domain.ProjectRoleContributor) {
-		t.Fatalf("maintainer should be able to access contributor-level environment")
-	}
-	if !CanAccessEnv(domain.ProjectRoleMaintainer, domain.ProjectRoleMaintainer) {
-		t.Fatalf("maintainer should be able to access maintainer-level environment")
-	}
-	if CanAccessEnv(domain.ProjectRoleMaintainer, domain.ProjectRoleAdmin) {
-		t.Fatalf("maintainer should NOT be able to access admin-level environment")
-	}
-
-	// 4. Admin role
-	if !CanAccessEnv(domain.ProjectRoleAdmin, domain.ProjectRoleReader) {
-		t.Fatalf("admin should be able to access reader-level environment")
-	}
-	if !CanAccessEnv(domain.ProjectRoleAdmin, domain.ProjectRoleContributor) {
-		t.Fatalf("admin should be able to access contributor-level environment")
-	}
-	if !CanAccessEnv(domain.ProjectRoleAdmin, domain.ProjectRoleMaintainer) {
-		t.Fatalf("admin should be able to access maintainer-level environment")
-	}
-	if !CanAccessEnv(domain.ProjectRoleAdmin, domain.ProjectRoleAdmin) {
-		t.Fatalf("admin should be able to access admin-level environment")
-	}
-
-	// 5. MinRole modification on environments requires admin or maintainer role
-	if !CanModifyMinRole(domain.ProjectRoleAdmin) {
-		t.Fatalf("expected admin to be able to modify environment min_role")
-	}
-	if !CanModifyMinRole(domain.ProjectRoleMaintainer) {
-		t.Fatalf("expected maintainer to be able to modify environment min_role")
-	}
-	if CanModifyMinRole(domain.ProjectRoleContributor) {
-		t.Fatalf("expected contributor NOT to be able to modify environment min_role")
-	}
-	if CanModifyMinRole(domain.ProjectRoleReader) {
-		t.Fatalf("expected reader NOT to be able to modify environment min_role")
-	}
-}
-
-func TestCollectionMinRoleAccessRules(t *testing.T) {
-	// 1. CanAccessCollection role hierarchy verification
+func TestDomainCanAccessMinRoleHierarchy(t *testing.T) {
 	roles := []domain.ProjectRole{
 		domain.ProjectRoleReader,
 		domain.ProjectRoleContributor,
@@ -240,11 +167,23 @@ func TestCollectionMinRoleAccessRules(t *testing.T) {
 	for i, userRole := range roles {
 		for j, minRole := range roles {
 			expected := i >= j
-			actual := CanAccessCollection(userRole, minRole)
-			if actual != expected {
-				t.Fatalf("CanAccessCollection(%s, %s): expected %v, got %v", userRole, minRole, expected, actual)
+			if actual := domain.CanAccessMinRole(userRole, minRole); actual != expected {
+				t.Fatalf("CanAccessMinRole(%s, %s): expected %v, got %v", userRole, minRole, expected, actual)
 			}
 		}
+	}
+
+	if !CanModifyMinRole(domain.ProjectRoleAdmin) {
+		t.Fatalf("expected admin to be able to modify min_role")
+	}
+	if !CanModifyMinRole(domain.ProjectRoleMaintainer) {
+		t.Fatalf("expected maintainer to be able to modify min_role")
+	}
+	if CanModifyMinRole(domain.ProjectRoleContributor) {
+		t.Fatalf("expected contributor NOT to be able to modify min_role")
+	}
+	if CanModifyMinRole(domain.ProjectRoleReader) {
+		t.Fatalf("expected reader NOT to be able to modify min_role")
 	}
 }
 

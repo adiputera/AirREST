@@ -1,9 +1,24 @@
-import { User, Team, TeamMember, Project, ProjectMember, Collection, Environment, ProjectRole, FeaturePolicy, FeatureFlags, SessionPolicy, SecurityAuditLog, AuditLogFilterOptions } from '../types';
 import {
-  ACCESS_TOKEN_REFRESH_BUFFER_MS,
-  isJwtExpired,
-  requestPasswordRefresh,
-  SESSION_EXPIRED_MESSAGE,
+  User,
+  Team,
+  TeamMember,
+  Project,
+  ProjectMember,
+  Collection,
+  Environment,
+  ProjectRole,
+  FeaturePolicy,
+  FeatureFlags,
+  SessionPolicy,
+  SecurityAuditLog,
+  AuditLogFilterOptions,
+  HubMessageResponse,
+} from '../types';
+import {
+  createCloudClient,
+  extractCloudError,
+  unwrapCloudData,
+  ApiFetchOptions as CloudApiFetchOptions,
 } from '@airrest/common/cloud';
 import { createApplicationDistributionConfig, normalizeDistributionApiUrl } from '@airrest/common/configuration';
 
@@ -27,12 +42,64 @@ let onTokenRefreshed: TokenRefreshCallback | null = null;
 let onAuthEvicted: AuthEvictedCallback | null = null;
 let tokenProvider: TokenProviderCallback | null = null;
 let onOnlineVerified: OnlineVerifiedCallback | null = null;
-let sessionGeneration = 0;
+
+const hubDistributionConfig = createApplicationDistributionConfig({
+  backend: {
+    apiUrl: import.meta.env.VITE_API_URL ? String(import.meta.env.VITE_API_URL) : 'http://localhost:8080',
+    allowCustomUrl: import.meta.env.VITE_ALLOW_CUSTOM_URL !== 'false',
+  },
+  auth: { providerId: 'password' },
+  workspace: { edition: 'full' },
+});
+
+export const DEFAULT_API_URL = hubDistributionConfig.backend.apiUrl ?? 'http://localhost:8080';
+export const ALLOW_CUSTOM_API_URL = hubDistributionConfig.backend.allowCustomUrl;
+
+export function validateHubApiUrl(rawUrl: string): string {
+  if (!ALLOW_CUSTOM_API_URL) return DEFAULT_API_URL;
+  const cleaned = String(rawUrl ?? '').trim().replace(/\/+$/, '');
+  if (!cleaned) return DEFAULT_API_URL;
+  return normalizeDistributionApiUrl(cleaned, 'Server URL');
+}
+
+const hubCloudClient = createCloudClient({
+  passwordRefresh: true,
+  disableGzip: true,
+  tokenProvider: () => {
+    const live = tokenProvider?.();
+    if (!live) return null;
+    return {
+      apiUrl: live.apiUrl ? live.apiUrl.replace(/\/+$/, '') : DEFAULT_API_URL,
+      token: live.token,
+      refreshToken: live.refreshToken,
+    };
+  },
+});
+
+hubCloudClient.registerTokenRefreshCallback((tokens) => {
+  onTokenRefreshed?.({
+    token: tokens.token,
+    refreshToken: tokens.refreshToken,
+    expiresAt: tokens.expiresAt as string,
+    previousRefreshToken: tokens.previousRefreshToken ?? '',
+  });
+});
+
+hubCloudClient.registerAuthEvictedCallback((reason, failedToken, failedRefreshToken) => {
+  onAuthEvicted?.({
+    token: failedToken,
+    refreshToken: failedRefreshToken,
+    reason,
+  });
+});
+
+hubCloudClient.registerOnlineVerifiedCallback((verifiedAtMs) => {
+  onOnlineVerified?.(verifiedAtMs);
+});
 
 // A login, logout, or server change invalidates all work from the previous session.
 export function invalidateHubSession() {
-  sessionGeneration++;
-  refreshRequests.clear();
+  hubCloudClient.invalidateSession();
 }
 
 export function registerHubTokenRefresh(cb: TokenRefreshCallback | null) {
@@ -60,9 +127,9 @@ export interface ApiFetchOptions extends RequestInit {
 export class ApiError extends Error {
   status: number;
   code?: string;
-  data?: any;
+  data?: unknown;
 
-  constructor(message: string, status: number, code?: string, data?: any) {
+  constructor(message: string, status: number, code?: string, data?: unknown) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
@@ -71,307 +138,91 @@ export class ApiError extends Error {
   }
 }
 
-function unwrapData<T>(json: any): T {
-  if (json && typeof json === 'object' && 'data' in json && json.data !== undefined) {
-    return json.data as T;
-  }
-  return json as T;
-}
-
-function extractError(json: any, fallback: string): string {
-  if (typeof json?.error === 'string') return json.error;
-  if (json?.error?.message) return json.error.message;
-  if (json?.message) return json.message;
-  return fallback;
-}
-
-function createApiError(json: any, status: number, fallback: string): ApiError {
-  return new ApiError(extractError(json, fallback), status, json?.code, json?.data);
-}
-
-const hubDistributionConfig = createApplicationDistributionConfig({
-  backend: {
-    apiUrl: import.meta.env.VITE_API_URL ? String(import.meta.env.VITE_API_URL) : 'http://localhost:8080',
-    allowCustomUrl: import.meta.env.VITE_ALLOW_CUSTOM_URL !== 'false',
-  },
-  auth: { providerId: 'password' },
-  workspace: { edition: 'full' },
-});
-
-export const DEFAULT_API_URL = hubDistributionConfig.backend.apiUrl ?? 'http://localhost:8080';
-export const ALLOW_CUSTOM_API_URL = hubDistributionConfig.backend.allowCustomUrl;
-
-export function validateHubApiUrl(rawUrl: string): string {
-  if (!ALLOW_CUSTOM_API_URL) return DEFAULT_API_URL;
-  const cleaned = String(rawUrl ?? '').trim().replace(/\/+$/, '');
-  if (!cleaned) return DEFAULT_API_URL;
-  return normalizeDistributionApiUrl(cleaned, 'Server URL');
-}
-
-async function hubFetch(url: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(url, {
-    ...init,
-    redirect: 'manual',
-  });
-  if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
-    throw new Error('Server redirected unexpectedly. Please verify the API base URL.');
-  }
-  return response;
-}
-
 export async function fetchWithAuth(endpoint: string, options: ApiFetchOptions): Promise<Response> {
-  const generation = sessionGeneration;
-  const { apiUrl, token, refreshToken, ...fetchInit } = options;
-  if (typeof fetchInit.body === 'string' && new TextEncoder().encode(fetchInit.body).byteLength > 4 * 1024 * 1024) {
-    throw new Error('This request exceeds the 4 MiB limit. Reduce its size or import fewer collections.');
-  }
-  const baseUrl = apiUrl ? apiUrl.replace(/\/+$/, '') : DEFAULT_API_URL;
-  const url = `${baseUrl}${endpoint.startsWith('/') ? endpoint : '/' + endpoint}`;
-
-  const resolveLatestAuth = () => {
-    const live = tokenProvider?.();
-    if (live && (live.apiUrl ? live.apiUrl.replace(/\/+$/, '') : DEFAULT_API_URL) === baseUrl && live.token) {
-      return {
-        activeToken: live.token,
-        activeRefreshToken: live.refreshToken || refreshToken,
-      };
-    }
-    return { activeToken: token, activeRefreshToken: refreshToken };
-  };
-
-  let { activeToken, activeRefreshToken } = resolveLatestAuth();
-
-  if (activeRefreshToken && isJwtExpired(activeToken, ACCESS_TOKEN_REFRESH_BUFFER_MS)) {
-    if (isJwtExpired(activeRefreshToken)) {
-      if (generation === sessionGeneration && onAuthEvicted) {
-        onAuthEvicted({
-          token: activeToken,
-          refreshToken: activeRefreshToken,
-          reason: SESSION_EXPIRED_MESSAGE,
-        });
-      }
-      return new Response(JSON.stringify({ success: false, error: SESSION_EXPIRED_MESSAGE }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-    const proactiveResult = await handleSilentRefresh(baseUrl, activeRefreshToken);
-    if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
-    if (proactiveResult.token) {
-      activeToken = proactiveResult.token;
-      activeRefreshToken = proactiveResult.refreshToken || activeRefreshToken;
-    } else if (isJwtExpired(activeRefreshToken)) {
-      if (generation === sessionGeneration && onAuthEvicted) {
-        onAuthEvicted({
-          token: activeToken,
-          refreshToken: activeRefreshToken,
-          reason: SESSION_EXPIRED_MESSAGE,
-        });
-      }
-      return new Response(JSON.stringify({ success: false, error: SESSION_EXPIRED_MESSAGE }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    } else if (proactiveResult.evicted) {
-      if (generation === sessionGeneration && onAuthEvicted) {
-        onAuthEvicted({
-          token: activeToken,
-          refreshToken: activeRefreshToken,
-          reason: 'Your session has expired or been revoked. Please sign in again.',
-        });
-      }
-      return new Response(JSON.stringify({ success: false, error: 'Your session has expired or been revoked. Please sign in again.' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    } else if (proactiveResult.networkError && isJwtExpired(activeToken, 0)) {
-      throw proactiveResult.networkError;
-    }
-  }
-
-  const headers = new Headers(fetchInit.headers || {});
-  headers.set('Content-Type', 'application/json');
-  if (activeToken) {
-    headers.set('Authorization', `Bearer ${activeToken}`);
-  }
-
-  let response: Response;
-  try {
-    response = await hubFetch(url, { ...fetchInit, headers });
-  } catch (error) {
-    if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
-    if (activeRefreshToken && isJwtExpired(activeRefreshToken) && onAuthEvicted) {
-      onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken, reason: SESSION_EXPIRED_MESSAGE });
-    }
-    throw error;
-  }
-  if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
-
-  if (response.status === 401) {
-    const afterAttemptAuth = resolveLatestAuth();
-    // If another concurrent call already rotated tokens while this request was in-flight, retry once with the fresh token.
-    if (afterAttemptAuth.activeToken && afterAttemptAuth.activeToken !== activeToken) {
-      activeToken = afterAttemptAuth.activeToken;
-      activeRefreshToken = afterAttemptAuth.activeRefreshToken;
-      headers.set('Authorization', `Bearer ${activeToken}`);
-      try {
-        response = await hubFetch(url, { ...fetchInit, headers });
-      } catch (error) {
-        if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
-        if (activeRefreshToken && isJwtExpired(activeRefreshToken) && onAuthEvicted) {
-          onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken, reason: SESSION_EXPIRED_MESSAGE });
-        }
-        throw error;
-      }
-      if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
-    }
-  }
-
-  if (response.status === 401 && activeRefreshToken) {
-    if (isJwtExpired(activeRefreshToken)) {
-      try {
-        if (response.body && !response.bodyUsed) await response.body.cancel();
-      } catch {
-        // Ignore stream cancellation failures.
-      }
-      if (generation === sessionGeneration && onAuthEvicted) {
-        onAuthEvicted({
-          token: activeToken,
-          refreshToken: activeRefreshToken,
-          reason: SESSION_EXPIRED_MESSAGE,
-        });
-      }
-      return new Response(JSON.stringify({ success: false, error: SESSION_EXPIRED_MESSAGE }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-    try {
-      const result = await handleSilentRefresh(baseUrl, activeRefreshToken);
-      if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
-      if (result.token) {
-        headers.set('Authorization', `Bearer ${result.token}`);
-        try {
-          response = await hubFetch(url, { ...fetchInit, headers });
-        } catch (error) {
-          if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
-          if (isJwtExpired(result.refreshToken || activeRefreshToken) && onAuthEvicted) {
-            onAuthEvicted({
-              token: result.token,
-              refreshToken: result.refreshToken || activeRefreshToken,
-              reason: SESSION_EXPIRED_MESSAGE,
-            });
-          }
-          throw error;
-        }
-        if (response.status === 401 && generation === sessionGeneration) {
-          onAuthEvicted?.({ token: result.token, refreshToken: result.refreshToken || activeRefreshToken });
-        }
-      } else if (isJwtExpired(activeRefreshToken)) {
-        if (generation === sessionGeneration && onAuthEvicted) {
-          onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken, reason: SESSION_EXPIRED_MESSAGE });
-        }
-      } else if (result.evicted) {
-        if (generation === sessionGeneration && onAuthEvicted) {
-          onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken });
-        }
-      }
-    } catch {
-      if (generation === sessionGeneration && isJwtExpired(activeRefreshToken) && onAuthEvicted) {
-        onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken, reason: SESSION_EXPIRED_MESSAGE });
-      }
-      // Network or transient error during refresh attempt - do not evict session while refresh token is valid
-    }
-  } else if (response.status === 401 && !activeRefreshToken) {
-    if (generation === sessionGeneration && onAuthEvicted) {
-      onAuthEvicted({ token: activeToken, refreshToken: activeRefreshToken });
-    }
-  }
-
-  if (generation !== sessionGeneration) throw new Error('Session changed. Please try again.');
-  if (response.ok && activeToken && generation === sessionGeneration) {
-    onOnlineVerified?.(Date.now());
-  }
-  return response;
+  const apiUrl = options.apiUrl ? options.apiUrl.replace(/\/+$/, '') : DEFAULT_API_URL;
+  return hubCloudClient.fetchWithAuth(endpoint, {
+    ...options,
+    apiUrl,
+  } as CloudApiFetchOptions);
 }
 
-interface SilentRefreshResult {
-  token: string | null;
-  refreshToken: string | null;
-  evicted: boolean;
-  networkError?: unknown;
+interface HubRequestParams {
+  apiUrl: string;
+  token?: string | null;
+  refreshToken?: string | null;
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  body?: unknown;
+  fallbackError: string;
+  structuredError?: boolean;
 }
 
-const refreshRequests = new Map<string, Promise<SilentRefreshResult>>();
-
-async function handleSilentRefresh(apiUrl: string, refreshTokenStr: string): Promise<SilentRefreshResult> {
-  const generation = sessionGeneration;
-  const key = JSON.stringify([generation, apiUrl, refreshTokenStr]);
-  const pending = refreshRequests.get(key);
-  if (pending) return pending;
-
-  const refreshPromise = (async (): Promise<SilentRefreshResult> => {
-    try {
-      const result = await requestPasswordRefresh(
-        apiUrl, refreshTokenStr, (url, init) => hubFetch(url, init), (response) => response.json().catch(() => ({})),
-      );
-      if (result.token && result.refreshToken) {
-        if (onTokenRefreshed && generation === sessionGeneration) {
-          onTokenRefreshed({
-            token: result.token,
-            refreshToken: result.refreshToken,
-            expiresAt: result.expiresAt as string,
-            previousRefreshToken: refreshTokenStr,
-          });
-        }
-        if (generation === sessionGeneration) {
-          onOnlineVerified?.(Date.now());
-        }
-        return { token: result.token, refreshToken: result.refreshToken, evicted: false };
-      }
-      return { token: null, refreshToken: null, evicted: result.evicted };
-    } catch (error) {
-      return { token: null, refreshToken: null, evicted: false, networkError: error };
-    } finally {
-      refreshRequests.delete(key);
+async function sendHubJson<T>(endpoint: string, params: HubRequestParams): Promise<T> {
+  const res = await fetchWithAuth(endpoint, {
+    apiUrl: params.apiUrl,
+    token: params.token,
+    refreshToken: params.refreshToken,
+    method: params.method,
+    body: params.body !== undefined ? JSON.stringify(params.body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const message = extractCloudError(json, params.fallbackError);
+    if (params.structuredError) {
+      throw new ApiError(message, res.status, json?.code, json?.data);
     }
-  })();
+    throw new Error(message);
+  }
+  return unwrapCloudData<T>(json);
+}
 
-  refreshRequests.set(key, refreshPromise);
-  return refreshPromise;
+async function sendHubArray<T>(endpoint: string, params: HubRequestParams): Promise<T[]> {
+  const data = await sendHubJson<unknown>(endpoint, params);
+  return (Array.isArray(data) ? data : []) as T[];
+}
+
+async function sendHubVoid(endpoint: string, params: HubRequestParams): Promise<void> {
+  const res = await fetchWithAuth(endpoint, {
+    apiUrl: params.apiUrl,
+    token: params.token,
+    refreshToken: params.refreshToken,
+    method: params.method,
+    body: params.body !== undefined ? JSON.stringify(params.body) : undefined,
+  });
+  if (!res.ok) {
+    const json = await res.json().catch(() => ({}));
+    const message = extractCloudError(json, params.fallbackError);
+    if (params.structuredError) {
+      throw new ApiError(message, res.status, json?.code, json?.data);
+    }
+    throw new Error(message);
+  }
 }
 
 // ----------------- Auth -----------------
 
 export async function apiLogin(apiUrl: string, email: string, password: string) {
   const safeUrl = validateHubApiUrl(apiUrl);
-  const res = await hubFetch(`${safeUrl}/api/v1/auth/login`, {
+  const res = await fetch(`${safeUrl}/api/v1/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
+    redirect: 'manual',
   });
+  if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+    throw new Error('Server redirected unexpectedly. Please verify the API base URL.');
+  }
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Login failed'));
-  return unwrapData<{ user: User; token: string; refresh_token: string; expires_at: string }>(json);
-}
-
-export async function apiRegister(apiUrl: string, email: string, password: string, name: string) {
-  const safeUrl = validateHubApiUrl(apiUrl);
-  const res = await hubFetch(`${safeUrl}/api/v1/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, name }),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Registration failed'));
-  return unwrapData<{ user: User; token: string; refresh_token: string; expires_at: string }>(json);
+  if (!res.ok) throw new Error(extractCloudError(json, 'Login failed'));
+  return unwrapCloudData<{ user: User; token: string; refresh_token: string; expires_at: string }>(json);
 }
 
 export async function apiGetMe(apiUrl: string, token: string, refreshToken?: string) {
-  const res = await fetchWithAuth('/api/v1/auth/me', { apiUrl, token, refreshToken });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to fetch current user'));
-  return unwrapData<User>(json);
+  return sendHubJson<User>('/api/v1/auth/me', {
+    apiUrl,
+    token,
+    refreshToken,
+    fallbackError: 'Failed to fetch current user',
+  });
 }
 
 export async function apiUpdateProfile(
@@ -381,16 +232,15 @@ export async function apiUpdateProfile(
   avatarUrl?: string | null,
   refreshToken?: string,
 ) {
-  const res = await fetchWithAuth('/api/v1/auth/profile', {
-    method: 'PUT',
+  return sendHubJson<User>('/api/v1/auth/profile', {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ name, avatar_url: avatarUrl ?? null }),
+    method: 'PUT',
+    body: { name, avatar_url: avatarUrl ?? null },
+    fallbackError: 'Failed to update profile',
+    structuredError: true,
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw createApiError(json, res.status, 'Failed to update profile');
-  return unwrapData<User>(json);
 }
 
 export async function apiChangePassword(
@@ -400,42 +250,37 @@ export async function apiChangePassword(
   newPassword: string,
   refreshToken?: string,
 ) {
-  const res = await fetchWithAuth('/api/v1/auth/password', {
-    method: 'PUT',
+  return sendHubJson<{ user: User; token: string; refresh_token: string; expires_at: string }>('/api/v1/auth/password', {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({
-      current_password: currentPassword,
-      new_password: newPassword,
-    }),
+    method: 'PUT',
+    body: { current_password: currentPassword, new_password: newPassword },
+    fallbackError: 'Failed to update password',
+    structuredError: true,
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw createApiError(json, res.status, 'Failed to update password');
-  return unwrapData<{ user: User; token: string; refresh_token: string; expires_at: string }>(json);
 }
 
 // ----------------- Teams -----------------
 
 export async function apiListTeams(apiUrl: string, token: string, refreshToken?: string) {
-  const res = await fetchWithAuth('/api/v1/teams', { apiUrl, token, refreshToken });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to list teams'));
-  const data = unwrapData<any>(json);
-  return (Array.isArray(data) ? data : []) as Team[];
-}
-
-export async function apiCreateTeam(apiUrl: string, token: string, name: string, description: string, refreshToken?: string) {
-  const res = await fetchWithAuth('/api/v1/teams', {
-    method: 'POST',
+  return sendHubArray<Team>('/api/v1/teams', {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ name, description }),
+    fallbackError: 'Failed to list teams',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to create team'));
-  return unwrapData<Team>(json);
+}
+
+export async function apiCreateTeam(apiUrl: string, token: string, name: string, description: string, refreshToken?: string) {
+  return sendHubJson<Team>('/api/v1/teams', {
+    apiUrl,
+    token,
+    refreshToken,
+    method: 'POST',
+    body: { name, description },
+    fallbackError: 'Failed to create team',
+  });
 }
 
 export async function apiUpdateTeam(
@@ -444,39 +289,35 @@ export async function apiUpdateTeam(
   teamId: string,
   name: string,
   description: string,
-  refreshToken?: string
+  refreshToken?: string,
 ) {
-  const res = await fetchWithAuth(`/api/v1/teams/${teamId}`, {
-    method: 'PUT',
+  return sendHubJson<Team>(`/api/v1/teams/${teamId}`, {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ name, description }),
+    method: 'PUT',
+    body: { name, description },
+    fallbackError: 'Failed to update team',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to update team'));
-  return unwrapData<Team>(json);
 }
 
 export async function apiDeleteTeam(apiUrl: string, token: string, teamId: string, refreshToken?: string) {
-  const res = await fetchWithAuth(`/api/v1/teams/${teamId}`, {
-    method: 'DELETE',
+  return sendHubVoid(`/api/v1/teams/${teamId}`, {
     apiUrl,
     token,
     refreshToken,
+    method: 'DELETE',
+    fallbackError: 'Failed to delete team',
   });
-  if (!res.ok) {
-    const json = await res.json().catch(() => ({}));
-    throw new Error(extractError(json, 'Failed to delete team'));
-  }
 }
 
 export async function apiListTeamMembers(apiUrl: string, token: string, teamId: string, refreshToken?: string) {
-  const res = await fetchWithAuth(`/api/v1/teams/${teamId}/members`, { apiUrl, token, refreshToken });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to list team members'));
-  const data = unwrapData<any>(json);
-  return (Array.isArray(data) ? data : []) as TeamMember[];
+  return sendHubArray<TeamMember>(`/api/v1/teams/${teamId}/members`, {
+    apiUrl,
+    token,
+    refreshToken,
+    fallbackError: 'Failed to list team members',
+  });
 }
 
 export async function apiAddTeamMember(
@@ -485,41 +326,37 @@ export async function apiAddTeamMember(
   teamId: string,
   userId: string,
   role: 'admin' | 'member',
-  refreshToken?: string
+  refreshToken?: string,
 ) {
-  const res = await fetchWithAuth(`/api/v1/teams/${teamId}/members`, {
-    method: 'POST',
+  return sendHubJson<TeamMember | HubMessageResponse>(`/api/v1/teams/${teamId}/members`, {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ user_id: userId, role }),
+    method: 'POST',
+    body: { user_id: userId, role },
+    fallbackError: 'Failed to add team member',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to add team member'));
-  return unwrapData<any>(json);
 }
 
 export async function apiRemoveTeamMember(apiUrl: string, token: string, teamId: string, userId: string, refreshToken?: string) {
-  const res = await fetchWithAuth(`/api/v1/teams/${teamId}/members/${userId}`, {
-    method: 'DELETE',
+  return sendHubVoid(`/api/v1/teams/${teamId}/members/${userId}`, {
     apiUrl,
     token,
     refreshToken,
+    method: 'DELETE',
+    fallbackError: 'Failed to remove team member',
   });
-  if (!res.ok) {
-    const json = await res.json().catch(() => ({}));
-    throw new Error(extractError(json, 'Failed to remove team member'));
-  }
 }
 
 // ----------------- Projects -----------------
 
 export async function apiListTeamProjects(apiUrl: string, token: string, teamId: string, refreshToken?: string) {
-  const res = await fetchWithAuth(`/api/v1/teams/${teamId}/projects`, { apiUrl, token, refreshToken });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to list projects'));
-  const data = unwrapData<any>(json);
-  return (Array.isArray(data) ? data : []) as Project[];
+  return sendHubArray<Project>(`/api/v1/teams/${teamId}/projects`, {
+    apiUrl,
+    token,
+    refreshToken,
+    fallbackError: 'Failed to list projects',
+  });
 }
 
 export async function apiCreateProject(
@@ -528,18 +365,16 @@ export async function apiCreateProject(
   teamId: string,
   name: string,
   description: string,
-  refreshToken?: string
+  refreshToken?: string,
 ) {
-  const res = await fetchWithAuth(`/api/v1/teams/${teamId}/projects`, {
-    method: 'POST',
+  return sendHubJson<Project>(`/api/v1/teams/${teamId}/projects`, {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ name, description }),
+    method: 'POST',
+    body: { name, description },
+    fallbackError: 'Failed to create project',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to create project'));
-  return unwrapData<Project>(json);
 }
 
 export async function apiUpdateProject(
@@ -548,39 +383,35 @@ export async function apiUpdateProject(
   projectId: string,
   name: string,
   description: string,
-  refreshToken?: string
+  refreshToken?: string,
 ) {
-  const res = await fetchWithAuth(`/api/v1/projects/${projectId}`, {
-    method: 'PUT',
+  return sendHubJson<Project>(`/api/v1/projects/${projectId}`, {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ name, description }),
+    method: 'PUT',
+    body: { name, description },
+    fallbackError: 'Failed to update project',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to update project'));
-  return unwrapData<Project>(json);
 }
 
 export async function apiDeleteProject(apiUrl: string, token: string, projectId: string, refreshToken?: string) {
-  const res = await fetchWithAuth(`/api/v1/projects/${projectId}`, {
-    method: 'DELETE',
+  return sendHubVoid(`/api/v1/projects/${projectId}`, {
     apiUrl,
     token,
     refreshToken,
+    method: 'DELETE',
+    fallbackError: 'Failed to delete project',
   });
-  if (!res.ok) {
-    const json = await res.json().catch(() => ({}));
-    throw new Error(extractError(json, 'Failed to delete project'));
-  }
 }
 
 export async function apiListProjectMembers(apiUrl: string, token: string, projectId: string, refreshToken?: string) {
-  const res = await fetchWithAuth(`/api/v1/projects/${projectId}/members`, { apiUrl, token, refreshToken });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to list project members'));
-  const data = unwrapData<any>(json);
-  return (Array.isArray(data) ? data : []) as ProjectMember[];
+  return sendHubArray<ProjectMember>(`/api/v1/projects/${projectId}/members`, {
+    apiUrl,
+    token,
+    refreshToken,
+    fallbackError: 'Failed to list project members',
+  });
 }
 
 export async function apiAddProjectMember(
@@ -589,73 +420,72 @@ export async function apiAddProjectMember(
   projectId: string,
   userId: string,
   role: 'admin' | 'maintainer' | 'contributor' | 'reader',
-  refreshToken?: string
+  refreshToken?: string,
 ) {
-  const res = await fetchWithAuth(`/api/v1/projects/${projectId}/members`, {
-    method: 'POST',
+  return sendHubJson<ProjectMember | HubMessageResponse>(`/api/v1/projects/${projectId}/members`, {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ user_id: userId, role }),
+    method: 'POST',
+    body: { user_id: userId, role },
+    fallbackError: 'Failed to assign project member',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to assign project member'));
-  return unwrapData<any>(json);
 }
 
 export async function apiRemoveProjectMember(apiUrl: string, token: string, projectId: string, userId: string, refreshToken?: string) {
-  const res = await fetchWithAuth(`/api/v1/projects/${projectId}/members/${userId}`, {
-    method: 'DELETE',
+  return sendHubVoid(`/api/v1/projects/${projectId}/members/${userId}`, {
     apiUrl,
     token,
     refreshToken,
+    method: 'DELETE',
+    fallbackError: 'Failed to remove project member',
   });
-  if (!res.ok) {
-    const json = await res.json().catch(() => ({}));
-    throw new Error(extractError(json, 'Failed to remove project member'));
-  }
 }
 
 // ----------------- User Search & Superadmin -----------------
 
 export async function apiSearchUsers(apiUrl: string, token: string, query: string, refreshToken?: string) {
-  const res = await fetchWithAuth(`/api/v1/users/search?email=${encodeURIComponent(query)}`, {
+  return sendHubArray<User>(`/api/v1/users/search?email=${encodeURIComponent(query)}`, {
     apiUrl,
     token,
     refreshToken,
+    fallbackError: 'Search failed',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Search failed'));
-  const data = unwrapData<any>(json);
-  return (Array.isArray(data) ? data : []) as User[];
 }
 
 export async function apiListAllUsers(
   apiUrl: string,
   token: string,
   refreshToken?: string,
-  status: 'active' | 'inactive' | 'all' = 'active'
+  status: 'active' | 'inactive' | 'all' = 'active',
 ) {
   const query = status === 'active' ? '' : `?status=${encodeURIComponent(status)}`;
-  const res = await fetchWithAuth(`/api/v1/admin/users${query}`, { apiUrl, token, refreshToken });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to list users'));
-  const data = unwrapData<any>(json);
-  return (Array.isArray(data) ? data : []) as User[];
+  return sendHubArray<User>(`/api/v1/admin/users${query}`, {
+    apiUrl,
+    token,
+    refreshToken,
+    fallbackError: 'Failed to list users',
+  });
 }
 
 export async function apiGetFeaturePolicy(apiUrl: string, token: string, refreshToken?: string): Promise<FeaturePolicy> {
-  const res = await fetchWithAuth('/api/v1/admin/feature-policy', { apiUrl, token, refreshToken });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw createApiError(json, res.status, 'Failed to load feature controls');
-  return unwrapData<FeaturePolicy>(json);
+  return sendHubJson<FeaturePolicy>('/api/v1/admin/feature-policy', {
+    apiUrl,
+    token,
+    refreshToken,
+    fallbackError: 'Failed to load feature controls',
+    structuredError: true,
+  });
 }
 
 export async function apiGetClientFeaturePolicy(apiUrl: string, token: string, refreshToken?: string): Promise<FeaturePolicy> {
-  const res = await fetchWithAuth('/api/v1/feature-policy', { apiUrl, token, refreshToken });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw createApiError(json, res.status, 'Failed to load feature policy');
-  return unwrapData<FeaturePolicy>(json);
+  return sendHubJson<FeaturePolicy>('/api/v1/feature-policy', {
+    apiUrl,
+    token,
+    refreshToken,
+    fallbackError: 'Failed to load feature policy',
+    structuredError: true,
+  });
 }
 
 export async function apiUpdateFeaturePolicy(
@@ -664,7 +494,7 @@ export async function apiUpdateFeaturePolicy(
   baseRevision: number,
   flags: FeatureFlags,
   refreshToken?: string,
-  sessionPolicy?: SessionPolicy
+  sessionPolicy?: SessionPolicy,
 ): Promise<FeaturePolicy> {
   const payload: {
     base_revision: number;
@@ -682,16 +512,15 @@ export async function apiUpdateFeaturePolicy(
       require_online_on_startup: sessionPolicy.require_online_on_startup,
     };
   }
-  const res = await fetchWithAuth('/api/v1/admin/feature-policy', {
-    method: 'PUT',
+  return sendHubJson<FeaturePolicy>('/api/v1/admin/feature-policy', {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify(payload),
+    method: 'PUT',
+    body: payload,
+    fallbackError: 'Failed to save feature controls',
+    structuredError: true,
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw createApiError(json, res.status, 'Failed to save feature controls');
-  return unwrapData<FeaturePolicy>(json);
 }
 
 export async function apiProvisionUser(
@@ -701,18 +530,16 @@ export async function apiProvisionUser(
   password: string,
   name: string,
   role: string,
-  refreshToken?: string
+  refreshToken?: string,
 ) {
-  const res = await fetchWithAuth('/api/v1/admin/users', {
-    method: 'POST',
+  return sendHubJson<User>('/api/v1/admin/users', {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ email, password, name, role }),
+    method: 'POST',
+    body: { email, password, name, role },
+    fallbackError: 'Failed to provision user',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to provision user'));
-  return unwrapData<User>(json);
 }
 
 export async function apiResetUserPassword(
@@ -720,18 +547,16 @@ export async function apiResetUserPassword(
   token: string,
   userId: string,
   newPassword: string,
-  refreshToken?: string
+  refreshToken?: string,
 ) {
-  const res = await fetchWithAuth(`/api/v1/admin/users/${userId}/password`, {
-    method: 'PUT',
+  return sendHubJson<HubMessageResponse>(`/api/v1/admin/users/${userId}/password`, {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ password: newPassword }),
+    method: 'PUT',
+    body: { password: newPassword },
+    fallbackError: 'Failed to reset user password',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to reset user password'));
-  return unwrapData<any>(json);
 }
 
 export async function apiUpdateUser(
@@ -739,18 +564,16 @@ export async function apiUpdateUser(
   token: string,
   userId: string,
   name: string,
-  refreshToken?: string
+  refreshToken?: string,
 ) {
-  const res = await fetchWithAuth(`/api/v1/admin/users/${userId}`, {
-    method: 'PUT',
+  return sendHubJson<User>(`/api/v1/admin/users/${userId}`, {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ name }),
+    method: 'PUT',
+    body: { name },
+    fallbackError: 'Failed to update user',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to update user'));
-  return unwrapData<User>(json);
 }
 
 export async function apiUpdateUserRole(
@@ -758,52 +581,47 @@ export async function apiUpdateUserRole(
   token: string,
   userId: string,
   role: 'superadmin' | 'access_manager' | 'admin' | 'auditor' | 'user',
-  refreshToken?: string
+  refreshToken?: string,
 ) {
-  const res = await fetchWithAuth(`/api/v1/admin/users/${userId}/role`, {
-    method: 'PUT',
+  return sendHubJson<User>(`/api/v1/admin/users/${userId}/role`, {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ role }),
+    method: 'PUT',
+    body: { role },
+    fallbackError: 'Failed to update user role',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to update user role'));
-  return unwrapData<User>(json);
 }
 
 export async function apiDeleteUser(
   apiUrl: string,
   token: string,
   userId: string,
-  refreshToken?: string
+  refreshToken?: string,
 ) {
-  const res = await fetchWithAuth(`/api/v1/admin/users/${userId}`, {
-    method: 'DELETE',
+  return sendHubJson<HubMessageResponse>(`/api/v1/admin/users/${userId}`, {
     apiUrl,
     token,
     refreshToken,
+    method: 'DELETE',
+    fallbackError: 'Failed to deactivate user',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to deactivate user'));
-  return unwrapData<any>(json);
 }
 
 export async function apiReactivateUser(
   apiUrl: string,
   token: string,
   userId: string,
-  refreshToken?: string
+  refreshToken?: string,
 ) {
-  const res = await fetchWithAuth(`/api/v1/admin/users/${userId}/reactivate`, {
-    method: 'POST',
+  return sendHubJson<User>(`/api/v1/admin/users/${userId}/reactivate`, {
     apiUrl,
     token,
     refreshToken,
+    method: 'POST',
+    fallbackError: 'Failed to reactivate user',
+    structuredError: true,
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw createApiError(json, res.status, 'Failed to reactivate user');
-  return unwrapData<User>(json);
 }
 
 export async function apiListSecurityAuditLogs(
@@ -819,7 +637,7 @@ export async function apiListSecurityAuditLogs(
     before?: string;
     limit?: number;
   },
-  refreshToken?: string
+  refreshToken?: string,
 ): Promise<SecurityAuditLog[]> {
   const query = new URLSearchParams();
   if (params?.action) query.set('action', params.action);
@@ -831,29 +649,25 @@ export async function apiListSecurityAuditLogs(
   if (params?.before) query.set('before', params.before);
   if (params?.limit) query.set('limit', String(params.limit));
   const qs = query.toString();
-  const res = await fetchWithAuth(`/api/v1/admin/audit-logs${qs ? `?${qs}` : ''}`, {
+  return sendHubJson<SecurityAuditLog[]>(`/api/v1/admin/audit-logs${qs ? `?${qs}` : ''}`, {
     apiUrl,
     token,
     refreshToken,
+    fallbackError: 'Failed to fetch security audit logs',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to fetch security audit logs'));
-  return unwrapData<SecurityAuditLog[]>(json);
 }
 
 export async function apiGetSecurityAuditLogFilters(
   apiUrl: string,
   token: string,
-  refreshToken?: string
+  refreshToken?: string,
 ): Promise<AuditLogFilterOptions> {
-  const res = await fetchWithAuth('/api/v1/admin/audit-logs/filters', {
+  return sendHubJson<AuditLogFilterOptions>('/api/v1/admin/audit-logs/filters', {
     apiUrl,
     token,
     refreshToken,
+    fallbackError: 'Failed to fetch security audit log filters',
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(extractError(json, 'Failed to fetch security audit log filters'));
-  return unwrapData<AuditLogFilterOptions>(json);
 }
 
 // ----------------- Project Collections & Environments Endpoints -----------------
@@ -862,33 +676,30 @@ export async function apiListProjectCollections(
   apiUrl: string,
   token: string,
   projectId: string,
-  refreshToken?: string
+  refreshToken?: string,
 ): Promise<Collection[]> {
-  const res = await fetchWithAuth(`/api/v1/collections?project_id=${encodeURIComponent(projectId)}`, {
+  return sendHubArray<Collection>(`/api/v1/collections?project_id=${encodeURIComponent(projectId)}`, {
     apiUrl,
     token,
     refreshToken,
+    fallbackError: 'Failed to list collections',
+    structuredError: true,
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw createApiError(json, res.status, 'Failed to list collections');
-  const data = unwrapData<any>(json);
-  return (Array.isArray(data) ? data : []) as Collection[];
 }
 
 export async function apiGetCollection(
   apiUrl: string,
   token: string,
   collectionId: string,
-  refreshToken?: string
+  refreshToken?: string,
 ): Promise<Collection> {
-  const res = await fetchWithAuth(`/api/v1/collections/${collectionId}`, {
+  const col = await sendHubJson<Collection>(`/api/v1/collections/${collectionId}`, {
     apiUrl,
     token,
     refreshToken,
+    fallbackError: 'Failed to fetch collection',
+    structuredError: true,
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw createApiError(json, res.status, 'Failed to fetch collection');
-  const col = unwrapData<Collection>(json);
   if (col && typeof col === 'object') {
     col.items = Array.isArray(col.items) ? col.items : [];
   }
@@ -902,18 +713,17 @@ export async function apiUpdateCollectionPermission(
   name: string,
   minRole: ProjectRole,
   baseVersion: number,
-  refreshToken?: string
+  refreshToken?: string,
 ): Promise<Collection> {
-  const res = await fetchWithAuth(`/api/v1/collections/${collectionId}`, {
-    method: 'PUT',
+  return sendHubJson<Collection>(`/api/v1/collections/${collectionId}`, {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ name, min_role: minRole, base_version: baseVersion }),
+    method: 'PUT',
+    body: { name, min_role: minRole, base_version: baseVersion },
+    fallbackError: 'Failed to update collection permission',
+    structuredError: true,
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw createApiError(json, res.status, 'Failed to update collection permission');
-  return unwrapData<Collection>(json);
 }
 
 export async function apiMoveCollection(
@@ -922,40 +732,35 @@ export async function apiMoveCollection(
   collectionId: string,
   targetProjectId?: string,
   targetWorkspaceId?: string,
-  refreshToken?: string
+  refreshToken?: string,
 ): Promise<void> {
-  const payload: any = {};
+  const payload: Record<string, string> = {};
   if (targetProjectId) payload.target_project_id = targetProjectId;
   if (targetWorkspaceId) payload.target_workspace_id = targetWorkspaceId;
-
-  const res = await fetchWithAuth(`/api/v1/collections/${collectionId}/move`, {
-    method: 'POST',
+  return sendHubVoid(`/api/v1/collections/${collectionId}/move`, {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify(payload),
+    method: 'POST',
+    body: payload,
+    fallbackError: 'Failed to move collection',
+    structuredError: true,
   });
-  if (!res.ok) {
-    const json = await res.json().catch(() => ({}));
-    throw createApiError(json, res.status, 'Failed to move collection');
-  }
 }
 
 export async function apiListProjectEnvironments(
   apiUrl: string,
   token: string,
   projectId: string,
-  refreshToken?: string
+  refreshToken?: string,
 ): Promise<Environment[]> {
-  const res = await fetchWithAuth(`/api/v1/environments?project_id=${encodeURIComponent(projectId)}`, {
+  return sendHubArray<Environment>(`/api/v1/environments?project_id=${encodeURIComponent(projectId)}`, {
     apiUrl,
     token,
     refreshToken,
+    fallbackError: 'Failed to list environments',
+    structuredError: true,
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw createApiError(json, res.status, 'Failed to list environments');
-  const data = unwrapData<any>(json);
-  return (Array.isArray(data) ? data : []) as Environment[];
 }
 
 export async function apiUpdateEnvironmentPermission(
@@ -964,50 +769,47 @@ export async function apiUpdateEnvironmentPermission(
   envId: string,
   minRole: ProjectRole,
   baseVersion: number,
-  refreshToken?: string
+  refreshToken?: string,
 ): Promise<Environment> {
-  const res = await fetchWithAuth(`/api/v1/environments/${envId}`, {
-    method: 'PUT',
+  return sendHubJson<Environment>(`/api/v1/environments/${envId}`, {
     apiUrl,
     token,
     refreshToken,
-    body: JSON.stringify({ min_role: minRole, base_version: baseVersion }),
+    method: 'PUT',
+    body: { min_role: minRole, base_version: baseVersion },
+    fallbackError: 'Failed to update environment permission',
+    structuredError: true,
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw createApiError(json, res.status, 'Failed to update environment permission');
-  return unwrapData<Environment>(json);
 }
 
 export async function apiDeleteCollection(
   apiUrl: string,
   token: string,
   collectionId: string,
-  refreshToken?: string
+  refreshToken?: string,
 ): Promise<{ message: string }> {
-  const res = await fetchWithAuth(`/api/v1/collections/${collectionId}`, {
-    method: 'DELETE',
+  return sendHubJson<{ message: string }>(`/api/v1/collections/${collectionId}`, {
     apiUrl,
     token,
     refreshToken,
+    method: 'DELETE',
+    fallbackError: 'Failed to delete collection',
+    structuredError: true,
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw createApiError(json, res.status, 'Failed to delete collection');
-  return unwrapData<{ message: string }>(json);
 }
 
 export async function apiDeleteEnvironment(
   apiUrl: string,
   token: string,
   envId: string,
-  refreshToken?: string
+  refreshToken?: string,
 ): Promise<{ message: string }> {
-  const res = await fetchWithAuth(`/api/v1/environments/${envId}`, {
-    method: 'DELETE',
+  return sendHubJson<{ message: string }>(`/api/v1/environments/${envId}`, {
     apiUrl,
     token,
     refreshToken,
+    method: 'DELETE',
+    fallbackError: 'Failed to delete environment',
+    structuredError: true,
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw createApiError(json, res.status, 'Failed to delete environment');
-  return unwrapData<{ message: string }>(json);
 }

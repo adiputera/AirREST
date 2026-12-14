@@ -13,7 +13,6 @@ import (
 	"github.com/adiputera/airrest-backend/core/domain"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -130,75 +129,20 @@ type scopeLockTarget struct {
 	requireWrite bool
 }
 
-func execDuplicateTxWithRetry(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) error {
-	const maxAttempts = 3
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		tx, err := pool.Begin(ctx)
-		if err != nil {
-			return fmt.Errorf("failed to begin duplicate transaction: %w", err)
-		}
-		err = fn(tx)
-		if err == nil {
-			if commitErr := tx.Commit(ctx); commitErr != nil {
-				var pgErr *pgconn.PgError
-				if errors.As(commitErr, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "40001") && attempt < maxAttempts-1 {
-					select {
-					case <-ctx.Done():
-						return ctx.Err()
-					case <-time.After(time.Duration(40*(attempt+1)) * time.Millisecond):
-						continue
-					}
-				}
-				return commitErr
-			}
-			return nil
-		}
-		_ = tx.Rollback(ctx)
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "40001") && attempt < maxAttempts-1 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Duration(40*(attempt+1)) * time.Millisecond):
-				continue
-			}
-		}
-		return err
-	}
-	return nil
-}
-
-func roleRankValue(role domain.ProjectRole) int {
-	switch role {
-	case domain.ProjectRoleAdmin:
-		return 4
-	case domain.ProjectRoleMaintainer:
-		return 3
-	case domain.ProjectRoleContributor:
-		return 2
-	case domain.ProjectRoleReader:
-		return 1
-	default:
-		return 0
-	}
-}
-
-func canAccessCollectionRole(userRole, minRole domain.ProjectRole) bool {
-	minRank := roleRankValue(minRole)
-	if minRank == 0 {
-		minRank = 1
-	}
-	return roleRankValue(userRole) >= minRank
+var duplicateScopeAuthErrors = ScopeAuthErrors{
+	InvalidScopeErr: &DuplicateValidationError{Message: "exactly one of workspace_id or project_id is required"},
+	NotFoundErr:     ErrDuplicateNotFound,
+	ForbiddenErr:    ErrDuplicateForbidden,
 }
 
 func clampMinRoleForTarget(sourceMinRole, targetRole domain.ProjectRole) domain.ProjectRole {
 	if sourceMinRole == "" {
 		sourceMinRole = domain.ProjectRoleReader
 	}
-	if canAccessCollectionRole(targetRole, sourceMinRole) {
+	if domain.CanAccessMinRole(targetRole, sourceMinRole) {
 		return sourceMinRole
 	}
-	if roleRankValue(targetRole) < 1 {
+	if domain.ProjectRoleRank(targetRole) < 1 {
 		return domain.ProjectRoleReader
 	}
 	return targetRole
@@ -251,66 +195,7 @@ func authorizeScopeWithPermissionInTx(
 	requireWrite bool,
 	requiredPermission string,
 ) (domain.ProjectRole, error) {
-	if (workspaceID == nil) == (projectID == nil) {
-		return "", &DuplicateValidationError{Message: "exactly one of workspace_id or project_id is required"}
-	}
-	if workspaceID != nil {
-		var ownerID uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT owner_id FROM workspaces WHERE id = $1 AND deleted_at IS NULL FOR SHARE`, *workspaceID).Scan(&ownerID)
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return "", ErrDuplicateNotFound
-			}
-			return "", err
-		}
-		if !user.HasCapability(domain.CapWorkspaceBypass) && ownerID != user.ID {
-			return "", ErrDuplicateForbidden
-		}
-		return domain.ProjectRoleAdmin, nil
-	}
-
-	var teamID uuid.UUID
-	err := tx.QueryRow(ctx, `
-		SELECT p.team_id
-		FROM projects p
-		JOIN teams t ON t.id = p.team_id
-		WHERE p.id = $1 AND p.deleted_at IS NULL AND t.deleted_at IS NULL
-		FOR SHARE OF p
-	`, *projectID).Scan(&teamID)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", ErrDuplicateNotFound
-		}
-		return "", err
-	}
-	if user.HasCapability(domain.CapWorkspaceBypass) {
-		return domain.ProjectRoleAdmin, nil
-	}
-
-	var teamRole string
-	err = tx.QueryRow(ctx, `SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2 FOR SHARE`, teamID, user.ID).Scan(&teamRole)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", ErrDuplicateForbidden
-		}
-		return "", err
-	}
-	if teamRole == "admin" {
-		return domain.ProjectRoleAdmin, nil
-	}
-
-	var role domain.ProjectRole
-	err = tx.QueryRow(ctx, `SELECT role FROM project_members WHERE project_id = $1 AND user_id = $2 FOR SHARE`, *projectID, user.ID).Scan(&role)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", ErrDuplicateForbidden
-		}
-		return "", err
-	}
-	if requireWrite && !domain.HasPermission(domain.GetPermissionsForRole(role), requiredPermission) {
-		return "", ErrDuplicateForbidden
-	}
-	return role, nil
+	return AuthorizeScopeInTx(ctx, tx, user, workspaceID, projectID, requireWrite, requiredPermission, duplicateScopeAuthErrors)
 }
 
 // authorizeScopeInTx locks and authorizes a workspace or project for collection writes strictly on the transaction connection.
@@ -452,6 +337,73 @@ func reserveOrLoadOperationInTx(
 	return &rec, false, nil
 }
 
+func resolveReplayStatus(isDeleted bool, recStatus string) string {
+	if isDeleted {
+		return "committed_deleted"
+	}
+	if recStatus == "expired" {
+		return "expired_committed"
+	}
+	return "committed"
+}
+
+func resolveReplayFallbackMeta(rec *ledgerRecord) (string, domain.ProjectRole, int64, time.Time) {
+	name := ""
+	if rec.ResultName != nil {
+		name = *rec.ResultName
+	}
+	minRole := domain.ProjectRoleReader
+	if rec.ResultMinRole != nil && *rec.ResultMinRole != "" {
+		minRole = domain.ProjectRole(*rec.ResultMinRole)
+	}
+	version := int64(1)
+	if rec.ResultVersion != nil {
+		version = *rec.ResultVersion
+	}
+	updatedAt := time.Now().UTC()
+	if rec.CommittedAt != nil {
+		updatedAt = *rec.CommittedAt
+	}
+	return name, minRole, version, updatedAt
+}
+
+type duplicateReceiptUpdate struct {
+	createdResourceID   uuid.UUID
+	targetCollectionID  *uuid.UUID
+	targetEnvironmentID *uuid.UUID
+	targetWorkspaceID   *uuid.UUID
+	targetProjectID     *uuid.UUID
+	targetParentID      *uuid.UUID
+	resultName          string
+	resultMinRole       *string
+	resultVersion       int64
+	itemCount           int
+	committedAt         time.Time
+}
+
+func commitDuplicateOperationReceiptInTx(ctx context.Context, tx pgx.Tx, actorID, operationID uuid.UUID, u duplicateReceiptUpdate) error {
+	expiresAt := u.committedAt.Add(ReceiptRetention)
+	_, err := tx.Exec(ctx, `
+		UPDATE duplicate_operations
+		SET status = 'committed',
+		    created_resource_id = $3,
+		    target_collection_id = COALESCE($4, target_collection_id),
+		    target_environment_id = COALESCE($5, target_environment_id),
+		    target_workspace_id = $6,
+		    target_project_id = $7,
+		    target_parent_id = COALESCE($8, target_parent_id),
+		    result_name = $9,
+		    result_min_role = COALESCE($10, result_min_role),
+		    result_version = $11,
+		    item_count = $12,
+		    committed_at = $13,
+		    receipt_expires_at = $14,
+		    updated_at = $13
+		WHERE actor_id = $1 AND operation_id = $2
+	`, actorID, operationID, u.createdResourceID, u.targetCollectionID, u.targetEnvironmentID, u.targetWorkspaceID, u.targetProjectID, u.targetParentID, u.resultName, u.resultMinRole, u.resultVersion, u.itemCount, u.committedAt, expiresAt)
+	return err
+}
+
 func resolveCollectionReplayInTx(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -481,22 +433,7 @@ func resolveCollectionReplayInTx(
 				return nil, authErr
 			}
 		}
-		name := ""
-		if rec.ResultName != nil {
-			name = *rec.ResultName
-		}
-		minRole := domain.ProjectRoleReader
-		if rec.ResultMinRole != nil && *rec.ResultMinRole != "" {
-			minRole = domain.ProjectRole(*rec.ResultMinRole)
-		}
-		version := int64(1)
-		if rec.ResultVersion != nil {
-			version = *rec.ResultVersion
-		}
-		updatedAt := time.Now().UTC()
-		if rec.CommittedAt != nil {
-			updatedAt = *rec.CommittedAt
-		}
+		name, minRole, version, updatedAt := resolveReplayFallbackMeta(rec)
 		return &DuplicateCollectionReceipt{
 			OperationID:  operationID,
 			Status:       "committed_deleted",
@@ -515,18 +452,12 @@ func resolveCollectionReplayInTx(
 	if authErr != nil {
 		return nil, authErr
 	}
-	if col.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !canAccessCollectionRole(role, col.MinRole) {
+	if col.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !domain.CanAccessMinRole(role, col.MinRole) {
 		return nil, ErrDuplicateForbidden
-	}
-	status := "committed"
-	if col.DeletedAt != nil {
-		status = "committed_deleted"
-	} else if rec.Status == "expired" {
-		status = "expired_committed"
 	}
 	return &DuplicateCollectionReceipt{
 		OperationID:  operationID,
-		Status:       status,
+		Status:       resolveReplayStatus(col.DeletedAt != nil, rec.Status),
 		CollectionID: col.ID,
 		WorkspaceID:  col.WorkspaceID,
 		ProjectID:    col.ProjectID,
@@ -584,7 +515,7 @@ func resolveItemReplayInTx(
 		if authErr != nil {
 			return nil, authErr
 		}
-		if col.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !canAccessCollectionRole(role, col.MinRole) {
+		if col.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !domain.CanAccessMinRole(role, col.MinRole) {
 			return nil, ErrDuplicateForbidden
 		}
 	} else if rec.TargetWorkspaceID != nil || rec.TargetProjectID != nil {
@@ -593,12 +524,8 @@ func resolveItemReplayInTx(
 		}
 	}
 
-	status := "committed"
-	if errors.Is(itemErr, pgx.ErrNoRows) || errors.Is(colErr, pgx.ErrNoRows) || itemDeletedAt != nil || col.DeletedAt != nil {
-		status = "committed_deleted"
-	} else if rec.Status == "expired" {
-		status = "expired_committed"
-	}
+	isDeleted := errors.Is(itemErr, pgx.ErrNoRows) || errors.Is(colErr, pgx.ErrNoRows) || itemDeletedAt != nil || col.DeletedAt != nil
+	status := resolveReplayStatus(isDeleted, rec.Status)
 
 	name := itemName
 	if name == "" && rec.ResultName != nil {
@@ -638,7 +565,7 @@ func (r *DuplicateRepository) DuplicateCollection(
 	}
 
 	var receipt *DuplicateCollectionReceipt
-	err := execDuplicateTxWithRetry(ctx, r.pool, func(tx pgx.Tx) error {
+	err := ExecTxWithRetry(ctx, r.pool, 40*time.Millisecond, func(tx pgx.Tx) error {
 		rec, isNew, err := reserveOrLoadOperationInTx(ctx, tx, user.ID, operationID, "collection", fingerprint)
 		if err != nil {
 			return err
@@ -713,7 +640,7 @@ func (r *DuplicateRepository) DuplicateCollection(
 		}
 
 		sourceRole := roles[scopeKey(sourceCol.WorkspaceID, sourceCol.ProjectID)]
-		if sourceCol.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !canAccessCollectionRole(sourceRole, sourceCol.MinRole) {
+		if sourceCol.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !domain.CanAccessMinRole(sourceRole, sourceCol.MinRole) {
 			return ErrDuplicateForbidden
 		}
 
@@ -722,15 +649,8 @@ func (r *DuplicateRepository) DuplicateCollection(
 		if effectiveMinRole == "" {
 			effectiveMinRole = domain.ProjectRoleReader
 		}
-		if targetProjectID != nil {
-			if user.HasCapability(domain.CapWorkspaceBypass) {
-				effectiveMinRole = sourceCol.MinRole
-				if effectiveMinRole == "" {
-					effectiveMinRole = domain.ProjectRoleReader
-				}
-			} else {
-				effectiveMinRole = clampMinRoleForTarget(effectiveMinRole, targetRole)
-			}
+		if targetProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
+			effectiveMinRole = clampMinRoleForTarget(effectiveMinRole, targetRole)
 		}
 
 		sameContainer := sameOptionalUUID(sourceCol.WorkspaceID, targetWorkspaceID) && sameOptionalUUID(sourceCol.ProjectID, targetProjectID)
@@ -744,7 +664,7 @@ func (r *DuplicateRepository) DuplicateCollection(
 			return err
 		}
 
-		clonedRows, err := buildClonedCollectionTree(activeItems, nil, 0, true)
+		clonedRows, err := buildClonedCollectionTree(activeItems)
 		if err != nil {
 			return err
 		}
@@ -778,24 +698,18 @@ func (r *DuplicateRepository) DuplicateCollection(
 		}
 
 		itemCount := len(clonedRows)
-		expiresAt := now.Add(ReceiptRetention)
-		_, err = tx.Exec(ctx, `
-			UPDATE duplicate_operations
-			SET status = 'committed',
-			    created_resource_id = $3,
-			    target_collection_id = $3,
-			    target_workspace_id = $4,
-			    target_project_id = $5,
-			    result_name = $6,
-			    result_min_role = $7,
-			    result_version = 1,
-			    item_count = $8,
-			    committed_at = $9,
-			    receipt_expires_at = $10,
-			    updated_at = $9
-			WHERE actor_id = $1 AND operation_id = $2
-		`, user.ID, operationID, newColID, targetWorkspaceID, targetProjectID, newName, string(effectiveMinRole), itemCount, now, expiresAt)
-		if err != nil {
+		minRoleStr := string(effectiveMinRole)
+		if err := commitDuplicateOperationReceiptInTx(ctx, tx, user.ID, operationID, duplicateReceiptUpdate{
+			createdResourceID:  newColID,
+			targetCollectionID: &newColID,
+			targetWorkspaceID:  targetWorkspaceID,
+			targetProjectID:    targetProjectID,
+			resultName:         newName,
+			resultMinRole:      &minRoleStr,
+			resultVersion:      1,
+			itemCount:          itemCount,
+			committedAt:        now,
+		}); err != nil {
 			return err
 		}
 
@@ -841,7 +755,7 @@ func (r *DuplicateRepository) ImportDuplicateCollection(
 	}
 
 	var receipt *DuplicateCollectionReceipt
-	err = execDuplicateTxWithRetry(ctx, r.pool, func(tx pgx.Tx) error {
+	err = ExecTxWithRetry(ctx, r.pool, 40*time.Millisecond, func(tx pgx.Tx) error {
 		rec, isNew, err := reserveOrLoadOperationInTx(ctx, tx, user.ID, operationID, "import_duplicate", fingerprint)
 		if err != nil {
 			return err
@@ -889,24 +803,18 @@ func (r *DuplicateRepository) ImportDuplicateCollection(
 		}
 
 		itemCount := len(flatRows)
-		expiresAt := now.Add(ReceiptRetention)
-		_, err = tx.Exec(ctx, `
-			UPDATE duplicate_operations
-			SET status = 'committed',
-			    created_resource_id = $3,
-			    target_collection_id = $3,
-			    target_workspace_id = $4,
-			    target_project_id = $5,
-			    result_name = $6,
-			    result_min_role = $7,
-			    result_version = 1,
-			    item_count = $8,
-			    committed_at = $9,
-			    receipt_expires_at = $10,
-			    updated_at = $9
-			WHERE actor_id = $1 AND operation_id = $2
-		`, user.ID, operationID, newColID, targetWorkspaceID, targetProjectID, validName, string(minRole), itemCount, now, expiresAt)
-		if err != nil {
+		minRoleStr := string(minRole)
+		if err := commitDuplicateOperationReceiptInTx(ctx, tx, user.ID, operationID, duplicateReceiptUpdate{
+			createdResourceID:  newColID,
+			targetCollectionID: &newColID,
+			targetWorkspaceID:  targetWorkspaceID,
+			targetProjectID:    targetProjectID,
+			resultName:         validName,
+			resultMinRole:      &minRoleStr,
+			resultVersion:      1,
+			itemCount:          itemCount,
+			committedAt:        now,
+		}); err != nil {
 			return err
 		}
 
@@ -936,7 +844,7 @@ func (r *DuplicateRepository) DuplicateItem(
 	fingerprint string,
 ) (*DuplicateItemReceipt, error) {
 	var receipt *DuplicateItemReceipt
-	err := execDuplicateTxWithRetry(ctx, r.pool, func(tx pgx.Tx) error {
+	err := ExecTxWithRetry(ctx, r.pool, 40*time.Millisecond, func(tx pgx.Tx) error {
 		rec, isNew, err := reserveOrLoadOperationInTx(ctx, tx, user.ID, operationID, "item", fingerprint)
 		if err != nil {
 			return err
@@ -1040,7 +948,7 @@ func (r *DuplicateRepository) DuplicateItem(
 
 		role := roles[scopeKey(srcCol.WorkspaceID, srcCol.ProjectID)]
 		if srcCol.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
-			if !canAccessCollectionRole(role, srcCol.MinRole) || !canAccessCollectionRole(role, tgtCol.MinRole) {
+			if !domain.CanAccessMinRole(role, srcCol.MinRole) || !domain.CanAccessMinRole(role, tgtCol.MinRole) {
 				return ErrDuplicateForbidden
 			}
 		}
@@ -1119,24 +1027,17 @@ func (r *DuplicateRepository) DuplicateItem(
 
 		newRootID := clonedRows[0].newID
 		itemCount := len(clonedRows)
-		expiresAt := now.Add(ReceiptRetention)
-		_, err = tx.Exec(ctx, `
-			UPDATE duplicate_operations
-			SET status = 'committed',
-			    created_resource_id = $3,
-			    target_collection_id = $4,
-			    target_workspace_id = $5,
-			    target_project_id = $6,
-			    target_parent_id = $7,
-			    result_name = $8,
-			    result_version = $9,
-			    item_count = $10,
-			    committed_at = $11,
-			    receipt_expires_at = $12,
-			    updated_at = $11
-			WHERE actor_id = $1 AND operation_id = $2
-		`, user.ID, operationID, newRootID, tgtCol.ID, tgtCol.WorkspaceID, tgtCol.ProjectID, targetParentID, newRootName, newTargetVersion, itemCount, now, expiresAt)
-		if err != nil {
+		if err := commitDuplicateOperationReceiptInTx(ctx, tx, user.ID, operationID, duplicateReceiptUpdate{
+			createdResourceID:  newRootID,
+			targetCollectionID: &tgtCol.ID,
+			targetWorkspaceID:  tgtCol.WorkspaceID,
+			targetProjectID:    tgtCol.ProjectID,
+			targetParentID:     targetParentID,
+			resultName:         newRootName,
+			resultVersion:      newTargetVersion,
+			itemCount:          itemCount,
+			committedAt:        now,
+		}); err != nil {
 			return err
 		}
 
@@ -1275,12 +1176,34 @@ func regenerateExamplesForDuplicate(raw domain.OptionalRawJSON, itemType domain.
 	return json.RawMessage(encoded)
 }
 
-func buildClonedCollectionTree(
-	sourceItems []*domain.CollectionItem,
-	rootParentOverride *uuid.UUID,
-	baseDepth int,
-	validateDescendantNames bool,
-) ([]clonedItemRow, error) {
+func cloneRowFromCollectionItem(it *domain.CollectionItem, newID uuid.UUID, newParentID *uuid.UUID, name string, sortOrder int) clonedItemRow {
+	return clonedItemRow{
+		newID:              newID,
+		newParentID:        newParentID,
+		itemType:           it.Type,
+		name:               name,
+		description:        it.Description,
+		sortOrder:          sortOrder,
+		method:             it.Method,
+		url:                it.URL,
+		params:             it.Params,
+		pathVariables:      it.PathVariables,
+		headers:            it.Headers,
+		auth:               it.Auth,
+		bodyType:           it.BodyType,
+		rawType:            it.RawType,
+		bodyContent:        it.BodyContent,
+		graphqlQuery:       it.GraphQLQuery,
+		graphqlVariables:   it.GraphQLVariables,
+		bodyFormData:       it.BodyFormData,
+		preRequestScript:   it.PreRequestScript,
+		postResponseScript: it.PostResponseScript,
+		settings:           it.Settings,
+		examples:           regenerateExamplesForDuplicate(it.Examples, it.Type),
+	}
+}
+
+func buildClonedCollectionTree(sourceItems []*domain.CollectionItem) ([]clonedItemRow, error) {
 	childrenMap := make(map[string][]*domain.CollectionItem)
 	for _, it := range sourceItems {
 		key := ""
@@ -1309,39 +1232,12 @@ func buildClonedCollectionTree(
 			if len(result)+1 > MaxDuplicateItems {
 				return &DuplicateLimitError{Message: fmt.Sprintf("duplicate exceeds maximum limit of %d items", MaxDuplicateItems)}
 			}
-			name := ch.Name
-			if validateDescendantNames {
-				validName, err := validateDuplicateRuneName(ch.Name)
-				if err != nil {
-					return err
-				}
-				name = validName
+			validName, err := validateDuplicateRuneName(ch.Name)
+			if err != nil {
+				return err
 			}
 			newID := uuid.New()
-			result = append(result, clonedItemRow{
-				newID:              newID,
-				newParentID:        newParentID,
-				itemType:           ch.Type,
-				name:               name,
-				description:        ch.Description,
-				sortOrder:          ch.SortOrder,
-				method:             ch.Method,
-				url:                ch.URL,
-				params:             ch.Params,
-				pathVariables:      ch.PathVariables,
-				headers:            ch.Headers,
-				auth:               ch.Auth,
-				bodyType:           ch.BodyType,
-				rawType:            ch.RawType,
-				bodyContent:        ch.BodyContent,
-				graphqlQuery:       ch.GraphQLQuery,
-				graphqlVariables:   ch.GraphQLVariables,
-				bodyFormData:       ch.BodyFormData,
-				preRequestScript:   ch.PreRequestScript,
-				postResponseScript: ch.PostResponseScript,
-				settings:           ch.Settings,
-				examples:           regenerateExamplesForDuplicate(ch.Examples, ch.Type),
-			})
+			result = append(result, cloneRowFromCollectionItem(ch, newID, newParentID, validName, ch.SortOrder))
 			if ch.Type == domain.ItemTypeFolder {
 				pid := newID
 				if err := walk(ch.ID.String(), &pid, depth+1); err != nil {
@@ -1352,7 +1248,7 @@ func buildClonedCollectionTree(
 		return nil
 	}
 
-	if err := walk("", rootParentOverride, baseDepth+1); err != nil {
+	if err := walk("", nil, 1); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -1378,30 +1274,7 @@ func buildClonedSubtree(
 
 	visited := map[uuid.UUID]struct{}{rootItem.ID: {}}
 	rootNewID := uuid.New()
-	result := []clonedItemRow{{
-		newID:              rootNewID,
-		newParentID:        targetParentID,
-		itemType:           rootItem.Type,
-		name:               newRootName,
-		description:        rootItem.Description,
-		sortOrder:          rootSortOrder,
-		method:             rootItem.Method,
-		url:                rootItem.URL,
-		params:             rootItem.Params,
-		pathVariables:      rootItem.PathVariables,
-		headers:            rootItem.Headers,
-		auth:               rootItem.Auth,
-		bodyType:           rootItem.BodyType,
-		rawType:            rootItem.RawType,
-		bodyContent:        rootItem.BodyContent,
-		graphqlQuery:       rootItem.GraphQLQuery,
-		graphqlVariables:   rootItem.GraphQLVariables,
-		bodyFormData:       rootItem.BodyFormData,
-		preRequestScript:   rootItem.PreRequestScript,
-		postResponseScript: rootItem.PostResponseScript,
-		settings:           rootItem.Settings,
-		examples:           regenerateExamplesForDuplicate(rootItem.Examples, rootItem.Type),
-	}}
+	result := []clonedItemRow{cloneRowFromCollectionItem(rootItem, rootNewID, targetParentID, newRootName, rootSortOrder)}
 
 	var walk func(oldParentID, newParentID uuid.UUID, depth int) error
 	walk = func(oldParentID, newParentID uuid.UUID, depth int) error {
@@ -1426,30 +1299,7 @@ func buildClonedSubtree(
 			}
 			newID := uuid.New()
 			pid := newParentID
-			result = append(result, clonedItemRow{
-				newID:              newID,
-				newParentID:        &pid,
-				itemType:           ch.Type,
-				name:               validName,
-				description:        ch.Description,
-				sortOrder:          ch.SortOrder,
-				method:             ch.Method,
-				url:                ch.URL,
-				params:             ch.Params,
-				pathVariables:      ch.PathVariables,
-				headers:            ch.Headers,
-				auth:               ch.Auth,
-				bodyType:           ch.BodyType,
-				rawType:            ch.RawType,
-				bodyContent:        ch.BodyContent,
-				graphqlQuery:       ch.GraphQLQuery,
-				graphqlVariables:   ch.GraphQLVariables,
-				bodyFormData:       ch.BodyFormData,
-				preRequestScript:   ch.PreRequestScript,
-				postResponseScript: ch.PostResponseScript,
-				settings:           ch.Settings,
-				examples:           regenerateExamplesForDuplicate(ch.Examples, ch.Type),
-			})
+			result = append(result, cloneRowFromCollectionItem(ch, newID, &pid, validName, ch.SortOrder))
 			if ch.Type == domain.ItemTypeFolder {
 				if err := walk(ch.ID, newID, depth+1); err != nil {
 					return err
@@ -1544,13 +1394,8 @@ func insertClonedItemsInTx(
 	if len(rows) == 0 {
 		return nil
 	}
-	const insertQuery = `
-		INSERT INTO collection_items (
-			id, collection_id, parent_id, type, name, description, sort_order,
-			method, url, params, path_variables, headers, auth, body_type, raw_type,
-			body_content, graphql_query, graphql_variables, body_form_data,
-			pre_request_script, post_response_script, settings, examples, version, created_by, last_modified_by,
-			created_at, updated_at
+	insertQuery := fmt.Sprintf(`
+		INSERT INTO collection_items (%s
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7,
 			$8, $9, $10, $11, $12, $13, $14, $15,
@@ -1558,7 +1403,7 @@ func insertClonedItemsInTx(
 			$20, $21, COALESCE($22, '{}'::jsonb), $23::jsonb, 1, $24, $24,
 			$25, $25
 		)
-	`
+	`, CollectionItemInsertColumns)
 	for _, row := range rows {
 		exArg := "[]"
 		if row.itemType == domain.ItemTypeRequest && len(row.examples) > 0 {
@@ -1653,22 +1498,7 @@ func resolveEnvironmentReplayInTx(
 				return nil, authErr
 			}
 		}
-		name := ""
-		if rec.ResultName != nil {
-			name = *rec.ResultName
-		}
-		minRole := domain.ProjectRoleReader
-		if rec.ResultMinRole != nil && *rec.ResultMinRole != "" {
-			minRole = domain.ProjectRole(*rec.ResultMinRole)
-		}
-		version := int64(1)
-		if rec.ResultVersion != nil {
-			version = *rec.ResultVersion
-		}
-		updatedAt := time.Now().UTC()
-		if rec.CommittedAt != nil {
-			updatedAt = *rec.CommittedAt
-		}
+		name, minRole, version, updatedAt := resolveReplayFallbackMeta(rec)
 		return &DuplicateEnvironmentReceipt{
 			OperationID:   operationID,
 			Status:        "committed_deleted",
@@ -1687,18 +1517,12 @@ func resolveEnvironmentReplayInTx(
 	if authErr != nil {
 		return nil, authErr
 	}
-	if env.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !canAccessCollectionRole(role, env.MinRole) {
+	if env.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !domain.CanAccessMinRole(role, env.MinRole) {
 		return nil, ErrDuplicateForbidden
-	}
-	status := "committed"
-	if env.DeletedAt != nil {
-		status = "committed_deleted"
-	} else if rec.Status == "expired" {
-		status = "expired_committed"
 	}
 	return &DuplicateEnvironmentReceipt{
 		OperationID:   operationID,
-		Status:        status,
+		Status:        resolveReplayStatus(env.DeletedAt != nil, rec.Status),
 		EnvironmentID: env.ID,
 		WorkspaceID:   env.WorkspaceID,
 		ProjectID:     env.ProjectID,
@@ -1723,7 +1547,7 @@ func (r *DuplicateRepository) DuplicateEnvironment(
 	}
 
 	var receipt *DuplicateEnvironmentReceipt
-	err := execDuplicateTxWithRetry(ctx, r.pool, func(tx pgx.Tx) error {
+	err := ExecTxWithRetry(ctx, r.pool, 40*time.Millisecond, func(tx pgx.Tx) error {
 		rec, isNew, err := reserveOrLoadOperationInTx(ctx, tx, user.ID, operationID, "environment", fingerprint)
 		if err != nil {
 			return err
@@ -1797,7 +1621,7 @@ func (r *DuplicateRepository) DuplicateEnvironment(
 		}
 
 		sourceRole := roles[scopeKey(sourceEnv.WorkspaceID, sourceEnv.ProjectID)]
-		if sourceEnv.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !canAccessCollectionRole(sourceRole, sourceEnv.MinRole) {
+		if sourceEnv.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !domain.CanAccessMinRole(sourceRole, sourceEnv.MinRole) {
 			return ErrDuplicateForbidden
 		}
 
@@ -1836,24 +1660,18 @@ func (r *DuplicateRepository) DuplicateEnvironment(
 			return fmt.Errorf("failed to insert duplicated environment: %w", err)
 		}
 
-		expiresAt := now.Add(ReceiptRetention)
-		_, err = tx.Exec(ctx, `
-			UPDATE duplicate_operations
-			SET status = 'committed',
-			    created_resource_id = $3,
-			    target_environment_id = $3,
-			    target_workspace_id = $4,
-			    target_project_id = $5,
-			    result_name = $6,
-			    result_min_role = $7,
-			    result_version = 1,
-			    item_count = $8,
-			    committed_at = $9,
-			    receipt_expires_at = $10,
-			    updated_at = $9
-			WHERE actor_id = $1 AND operation_id = $2
-		`, user.ID, operationID, newEnvID, targetWorkspaceID, targetProjectID, newName, string(effectiveMinRole), varCount, now, expiresAt)
-		if err != nil {
+		minRoleStr := string(effectiveMinRole)
+		if err := commitDuplicateOperationReceiptInTx(ctx, tx, user.ID, operationID, duplicateReceiptUpdate{
+			createdResourceID:   newEnvID,
+			targetEnvironmentID: &newEnvID,
+			targetWorkspaceID:   targetWorkspaceID,
+			targetProjectID:     targetProjectID,
+			resultName:          newName,
+			resultMinRole:       &minRoleStr,
+			resultVersion:       1,
+			itemCount:           varCount,
+			committedAt:         now,
+		}); err != nil {
 			return err
 		}
 
@@ -1896,7 +1714,7 @@ func (r *DuplicateRepository) ImportDuplicateEnvironment(
 	}
 
 	var receipt *DuplicateEnvironmentReceipt
-	err = execDuplicateTxWithRetry(ctx, r.pool, func(tx pgx.Tx) error {
+	err = ExecTxWithRetry(ctx, r.pool, 40*time.Millisecond, func(tx pgx.Tx) error {
 		rec, isNew, err := reserveOrLoadOperationInTx(ctx, tx, user.ID, operationID, "import_duplicate_env", fingerprint)
 		if err != nil {
 			return err
@@ -1930,24 +1748,18 @@ func (r *DuplicateRepository) ImportDuplicateEnvironment(
 			return fmt.Errorf("failed to insert imported duplicate environment: %w", err)
 		}
 
-		expiresAt := now.Add(ReceiptRetention)
-		_, err = tx.Exec(ctx, `
-			UPDATE duplicate_operations
-			SET status = 'committed',
-			    created_resource_id = $3,
-			    target_environment_id = $3,
-			    target_workspace_id = $4,
-			    target_project_id = $5,
-			    result_name = $6,
-			    result_min_role = $7,
-			    result_version = 1,
-			    item_count = $8,
-			    committed_at = $9,
-			    receipt_expires_at = $10,
-			    updated_at = $9
-			WHERE actor_id = $1 AND operation_id = $2
-		`, user.ID, operationID, newEnvID, targetWorkspaceID, targetProjectID, validName, string(minRole), varCount, now, expiresAt)
-		if err != nil {
+		minRoleStr := string(minRole)
+		if err := commitDuplicateOperationReceiptInTx(ctx, tx, user.ID, operationID, duplicateReceiptUpdate{
+			createdResourceID:   newEnvID,
+			targetEnvironmentID: &newEnvID,
+			targetWorkspaceID:   targetWorkspaceID,
+			targetProjectID:     targetProjectID,
+			resultName:          validName,
+			resultMinRole:       &minRoleStr,
+			resultVersion:       1,
+			itemCount:           varCount,
+			committedAt:         now,
+		}); err != nil {
 			return err
 		}
 

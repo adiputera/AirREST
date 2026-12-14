@@ -1,11 +1,12 @@
 {
   "name": "airrest-extension",
-  "version": "1.21.1",
+  "version": "1.21.2",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "dev:offline": "vite --mode offline",
+    "prebuild": "node ../../scripts/sync-extension-sandbox.mjs --check",
     "build": "vite build",
     "build:full": "vite build --mode full",
     "build:offline": "vite build --mode offline",
@@ -16,7 +17,6 @@
   },
   "dependencies": {
     "@airrest/common": "*",
-    "lucide-react": "^1.52.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "zustand": "^5.0.15"

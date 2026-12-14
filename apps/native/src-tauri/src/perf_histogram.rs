@@ -6,22 +6,22 @@ const TIER3_MAX: u64 = 10000; // [1000, 10000) ms, step 25 ms -> 360 buckets (28
 const TIER4_MAX: u64 = 60000; // [10000, 60000) ms, step 100 ms -> 500 buckets (640..1139)
 const TIER5_MAX: u64 = 300_000; // [60000, 300000] ms, step 1000 ms -> 241 buckets (1140..1380)
 
-pub const PERF_HISTOGRAM_BUCKETS: usize = 100 + 180 + 360 + 500 + 241; // 1381
+pub(crate) const PERF_HISTOGRAM_BUCKETS: usize = 100 + 180 + 360 + 500 + 241; // 1381
 
 #[allow(dead_code)]
 #[derive(Clone, Debug)]
-pub struct HistogramSummary {
-    pub count: u64,
-    pub avg_ms: u64,
-    pub min_ms: u64,
-    pub max_ms: u64,
-    pub p90_ms: u64,
-    pub p95_ms: u64,
-    pub p99_ms: u64,
+pub(crate) struct HistogramSummary {
+    pub(crate) count: u64,
+    pub(crate) avg_ms: u64,
+    pub(crate) min_ms: u64,
+    pub(crate) max_ms: u64,
+    pub(crate) p90_ms: u64,
+    pub(crate) p95_ms: u64,
+    pub(crate) p99_ms: u64,
 }
 
 #[inline]
-pub fn latency_to_bucket_index(ms: u64) -> usize {
+pub(crate) fn latency_to_bucket_index(ms: u64) -> usize {
     let clamped = ms.min(TIER5_MAX);
     if clamped < TIER1_MAX {
         clamped as usize
@@ -37,7 +37,7 @@ pub fn latency_to_bucket_index(ms: u64) -> usize {
 }
 
 #[inline]
-pub fn bucket_index_to_upper_bound_ms(index: usize) -> u64 {
+fn bucket_index_to_upper_bound_ms(index: usize) -> u64 {
     if index < 100 {
         index as u64
     } else if index < 280 {
@@ -52,7 +52,7 @@ pub fn bucket_index_to_upper_bound_ms(index: usize) -> u64 {
 }
 
 #[derive(Clone)]
-pub struct PerfHistogram {
+pub(crate) struct PerfHistogram {
     buckets: Vec<u32>,
     count: u64,
     sum_ms: u128,
@@ -61,7 +61,7 @@ pub struct PerfHistogram {
 }
 
 impl PerfHistogram {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             buckets: vec![0; PERF_HISTOGRAM_BUCKETS],
             count: 0,
@@ -71,7 +71,7 @@ impl PerfHistogram {
         }
     }
 
-    pub fn record(&mut self, ms: u64) {
+    pub(crate) fn record(&mut self, ms: u64) {
         let idx = latency_to_bucket_index(ms);
         self.buckets[idx] = self.buckets[idx].saturating_add(1);
         self.count += 1;
@@ -84,7 +84,7 @@ impl PerfHistogram {
         }
     }
 
-    pub fn quantile(&self, q: f64) -> u64 {
+    pub(crate) fn quantile(&self, q: f64) -> u64 {
         if self.count == 0 {
             return 0;
         }
@@ -104,7 +104,7 @@ impl PerfHistogram {
         self.max_ms
     }
 
-    pub fn summary(&self) -> HistogramSummary {
+    pub(crate) fn summary(&self) -> HistogramSummary {
         if self.count == 0 {
             return HistogramSummary {
                 count: 0,

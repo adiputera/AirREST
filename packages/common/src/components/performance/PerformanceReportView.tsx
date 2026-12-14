@@ -3,26 +3,18 @@ import {
   Activity,
   AlertCircle,
   AlertTriangle,
-  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Copy,
-  Download,
-  FileCode2,
   FileSpreadsheet,
-  FileText,
   Flame,
   GitCompareArrows,
-  History,
   KeyRound,
   Play,
   Settings,
-  Share2,
   ShieldAlert,
   ShieldCheck,
   Square,
-  Trash2,
   Upload,
   X,
   XCircle,
@@ -46,11 +38,15 @@ import { analyzeStressReport } from '../../lib/stressTestMath';
 import { MethodBadge } from '../MethodBadge';
 import { SessionOnlyReportBanner } from './SessionOnlyReportBanner';
 import {
-  CloudReportHistoryDropdownContent,
   CloudReportSyncButton,
   ReportOriginBadges,
   type CloudReportViewSyncProps,
 } from './CloudReportSyncControls';
+import {
+  ReportExportMenu,
+  ReportHistoryMenu,
+  ReportSyncErrorBanner,
+} from './ReportToolbarMenus';
 
 interface PerformanceReportViewProps {
   report: PerformanceRunReport;
@@ -167,7 +163,6 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [historyMenuOpen, setHistoryMenuOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [compareMenuOpen, setCompareMenuOpen] = useState(false);
   const [compareShowAllWorkspace, setCompareShowAllWorkspace] = useState(false);
   const [baselineReport, setBaselineReport] = useState<PerformanceRunReport | null>(null);
@@ -698,252 +693,118 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
               )}
 
               {/* Runs History */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHistoryMenuOpen((prev) => !prev);
-                    setCompareMenuOpen(false);
-                    setExportMenuOpen(false);
-                  }}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                >
-                  <History className="h-3.5 w-3.5" />
-                  <span>Runs ({cloudSync ? cloudSync.historyItems.length : recentReports.length})</span>
-                  <ChevronDown className="h-3 w-3 opacity-70" />
-                </button>
-
-                {historyMenuOpen && (
+              <ReportHistoryMenu
+                open={historyMenuOpen}
+                onToggle={() => {
+                  setHistoryMenuOpen((prev) => !prev);
+                  setCompareMenuOpen(false);
+                  setExportMenuOpen(false);
+                }}
+                onClose={() => setHistoryMenuOpen(false)}
+                buttonLabel={`Runs (${cloudSync ? cloudSync.historyItems.length : recentReports.length})`}
+                backdropZClass="z-40"
+                menuZClass="z-50"
+                dropdownTitle="Performance Runs"
+                accentBgClass="bg-sky-500/15 text-tx-primary"
+                cloudSync={cloudSync}
+                recentReports={recentReports}
+                activeReportId={report.id}
+                onSelectHistoryReport={onSelectHistoryReport}
+                onDeleteHistoryReport={onDeleteHistoryReport}
+                onImportReportFile={onImportReportFile}
+                renderCloudSubtitle={(item) => {
+                  const totalReq =
+                    item.localReport?.summary.totalRequests ??
+                    item.cloudMeta?.summary_json?.totalRequests ??
+                    0;
+                  const errPct =
+                    item.localReport?.summary.errorRatePct ??
+                    item.cloudMeta?.summary_json?.errorRatePct ??
+                    0;
+                  return `${formatDateTimeOrFallback(item.startedAt, '')} • ${totalReq} reqs • ${Number(errPct).toFixed(1)}% err`;
+                }}
+                renderLocalRowBody={(item) => (
                   <>
-                    <div className="fixed inset-0 z-40" onClick={() => setHistoryMenuOpen(false)} />
-                    <div className="absolute right-0 top-full mt-1 z-50 w-80 max-h-80 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-2xl">
-                      {onImportReportFile && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHistoryMenuOpen(false);
-                            onImportReportFile();
-                          }}
-                          className="mb-1.5 flex w-full items-center gap-2 rounded-lg border border-dashed border-sky-500/35 bg-sky-500/5 px-2.5 py-2 text-left text-xs font-medium text-sky-600 dark:text-sky-300 hover:bg-sky-500/15 transition"
-                        >
-                          <Upload className="h-3.5 w-3.5 shrink-0" />
-                          <span>Import Report (.airrest-report.json)...</span>
-                        </button>
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      <span className="truncate">{item.title}</span>
+                      {item.imported && (
+                        <span className="shrink-0 rounded border border-violet-500/30 bg-violet-500/10 px-1 py-px text-[9px] font-semibold text-violet-600 dark:text-violet-300">
+                          Imported
+                        </span>
                       )}
-                      {cloudSync ? (
-                        <CloudReportHistoryDropdownContent
-                          title="Performance Runs"
-                          items={cloudSync.historyItems}
-                          activeReportId={report.id}
-                          accentBgClass="bg-sky-500/15 text-tx-primary"
-                          cloudMode={cloudSync.cloudFeatureVisible && cloudSync.cloudMode}
-                          isLoadingCloud={cloudSync.isLoadingCloudHistory}
-                          loadingReportId={cloudSync.loadingCloudReportId}
-                          cloudError={cloudSync.cloudHistoryError}
-                          onRefreshCloud={cloudSync.onRefreshCloudHistory}
-                          onSelectItem={(item) => {
-                            if (item.localReport) {
-                              setHistoryMenuOpen(false);
-                            }
-                            cloudSync.onSelectHistoryItem(item);
-                          }}
-                          onDeleteItem={(item) => {
-                            cloudSync.onDeleteHistoryItem(item);
-                          }}
-                          canDeleteItem={cloudSync.canDeleteHistoryItem}
-                          renderSubtitle={(item) => {
-                            const totalReq =
-                              item.localReport?.summary.totalRequests ??
-                              item.cloudMeta?.summary_json?.totalRequests ??
-                              0;
-                            const errPct =
-                              item.localReport?.summary.errorRatePct ??
-                              item.cloudMeta?.summary_json?.errorRatePct ??
-                              0;
-                            return `${formatDateTimeOrFallback(item.startedAt, '')} • ${totalReq} reqs • ${Number(errPct).toFixed(1)}% err`;
-                          }}
-                        />
-                      ) : recentReports.length === 0 ? (
-                        <div className="px-3 py-4 text-center text-xs text-tx-muted">No saved runs in this workspace yet.</div>
-                      ) : (
-                        recentReports.map((item) => (
-                          <div
-                            key={item.id}
-                            className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition ${
-                              item.id === report.id ? 'bg-sky-500/15 text-tx-primary' : 'hover:bg-hover text-tx-secondary'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setHistoryMenuOpen(false);
-                                onSelectHistoryReport(item);
-                              }}
-                              className="min-w-0 flex-1 text-left"
-                            >
-                              <div className="flex items-center gap-1.5 font-semibold">
-                                <span className="truncate">{item.title}</span>
-                                {item.imported && (
-                                  <span className="shrink-0 rounded border border-violet-500/30 bg-violet-500/10 px-1 py-px text-[9px] font-semibold text-violet-600 dark:text-violet-300">
-                                    Imported
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[10px] text-tx-muted">
-                                {formatDateTimeOrFallback(item.startedAt, '')} • {item.summary.totalRequests} reqs • {item.summary.errorRatePct.toFixed(1)}% err
-                              </div>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onDeleteHistoryReport(item.id);
-                              }}
-                              className="rounded p-1 text-tx-muted hover:bg-rose-500/15 hover:text-rose-500"
-                              title="Delete saved run"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ))
-                      )}
+                    </div>
+                    <div className="text-[10px] text-tx-muted">
+                      {formatDateTimeOrFallback(item.startedAt, '')} • {item.summary.totalRequests} reqs •{' '}
+                      {item.summary.errorRatePct.toFixed(1)}% err
                     </div>
                   </>
                 )}
-              </div>
+              />
 
               {/* Unified Export Dropdown */}
-              {copiedMarkdown && (
-                <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
-                  <Check className="h-3.5 w-3.5" />
-                  <span>Markdown copied</span>
-                </span>
-              )}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setExportMenuOpen((prev) => !prev);
-                    setCompareMenuOpen(false);
-                    setHistoryMenuOpen(false);
-                  }}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                >
-                  <Download className="h-3.5 w-3.5 text-sky-500" />
-                  <span>Export</span>
-                  <ChevronDown className="h-3 w-3 opacity-70" />
-                </button>
-
-                {exportMenuOpen && (
+              <ReportExportMenu
+                open={exportMenuOpen}
+                onToggle={() => {
+                  setExportMenuOpen((prev) => !prev);
+                  setCompareMenuOpen(false);
+                  setHistoryMenuOpen(false);
+                }}
+                onClose={() => setExportMenuOpen(false)}
+                downloadIconClass="h-3.5 w-3.5 text-sky-500"
+                menuWidthClass="w-64"
+                backdropZClass="z-40"
+                menuZClass="z-50"
+                onShareReport={onShareReport ? () => onShareReport(report) : undefined}
+                onExportHtml={() => onExportHtml(report, activeBaseline)}
+                htmlLabel={`HTML Report${activeBaseline ? ' (+ Compare)' : ''}`}
+                onExportJson={() => onExportJson(report)}
+                jsonLabel="JSON Report Data"
+                jsonIcon="download"
+                onExportMarkdown={
+                  onExportMarkdown ? () => onExportMarkdown(report, activeBaseline) : undefined
+                }
+                markdownLabel={`Markdown (.md)${activeBaseline ? ' (+ Compare)' : ''}`}
+                onCopyMarkdown={
+                  onCopyMarkdown ? () => onCopyMarkdown(report, activeBaseline) : undefined
+                }
+                extraExportItems={
                   <>
-                    <div className="fixed inset-0 z-40" onClick={() => setExportMenuOpen(false)} />
-                    <div className="absolute right-0 top-full mt-1 z-50 w-64 rounded-xl border border-line bg-surface p-1.5 shadow-2xl space-y-0.5 text-xs">
-                      {onShareReport && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setExportMenuOpen(false);
-                            onShareReport(report);
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-sky-600 dark:text-sky-300 hover:bg-sky-500/10"
-                        >
-                          <Share2 className="h-3.5 w-3.5 shrink-0" />
-                          <span>Share (.airrest-report.json)</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExportMenuOpen(false);
-                          onExportHtml(report, activeBaseline);
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                      >
-                        <FileCode2 className="h-3.5 w-3.5 text-sky-500" />
-                        <span>HTML Report{activeBaseline ? ' (+ Compare)' : ''}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExportMenuOpen(false);
-                          onExportJson(report);
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                      >
-                        <Download className="h-3.5 w-3.5 text-emerald-500" />
-                        <span>JSON Report Data</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExportMenuOpen(false);
-                          onExportEndpointsCsv(report);
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                      >
-                        <FileSpreadsheet className="h-3.5 w-3.5 text-amber-500" />
-                        <span>CSV — Endpoint Summary</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExportMenuOpen(false);
-                          onExportTimeSeriesCsv(report);
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                      >
-                        <FileSpreadsheet className="h-3.5 w-3.5 text-violet-500" />
-                        <span>CSV — Time-Series (1s)</span>
-                      </button>
-                      {onExportMarkdown && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setExportMenuOpen(false);
-                            onExportMarkdown(report, activeBaseline);
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                        >
-                          <FileText className="h-3.5 w-3.5 text-violet-500" />
-                          <span>Markdown (.md){activeBaseline ? ' (+ Compare)' : ''}</span>
-                        </button>
-                      )}
-                      {onCopyMarkdown && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setExportMenuOpen(false);
-                            void Promise.resolve(onCopyMarkdown(report, activeBaseline)).then(() => {
-                              setCopiedMarkdown(true);
-                              setTimeout(() => setCopiedMarkdown(false), 2000);
-                            });
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                        >
-                          <Copy className="h-3.5 w-3.5 text-violet-500" />
-                          <span>Copy Markdown Summary</span>
-                        </button>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        onExportEndpointsCsv(report);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-amber-500" />
+                      <span>CSV — Endpoint Summary</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        onExportTimeSeriesCsv(report);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-violet-500" />
+                      <span>CSV — Time-Series (1s)</span>
+                    </button>
                   </>
-                )}
-              </div>
+                }
+              />
             </>
           )}
         </div>
       </div>
 
       {/* Sync Error Banner */}
-      {cloudSync?.syncError && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-600 dark:text-rose-300">
-          <span>{cloudSync.syncError}</span>
-          {cloudSync.onDismissSyncError && (
-            <button type="button" onClick={cloudSync.onDismissSyncError} className="rounded p-0.5 hover:bg-rose-500/20">
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      )}
+      <ReportSyncErrorBanner
+        syncError={cloudSync?.syncError}
+        onDismiss={cloudSync?.onDismissSyncError}
+        className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-600 dark:text-rose-300"
+      />
 
       {/* Compare Error Banner */}
       {compareError && (

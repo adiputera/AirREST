@@ -1,6 +1,8 @@
 #[cfg(desktop)]
 mod aws_sigv4;
 #[cfg(desktop)]
+mod crypto_utils;
+#[cfg(desktop)]
 mod digest_auth;
 #[cfg(desktop)]
 mod hawk_edgegrid;

@@ -27,12 +27,6 @@ export function isSensitiveVariableName(key: string): boolean {
   );
 }
 
-export function maskSecretValue(value: string, strict = true): string {
-  if (strict) return REDACTED_SECRET_LABEL;
-  if (!value) return '••••';
-  return '••••••••';
-}
-
 type PathToken = { kind: 'prop'; key: string } | { kind: 'index'; index: number };
 
 function parseJsonPathExpression(expression: string): { ok: true; tokens: PathToken[] } | { ok: false; error: string } {

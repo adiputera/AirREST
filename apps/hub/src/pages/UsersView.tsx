@@ -40,6 +40,8 @@ import {
   sortUsers,
 } from '../lib/userDirectory';
 import { formatDateTimeOrFallback } from '@airrest/common/date';
+import { renderHubModal } from '../components/HubModal';
+import { toErrorMessage } from '../lib/hubHelpers';
 
 export const UsersView: React.FC = () => {
   const apiUrl = useHubStore((state) => state.apiUrl);
@@ -93,12 +95,12 @@ export const UsersView: React.FC = () => {
   const [deleteErrorMsg, setDeleteErrorMsg] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const resetTimerRef = useRef<NodeJS.Timeout | number | null>(null);
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
-      if (resetTimerRef.current) {
-        clearTimeout(resetTimerRef.current as any);
+      if (resetTimerRef.current !== null) {
+        clearTimeout(resetTimerRef.current);
       }
     };
   }, []);
@@ -122,9 +124,9 @@ export const UsersView: React.FC = () => {
       const data = await apiListAllUsers(apiUrl, live.token, live.refreshToken || undefined, 'all');
       if (seq !== usersLoadSeqRef.current) return;
       setUsers(data);
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (seq !== usersLoadSeqRef.current) return;
-      setLoadError(err.message || 'Failed to list users');
+      setLoadError(toErrorMessage(err, 'Failed to list users'));
     } finally {
       if (seq === usersLoadSeqRef.current) {
         setIsLoading(false);
@@ -174,16 +176,16 @@ export const UsersView: React.FC = () => {
       );
       handleCloseProvision();
       loadUsers();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Provisioning failed');
+    } catch (err: unknown) {
+      setErrorMsg(toErrorMessage(err, 'Provisioning failed'));
     } finally {
       setIsProvisioning(false);
     }
   };
 
   const handleOpenEditUser = (u: User, initialTab: 'profile' | 'password' | 'role' = 'profile') => {
-    if (resetTimerRef.current) {
-      clearTimeout(resetTimerRef.current as any);
+    if (resetTimerRef.current !== null) {
+      clearTimeout(resetTimerRef.current);
       resetTimerRef.current = null;
     }
     setEditingUser(u);
@@ -199,8 +201,8 @@ export const UsersView: React.FC = () => {
   };
 
   const handleCloseEditUser = () => {
-    if (resetTimerRef.current) {
-      clearTimeout(resetTimerRef.current as any);
+    if (resetTimerRef.current !== null) {
+      clearTimeout(resetTimerRef.current);
       resetTimerRef.current = null;
     }
     setEditingUser(null);
@@ -231,8 +233,8 @@ export const UsersView: React.FC = () => {
         useHubStore.getState().updateUser({ ...currentUser, name: updated.name });
       }
       handleCloseEditUser();
-    } catch (err: any) {
-      setEditErrorMsg(err.message || 'Failed to update user');
+    } catch (err: unknown) {
+      setEditErrorMsg(toErrorMessage(err, 'Failed to update user'));
     } finally {
       setIsUpdatingUser(false);
     }
@@ -252,14 +254,14 @@ export const UsersView: React.FC = () => {
       }
       setResetSuccessMsg(`Password for ${editingUser.email} has been updated. All of their sessions are signed out.`);
       setResetPassword('');
-      if (resetTimerRef.current) {
-        clearTimeout(resetTimerRef.current as any);
+      if (resetTimerRef.current !== null) {
+        clearTimeout(resetTimerRef.current);
       }
       resetTimerRef.current = setTimeout(() => {
         handleCloseEditUser();
       }, 1500);
-    } catch (err: any) {
-      setResetErrorMsg(err.message || 'Failed to reset password');
+    } catch (err: unknown) {
+      setResetErrorMsg(toErrorMessage(err, 'Failed to reset password'));
     } finally {
       setIsResetting(false);
     }
@@ -274,8 +276,8 @@ export const UsersView: React.FC = () => {
       const updated = await apiUpdateUserRole(apiUrl, token, editingUser.id, targetRole, refreshToken || undefined);
       setUsers((prev) => prev.map((u) => (u.id === editingUser.id ? { ...u, ...updated } : u)));
       handleCloseEditUser();
-    } catch (err: any) {
-      setRoleErrorMsg(err?.message || 'Failed to update user role');
+    } catch (err: unknown) {
+      setRoleErrorMsg(toErrorMessage(err, 'Failed to update user role'));
     } finally {
       setIsUpdatingRole(false);
     }
@@ -299,8 +301,8 @@ export const UsersView: React.FC = () => {
       await apiDeleteUser(apiUrl, token, userToDelete.id, refreshToken || undefined);
       handleCloseDeleteUser();
       loadUsers();
-    } catch (err: any) {
-      setDeleteErrorMsg(err.message || 'Failed to deactivate user');
+    } catch (err: unknown) {
+      setDeleteErrorMsg(toErrorMessage(err, 'Failed to deactivate user'));
     } finally {
       setIsDeletingUser(false);
     }
@@ -313,8 +315,8 @@ export const UsersView: React.FC = () => {
     try {
       await apiReactivateUser(apiUrl, token, target.id, refreshToken || undefined);
       loadUsers();
-    } catch (err: any) {
-      setReactivateErrorMsg(err?.message || 'Failed to reactivate user');
+    } catch (err: unknown) {
+      setReactivateErrorMsg(toErrorMessage(err, 'Failed to reactivate user'));
     } finally {
       setReactivatingUserId(null);
     }
@@ -1073,29 +1075,14 @@ export const UsersView: React.FC = () => {
       </div>
 
       {/* Provision User Modal */}
-      {isProvisionOpen && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isProvisioning) {
-              handleCloseProvision();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <UserCheck className="h-5 w-5 text-amber-400" />
-                <span>Provision User Account</span>
-              </h3>
-              <button
-                onClick={handleCloseProvision}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
+      {renderHubModal({
+        isOpen: isProvisionOpen,
+        onClose: handleCloseProvision,
+        disableBackdropClose: isProvisioning,
+        title: 'Provision User Account',
+        icon: <UserCheck className="h-5 w-5 text-amber-400" />,
+        children: (
+          <>
             {errorMsg && (
               <div className="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
                 {errorMsg}
@@ -1197,37 +1184,23 @@ export const UsersView: React.FC = () => {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        ),
+      })}
 
       {/* Unified Edit User Modal (Profile | Password | Role) */}
       {editingUser && canManageTargetUser(currentUser, editingUser) && (() => {
         const isEditingBusy = isUpdatingUser || isResetting || isUpdatingRole;
         const canChangeThisUsersRole = canManageAllUsers && editingUser.id !== currentUser?.id;
-        return (
-          <div
-            onClick={(e) => {
-              if (e.target === e.currentTarget && !isEditingBusy) {
-                handleCloseEditUser();
-              }
-            }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-          >
-            <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                  <Pencil className="h-5 w-5 text-sky-400" />
-                  <span>Edit User</span>
-                </h3>
-                <button
-                  onClick={handleCloseEditUser}
-                  disabled={isEditingBusy}
-                  className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 disabled:opacity-50"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+        return renderHubModal({
+          isOpen: true,
+          onClose: handleCloseEditUser,
+          disableBackdropClose: isEditingBusy,
+          disableCloseButton: isEditingBusy,
+          title: 'Edit User',
+          icon: <Pencil className="h-5 w-5 text-sky-400" />,
+          children: (
+            <>
 
               {/* Target user summary */}
               <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-xs">
@@ -1475,38 +1448,25 @@ export const UsersView: React.FC = () => {
                   </form>
                 </>
               )}
-            </div>
-          </div>
-        );
+            </>
+          ),
+        });
       })()}
 
       {/* Deactivate User Confirmation Modal */}
-      {userToDelete && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isDeletingUser) {
-              handleCloseDeleteUser();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/10 text-rose-400 border border-rose-500/20">
-                  <AlertTriangle className="h-4 w-4" />
-                </div>
-                <span>Deactivate User Account</span>
-              </h3>
-              <button
-                onClick={handleCloseDeleteUser}
-                disabled={isDeletingUser}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 transition"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
+      {renderHubModal({
+        isOpen: !!userToDelete,
+        onClose: handleCloseDeleteUser,
+        disableBackdropClose: isDeletingUser,
+        disableCloseButton: isDeletingUser,
+        title: 'Deactivate User Account',
+        icon: (
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/10 text-rose-400 border border-rose-500/20">
+            <AlertTriangle className="h-4 w-4" />
+          </div>
+        ),
+        children: userToDelete && (
+          <>
             {deleteErrorMsg && (
               <div className="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
                 {deleteErrorMsg}
@@ -1558,9 +1518,9 @@ export const UsersView: React.FC = () => {
                 )}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        ),
+      })}
     </div>
   );
 };

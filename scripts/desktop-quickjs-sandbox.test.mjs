@@ -21,6 +21,13 @@ function loadProductionQuickJSRunner(options = {}) {
   const cryptoExports = {};
   vm.runInNewContext(cryptoCompiled, { exports: cryptoExports }, { filename: 'cryptoJsSource.ts' });
 
+  const sandboxRuntimeSrc = fs.readFileSync(new URL('../packages/common/src/lib/scriptSandboxRuntime.ts', import.meta.url), 'utf8');
+  const sandboxRuntimeCompiled = ts.transpileModule(sandboxRuntimeSrc, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const sandboxRuntimeExports = {};
+  vm.runInNewContext(sandboxRuntimeCompiled, { exports: sandboxRuntimeExports }, { filename: 'scriptSandboxRuntime.ts' });
+
   const runnerSrc = fs.readFileSync(new URL('../apps/native/src/scripts/quickjsRunner.ts', import.meta.url), 'utf8');
   const runnerCompiled = ts.transpileModule(runnerSrc, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -53,6 +60,7 @@ function loadProductionQuickJSRunner(options = {}) {
     },
     '@airrest/common': protoExports,
     '@airrest/common/protocol': protoExports,
+    '@airrest/common/sandbox-runtime': sandboxRuntimeExports,
     '@airrest/common/crypto': cryptoExports,
   };
   const customRequire = (id) => requireMap[id] || require(id);

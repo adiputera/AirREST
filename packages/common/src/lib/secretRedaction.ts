@@ -31,14 +31,6 @@ const LITERAL_SECRET_PATTERNS: ReadonlyArray<{ re: RegExp; label: string }> = [
   { re: /\bAIza[0-9A-Za-z_-]{35}\b/, label: 'Google API key' },
 ];
 
-/**
- * Returns true when the value is strictly a `{{variable}}` template placeholder.
- */
-export function isPureTemplateVariable(value: string | undefined | null): boolean {
-  const trimmed = String(value ?? '').trim();
-  return /^\{\{[^{}]+\}\}$/.test(trimmed);
-}
-
 function hasOnlyTemplateVariables(value: string): boolean {
   const stripped = value.replace(/\{\{[^{}]+\}\}/g, '').trim();
   return stripped === '' || /^(?:Bearer|Basic|Token|Digest)\s*$/i.test(stripped);

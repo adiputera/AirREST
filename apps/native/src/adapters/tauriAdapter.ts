@@ -55,6 +55,8 @@ export const MAX_IMPORT_FILE_BYTES = 16 * 1024 * 1024; // 16 MiB
 export const MAX_IMPORT_BATCH_FILES = 50;
 export const MAX_IMPORT_BATCH_TOTAL_BYTES = 64 * 1024 * 1024; // 64 MiB
 
+const IS_ANDROID = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
+
 const preparedOAuthLoopbackFlows = new Set<string>();
 
 export function extractFilename(filePath: string): string {
@@ -310,13 +312,12 @@ async function invokeDesktopNativeHttpFetch(params: {
 export const tauriTestTransport: TestTransport = {
   fetch: async (url: string, init: TransportInit, options?: TestRequestOptions) => {
     const headers = nativeRequestHeaders(init.headers);
-    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
     const runtimeNet = typeof getRuntimeNetworkSettings === 'function' ? getRuntimeNetworkSettings() : undefined;
     const resolvedProxy =
-      !isAndroid && runtimeNet && typeof buildResolvedProxyConfig === 'function'
+      !IS_ANDROID && runtimeNet && typeof buildResolvedProxyConfig === 'function'
         ? buildResolvedProxyConfig(runtimeNet.proxy, runtimeNet.proxyPassword)
         : undefined;
-    const certRules = !isAndroid && runtimeNet?.clientCertificates ? runtimeNet.clientCertificates : [];
+    const certRules = !IS_ANDROID && runtimeNet?.clientCertificates ? runtimeNet.clientCertificates : [];
 
     const dispatchSingleHop = async (
       hopUrl: string,
@@ -328,7 +329,7 @@ export const tauriTestTransport: TestTransport = {
         typeof findMatchingClientCertificate === 'function'
           ? findMatchingClientCertificate(certRules, hopUrl)
           : null;
-      const ntlmCfg = !isAndroid ? options?.ntlmAuth : undefined;
+      const ntlmCfg = !IS_ANDROID ? options?.ntlmAuth : undefined;
       if (matchedCert || ntlmCfg) {
         const effectiveProxy =
           resolvedProxy && !(typeof matchesProxyBypass === 'function' && matchesProxyBypass(hopUrl, resolvedProxy.bypassList))
@@ -543,7 +544,7 @@ export function resolveAndroidSaveMimeType(filename: string, mimeType?: string):
 }
 
 export function dialogFilters(options?: FileOptions & { mimeType?: string }): FileOptions['filters'] {
-  if (!__AIRREST_ANDROID__) return options?.filters;
+  if (!IS_ANDROID) return options?.filters;
   // Android's document picker filters by MIME type rather than extension.
   if (options?.filters && options.filters.length > 0) {
     return options.filters.map((filter) => ({
@@ -563,249 +564,221 @@ export function dialogFilters(options?: FileOptions & { mimeType?: string }): Fi
   return options?.filters;
 }
 
-export const tauriScriptExecutor: ScriptExecutor = {
-  execute: async (
-    input: ScriptInput,
-    options?: {
-      signal?: AbortSignal;
-      timeoutMs?: number;
-      asyncTimeoutMs?: number;
-      sendRequest?: ScriptSendRequestHandler;
-    }
-  ): Promise<ScriptResult> => {
-    if (options?.signal?.aborted) {
-      return {
-        success: false,
-        error: 'Script execution was aborted before evaluation.',
-        environment: { ...(input.environment || {}) },
-        variables: { ...(input.variables || {}) },
-      };
+interface ScriptExecutionOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  asyncTimeoutMs?: number;
+  sendRequest?: ScriptSendRequestHandler;
+}
+
+function makeScriptFailureResult(input: ScriptInput, error: string): ScriptResult {
+  return {
+    success: false,
+    error,
+    environment: { ...(input.environment || {}) },
+    variables: { ...(input.variables || {}) },
+  };
+}
+
+function precheckScriptExecution(
+  input: ScriptInput,
+  options?: ScriptExecutionOptions,
+  abortedBeforeEval?: boolean
+): ScriptResult | null {
+  if (abortedBeforeEval || options?.signal?.aborted) {
+    return makeScriptFailureResult(input, 'Script execution was aborted before evaluation.');
+  }
+  const val = validateScriptInput(input);
+  if (!val.valid) {
+    return makeScriptFailureResult(input, val.error || 'Invalid script input.');
+  }
+  return null;
+}
+
+function executeScriptOnWorker(params: {
+  worker: Worker;
+  reqId: string;
+  input: ScriptInput;
+  options?: ScriptExecutionOptions;
+  startupTimeoutMessage: string;
+  workerErrorMessage: string;
+  onCleanup: (healthy: boolean) => void;
+  setAbortHandler?: (abortFn: () => void) => void;
+}): Promise<ScriptResult> {
+  const { worker, reqId, input, options, startupTimeoutMessage, workerErrorMessage, onCleanup, setAbortHandler } = params;
+  const timeoutMs = options?.timeoutMs ?? SCRIPT_LIMITS.DEFAULT_TIMEOUT_MS;
+  const asyncTimeoutMs = options?.asyncTimeoutMs ?? SCRIPT_LIMITS.DEFAULT_ASYNC_TIMEOUT_MS;
+  const asyncDeadline = Date.now() + Math.max(timeoutMs, asyncTimeoutMs);
+
+  return new Promise<ScriptResult>((resolve) => {
+    let settled = false;
+    let startupTimer: ReturnType<typeof setTimeout> | null = null;
+    let evalWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+    let switchedToAsyncWatchdog = false;
+
+    const cleanup = (healthy: boolean) => {
+      if (startupTimer) {
+        clearTimeout(startupTimer);
+        startupTimer = null;
+      }
+      if (evalWatchdogTimer) {
+        clearTimeout(evalWatchdogTimer);
+        evalWatchdogTimer = null;
+      }
+      if (options?.signal) {
+        options.signal.removeEventListener('abort', onAbort);
+      }
+      onCleanup(healthy);
+    };
+
+    const failAndResolve = (healthy: boolean, error: string) => {
+      if (settled) return;
+      settled = true;
+      cleanup(healthy);
+      resolve(makeScriptFailureResult(input, error));
+    };
+
+    const onAbort = () => failAndResolve(false, 'Script execution aborted.');
+    setAbortHandler?.(onAbort);
+    if (options?.signal) {
+      options.signal.addEventListener('abort', onAbort, { once: true });
     }
 
-    // Pre-validate input before starting worker / structured cloning
-    const val = validateScriptInput(input);
-    if (!val.valid) {
-      return {
-        success: false,
-        error: val.error || 'Invalid script input.',
-        environment: { ...(input.environment || {}) },
-        variables: { ...(input.variables || {}) },
-      };
-    }
+    startupTimer = setTimeout(() => failAndResolve(false, startupTimeoutMessage), 5000);
+
+    worker.onmessage = (e: MessageEvent<ScriptWorkerResponse>) => {
+      if (settled || !e.data || e.data.id !== reqId) return;
+
+      if (e.data.type === 'EVAL_START') {
+        if (startupTimer) {
+          clearTimeout(startupTimer);
+          startupTimer = null;
+        }
+        if (!evalWatchdogTimer) {
+          evalWatchdogTimer = setTimeout(
+            () => failAndResolve(false, 'Script execution timed out (host watchdog).'),
+            timeoutMs + 200
+          );
+        }
+        return;
+      }
+
+      if (e.data.type === 'SEND_REQUEST') {
+        const callId = e.data.callId;
+        const reqPayload = e.data.request;
+        if (!switchedToAsyncWatchdog) {
+          switchedToAsyncWatchdog = true;
+          if (evalWatchdogTimer) {
+            clearTimeout(evalWatchdogTimer);
+          }
+          const remainingWatchdog = Math.max(200, asyncDeadline - Date.now() + 200);
+          evalWatchdogTimer = setTimeout(
+            () => failAndResolve(false, 'Script execution timed out (host watchdog).'),
+            remainingWatchdog
+          );
+        }
+
+        const postSendResponse = (resp: Omit<Extract<ScriptWorkerRequest, { type: 'SEND_REQUEST_RESPONSE' }>, 'id' | 'type'>) => {
+          if (settled) return;
+          worker.postMessage({
+            id: reqId,
+            type: 'SEND_REQUEST_RESPONSE',
+            ...resp,
+          } satisfies ScriptWorkerRequest);
+        };
+
+        if (!options?.sendRequest) {
+          postSendResponse({ callId, error: 'pm.sendRequest is not available in this execution context.' });
+          return;
+        }
+
+        const remainingMs = Math.max(100, asyncDeadline - Date.now());
+        options
+          .sendRequest(reqPayload, {
+            signal: options.signal,
+            timeoutMs: Math.min(SCRIPT_LIMITS.SUB_REQUEST_TIMEOUT_MS, remainingMs),
+          })
+          .then((response) => postSendResponse({ callId, response }))
+          .catch((err: unknown) =>
+            postSendResponse({ callId, error: err instanceof Error ? err.message : String(err) })
+          );
+        return;
+      }
+
+      if (e.data.type === 'RESULT') {
+        settled = true;
+        cleanup(true);
+        resolve(e.data.result);
+      }
+    };
+
+    worker.onerror = (err: ErrorEvent) => failAndResolve(false, err.message || workerErrorMessage);
+
+    const req: ScriptWorkerRequest = {
+      id: reqId,
+      type: 'EXECUTE',
+      input,
+      timeoutMs,
+      asyncTimeoutMs,
+      hasSendRequest: Boolean(options?.sendRequest),
+    };
+    worker.postMessage(req);
+  });
+}
+
+export const tauriScriptExecutor: ScriptExecutor = {
+  execute: async (input: ScriptInput, options?: ScriptExecutionOptions): Promise<ScriptResult> => {
+    const precheckError = precheckScriptExecution(input, options);
+    if (precheckError) return precheckError;
 
     // In browser/Tauri Webview environment with Web Worker support, execute in dedicated worker
     // to avoid freezing the UI event loop and to allow immediate worker termination on cancel.
     if (typeof Worker !== 'undefined') {
-      return new Promise<ScriptResult>((resolve) => {
-        let worker: Worker | null = null;
-        let isSettled = false;
-        let startupTimer: ReturnType<typeof setTimeout> | null = null;
-        let evalWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
-
-        const cleanup = () => {
-          if (startupTimer) {
-            clearTimeout(startupTimer);
-            startupTimer = null;
-          }
-          if (evalWatchdogTimer) {
-            clearTimeout(evalWatchdogTimer);
-            evalWatchdogTimer = null;
-          }
+      let worker: Worker | null = null;
+      let abortFn: (() => void) | null = null;
+      const workerRecord: ActiveWorkerRecord = {
+        terminate: () => {
           if (worker) {
             try {
               worker.terminate();
             } catch {
-              // ignore worker termination error
+              // ignore termination error
             }
             worker = null;
           }
-          if (workerRecord) {
-            activeWorkerRecords.delete(workerRecord);
-          }
-          if (options?.signal && onAbort) {
-            options.signal.removeEventListener('abort', onAbort);
-          }
-        };
+        },
+        abort: () => abortFn?.(),
+      };
+      activeWorkerRecords.add(workerRecord);
 
-        const onAbort = () => {
-          if (isSettled) return;
-          isSettled = true;
-          cleanup();
-          resolve({
-            success: false,
-            error: 'Script execution aborted.',
-            environment: { ...(input.environment || {}) },
-            variables: { ...(input.variables || {}) },
-          });
-        };
-
-        const workerRecord: ActiveWorkerRecord = {
-          terminate: () => {
-            if (worker) {
-              try {
-                worker.terminate();
-              } catch {
-                // ignore termination error
-              }
-              worker = null;
-            }
+      try {
+        worker = new Worker(new URL('../scripts/quickjs.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+        return await executeScriptOnWorker({
+          worker,
+          reqId: `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          input,
+          options,
+          startupTimeoutMessage: 'Worker failed to initialize within 5000ms startup timeout.',
+          workerErrorMessage: 'Worker execution error.',
+          setAbortHandler: (fn) => {
+            abortFn = fn;
           },
-          abort: onAbort,
-        };
-        activeWorkerRecords.add(workerRecord);
-
-        try {
-          worker = new Worker(new URL('../scripts/quickjs.worker.ts', import.meta.url), {
-            type: 'module',
-          });
-
-          if (options?.signal) {
-            options.signal.addEventListener('abort', onAbort, { once: true });
-          }
-
-          const reqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-          const timeoutMs = options?.timeoutMs ?? SCRIPT_LIMITS.DEFAULT_TIMEOUT_MS;
-          const asyncTimeoutMs = options?.asyncTimeoutMs ?? SCRIPT_LIMITS.DEFAULT_ASYNC_TIMEOUT_MS;
-          const asyncDeadline = Date.now() + Math.max(timeoutMs, asyncTimeoutMs);
-          let switchedToAsyncWatchdog = false;
-
-          // Host startup timeout: if worker fails to initialize within 5000ms
-          startupTimer = setTimeout(() => {
-            if (isSettled) return;
-            isSettled = true;
-            cleanup();
-            resolve({
-              success: false,
-              error: 'Worker failed to initialize within 5000ms startup timeout.',
-              environment: { ...(input.environment || {}) },
-              variables: { ...(input.variables || {}) },
-            });
-          }, 5000);
-
-          worker.onmessage = (e: MessageEvent<ScriptWorkerResponse>) => {
-            if (isSettled) return;
-            if (!e.data || e.data.id !== reqId) return;
-
-            if (e.data.type === 'EVAL_START') {
-              // Startup succeeded: clear startup timer and start evaluation watchdog
-              if (startupTimer) {
-                clearTimeout(startupTimer);
-                startupTimer = null;
-              }
-              if (!evalWatchdogTimer) {
-                evalWatchdogTimer = setTimeout(() => {
-                  if (isSettled) return;
-                  isSettled = true;
-                  cleanup();
-                  resolve({
-                    success: false,
-                    error: 'Script execution timed out (host watchdog).',
-                    environment: { ...(input.environment || {}) },
-                    variables: { ...(input.variables || {}) },
-                  });
-                }, timeoutMs + 200);
-              }
-              return;
-            }
-
-            if (e.data.type === 'SEND_REQUEST') {
-              const callId = e.data.callId;
-              const reqPayload = e.data.request;
-              if (!switchedToAsyncWatchdog) {
-                switchedToAsyncWatchdog = true;
-                if (evalWatchdogTimer) {
-                  clearTimeout(evalWatchdogTimer);
-                }
-                const remainingWatchdog = Math.max(200, asyncDeadline - Date.now() + 200);
-                evalWatchdogTimer = setTimeout(() => {
-                  if (isSettled) return;
-                  isSettled = true;
-                  cleanup();
-                  resolve({
-                    success: false,
-                    error: 'Script execution timed out (host watchdog).',
-                    environment: { ...(input.environment || {}) },
-                    variables: { ...(input.variables || {}) },
-                  });
-                }, remainingWatchdog);
-              }
-
-              if (!options?.sendRequest) {
-                worker?.postMessage({
-                  id: reqId,
-                  type: 'SEND_REQUEST_RESPONSE',
-                  callId,
-                  error: 'pm.sendRequest is not available in this execution context.',
-                } satisfies ScriptWorkerRequest);
-                return;
-              }
-
-              const remainingMs = Math.max(100, asyncDeadline - Date.now());
-              options
-                .sendRequest(reqPayload, {
-                  signal: options.signal,
-                  timeoutMs: Math.min(SCRIPT_LIMITS.SUB_REQUEST_TIMEOUT_MS, remainingMs),
-                })
-                .then((response) => {
-                  if (isSettled) return;
-                  worker?.postMessage({
-                    id: reqId,
-                    type: 'SEND_REQUEST_RESPONSE',
-                    callId,
-                    response,
-                  } satisfies ScriptWorkerRequest);
-                })
-                .catch((err: unknown) => {
-                  if (isSettled) return;
-                  worker?.postMessage({
-                    id: reqId,
-                    type: 'SEND_REQUEST_RESPONSE',
-                    callId,
-                    error: err instanceof Error ? err.message : String(err),
-                  } satisfies ScriptWorkerRequest);
-                });
-              return;
-            }
-
-            if (e.data.type === 'RESULT') {
-              isSettled = true;
-              cleanup();
-              resolve(e.data.result);
-            }
-          };
-
-          worker.onerror = (err: ErrorEvent) => {
-            if (isSettled) return;
-            isSettled = true;
-            cleanup();
-            resolve({
-              success: false,
-              error: err.message || 'Worker execution error.',
-              environment: { ...(input.environment || {}) },
-              variables: { ...(input.variables || {}) },
-            });
-          };
-
-          const req: ScriptWorkerRequest = {
-            id: reqId,
-            type: 'EXECUTE',
-            input,
-            timeoutMs,
-            asyncTimeoutMs,
-            hasSendRequest: Boolean(options?.sendRequest),
-          };
-          worker.postMessage(req);
-        } catch (err: unknown) {
-          cleanup();
-          // Never fall back to UI thread execution on desktop to prevent freezing the interface
-          resolve({
-            success: false,
-            error: `Failed to initialize worker sandbox: ${err instanceof Error ? err.message : String(err)}`,
-            environment: { ...(input.environment || {}) },
-            variables: { ...(input.variables || {}) },
-          });
-        }
-      });
+          onCleanup: () => {
+            workerRecord.terminate();
+            activeWorkerRecords.delete(workerRecord);
+          },
+        });
+      } catch (err: unknown) {
+        workerRecord.terminate();
+        activeWorkerRecords.delete(workerRecord);
+        // Never fall back to UI thread execution on desktop to prevent freezing the interface
+        return makeScriptFailureResult(
+          input,
+          `Failed to initialize worker sandbox: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
     }
 
     // Direct isolated runner (for headless test runners without DOM Worker)
@@ -920,32 +893,9 @@ export function createReusableQuickJsPool(maxWorkers = 4): ScriptExecutor {
   };
 
   return {
-    execute: async (
-    input: ScriptInput,
-    options?: {
-      signal?: AbortSignal;
-      timeoutMs?: number;
-      asyncTimeoutMs?: number;
-      sendRequest?: ScriptSendRequestHandler;
-    }
-  ): Promise<ScriptResult> => {
-      if (disposed || options?.signal?.aborted) {
-        return {
-          success: false,
-          error: 'Script execution was aborted before evaluation.',
-          environment: { ...(input.environment || {}) },
-          variables: { ...(input.variables || {}) },
-        };
-      }
-      const val = validateScriptInput(input);
-      if (!val.valid) {
-        return {
-          success: false,
-          error: val.error || 'Invalid script input.',
-          environment: { ...(input.environment || {}) },
-          variables: { ...(input.variables || {}) },
-        };
-      }
+    execute: async (input: ScriptInput, options?: ScriptExecutionOptions): Promise<ScriptResult> => {
+      const precheckError = precheckScriptExecution(input, options, disposed);
+      if (precheckError) return precheckError;
       if (typeof Worker === 'undefined') {
         return runQuickJsGuest(input, options);
       }
@@ -953,167 +903,21 @@ export function createReusableQuickJsPool(maxWorkers = 4): ScriptExecutor {
       const worker = await acquireWorker();
       if (disposed || options?.signal?.aborted) {
         releaseWorker(worker, true);
-        return {
-          success: false,
-          error: 'Script execution aborted.',
-          environment: { ...(input.environment || {}) },
-          variables: { ...(input.variables || {}) },
-        };
+        return makeScriptFailureResult(input, 'Script execution aborted.');
       }
 
-      return new Promise<ScriptResult>((resolve) => {
-        let settled = false;
-        let evalWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
-        const reqId = `pool_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-        const timeoutMs = options?.timeoutMs ?? SCRIPT_LIMITS.DEFAULT_TIMEOUT_MS;
-
-        const startupTimer = setTimeout(() => {
-          if (settled) return;
-          settled = true;
-          cleanup(false);
-          resolve({
-            success: false,
-            error: 'Pooled worker failed to start within 5000ms.',
-            environment: { ...(input.environment || {}) },
-            variables: { ...(input.variables || {}) },
-          });
-        }, 5000);
-
-        const cleanup = (healthy: boolean) => {
-          clearTimeout(startupTimer);
-          if (evalWatchdogTimer) {
-            clearTimeout(evalWatchdogTimer);
-            evalWatchdogTimer = null;
-          }
+      return executeScriptOnWorker({
+        worker,
+        reqId: `pool_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        input,
+        options,
+        startupTimeoutMessage: 'Pooled worker failed to start within 5000ms.',
+        workerErrorMessage: 'Pooled worker execution error.',
+        onCleanup: (healthy) => {
           worker.onmessage = null;
           worker.onerror = null;
-          if (options?.signal) {
-            options.signal.removeEventListener('abort', onAbort);
-          }
           releaseWorker(worker, healthy);
-        };
-
-        const onAbort = () => {
-          if (settled) return;
-          settled = true;
-          cleanup(false);
-          resolve({
-            success: false,
-            error: 'Script execution aborted.',
-            environment: { ...(input.environment || {}) },
-            variables: { ...(input.variables || {}) },
-          });
-        };
-
-        if (options?.signal) {
-          options.signal.addEventListener('abort', onAbort, { once: true });
-        }
-
-        const asyncTimeoutMs = options?.asyncTimeoutMs ?? SCRIPT_LIMITS.DEFAULT_ASYNC_TIMEOUT_MS;
-        const asyncDeadline = Date.now() + Math.max(timeoutMs, asyncTimeoutMs);
-        let switchedToAsyncWatchdog = false;
-
-        worker.onmessage = (e: MessageEvent<ScriptWorkerResponse>) => {
-          if (settled || !e.data || e.data.id !== reqId) return;
-          if (e.data.type === 'EVAL_START') {
-            clearTimeout(startupTimer);
-            if (!evalWatchdogTimer) {
-              evalWatchdogTimer = setTimeout(() => {
-                if (settled) return;
-                settled = true;
-                cleanup(false);
-                resolve({
-                  success: false,
-                  error: 'Script execution timed out (host watchdog).',
-                  environment: { ...(input.environment || {}) },
-                  variables: { ...(input.variables || {}) },
-                });
-              }, timeoutMs + 200);
-            }
-            return;
-          }
-          if (e.data.type === 'SEND_REQUEST') {
-            const callId = e.data.callId;
-            const reqPayload = e.data.request;
-            if (!switchedToAsyncWatchdog) {
-              switchedToAsyncWatchdog = true;
-              if (evalWatchdogTimer) clearTimeout(evalWatchdogTimer);
-              const remainingWatchdog = Math.max(200, asyncDeadline - Date.now() + 200);
-              evalWatchdogTimer = setTimeout(() => {
-                if (settled) return;
-                settled = true;
-                cleanup(false);
-                resolve({
-                  success: false,
-                  error: 'Script execution timed out (host watchdog).',
-                  environment: { ...(input.environment || {}) },
-                  variables: { ...(input.variables || {}) },
-                });
-              }, remainingWatchdog);
-            }
-            if (!options?.sendRequest) {
-              worker.postMessage({
-                id: reqId,
-                type: 'SEND_REQUEST_RESPONSE',
-                callId,
-                error: 'pm.sendRequest is not available in this execution context.',
-              } satisfies ScriptWorkerRequest);
-              return;
-            }
-            const remainingMs = Math.max(100, asyncDeadline - Date.now());
-            options
-              .sendRequest(reqPayload, {
-                signal: options.signal,
-                timeoutMs: Math.min(SCRIPT_LIMITS.SUB_REQUEST_TIMEOUT_MS, remainingMs),
-              })
-              .then((response) => {
-                if (settled) return;
-                worker.postMessage({
-                  id: reqId,
-                  type: 'SEND_REQUEST_RESPONSE',
-                  callId,
-                  response,
-                } satisfies ScriptWorkerRequest);
-              })
-              .catch((err: unknown) => {
-                if (settled) return;
-                worker.postMessage({
-                  id: reqId,
-                  type: 'SEND_REQUEST_RESPONSE',
-                  callId,
-                  error: err instanceof Error ? err.message : String(err),
-                } satisfies ScriptWorkerRequest);
-              });
-            return;
-          }
-          if (e.data.type === 'RESULT') {
-            settled = true;
-            cleanup(true);
-            resolve(e.data.result);
-          }
-        };
-
-        worker.onerror = (err: ErrorEvent) => {
-          if (settled) return;
-          settled = true;
-          cleanup(false);
-          resolve({
-            success: false,
-            error: err.message || 'Pooled worker execution error.',
-            environment: { ...(input.environment || {}) },
-            variables: { ...(input.variables || {}) },
-          });
-        };
-
-        const req: ScriptWorkerRequest = {
-          id: reqId,
-          type: 'EXECUTE',
-          input,
-          timeoutMs,
-          asyncTimeoutMs,
-          hasSendRequest: Boolean(options?.sendRequest),
-        };
-        worker.postMessage(req);
+        },
       });
     },
     dispose: () => {
@@ -1191,29 +995,27 @@ export const tauriPerformanceRunner: NativePerformanceRunner = {
 };
 
 export const tauriAdapter: PlatformAdapter = {
-  platformId: typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__ ? 'android' : 'desktop',
+  platformId: IS_ANDROID ? 'android' : 'desktop',
   capabilities: {
     supportsCustomForbiddenHeaders: true,
     supportsIgnoreSslErrors: true,
     supportsNativeFileSystem: true,
     supportsManualRedirectResponse: true,
-    supportsClientCertificates: !(typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__),
-    supportsCustomProxy: !(typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__),
+    supportsClientCertificates: !IS_ANDROID,
+    supportsCustomProxy: !IS_ANDROID,
     supportsRawCookies: true,
-    supportsNtlm: !(typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__),
-    supportsAutoUpdate: !(typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__),
+    supportsNtlm: !IS_ANDROID,
+    supportsAutoUpdate: !IS_ANDROID,
   },
-  desktopUpdater:
-    typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__ ? undefined : desktopUpdaterAdapter,
+  desktopUpdater: IS_ANDROID ? undefined : desktopUpdaterAdapter,
   transport: tauriTestTransport,
   cloudTransport: tauriCloudTransport,
   credentialStorage: tauriCredentialStorage,
   scriptExecutor: tauriScriptExecutor,
   perfScriptExecutor: tauriPerfScriptExecutor,
-  performanceRunner: typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__ ? undefined : tauriPerformanceRunner,
+  performanceRunner: IS_ANDROID ? undefined : tauriPerformanceRunner,
   saveFile: async (filename: string, content: string | Uint8Array, options?: FileOptions & { mimeType?: string }) => {
-    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
-    const filterOptions = isAndroid
+    const filterOptions = IS_ANDROID
       ? { ...options, mimeType: resolveAndroidSaveMimeType(filename, options?.mimeType) }
       : options;
     const selectedPath = await tauriSave({
@@ -1304,8 +1106,7 @@ export const tauriAdapter: PlatformAdapter = {
     return selected;
   },
   validateClientCertificate: async (paths) => {
-    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
-    if (isAndroid) return;
+    if (IS_ANDROID) return;
     await invoke('validate_client_certificate_files', {
       certPath: paths.certPath,
       keyPath: paths.keyPath,
@@ -1313,8 +1114,7 @@ export const tauriAdapter: PlatformAdapter = {
     });
   },
   resolveProxyPassword: async () => {
-    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
-    if (isAndroid) return null;
+    if (IS_ANDROID) return null;
     try {
       const scope = DESKTOP_PROXY_PASSWORD_KEYRING_SCOPE || '__airrest_desktop_proxy_password_v1__';
       const res = await invoke<AndroidCredentialReadResult>('plugin:native-credential|read', { scope });
@@ -1324,8 +1124,7 @@ export const tauriAdapter: PlatformAdapter = {
     }
   },
   saveProxyPassword: async (password: string) => {
-    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
-    if (isAndroid) return;
+    if (IS_ANDROID) return;
     const scope = DESKTOP_PROXY_PASSWORD_KEYRING_SCOPE || '__airrest_desktop_proxy_password_v1__';
     if (!password) {
       await invoke('plugin:native-credential|remove', { scope }).catch(() => {});
@@ -1334,8 +1133,7 @@ export const tauriAdapter: PlatformAdapter = {
     await invoke('plugin:native-credential|write', { scope, value: password });
   },
   clearProxyPassword: async () => {
-    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
-    if (isAndroid) return;
+    if (IS_ANDROID) return;
     const scope = DESKTOP_PROXY_PASSWORD_KEYRING_SCOPE || '__airrest_desktop_proxy_password_v1__';
     await invoke('plugin:native-credential|remove', { scope }).catch(() => {});
   },
@@ -1343,8 +1141,7 @@ export const tauriAdapter: PlatformAdapter = {
     await openUrl(url);
   },
   prepareOAuthLoopbackCallback: async (options) => {
-    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
-    if (isAndroid) return null;
+    if (IS_ANDROID) return null;
     try {
       const prepared = await invoke<{ actualCallbackUrl: string; port: number }>(
         'prepare_oauth_loopback',
@@ -1363,8 +1160,7 @@ export const tauriAdapter: PlatformAdapter = {
     }
   },
   launchOAuthBrowserFlow: async (request: OAuthBrowserFlowRequest): Promise<OAuthBrowserFlowResult> => {
-    const isAndroid = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
-    if (isAndroid) {
+    if (IS_ANDROID) {
       await openUrl(request.authorizationUrl);
       return { status: 'manual_required' };
     }

@@ -32,32 +32,11 @@ import {
 } from '../lib/api';
 import { Project, ProjectRole, Team, TeamMember, User } from '../types';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { renderHubModal } from '../components/HubModal';
+import { renderEditMemberRoleModal } from '../components/EditMemberRoleModal';
+import { renderMemberMultiSelectPicker } from '../components/MemberMultiSelectPicker';
 import { AuditMetadataBanner } from '../components/AuditMetadataBanner';
-
-const PROJECT_ROLE_OPTIONS: Array<{ value: ProjectRole; label: string }> = [
-  { value: 'reader', label: 'Reader' },
-  { value: 'contributor', label: 'Contributor' },
-  { value: 'maintainer', label: 'Maintainer' },
-  { value: 'admin', label: 'Admin' },
-];
-
-async function mapConcurrent<T, R>(
-  items: T[],
-  concurrency: number,
-  worker: (item: T) => Promise<R>
-): Promise<R[]> {
-  if (items.length === 0) return [];
-  const results: R[] = new Array(items.length);
-  let nextIndex = 0;
-  const runWorker = async () => {
-    while (nextIndex < items.length) {
-      const idx = nextIndex++;
-      results[idx] = await worker(items[idx]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, runWorker));
-  return results;
-}
+import { mapConcurrent, PROJECT_ROLE_OPTIONS, toErrorMessage } from '../lib/hubHelpers';
 
 interface ProjectRoleChecklistProps {
   projects: Project[];
@@ -449,8 +428,8 @@ export const TeamsView: React.FC = () => {
       setSelectedTeamId(newTeam.id);
       setMobileView('detail');
       handleCloseCreateTeam();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to create team');
+    } catch (err: unknown) {
+      setErrorMsg(toErrorMessage(err, 'Failed to create team'));
     } finally {
       setIsCreatingTeam(false);
     }
@@ -488,8 +467,8 @@ export const TeamsView: React.FC = () => {
       );
       setTeams((previous) => previous.map((t) => (t.id === selectedTeamId ? { ...t, ...updated } : t)));
       handleCloseEditTeam();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to update team');
+    } catch (err: unknown) {
+      setErrorMsg(toErrorMessage(err, 'Failed to update team'));
     } finally {
       setIsUpdatingTeam(false);
     }
@@ -689,10 +668,10 @@ export const TeamsView: React.FC = () => {
               refreshToken || undefined
             );
             return { ok: true as const };
-          } catch (err: any) {
+          } catch (err: unknown) {
             return {
               ok: false as const,
-              label: `${item.user.name || item.user.email} → ${item.projectName}: ${err?.message || 'Failed to assign'}`,
+              label: `${item.user.name || item.user.email} → ${item.projectName}: ${toErrorMessage(err, 'Failed to assign')}`,
             };
           }
         });
@@ -730,8 +709,8 @@ export const TeamsView: React.FC = () => {
         }
         setAddMemberError(lines.join('\n\n'));
       }
-    } catch (err: any) {
-      setAddMemberError(err.message || 'Failed to add team members');
+    } catch (err: unknown) {
+      setAddMemberError(toErrorMessage(err, 'Failed to add team members'));
     } finally {
       setIsAddingMember(false);
     }
@@ -792,9 +771,9 @@ export const TeamsView: React.FC = () => {
       }
       setInitialMemberProjectRoles(initialMap);
       setMemberProjectRoles(initialMap);
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (seq === assignProjectsSeqRef.current) {
-        setAssignProjectsError(err?.message || 'Failed to load current project assignments');
+        setAssignProjectsError(toErrorMessage(err, 'Failed to load current project assignments'));
       }
     } finally {
       if (seq === assignProjectsSeqRef.current) {
@@ -858,11 +837,11 @@ export const TeamsView: React.FC = () => {
             );
           }
           return { op, ok: true as const };
-        } catch (err: any) {
+        } catch (err: unknown) {
           return {
             op,
             ok: false as const,
-            error: `${projectLookup.get(op.projectId) || op.projectId}: ${err?.message || 'Operation failed'}`,
+            error: `${projectLookup.get(op.projectId) || op.projectId}: ${toErrorMessage(err, 'Operation failed')}`,
           };
         }
       });
@@ -887,8 +866,8 @@ export const TeamsView: React.FC = () => {
       } else {
         setAssignProjectsError(`Failed to update ${errors.length} project(s):\n${errors.join('\n')}`);
       }
-    } catch (err: any) {
-      setAssignProjectsError(err?.message || 'Failed to update project assignments');
+    } catch (err: unknown) {
+      setAssignProjectsError(toErrorMessage(err, 'Failed to update project assignments'));
     } finally {
       setIsSavingMemberProjects(false);
     }
@@ -912,8 +891,8 @@ export const TeamsView: React.FC = () => {
       setMembers((previous) => previous.filter((m) => m.user_id !== memberToRemove.user_id));
       setMemberToRemove(null);
       setConfirmError(null);
-    } catch (err: any) {
-      setConfirmError(err.message || 'Failed to remove member');
+    } catch (err: unknown) {
+      setConfirmError(toErrorMessage(err, 'Failed to remove member'));
     } finally {
       setIsRemovingMember(false);
     }
@@ -937,8 +916,8 @@ export const TeamsView: React.FC = () => {
       }
       setTeamToDelete(null);
       setConfirmError(null);
-    } catch (err: any) {
-      setConfirmError(err.message || 'Failed to delete team');
+    } catch (err: unknown) {
+      setConfirmError(toErrorMessage(err, 'Failed to delete team'));
     } finally {
       setIsDeletingTeam(false);
     }
@@ -989,8 +968,8 @@ export const TeamsView: React.FC = () => {
         setTeams(updatedTeams);
       }
       handleCloseEditMember();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to update member role');
+    } catch (err: unknown) {
+      setErrorMsg(toErrorMessage(err, 'Failed to update member role'));
     } finally {
       setIsUpdatingRole(false);
     }
@@ -1363,567 +1342,298 @@ export const TeamsView: React.FC = () => {
       </div>
 
       {/* Modal: Create Team */}
-      {isCreateTeamOpen && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isCreatingTeam) {
-              handleCloseCreateTeam();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <Users className="h-5 w-5 text-indigo-400" />
-                <span>Create New Team</span>
-              </h3>
-              <button
-                onClick={handleCloseCreateTeam}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
+      {renderHubModal({
+        isOpen: isCreateTeamOpen,
+        onClose: handleCloseCreateTeam,
+        disableBackdropClose: isCreatingTeam,
+        title: 'Create New Team',
+        icon: <Users className="h-5 w-5 text-indigo-400" />,
+        error: errorMsg,
+        children: (
+          <form onSubmit={handleCreateTeam} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">Team Name</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Core Engineering"
+                value={newTeamName}
+                onChange={(e) => setNewTeamName(e.target.value)}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+              />
             </div>
 
-            {errorMsg && (
-              <div className="mb-4 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleCreateTeam} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Team Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Core Engineering"
-                  value={newTeamName}
-                  onChange={(e) => setNewTeamName(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Description (Optional)</label>
-                <textarea
-                  placeholder="Team description or purpose"
-                  rows={3}
-                  value={newTeamDesc}
-                  onChange={(e) => setNewTeamDesc(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={handleCloseCreateTeam}
-                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCreatingTeam}
-                  className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
-                >
-                  {isCreatingTeam ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Create Team'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Add Member */}
-      {isAddMemberOpen && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isAddingMember) {
-              handleCloseAddMember();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-zinc-950 p-4 sm:p-6 shadow-2xl flex flex-col max-h-[90dvh]">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <UserPlus className="h-5 w-5 text-sky-400" />
-                <span>Add Team Members</span>
-              </h3>
-              <button
-                onClick={handleCloseAddMember}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
+            <div>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">Description (Optional)</label>
+              <textarea
+                placeholder="Team description or purpose"
+                rows={3}
+                value={newTeamDesc}
+                onChange={(e) => setNewTeamDesc(e.target.value)}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+              />
             </div>
 
-            <form onSubmit={handleAddMember} className="space-y-4 flex flex-col flex-1 overflow-y-auto pr-0.5">
-              {addMemberError && (
-                <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300 shrink-0">
-                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
-                  <span className="flex-1 whitespace-pre-line">{addMemberError}</span>
-                  <button
-                    type="button"
-                    onClick={() => setAddMemberError(null)}
-                    className="text-rose-400 hover:text-rose-200"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Search Registered Users
-                </label>
-                <div className="relative">
-                  <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-400" />
-                  <input
-                    type="text"
-                    placeholder="Search user by email or name..."
-                    value={userQuery}
-                    onChange={(e) => handleUserSearch(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-9 pr-8 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                  />
-                  {isSearchingUsers ? (
-                    <Loader2 className="absolute right-3 top-2.5 h-3.5 w-3.5 animate-spin text-zinc-400" />
-                  ) : userQuery ? (
-                    <button
-                      type="button"
-                      onClick={() => handleUserSearch('')}
-                      className="absolute right-2.5 top-2 text-zinc-500 hover:text-zinc-300 p-0.5"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-
-              {/* Search Results Area */}
-              {userQuery.trim().length >= 2 && (() => {
-                const selfId = user?.id;
-                const selfEmail = user?.email?.toLowerCase();
-                const visibleSearchResults = searchResults.filter(
-                  (u) => !(selfId && u.id === selfId) && !(selfEmail && u.email?.toLowerCase() === selfEmail)
-                );
-                return (
-                <div className="flex flex-col flex-1 min-h-[140px] max-h-52 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/60">
-                  {visibleSearchResults.length === 0 && !isSearchingUsers ? (
-                    <div className="p-4 text-center text-xs text-zinc-500">
-                      No users found matching "{userQuery}"
-                    </div>
-                  ) : (
-                    <>
-                      {/* Select all header */}
-                      {(() => {
-                        const isBlockedUamTarget = (candidate: User) =>
-                          isNonBypassUam && (candidate.id === user?.id || candidate.role === 'access_manager');
-                        const eligibleUsers = visibleSearchResults.filter(
-                          (u) => u.role !== 'superadmin' && !isBlockedUamTarget(u) && !members.some((m) => m.user_id === u.id)
-                        );
-                        const allEligibleSelected =
-                          eligibleUsers.length > 0 &&
-                          eligibleUsers.every((eu) => selectedUsersToInvite.some((u) => u.id === eu.id));
-
-                        return (
-                          <div className="flex items-center justify-between px-3 py-2 border-b border-zinc-800 bg-zinc-900/90 text-[11px] text-zinc-400">
-                            <label className="flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="checkbox"
-                                disabled={eligibleUsers.length === 0}
-                                checked={allEligibleSelected}
-                                onChange={() => handleSelectAllResults(eligibleUsers)}
-                                className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-800 text-sky-500 focus:ring-sky-500 focus:ring-offset-zinc-950 cursor-pointer disabled:cursor-not-allowed"
-                              />
-                              <span className="font-medium text-zinc-300">
-                                {allEligibleSelected ? 'Deselect All Results' : 'Select All Results'}
-                              </span>
-                            </label>
-                            <span>
-                              {eligibleUsers.length} available · {visibleSearchResults.length - eligibleUsers.length} unavailable
-                            </span>
-                          </div>
-                        );
-                      })()}
-
-                      {/* User Items List */}
-                      <div className="overflow-y-auto divide-y divide-zinc-800/60 p-1">
-                        {visibleSearchResults.map((u) => {
-                          const isSuperadmin = u.role === 'superadmin';
-                          const isUamRestricted = isNonBypassUam && (u.id === user?.id || u.role === 'access_manager');
-                          const isAlreadyMember = isSuperadmin || isUamRestricted || members.some((m) => m.user_id === u.id);
-                          const isChecked = selectedUsersToInvite.some((su) => su.id === u.id);
-
-                          return (
-                            <label
-                              key={u.id}
-                              className={`flex items-center justify-between px-3 py-2 rounded-md transition select-none ${
-                                isAlreadyMember
-                                  ? 'opacity-40 cursor-not-allowed bg-zinc-900/30'
-                                  : isChecked
-                                  ? 'bg-sky-500/10 cursor-pointer hover:bg-sky-500/15'
-                                  : 'hover:bg-zinc-800/60 cursor-pointer'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <input
-                                  type="checkbox"
-                                  disabled={isAlreadyMember}
-                                  checked={isChecked}
-                                  onChange={() => !isAlreadyMember && toggleSelectUser(u)}
-                                  className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-800 text-sky-500 focus:ring-sky-500 focus:ring-offset-zinc-950 cursor-pointer disabled:cursor-not-allowed"
-                                />
-                                <div className="truncate">
-                                  <div className="text-xs font-semibold text-zinc-200 truncate">{u.name}</div>
-                                  <div className="text-[11px] text-zinc-400 truncate">{u.email}</div>
-                                </div>
-                              </div>
-                              {isSuperadmin ? (
-                                <span className="text-[10px] uppercase font-bold tracking-wider text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/20 inline-flex items-center gap-1" title="Superadmin has system-wide administrative access">
-                                  <Shield className="h-2.5 w-2.5" />
-                                  Superadmin
-                                </span>
-                              ) : isUamRestricted ? (
-                                <span className="text-[10px] uppercase font-semibold tracking-wider text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded border border-indigo-500/20 shrink-0">
-                                  UAM Restricted
-                                </span>
-                              ) : isAlreadyMember ? (
-                                <span className="text-[10px] uppercase font-semibold tracking-wider text-amber-400/80 bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/20 shrink-0">
-                                  In Team
-                                </span>
-                              ) : null}
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-                </div>
-                );
-              })()}
-
-              {/* Selected Users Chips */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-semibold text-zinc-300">
-                    Selected Members ({selectedUsersToInvite.length})
-                  </label>
-                  {selectedUsersToInvite.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedUsersToInvite([])}
-                      className="text-[11px] text-zinc-400 hover:text-red-400 transition"
-                    >
-                      Clear all
-                    </button>
-                  )}
-                </div>
-
-                {selectedUsersToInvite.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-zinc-800 p-3 text-center text-xs text-zinc-500">
-                    No users selected yet. Search above and check users to add.
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 rounded-lg border border-zinc-800 bg-zinc-900/50">
-                    {selectedUsersToInvite.map((u) => (
-                      <span
-                        key={u.id}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 border border-sky-500/30 px-2.5 py-0.5 text-[11px] text-sky-200"
-                      >
-                        <span className="font-medium truncate max-w-[120px]">{u.name}</span>
-                        <button
-                          type="button"
-                          onClick={() => removeSelectedUser(u.id)}
-                          className="text-sky-400 hover:text-white transition"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Team Role</label>
-                <select
-                  value={newMemberRole}
-                  onChange={(e) => setNewMemberRole(e.target.value as any)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                >
-                  <option value="member">Member (Can access assigned projects)</option>
-                  <option value="admin">Admin (Can manage team projects &amp; members)</option>
-                </select>
-              </div>
-
-              {newMemberRole === 'admin' ? (
-                <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-300/90">
-                  Team Admins automatically receive <strong className="font-semibold">Admin</strong> access to all projects in this team.
-                </div>
-              ) : (
-                <div className="space-y-2 border-t border-zinc-800/80 pt-3">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-zinc-300">
-                      Also Assign to Projects <span className="text-zinc-500 font-normal">(Optional)</span>
-                    </label>
-                  </div>
-                  <ProjectRoleChecklist
-                    projects={teamProjects}
-                    searchQuery={addMemberProjectSearch}
-                    onSearchChange={setAddMemberProjectSearch}
-                    roleMode={addMemberProjectMode}
-                    onRoleModeChange={setAddMemberProjectMode}
-                    sharedRole={addMemberSharedProjectRole}
-                    onSharedRoleChange={setAddMemberSharedProjectRole}
-                    selectedRoles={addMemberProjectRoles}
-                    onToggleProject={(projectId) =>
-                      toggleProjectRoleInMap(setAddMemberProjectRoles, projectId, addMemberSharedProjectRole)
-                    }
-                    onProjectRoleChange={(projectId, role) =>
-                      setAddMemberProjectRoles((prev) => ({ ...prev, [projectId]: role }))
-                    }
-                    onSelectAll={(filtered) =>
-                      selectAllProjectsInMap(setAddMemberProjectRoles, filtered, addMemberSharedProjectRole)
-                    }
-                    onClearAll={() => setAddMemberProjectRoles({})}
-                    isLoading={isLoadingTeamProjects}
-                    emptyMessage="No projects in this team yet. You can still add members to the team now."
-                    disabled={isAddingMember}
-                  />
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
-                <button
-                  type="button"
-                  onClick={handleCloseAddMember}
-                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={selectedUsersToInvite.length === 0 || isAddingMember}
-                  className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
-                >
-                  {isAddingMember ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    `Confirm Add ${selectedUsersToInvite.length > 0 ? `${selectedUsersToInvite.length} ` : ''}Member${
-                      selectedUsersToInvite.length > 1 ? 's' : ''
-                    }`
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-      {/* Modal: Edit Team Member Role */}
-      {editingMember && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isUpdatingRole) {
-              handleCloseEditMember();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <Shield className="h-4 w-4 text-sky-400" />
-                <span>Edit Member Role</span>
-              </h3>
-              <button
-                onClick={handleCloseEditMember}
-                className="text-zinc-500 hover:text-zinc-300"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mb-4 rounded-lg bg-zinc-900/60 border border-zinc-800/80 p-3 text-xs">
-              <div className="font-semibold text-zinc-200">
-                {editingMember.user?.name || editingMember.name || 'Member'}
-              </div>
-              <div className="text-zinc-400 text-[11px] truncate">
-                {editingMember.user?.email || editingMember.email}
-              </div>
-            </div>
-
-            {errorMsg && (
-              <div className="mb-4 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
-                <span className="flex-1">{errorMsg}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleUpdateRole} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Team Role
-                </label>
-                <select
-                  value={editRole}
-                  onChange={(e) => setEditRole(e.target.value as 'admin' | 'member')}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                >
-                  <option value="member">Member (Can access assigned projects)</option>
-                  <option value="admin">Admin (Can manage team projects &amp; members)</option>
-                </select>
-              </div>
-
-              {editingMember.user_id === user?.id && editRole !== editingMember.role && (
-                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200 space-y-2">
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
-                    <span>
-                      Changing your own team role from <strong>{editingMember.role}</strong> to <strong>{editRole}</strong> may immediately remove your team admin access.
-                    </span>
-                  </div>
-                  <label className="flex items-center gap-2 cursor-pointer select-none text-[11px] font-medium">
-                    <input
-                      type="checkbox"
-                      checked={selfDemoteConfirmed}
-                      onChange={(e) => setSelfDemoteConfirmed(e.target.checked)}
-                      className="h-3.5 w-3.5 rounded border-amber-500/50 bg-zinc-900 text-amber-500 focus:ring-amber-500"
-                    />
-                    <span>I understand and want to change my own role</span>
-                  </label>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={handleCloseEditMember}
-                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={
-                    isUpdatingRole ||
-                    (editingMember.user_id === user?.id && editRole !== editingMember.role && !selfDemoteConfirmed)
-                  }
-                  className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
-                >
-                  {isUpdatingRole ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-      {/* Modal: Edit Team */}
-      {isEditTeamOpen && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isUpdatingTeam) {
-              handleCloseEditTeam();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <Pencil className="h-5 w-5 text-indigo-400" />
-                <span>Edit Team</span>
-              </h3>
-              <button
-                onClick={handleCloseEditTeam}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {errorMsg && (
-              <div className="mb-4 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleUpdateTeam} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Team Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Core Engineering"
-                  value={editTeamName}
-                  onChange={(e) => setEditTeamName(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Description (Optional)</label>
-                <textarea
-                  placeholder="Team description or purpose"
-                  rows={3}
-                  value={editTeamDesc}
-                  onChange={(e) => setEditTeamDesc(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={handleCloseEditTeam}
-                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isUpdatingTeam || !editTeamName.trim()}
-                  className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
-                >
-                  {isUpdatingTeam ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Assign Projects to Team Member */}
-      {assignProjectsMember && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isSavingMemberProjects) {
-              handleCloseAssignProjects();
-            }
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-        >
-          <div className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-zinc-950 p-4 sm:p-6 shadow-2xl flex flex-col max-h-[90dvh]">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
-                <FolderGit2 className="h-5 w-5 text-sky-400" />
-                <span>Assign Projects</span>
-              </h3>
+            <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                disabled={isSavingMemberProjects}
-                onClick={handleCloseAssignProjects}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 disabled:opacity-50"
+                onClick={handleCloseCreateTeam}
+                className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
               >
-                <X className="h-4 w-4" />
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isCreatingTeam}
+                className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
+              >
+                {isCreatingTeam ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Create Team'}
               </button>
             </div>
+          </form>
+        ),
+      })}
 
+      {/* Modal: Add Member */}
+      {renderHubModal({
+        isOpen: isAddMemberOpen,
+        onClose: handleCloseAddMember,
+        maxWidthClass: 'max-w-lg',
+        bodyClassName: 'p-4 sm:p-6 flex flex-col max-h-[90dvh]',
+        disableBackdropClose: isAddingMember,
+        title: 'Add Team Members',
+        icon: <UserPlus className="h-5 w-5 text-sky-400" />,
+        error: addMemberError,
+        onDismissError: () => setAddMemberError(null),
+        children: (
+          <form onSubmit={handleAddMember} className="space-y-4 flex flex-col flex-1 overflow-y-auto pr-0.5">
+            {(() => {
+              const selfId = user?.id;
+              const selfEmail = user?.email?.toLowerCase();
+              const visibleSearchResults = searchResults.filter(
+                (u) => !(selfId && u.id === selfId) && !(selfEmail && u.email?.toLowerCase() === selfEmail)
+              );
+              const isBlockedUamTarget = (candidate: User) =>
+                isNonBypassUam && (candidate.id === user?.id || candidate.role === 'access_manager');
+              const eligibleUsers = visibleSearchResults.filter(
+                (u) => u.role !== 'superadmin' && !isBlockedUamTarget(u) && !members.some((m) => m.user_id === u.id)
+              );
+              const allEligibleSelected =
+                eligibleUsers.length > 0 &&
+                eligibleUsers.every((eu) => selectedUsersToInvite.some((u) => u.id === eu.id));
+
+              return renderMemberMultiSelectPicker({
+                searchLabel: 'Search Registered Users',
+                searchPlaceholder: 'Search user by email or name...',
+                searchValue: userQuery,
+                onSearchChange: handleUserSearch,
+                isSearching: isSearchingUsers,
+                showList: userQuery.trim().length >= 2,
+                listItems: visibleSearchResults.map((u) => {
+                  const isSuperadmin = u.role === 'superadmin';
+                  const isUamRestricted = isNonBypassUam && (u.id === user?.id || u.role === 'access_manager');
+                  const isAlreadyMember = isSuperadmin || isUamRestricted || members.some((m) => m.user_id === u.id);
+                  return {
+                    id: u.id,
+                    name: u.name,
+                    email: u.email,
+                    disabled: isAlreadyMember,
+                    checked: selectedUsersToInvite.some((su) => su.id === u.id),
+                    badge: isSuperadmin
+                      ? {
+                          label: 'Superadmin',
+                          tone: 'superadmin',
+                          title: 'Superadmin has system-wide administrative access',
+                        }
+                      : isUamRestricted
+                      ? { label: 'UAM Restricted', tone: 'uam' }
+                      : isAlreadyMember
+                      ? { label: 'In Team', tone: 'assigned' }
+                      : undefined,
+                  };
+                }),
+                eligibleCount: eligibleUsers.length,
+                allEligibleSelected,
+                onToggleSelectAll: () => handleSelectAllResults(eligibleUsers),
+                selectAllLabel: 'Select All Results',
+                deselectAllLabel: 'Deselect All Results',
+                unavailableCountLabel: `${eligibleUsers.length} available · ${visibleSearchResults.length - eligibleUsers.length} unavailable`,
+                emptyListMessage: `No users found matching "${userQuery}"`,
+                onToggleItem: (userId) => {
+                  const found = visibleSearchResults.find((u) => u.id === userId);
+                  if (found) toggleSelectUser(found);
+                },
+                selectedChips: selectedUsersToInvite.map((u) => ({ id: u.id, name: u.name })),
+                onRemoveChip: removeSelectedUser,
+                onClearSelected: () => setSelectedUsersToInvite([]),
+                emptySelectionMessage: 'No users selected yet. Search above and check users to add.',
+              });
+            })()}
+
+            <div>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">Team Role</label>
+              <select
+                value={newMemberRole}
+                onChange={(e) => setNewMemberRole(e.target.value as 'admin' | 'member')}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+              >
+                <option value="member">Member (Can access assigned projects)</option>
+                <option value="admin">Admin (Can manage team projects &amp; members)</option>
+              </select>
+            </div>
+
+            {newMemberRole === 'admin' ? (
+              <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-300/90">
+                Team Admins automatically receive <strong className="font-semibold">Admin</strong> access to all projects in this team.
+              </div>
+            ) : (
+              <div className="space-y-2 border-t border-zinc-800/80 pt-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-zinc-300">
+                    Also Assign to Projects <span className="text-zinc-500 font-normal">(Optional)</span>
+                  </label>
+                </div>
+                <ProjectRoleChecklist
+                  projects={teamProjects}
+                  searchQuery={addMemberProjectSearch}
+                  onSearchChange={setAddMemberProjectSearch}
+                  roleMode={addMemberProjectMode}
+                  onRoleModeChange={setAddMemberProjectMode}
+                  sharedRole={addMemberSharedProjectRole}
+                  onSharedRoleChange={setAddMemberSharedProjectRole}
+                  selectedRoles={addMemberProjectRoles}
+                  onToggleProject={(projectId) =>
+                    toggleProjectRoleInMap(setAddMemberProjectRoles, projectId, addMemberSharedProjectRole)
+                  }
+                  onProjectRoleChange={(projectId, role) =>
+                    setAddMemberProjectRoles((prev) => ({ ...prev, [projectId]: role }))
+                  }
+                  onSelectAll={(filtered) =>
+                    selectAllProjectsInMap(setAddMemberProjectRoles, filtered, addMemberSharedProjectRole)
+                  }
+                  onClearAll={() => setAddMemberProjectRoles({})}
+                  isLoading={isLoadingTeamProjects}
+                  emptyMessage="No projects in this team yet. You can still add members to the team now."
+                  disabled={isAddingMember}
+                />
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+              <button
+                type="button"
+                onClick={handleCloseAddMember}
+                className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={selectedUsersToInvite.length === 0 || isAddingMember}
+                className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
+              >
+                {isAddingMember ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  `Confirm Add ${selectedUsersToInvite.length > 0 ? `${selectedUsersToInvite.length} ` : ''}Member${
+                    selectedUsersToInvite.length > 1 ? 's' : ''
+                  }`
+                )}
+              </button>
+            </div>
+          </form>
+        ),
+      })}
+
+      {/* Modal: Edit Team Member Role */}
+      {renderEditMemberRoleModal({
+        isOpen: !!editingMember,
+        title: 'Edit Member Role',
+        roleLabel: 'Team Role',
+        memberName: editingMember?.user?.name || editingMember?.name || 'Member',
+        memberEmail: editingMember?.user?.email || editingMember?.email,
+        currentRole: editingMember?.role || 'member',
+        selectedRole: editRole,
+        roleOptions: [
+          { value: 'member', label: 'Member (Can access assigned projects)' },
+          { value: 'admin', label: 'Admin (Can manage team projects & members)' },
+        ],
+        isSelfTarget: editingMember?.user_id === user?.id,
+        selfDemoteConfirmed,
+        selfDemoteWarning: `Changing your own team role from ${editingMember?.role || ''} to ${editRole} may immediately remove your team admin access.`,
+        isUpdating: isUpdatingRole,
+        error: errorMsg,
+        onSelectRole: (role) => setEditRole(role as 'admin' | 'member'),
+        onSelfDemoteConfirmChange: setSelfDemoteConfirmed,
+        onClose: handleCloseEditMember,
+        onSubmit: handleUpdateRole,
+      })}
+
+      {/* Modal: Edit Team */}
+      {renderHubModal({
+        isOpen: isEditTeamOpen,
+        onClose: handleCloseEditTeam,
+        disableBackdropClose: isUpdatingTeam,
+        title: 'Edit Team',
+        icon: <Pencil className="h-5 w-5 text-indigo-400" />,
+        error: errorMsg,
+        children: (
+          <form onSubmit={handleUpdateTeam} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">Team Name</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Core Engineering"
+                value={editTeamName}
+                onChange={(e) => setEditTeamName(e.target.value)}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">Description (Optional)</label>
+              <textarea
+                placeholder="Team description or purpose"
+                rows={3}
+                value={editTeamDesc}
+                onChange={(e) => setEditTeamDesc(e.target.value)}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={handleCloseEditTeam}
+                className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isUpdatingTeam || !editTeamName.trim()}
+                className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
+              >
+                {isUpdatingTeam ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        ),
+      })}
+
+      {/* Modal: Assign Projects to Team Member */}
+      {renderHubModal({
+        isOpen: !!assignProjectsMember,
+        onClose: handleCloseAssignProjects,
+        maxWidthClass: 'max-w-lg',
+        bodyClassName: 'p-4 sm:p-6 flex flex-col max-h-[90dvh]',
+        disableBackdropClose: isSavingMemberProjects,
+        disableCloseButton: isSavingMemberProjects,
+        title: 'Assign Projects',
+        icon: <FolderGit2 className="h-5 w-5 text-sky-400" />,
+        children: assignProjectsMember && (
+          <>
             <div className="mb-4 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-xs">
               <div className="font-semibold text-zinc-200">
                 {assignProjectsMember.user?.name || assignProjectsMember.name || 'Member'}
@@ -1998,9 +1708,9 @@ export const TeamsView: React.FC = () => {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        ),
+      })}
 
       {/* Confirmation Modal for Removing Member */}
       <ConfirmModal

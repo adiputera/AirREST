@@ -410,9 +410,11 @@ function loadStore({ executeApiRequest = async () => ({ status: 200, statusText:
     TextDecoder,
   });
 
-  return cloudClient || productPolicy || credentialStorage
-    ? exports.createApiStore({ storage: appStorage, cloudClient, credentialStorage, productPolicy: productPolicy || { edition: 'full', workspace: { cloud: true, offline: true } } })
-    : exports.useApiStore;
+  return exports.createApiStore(
+    cloudClient || productPolicy || credentialStorage
+      ? { storage: appStorage, cloudClient, credentialStorage, productPolicy: productPolicy || { edition: 'full', workspace: { cloud: true, offline: true } } }
+      : undefined
+  );
 }
 
 test('native vault saves a verified session before state changes and rejects a failed save', async () => {

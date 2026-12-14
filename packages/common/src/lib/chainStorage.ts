@@ -137,22 +137,6 @@ export async function listSavedChains(scopeKey: string): Promise<SavedChain[]> {
   return rows.sort((a, b) => b.updatedAt - a.updatedAt).map((r) => r.chain);
 }
 
-export async function getSavedChainById(chainId: string, scopeKey: string): Promise<SavedChain | null> {
-  const storageKey = makeScopedStorageKey(scopeKey, chainId);
-  const dbPromise = openChainsDb();
-  if (!dbPromise) {
-    return chainsMemoryFallback.get(storageKey)?.chain || null;
-  }
-
-  const db = await dbPromise;
-  if (!db.objectStoreNames.contains(CHAINS_STORE_NAME)) return null;
-  const tx = db.transaction(CHAINS_STORE_NAME, 'readonly');
-  const rec = (await txPromise(tx.objectStore(CHAINS_STORE_NAME).get(storageKey))) as
-    | StoredChainRecord
-    | undefined;
-  return rec?.chain || null;
-}
-
 export async function deleteSavedChain(chainId: string, scopeKey: string): Promise<void> {
   const storageKey = makeScopedStorageKey(scopeKey, chainId);
   const dbPromise = openChainsDb();

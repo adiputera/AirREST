@@ -177,7 +177,6 @@ export function createNetworkCookieSlice(ctx: StoreSliceContext) {
     cookieSettings: cloneDefaultCookieSettings(),
     requestDefaults: cloneDefaultRequestDefaults(),
     localCookies: [] as CookieEntry[],
-    networkSettingsHydrated: false,
 
     hydrateNetworkCookieSettings: async () => {
       if (refs.isStoreDisposed) return;
@@ -222,13 +221,10 @@ export function createNetworkCookieSlice(ctx: StoreSliceContext) {
           cookieSettings,
           requestDefaults,
           localCookies: loadedCookies,
-          networkSettingsHydrated: true,
         });
         syncRuntimeFromState(proxySettings, inMemoryProxyPassword, clientCertificates, cookieSettings, requestDefaults);
       } catch {
-        if (!refs.isStoreDisposed) {
-          set({ networkSettingsHydrated: true });
-        }
+        // Ignore hydration errors; runtime falls back to default local network settings.
       }
     },
 

@@ -512,6 +512,48 @@ function loadDownload(response, blobs, saveFile, rawBodies = new Map(), options 
     '../lib/requestDiff': { findSavedRequestInCollections: () => null },
     '../lib/jwt': { canModifyCollection: () => true, hasScopePermission: () => true },
     '../lib/examples': examplesExports,
+    './response-viewer/downloadUtils': (() => {
+      const duSource = fs.readFileSync(
+        new URL('../packages/common/src/components/response-viewer/downloadUtils.ts', import.meta.url),
+        'utf8',
+      );
+      const duCompiled = ts.transpileModule(duSource, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+      }).outputText;
+      const duExports = {};
+      vm.runInNewContext(duCompiled, {
+        exports: duExports,
+        require: () => ({}),
+        URL,
+        TextDecoder,
+        Date,
+        decodeURIComponent,
+        console,
+      });
+      return duExports;
+    })(),
+    './response-viewer/ResponseTabPanels': (() => {
+      const tpSource = fs.readFileSync(
+        new URL('../packages/common/src/components/response-viewer/ResponseTabPanels.tsx', import.meta.url),
+        'utf8',
+      );
+      const tpCompiled = ts.transpileModule(tpSource, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+      }).outputText;
+      const tpExports = {};
+      vm.runInNewContext(tpCompiled, {
+        exports: tpExports,
+        require: (modId) => {
+          if (modId === 'react') return { ...react, default: react };
+          if (modId === 'react/jsx-runtime') return { jsx, jsxs: jsx };
+          if (modId === 'lucide-react') return new Proxy({}, { get: (_, name) => name });
+          return {};
+        },
+        Date,
+        console,
+      });
+      return tpExports;
+    })(),
   };
   const exports = {};
   vm.runInNewContext(compiled, {
@@ -1136,7 +1178,8 @@ test('WP-2 UI contract: ResponseViewer Cookies/Console/Skip & RequestEditor Head
   assert.match(rvSrc, /ScriptConsolePanel/);
 
   const reSrc = fs.readFileSync(new URL('../packages/common/src/components/RequestEditor.tsx', import.meta.url), 'utf8');
+  const bulkUtilsSrc = fs.readFileSync(new URL('../packages/common/src/components/request-editor/bulkEditUtils.ts', import.meta.url), 'utf8');
   assert.match(reSrc, /handleToggleParamsBulkEdit/);
   assert.match(reSrc, /handleToggleHeadersBulkEdit/);
-  assert.match(reSrc, /line\.startsWith\('\/\/'\)/);
+  assert.match(bulkUtilsSrc, /line\.startsWith\('\/\/'\)/);
 });

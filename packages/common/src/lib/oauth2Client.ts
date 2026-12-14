@@ -756,47 +756,6 @@ export async function exchangeOAuth2Token(params: {
 }
 
 /**
- * Resolves the active raw OAuth 2.0 token string (without header prefix) from either
- * the selected local token or the manual/variable accessToken field.
- */
-export function resolveOAuth2TokenValue(
-  config: OAuth2Config | undefined,
-  localTokensById: Record<string, StoredOAuth2Token> = {},
-  interpolate: VariableInterpolator = DEFAULT_INTERPOLATOR,
-): {
-  tokenValue: string;
-  storedToken?: StoredOAuth2Token;
-  source: 'stored' | 'manual' | 'none';
-} {
-  if (!config) return { tokenValue: '', source: 'none' };
-
-  const selectedId = String(config.selectedTokenId ?? '').trim();
-  const stored = selectedId ? localTokensById[selectedId] : undefined;
-  const preferIdToken = config.tokenSource === 'id_token';
-
-  if (stored) {
-    const candidate = preferIdToken ? (stored.idToken || stored.accessToken) : stored.accessToken;
-    if (candidate && candidate.trim()) {
-      return {
-        tokenValue: candidate.trim(),
-        storedToken: stored,
-        source: 'stored',
-      };
-    }
-  }
-
-  const manualRaw = String(config.accessToken ?? '').trim();
-  if (manualRaw) {
-    return {
-      tokenValue: interpolate(manualRaw).trim(),
-      source: 'manual',
-    };
-  }
-
-  return { tokenValue: '', source: 'none' };
-}
-
-/**
  * Strips local-only token IDs before syncing to Cloud or exporting to Postman.
  */
 export function sanitizeOAuth2ConfigForPersistence(config?: OAuth2Config | null): OAuth2Config | undefined {

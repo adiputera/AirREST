@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useState } from 'react';
 import { Check, Copy, Terminal } from 'lucide-react';
 import type { ScriptConsoleEntry, ScriptConsoleLevel } from '../types/platform';

@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useMemo, useState } from 'react';
 import { AlertCircle, ChevronDown, ChevronRight, Eye, EyeOff, KeyRound, Sliders } from 'lucide-react';
 import type { AsapAlgorithm, AsapConfig, AuthConfig } from '../types/api';

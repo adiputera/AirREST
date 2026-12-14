@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useState, useRef, useLayoutEffect, useMemo, useEffect, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, EyeOff, AlertCircle, CheckCircle2, Sparkles } from 'lucide-react';

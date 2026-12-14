@@ -55,62 +55,47 @@ func (s *CollectionService) SetAuditLogRepository(auditRepo *postgres.AuditLogRe
 
 // CheckPermission checks if user can read or write in the scope
 func (s *CollectionService) CheckPermission(ctx context.Context, user *domain.User, workspaceID, projectID *uuid.UUID, requireWrite bool) error {
+	_, err := s.checkScopeRole(ctx, user, workspaceID, projectID, requireWrite)
+	return err
+}
+
+func (s *CollectionService) checkScopeRole(ctx context.Context, user *domain.User, workspaceID, projectID *uuid.UUID, requireWrite bool) (domain.ProjectRole, error) {
 	if (workspaceID == nil) == (projectID == nil) {
-		return ErrInvalidScope
+		return "", ErrInvalidScope
 	}
 	if user.HasCapability(domain.CapWorkspaceBypass) {
 		if workspaceID != nil && s.workspaceRepo != nil {
 			if _, err := s.workspaceRepo.GetByID(ctx, *workspaceID); err != nil {
-				return err
+				return "", err
 			}
 		}
 		if projectID != nil && s.projectService != nil {
 			if _, err := s.projectService.GetEffectiveRole(ctx, user, *projectID); err != nil {
-				return err
+				return "", err
 			}
 		}
-		return nil
+		return domain.ProjectRoleAdmin, nil
 	}
 
 	if workspaceID != nil {
 		ws, err := s.workspaceRepo.GetByID(ctx, *workspaceID)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if ws.OwnerID != user.ID {
-			return ErrForbidden
+			return "", ErrForbidden
 		}
-		return nil
+		return domain.ProjectRoleAdmin, nil
 	}
 
-	if projectID != nil {
-		role, err := s.projectService.GetEffectiveRole(ctx, user, *projectID)
-		if err != nil {
-			return ErrForbidden
-		}
-		if requireWrite && !domain.HasPermission(domain.GetPermissionsForRole(role), domain.PermissionCollectionWrite) {
-			return ErrReaderCannotModify
-		}
-		return nil
+	role, err := s.projectService.GetEffectiveRole(ctx, user, *projectID)
+	if err != nil {
+		return "", ErrForbidden
 	}
-
-	return errors.New("must specify either workspace_id or project_id")
-}
-
-// CanAccessCollection checks whether a user with a given project role meets the required min_role
-func CanAccessCollection(userRole domain.ProjectRole, minRole domain.ProjectRole) bool {
-	roleRank := map[domain.ProjectRole]int{
-		domain.ProjectRoleAdmin:       4,
-		domain.ProjectRoleMaintainer:  3,
-		domain.ProjectRoleContributor: 2,
-		domain.ProjectRoleReader:      1,
+	if requireWrite && !domain.HasPermission(domain.GetPermissionsForRole(role), domain.PermissionCollectionWrite) {
+		return "", ErrReaderCannotModify
 	}
-	userRank := roleRank[userRole]
-	minRank := roleRank[minRole]
-	if minRank == 0 {
-		minRank = 1 // default reader
-	}
-	return userRank >= minRank
+	return role, nil
 }
 
 // CanModifyMinRole checks whether a user with a given project role has permission to alter min_role.
@@ -121,25 +106,40 @@ func CanModifyMinRole(role domain.ProjectRole) bool {
 
 // CheckCollectionAccess checks both container-level permissions and granular min_role on the collection
 func (s *CollectionService) CheckCollectionAccess(ctx context.Context, user *domain.User, col *domain.Collection, requireWrite bool) error {
-	if err := s.CheckPermission(ctx, user, col.WorkspaceID, col.ProjectID, requireWrite); err != nil {
-		return err
+	_, err := s.checkCollectionAccessRole(ctx, user, col, requireWrite)
+	return err
+}
+
+func (s *CollectionService) checkCollectionAccessRole(ctx context.Context, user *domain.User, col *domain.Collection, requireWrite bool) (domain.ProjectRole, error) {
+	role, err := s.checkScopeRole(ctx, user, col.WorkspaceID, col.ProjectID, requireWrite)
+	if err != nil {
+		return "", err
 	}
 
-	if col.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
-		role, err := s.projectService.GetEffectiveRole(ctx, user, *col.ProjectID)
-		if err != nil {
-			return ErrForbidden
-		}
-		if !CanAccessCollection(role, col.MinRole) {
-			return ErrForbidden
-		}
+	if col.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) && !domain.CanAccessMinRole(role, col.MinRole) {
+		return "", ErrForbidden
+	}
+	return role, nil
+}
+
+func (s *CollectionService) checkCollectionAccessAndOp(ctx context.Context, user *domain.User, col *domain.Collection, operation string) error {
+	role, err := s.checkCollectionAccessRole(ctx, user, col, true)
+	if err != nil {
+		return err
+	}
+	if col.ProjectID == nil || user.HasCapability(domain.CapWorkspaceBypass) {
+		return nil
+	}
+	if !domain.HasPermission(domain.GetPermissionsForRole(role), operation) {
+		return ErrForbidden
 	}
 	return nil
 }
 
 // CreateCollection creates a collection in workspace or project
 func (s *CollectionService) CreateCollection(ctx context.Context, user *domain.User, c *domain.Collection) error {
-	if err := s.CheckPermission(ctx, user, c.WorkspaceID, c.ProjectID, true); err != nil {
+	role, err := s.checkScopeRole(ctx, user, c.WorkspaceID, c.ProjectID, true)
+	if err != nil {
 		return err
 	}
 
@@ -168,11 +168,7 @@ func (s *CollectionService) CreateCollection(ctx context.Context, user *domain.U
 	}
 
 	if c.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
-		role, err := s.projectService.GetEffectiveRole(ctx, user, *c.ProjectID)
-		if err != nil {
-			return ErrForbidden
-		}
-		if !CanAccessCollection(role, c.MinRole) {
+		if !domain.CanAccessMinRole(role, c.MinRole) {
 			return ErrForbidden
 		}
 		if c.MinRole != domain.ProjectRoleReader && !CanModifyMinRole(role) {
@@ -189,7 +185,8 @@ func (s *CollectionService) CreateCollection(ctx context.Context, user *domain.U
 // only collection metadata (ID, name, role, version, timestamps) is returned, preventing
 // payload overflow on serverless platforms. Detailed items can be retrieved 1-by-1 via GetCollection.
 func (s *CollectionService) ListCollections(ctx context.Context, user *domain.User, workspaceID, projectID *uuid.UUID, includeItems bool) ([]*domain.Collection, error) {
-	if err := s.CheckPermission(ctx, user, workspaceID, projectID, false); err != nil {
+	role, err := s.checkScopeRole(ctx, user, workspaceID, projectID, false)
+	if err != nil {
 		return nil, err
 	}
 
@@ -203,14 +200,9 @@ func (s *CollectionService) ListCollections(ctx context.Context, user *domain.Us
 
 	// If project scoped and user lacks workspace:bypass, filter collections based on user's effective role
 	if projectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
-		role, err := s.projectService.GetEffectiveRole(ctx, user, *projectID)
-		if err != nil {
-			return nil, ErrForbidden
-		}
-
 		filtered := make([]*domain.Collection, 0, len(collections))
 		for _, col := range collections {
-			if CanAccessCollection(role, col.MinRole) {
+			if domain.CanAccessMinRole(role, col.MinRole) {
 				filtered = append(filtered, col)
 			}
 		}
@@ -267,19 +259,16 @@ func (s *CollectionService) UpdateCollection(ctx context.Context, user *domain.U
 		return nil, postgres.ErrCollectionNotFound
 	}
 
-	if err := s.CheckPermission(ctx, user, existing.WorkspaceID, existing.ProjectID, true); err != nil {
+	role, err := s.checkScopeRole(ctx, user, existing.WorkspaceID, existing.ProjectID, true)
+	if err != nil {
 		return nil, err
 	}
 
 	if existing.ProjectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
-		role, err := s.projectService.GetEffectiveRole(ctx, user, *existing.ProjectID)
-		if err != nil {
+		if !domain.CanAccessMinRole(role, existing.MinRole) {
 			return nil, ErrForbidden
 		}
-		if !CanAccessCollection(role, existing.MinRole) {
-			return nil, ErrForbidden
-		}
-		if c.MinRole != "" && !CanAccessCollection(role, c.MinRole) {
+		if c.MinRole != "" && !domain.CanAccessMinRole(role, c.MinRole) {
 			return nil, ErrForbidden
 		}
 		if c.MinRole != "" && c.MinRole != existing.MinRole {
@@ -373,11 +362,7 @@ func (s *CollectionService) DeleteCollection(ctx context.Context, user *domain.U
 		return err
 	}
 
-	if err := s.CheckCollectionAccess(ctx, user, col, true); err != nil {
-		return err
-	}
-
-	if err := s.CheckOperationPermission(ctx, user, col.WorkspaceID, col.ProjectID, domain.PermissionCollectionDelete); err != nil {
+	if err := s.checkCollectionAccessAndOp(ctx, user, col, domain.PermissionCollectionDelete); err != nil {
 		return err
 	}
 	if s.featurePolicy != nil {
@@ -386,6 +371,14 @@ func (s *CollectionService) DeleteCollection(ctx context.Context, user *domain.U
 		}
 	}
 	return s.collectionRepo.SoftDeleteCollection(ctx, id, user.ID)
+}
+
+func (s *CollectionService) checkProjectMovePermission(ctx context.Context, user *domain.User, projectID uuid.UUID, minRole domain.ProjectRole) error {
+	role, err := s.projectService.GetEffectiveRole(ctx, user, projectID)
+	if err != nil || !domain.HasPermission(domain.GetPermissionsForRole(role), domain.PermissionCollectionMove) || !domain.CanAccessMinRole(role, minRole) {
+		return ErrForbidden
+	}
+	return nil
 }
 
 // MoveCollection moves a collection to a target project (within the same team) or target workspace
@@ -398,134 +391,120 @@ func (s *CollectionService) MoveCollection(ctx context.Context, user *domain.Use
 		return fmt.Errorf("%w: cannot move deleted collection", ErrInvalidCollectionMove)
 	}
 
-	if targetWorkspaceID == nil && targetProjectID == nil {
+	if (targetWorkspaceID == nil) == (targetProjectID == nil) {
 		return fmt.Errorf("%w: must specify either target_workspace_id or target_project_id", ErrInvalidCollectionMove)
 	}
-	if targetWorkspaceID != nil && targetProjectID != nil {
-		return fmt.Errorf("%w: cannot specify both target_workspace_id and target_project_id", ErrInvalidCollectionMove)
-	}
 
-	// Case 1: Moving to target project
 	if targetProjectID != nil {
-		if s.projectRepo == nil {
-			return errors.New("project repository is not initialized")
-		}
+		return s.moveCollectionToProject(ctx, user, col, *targetProjectID)
+	}
+	return s.moveCollectionToWorkspace(ctx, user, col, *targetWorkspaceID)
+}
 
-		targetProj, err := s.projectRepo.GetByID(ctx, *targetProjectID)
-		if err != nil {
-			return fmt.Errorf("target project not found: %w", err)
-		}
-
-		// Check target project role: user must be maintainer or administrator
-		targetRole, err := s.projectService.GetEffectiveRole(ctx, user, *targetProjectID)
-		if err != nil || !domain.HasPermission(domain.GetPermissionsForRole(targetRole), domain.PermissionCollectionMove) || !CanAccessCollection(targetRole, col.MinRole) {
-			return ErrForbidden
-		}
-
-		// Check source
-		if col.ProjectID != nil {
-			if *col.ProjectID == *targetProjectID {
-				return fmt.Errorf("%w: collection is already in target project", ErrInvalidCollectionMove)
-			}
-
-			sourceProj, err := s.projectRepo.GetByID(ctx, *col.ProjectID)
-			if err != nil {
-				return fmt.Errorf("source project not found: %w", err)
-			}
-
-			// Scope rule: Must be in the same team!
-			if sourceProj.TeamID != targetProj.TeamID {
-				return fmt.Errorf("%w: collections can only be moved between projects within the same team", ErrInvalidCollectionMove)
-			}
-
-			// Check source project role: user must be maintainer or administrator and meet collection min_role
-			sourceRole, err := s.projectService.GetEffectiveRole(ctx, user, *col.ProjectID)
-			if err != nil || !domain.HasPermission(domain.GetPermissionsForRole(sourceRole), domain.PermissionCollectionMove) || !CanAccessCollection(sourceRole, col.MinRole) {
-				return ErrForbidden
-			}
-		} else if col.WorkspaceID != nil {
-			// Moving from personal workspace to project
-			ws, err := s.workspaceRepo.GetByID(ctx, *col.WorkspaceID)
-			if err != nil {
-				return err
-			}
-			if ws.OwnerID != user.ID && !user.HasCapability(domain.CapWorkspaceBypass) {
-				return ErrForbidden
-			}
-		}
-
-		if s.featurePolicy != nil {
-			if err := s.featurePolicy.RequireEnabled(ctx, domain.FeatureCollectionMove); err != nil {
-				return err
-			}
-		}
-		if err := s.collectionRepo.MoveCollection(ctx, collectionID, col, nil, targetProjectID, user.ID); err != nil {
-			return err
-		}
-		meta := map[string]any{
-			"name":                col.Name,
-			"project_name":        targetProj.Name,
-			"source_workspace_id": col.WorkspaceID,
-			"source_project_id":   col.ProjectID,
-			"target_workspace_id": nil,
-			"target_project_id":   targetProjectID,
-		}
-		if s.projectService != nil && s.projectService.teamRepo != nil {
-			if team, teamErr := s.projectService.teamRepo.GetByID(ctx, targetProj.TeamID); teamErr == nil && team != nil {
-				meta["team_name"] = team.Name
-			}
-		}
-		recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionCollectionMove, "collection", &collectionID, &targetProj.TeamID, targetProjectID, meta)
-		return nil
+func (s *CollectionService) moveCollectionToProject(ctx context.Context, user *domain.User, col *domain.Collection, targetProjectID uuid.UUID) error {
+	if s.projectRepo == nil {
+		return errors.New("project repository is not initialized")
 	}
 
-	// Case 2: Moving to target personal workspace
-	if targetWorkspaceID != nil {
-		targetWs, err := s.workspaceRepo.GetByID(ctx, *targetWorkspaceID)
-		if err != nil {
-			return fmt.Errorf("target workspace not found: %w", err)
-		}
-		if targetWs.OwnerID != user.ID && !user.HasCapability(domain.CapWorkspaceBypass) {
-			return ErrForbidden
-		}
-
-		if col.WorkspaceID != nil {
-			if *col.WorkspaceID == *targetWorkspaceID {
-				return fmt.Errorf("%w: collection is already in target workspace", ErrInvalidCollectionMove)
-			}
-			sourceWs, err := s.workspaceRepo.GetByID(ctx, *col.WorkspaceID)
-			if err != nil {
-				return err
-			}
-			if sourceWs.OwnerID != user.ID && !user.HasCapability(domain.CapWorkspaceBypass) {
-				return ErrForbidden
-			}
-		} else if col.ProjectID != nil {
-			sourceRole, err := s.projectService.GetEffectiveRole(ctx, user, *col.ProjectID)
-			if err != nil || !domain.HasPermission(domain.GetPermissionsForRole(sourceRole), domain.PermissionCollectionMove) || !CanAccessCollection(sourceRole, col.MinRole) {
-				return ErrForbidden
-			}
-			return ErrProjectCollectionMoveToPersonalScope
-		}
-
-		if s.featurePolicy != nil {
-			if err := s.featurePolicy.RequireEnabled(ctx, domain.FeatureCollectionMove); err != nil {
-				return err
-			}
-		}
-		if err := s.collectionRepo.MoveCollection(ctx, collectionID, col, targetWorkspaceID, nil, user.ID); err != nil {
-			return err
-		}
-		recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionCollectionMove, "collection", &collectionID, nil, nil, map[string]any{
-			"name":                col.Name,
-			"source_workspace_id": col.WorkspaceID,
-			"source_project_id":   col.ProjectID,
-			"target_workspace_id": targetWorkspaceID,
-			"target_project_id":   nil,
-		})
-		return nil
+	targetProj, err := s.projectRepo.GetByID(ctx, targetProjectID)
+	if err != nil {
+		return fmt.Errorf("target project not found: %w", err)
+	}
+	if err := s.checkProjectMovePermission(ctx, user, targetProjectID, col.MinRole); err != nil {
+		return err
 	}
 
+	if col.ProjectID != nil {
+		if *col.ProjectID == targetProjectID {
+			return fmt.Errorf("%w: collection is already in target project", ErrInvalidCollectionMove)
+		}
+		sourceProj, err := s.projectRepo.GetByID(ctx, *col.ProjectID)
+		if err != nil {
+			return fmt.Errorf("source project not found: %w", err)
+		}
+		if sourceProj.TeamID != targetProj.TeamID {
+			return fmt.Errorf("%w: collections can only be moved between projects within the same team", ErrInvalidCollectionMove)
+		}
+		if err := s.checkProjectMovePermission(ctx, user, *col.ProjectID, col.MinRole); err != nil {
+			return err
+		}
+	} else if col.WorkspaceID != nil {
+		ws, err := s.workspaceRepo.GetByID(ctx, *col.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		if ws.OwnerID != user.ID && !user.HasCapability(domain.CapWorkspaceBypass) {
+			return ErrForbidden
+		}
+	}
+
+	if s.featurePolicy != nil {
+		if err := s.featurePolicy.RequireEnabled(ctx, domain.FeatureCollectionMove); err != nil {
+			return err
+		}
+	}
+	if err := s.collectionRepo.MoveCollection(ctx, col.ID, col, nil, &targetProjectID, user.ID); err != nil {
+		return err
+	}
+	meta := map[string]any{
+		"name":                col.Name,
+		"project_name":        targetProj.Name,
+		"source_workspace_id": col.WorkspaceID,
+		"source_project_id":   col.ProjectID,
+		"target_workspace_id": nil,
+		"target_project_id":   &targetProjectID,
+	}
+	if s.projectService != nil && s.projectService.teamRepo != nil {
+		if team, teamErr := s.projectService.teamRepo.GetByID(ctx, targetProj.TeamID); teamErr == nil && team != nil {
+			meta["team_name"] = team.Name
+		}
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionCollectionMove, "collection", &col.ID, &targetProj.TeamID, &targetProjectID, meta)
+	return nil
+}
+
+func (s *CollectionService) moveCollectionToWorkspace(ctx context.Context, user *domain.User, col *domain.Collection, targetWorkspaceID uuid.UUID) error {
+	targetWs, err := s.workspaceRepo.GetByID(ctx, targetWorkspaceID)
+	if err != nil {
+		return fmt.Errorf("target workspace not found: %w", err)
+	}
+	if targetWs.OwnerID != user.ID && !user.HasCapability(domain.CapWorkspaceBypass) {
+		return ErrForbidden
+	}
+
+	if col.WorkspaceID != nil {
+		if *col.WorkspaceID == targetWorkspaceID {
+			return fmt.Errorf("%w: collection is already in target workspace", ErrInvalidCollectionMove)
+		}
+		sourceWs, err := s.workspaceRepo.GetByID(ctx, *col.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		if sourceWs.OwnerID != user.ID && !user.HasCapability(domain.CapWorkspaceBypass) {
+			return ErrForbidden
+		}
+	} else if col.ProjectID != nil {
+		if err := s.checkProjectMovePermission(ctx, user, *col.ProjectID, col.MinRole); err != nil {
+			return err
+		}
+		return ErrProjectCollectionMoveToPersonalScope
+	}
+
+	if s.featurePolicy != nil {
+		if err := s.featurePolicy.RequireEnabled(ctx, domain.FeatureCollectionMove); err != nil {
+			return err
+		}
+	}
+	if err := s.collectionRepo.MoveCollection(ctx, col.ID, col, &targetWorkspaceID, nil, user.ID); err != nil {
+		return err
+	}
+	recordSecurityAudit(ctx, s.auditRepo, user, domain.AuditActionCollectionMove, "collection", &col.ID, nil, nil, map[string]any{
+		"name":                col.Name,
+		"source_workspace_id": col.WorkspaceID,
+		"source_project_id":   col.ProjectID,
+		"target_workspace_id": &targetWorkspaceID,
+		"target_project_id":   nil,
+	})
 	return nil
 }
 
@@ -709,18 +688,6 @@ func (s *CollectionService) ReorderItems(ctx context.Context, user *domain.User,
 		return nil, err
 	}
 
-	for _, pos := range items {
-		if pos.ParentID != nil {
-			if *pos.ParentID == pos.ID {
-				return nil, newValidationError("parent_id", "item cannot be its own parent")
-			}
-			parent, err := s.collectionRepo.GetItemByID(ctx, *pos.ParentID)
-			if err != nil || parent.DeletedAt != nil || parent.CollectionID != collectionID || parent.Type != domain.ItemTypeFolder {
-				return nil, newValidationError("parent_id", "target parent folder not found in this collection")
-			}
-		}
-	}
-
 	if err := s.collectionRepo.BatchReorderItems(ctx, collectionID, items, user.ID); err != nil {
 		return nil, err
 	}
@@ -736,15 +703,12 @@ func (s *CollectionService) ReorderItems(ctx context.Context, user *domain.User,
 // CheckOperationPermission applies the operation map in addition to scope ownership.
 // Item/folder removal is authoring (collection:write); container deletion is collection:delete.
 func (s *CollectionService) CheckOperationPermission(ctx context.Context, user *domain.User, workspaceID, projectID *uuid.UUID, operation string) error {
-	if err := s.CheckPermission(ctx, user, workspaceID, projectID, true); err != nil {
+	role, err := s.checkScopeRole(ctx, user, workspaceID, projectID, true)
+	if err != nil {
 		return err
 	}
 	if user.HasCapability(domain.CapWorkspaceBypass) || projectID == nil {
 		return nil
-	}
-	role, err := s.projectService.GetEffectiveRole(ctx, user, *projectID)
-	if err != nil {
-		return err
 	}
 	if !domain.HasPermission(domain.GetPermissionsForRole(role), operation) {
 		return ErrForbidden

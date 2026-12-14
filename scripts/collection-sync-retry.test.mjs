@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 
 test('Collection Sync & Retry: Collection interface defines _syncStatus', () => {
-  const content = fs.readFileSync(new URL('../packages/common/src/types/api.ts', import.meta.url), 'utf8');
+  const content = fs.readFileSync(new URL('../packages/common/src/types/http.ts', import.meta.url), 'utf8');
   assert.match(content, /_syncStatus\?:\s*'synced'\s*\|\s*'pending'\s*\|\s*'error'/);
 });
 

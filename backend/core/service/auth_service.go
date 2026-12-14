@@ -109,60 +109,6 @@ func (s *AuthService) issueTokenPair(user *domain.User, tokenVersion int64) (*To
 	}, nil
 }
 
-// Register registers a new regular user, generates their default private workspace and JWT pair
-func (s *AuthService) Register(ctx context.Context, email, password, name string) (*domain.User, *TokenPair, error) {
-	validEmail, err := validateEmailAddress(email)
-	if err != nil {
-		return nil, nil, err
-	}
-	email = validEmail
-	name = strings.TrimSpace(name)
-
-	if err := validatePasswordStrength(password); err != nil {
-		return nil, nil, err
-	}
-	if name == "" {
-		name = strings.Split(email, "@")[0]
-	}
-	if len([]rune(name)) > 100 {
-		return nil, nil, ErrNameTooLong
-	}
-
-	// Check if user already exists
-	existing, err := s.userRepo.GetByEmail(ctx, email)
-	if err == nil && existing != nil {
-		return nil, nil, ErrEmailAlreadyExists
-	}
-
-	// Hash password
-	pwdHash, err := hasher.HashPassword(password)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to hash password: %w", err)
-	}
-
-	newUser := &domain.User{
-		ID:           uuid.New(),
-		Email:        email,
-		PasswordHash: pwdHash,
-		Name:         name,
-		Role:         domain.RoleUser,
-	}
-
-	if _, err := s.userRepo.CreateWithDefaultWorkspace(ctx, newUser, "Default Workspace"); err != nil {
-		if errors.Is(err, postgres.ErrUserAlreadyExists) {
-			return nil, nil, ErrEmailAlreadyExists
-		}
-		return nil, nil, fmt.Errorf("failed to create user: %w", err)
-	}
-
-	tokens, err := s.issueTokenPair(newUser, newUser.TokenVersion)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return newUser, tokens, nil
-}
-
 const dummyPasswordHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
 
 // Login authenticates a user and returns a signed JWT pair
@@ -280,70 +226,15 @@ func (s *AuthService) BootstrapSuperadmin(ctx context.Context, email, password, 
 	return nil
 }
 
-// CreateUserByAdmin creates a user directly by superadmin with specified role.
-func (s *AuthService) CreateUserByAdmin(ctx context.Context, email, password, name string, role domain.SystemRole) (*domain.User, error) {
-	return s.CreateUserByAdminWithActor(ctx, nil, email, password, name, role)
-}
-
-// CreateUserByAdminWithActor creates a user directly by superadmin and records the provisioning actor.
-func (s *AuthService) CreateUserByAdminWithActor(ctx context.Context, actorID *uuid.UUID, email, password, name string, role domain.SystemRole) (*domain.User, error) {
-	validEmail, err := validateEmailAddress(email)
-	if err != nil {
-		return nil, err
-	}
-	email = validEmail
-	name = strings.TrimSpace(name)
+func normalizeAndValidateUserName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
 	if name == "" {
-		return nil, ErrNameRequired
+		return "", ErrNameRequired
 	}
 	if len([]rune(name)) > 100 {
-		return nil, ErrNameTooLong
+		return "", ErrNameTooLong
 	}
-
-	existing, err := s.userRepo.GetByEmail(ctx, email)
-	if err == nil && existing != nil {
-		return nil, ErrEmailAlreadyExists
-	} else if err != nil && !errors.Is(err, postgres.ErrUserNotFound) {
-		return nil, fmt.Errorf("failed to check existing user: %w", err)
-	}
-
-	if err := validatePasswordStrength(password); err != nil {
-		return nil, err
-	}
-
-	pwdHash, err := hasher.HashPassword(password)
-	if err != nil {
-		return nil, fmt.Errorf("failed to hash password: %w", err)
-	}
-
-	newUser := &domain.User{
-		ID:             uuid.New(),
-		Email:          email,
-		PasswordHash:   pwdHash,
-		Name:           name,
-		Role:           role,
-		CreatedBy:      actorID,
-		LastModifiedBy: actorID,
-	}
-
-	if _, err := s.userRepo.CreateWithDefaultWorkspace(ctx, newUser, "Default Workspace"); err != nil {
-		if errors.Is(err, postgres.ErrUserAlreadyExists) {
-			return nil, ErrEmailAlreadyExists
-		}
-		return nil, fmt.Errorf("failed to create user: %w", err)
-	}
-
-	return newUser, nil
-}
-
-// ListUsers returns all active users in the system (for superadmin).
-func (s *AuthService) ListUsers(ctx context.Context) ([]*domain.User, error) {
-	return s.userRepo.ListByStatus(ctx, "active")
-}
-
-// ListUsersByStatus returns users filtered by "active", "inactive", or "all".
-func (s *AuthService) ListUsersByStatus(ctx context.Context, status string) ([]*domain.User, error) {
-	return s.userRepo.ListByStatus(ctx, status)
+	return name, nil
 }
 
 // ListUsersByStatusForActor returns users visible to actor according to their system capabilities.
@@ -392,23 +283,11 @@ func (s *AuthService) GetUserByID(ctx context.Context, id uuid.UUID) (*domain.Us
 
 // UpdateProfile updates the display name and avatar URL of a user
 func (s *AuthService) UpdateProfile(ctx context.Context, userID uuid.UUID, name string, avatarURL *string) (*domain.User, error) {
-	return s.UpdateProfileByAdmin(ctx, userID, userID, name, avatarURL)
-}
-
-// UpdateProfileByAdmin updates a target user's display name and avatar URL while recording the actor.
-func (s *AuthService) UpdateProfileByAdmin(ctx context.Context, actorID, userID uuid.UUID, name string, avatarURL *string) (*domain.User, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return nil, ErrNameRequired
+	normalized, err := normalizeAndValidateUserName(name)
+	if err != nil {
+		return nil, err
 	}
-	if len([]rune(name)) > 100 {
-		return nil, ErrNameTooLong
-	}
-	return s.userRepo.UpdateProfileWithActor(ctx, userID, actorID, name, avatarURL)
-}
-
-func canActorManageTargetRole(actor *domain.User, targetRole domain.SystemRole) bool {
-	return domain.CanActorManageTargetRole(actor, targetRole)
+	return s.userRepo.UpdateProfileWithActor(ctx, userID, userID, normalized, avatarURL)
 }
 
 // CreateUserByActor creates a new user while enforcing the actor's role provisioning boundaries.
@@ -419,12 +298,45 @@ func (s *AuthService) CreateUserByActor(ctx context.Context, actor *domain.User,
 	if !domain.IsValidSystemRole(role) {
 		return nil, ErrInvalidSystemRole
 	}
-	if !canActorManageTargetRole(actor, role) {
+	if !domain.CanActorManageTargetRole(actor, role) {
 		return nil, fmt.Errorf("%w: insufficient permissions to provision %s account", ErrForbidden, role)
 	}
-	created, err := s.CreateUserByAdminWithActor(ctx, &actor.ID, email, password, name, role)
+	validEmail, err := validateEmailAddress(email)
 	if err != nil {
 		return nil, err
+	}
+	normalizedName, err := normalizeAndValidateUserName(name)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := s.userRepo.GetByEmail(ctx, validEmail)
+	if err == nil && existing != nil {
+		return nil, ErrEmailAlreadyExists
+	} else if err != nil && !errors.Is(err, postgres.ErrUserNotFound) {
+		return nil, fmt.Errorf("failed to check existing user: %w", err)
+	}
+	if err := validatePasswordStrength(password); err != nil {
+		return nil, err
+	}
+	pwdHash, err := hasher.HashPassword(password)
+	if err != nil {
+		return nil, fmt.Errorf("failed to hash password: %w", err)
+	}
+
+	created := &domain.User{
+		ID:             uuid.New(),
+		Email:          validEmail,
+		PasswordHash:   pwdHash,
+		Name:           normalizedName,
+		Role:           role,
+		CreatedBy:      &actor.ID,
+		LastModifiedBy: &actor.ID,
+	}
+	if _, err := s.userRepo.CreateWithDefaultWorkspace(ctx, created, "Default Workspace"); err != nil {
+		if errors.Is(err, postgres.ErrUserAlreadyExists) {
+			return nil, ErrEmailAlreadyExists
+		}
+		return nil, fmt.Errorf("failed to create user: %w", err)
 	}
 	recordSecurityAudit(ctx, s.auditRepo, actor, domain.AuditActionUserCreate, "user", &created.ID, nil, nil, map[string]any{
 		"email": created.Email,
@@ -438,14 +350,11 @@ func (s *AuthService) UpdateProfileByActor(ctx context.Context, actor *domain.Us
 	if actor == nil || !actor.HasCapability(domain.CapUsersUpdate) {
 		return nil, ErrForbidden
 	}
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return nil, ErrNameRequired
+	normalized, err := normalizeAndValidateUserName(name)
+	if err != nil {
+		return nil, err
 	}
-	if len([]rune(name)) > 100 {
-		return nil, ErrNameTooLong
-	}
-	updated, err := s.userRepo.UpdateProfileForActor(ctx, targetUserID, actor, name, avatarURL)
+	updated, err := s.userRepo.UpdateProfileForActor(ctx, targetUserID, actor, normalized, avatarURL)
 	if err != nil {
 		if errors.Is(err, postgres.ErrTargetRoleForbidden) {
 			return nil, fmt.Errorf("%w: insufficient permissions to update target account", ErrForbidden)
@@ -494,29 +403,6 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 	return user, tokens, nil
 }
 
-// ResetPasswordByAdmin allows superadmin to reset any user's password without requiring current password.
-func (s *AuthService) ResetPasswordByAdmin(ctx context.Context, userID uuid.UUID, newPassword string) error {
-	return s.ResetPasswordByAdminWithActor(ctx, userID, userID, newPassword)
-}
-
-// ResetPasswordByAdminWithActor resets a user's password while recording the admin actor.
-func (s *AuthService) ResetPasswordByAdminWithActor(ctx context.Context, actorID, userID uuid.UUID, newPassword string) error {
-	if err := validatePasswordStrength(newPassword); err != nil {
-		return err
-	}
-
-	if _, err := s.userRepo.GetByID(ctx, userID); err != nil {
-		return err
-	}
-
-	newHash, err := hasher.HashPassword(newPassword)
-	if err != nil {
-		return fmt.Errorf("failed to hash new password: %w", err)
-	}
-
-	return s.userRepo.UpdatePasswordWithActor(ctx, userID, actorID, newHash, nil)
-}
-
 // ResetPasswordByActor resets a target user's password after atomically enforcing target-role management boundaries.
 func (s *AuthService) ResetPasswordByActor(ctx context.Context, actor *domain.User, targetUserID uuid.UUID, newPassword string) error {
 	if actor == nil || !actor.HasCapability(domain.CapUsersUpdate) {
@@ -558,30 +444,6 @@ func (s *AuthService) SearchUsers(ctx context.Context, query string) ([]*domain.
 	return s.userRepo.SearchUsers(ctx, query, 20)
 }
 
-// DeleteUserByAdmin soft-deletes a user from the platform while preserving audit history and personal workspaces.
-func (s *AuthService) DeleteUserByAdmin(ctx context.Context, adminID, targetUserID uuid.UUID) error {
-	if adminID == targetUserID {
-		return ErrCannotDeleteSelf
-	}
-
-	targetUser, err := s.userRepo.GetByID(ctx, targetUserID)
-	if err != nil {
-		return err
-	}
-
-	if targetUser.IsSuperadmin() {
-		count, err := s.userRepo.CountSuperadmins(ctx)
-		if err != nil {
-			return fmt.Errorf("failed to count superadmins: %w", err)
-		}
-		if count <= 1 {
-			return ErrCannotDeleteLastAdmin
-		}
-	}
-
-	return s.userRepo.Delete(ctx, targetUserID, adminID)
-}
-
 // DeleteUserByActor soft-deletes a target user after atomically enforcing target-role boundaries.
 func (s *AuthService) DeleteUserByActor(ctx context.Context, actor *domain.User, targetUserID uuid.UUID) error {
 	if actor == nil || !actor.HasCapability(domain.CapUsersDelete) {
@@ -605,18 +467,6 @@ func (s *AuthService) DeleteUserByActor(ctx context.Context, actor *domain.User,
 		"target_role":  targetRole,
 	})
 	return nil
-}
-
-// ReactivateUserByAdmin restores a previously deactivated user account.
-func (s *AuthService) ReactivateUserByAdmin(ctx context.Context, adminID, targetUserID uuid.UUID) (*domain.User, error) {
-	u, err := s.userRepo.Reactivate(ctx, targetUserID, adminID, "Default Workspace")
-	if err != nil {
-		if errors.Is(err, postgres.ErrUserAlreadyExists) {
-			return nil, ErrEmailAlreadyExists
-		}
-		return nil, err
-	}
-	return u, nil
 }
 
 // ReactivateUserByActor restores a deactivated user account after atomically enforcing target-role boundaries.
@@ -652,7 +502,7 @@ func (s *AuthService) UpdateUserRoleByActor(ctx context.Context, actor *domain.U
 	if actor.ID == targetUserID {
 		return nil, ErrCannotModifySelfRole
 	}
-	if !canActorManageTargetRole(actor, newRole) {
+	if !domain.CanActorManageTargetRole(actor, newRole) {
 		return nil, fmt.Errorf("%w: insufficient permissions to assign %s role", ErrForbidden, newRole)
 	}
 	u, prevRole, err := s.userRepo.UpdateRoleForActor(ctx, targetUserID, actor, newRole)

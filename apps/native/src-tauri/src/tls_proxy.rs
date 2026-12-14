@@ -5,30 +5,31 @@ use std::path::Path;
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyConfigInput {
-    pub enabled: bool,
-    pub protocol: String,
-    pub host: String,
-    pub port: u16,
+    pub(crate) enabled: bool,
+    pub(crate) protocol: String,
+    pub(crate) host: String,
+    pub(crate) port: u16,
     #[serde(default)]
-    pub auth_enabled: bool,
+    pub(crate) auth_enabled: bool,
     #[serde(default)]
-    pub username: String,
+    pub(crate) username: String,
     #[serde(default)]
-    pub password: Option<String>,
+    pub(crate) password: Option<String>,
     #[serde(default)]
-    pub bypass_list: Vec<String>,
+    pub(crate) bypass_list: Vec<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientCertificateInput {
-    pub id: String,
-    pub host: String,
-    pub port: Option<u16>,
-    pub enabled: bool,
-    pub cert_path: String,
-    pub key_path: String,
-    pub ca_cert_path: Option<String>,
+    #[allow(dead_code)]
+    pub(crate) id: String,
+    pub(crate) host: String,
+    pub(crate) port: Option<u16>,
+    pub(crate) enabled: bool,
+    pub(crate) cert_path: String,
+    pub(crate) key_path: String,
+    pub(crate) ca_cert_path: Option<String>,
 }
 
 fn check_supported_pem_path(file_path: &str, label: &str) -> Result<(), String> {
@@ -73,7 +74,7 @@ fn combine_cert_and_key_pem(cert_bytes: &[u8], key_bytes: &[u8]) -> Vec<u8> {
 }
 
 /// Parses and validates PEM certificate, private key, and optional custom CA files without native-tls/PKCS12 crates.
-pub fn load_pem_identity_and_ca(
+fn load_pem_identity_and_ca(
     cert_path: &str,
     key_path: &str,
     ca_cert_path: Option<&str>,
@@ -107,7 +108,7 @@ pub fn load_pem_identity_and_ca(
 }
 
 /// Applies HTTP/HTTPS proxy settings + optional Basic Auth and NO_PROXY bypass rules to a reqwest ClientBuilder.
-pub fn apply_proxy_to_client_builder(
+pub(crate) fn apply_proxy_to_client_builder(
     mut builder: ClientBuilder,
     proxy_cfg: Option<&ProxyConfigInput>,
 ) -> Result<ClientBuilder, String> {
@@ -156,7 +157,7 @@ pub fn apply_proxy_to_client_builder(
 }
 
 /// Applies a validated ClientCertificateInput (PEM identity + optional CA certificate) to a reqwest ClientBuilder.
-pub fn apply_cert_rule_to_client_builder(
+pub(crate) fn apply_cert_rule_to_client_builder(
     mut builder: ClientBuilder,
     cert_rule: &ClientCertificateInput,
 ) -> Result<ClientBuilder, String> {
@@ -182,7 +183,7 @@ fn normalize_cert_host_pattern(pattern: &str) -> String {
 }
 
 /// Finds the first enabled ClientCertificateInput matching the target HTTPS URL host/port.
-pub fn match_client_cert_for_url<'a>(
+pub(crate) fn match_client_cert_for_url<'a>(
     rules: &'a [ClientCertificateInput],
     target_url: &str,
 ) -> Option<&'a ClientCertificateInput> {

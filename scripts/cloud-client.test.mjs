@@ -331,7 +331,7 @@ test('runtime ignores delayed eviction errors after a new session or disposal', 
   assert.equal(state.syncError, null);
 });
 
-test('runtime callbacks stay isolated from the legacy client unless explicitly enabled', () => {
+test('runtime callbacks stay strictly scoped and never subscribe to global legacy callbacks', () => {
   const source = fs.readFileSync(new URL('../packages/common/src/runtime.ts', import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -348,6 +348,7 @@ test('runtime callbacks stay isolated from the legacy client unless explicitly e
     './lib/cloudApi': {
       setCloudTransport: (v) => { transport = v; }, getCloudTransport: () => transport,
       registerTokenRefreshCallback: register(globals.refresh), registerAuthEvictedCallback: register(globals.eviction),
+      isJwtExpired: () => false, SESSION_EXPIRED_MESSAGE: 'Session expired',
     },
     './lib/fetcher': { setDefaultPlatformAdapter: (v) => { adapter = v; }, getDefaultPlatformAdapter: () => adapter },
     './lib/scriptRunner': { setScriptExecutor: (v) => { executor = v; }, getScriptExecutor: () => executor },
@@ -362,19 +363,24 @@ test('runtime callbacks stay isolated from the legacy client unless explicitly e
   };
   const exports = {};
   vm.runInNewContext(compiled, { exports, require: (id) => modules[id], setTimeout, clearTimeout });
-  const make = (legacyCloudCallbacks = false) => {
+  const make = () => {
     const callbacks = {};
     const state = { cloudConfig: { token: 'same-access', refreshToken: 'same-refresh' } };
     state.setCloudConfig = (updates) => Object.assign(state.cloudConfig, updates);
     state.logoutCloud = () => { state.cloudConfig = {}; };
     state.getCloudSessionGeneration = () => 0;
-    const store = { getState: () => state, subscribe: () => noop, dispose: noop };
+    const store = {
+      getState: () => state,
+      setState: (updates) => Object.assign(state, typeof updates === 'function' ? updates(state) : updates),
+      subscribe: () => noop,
+      dispose: noop,
+    };
     const client = {
       loginUser: noop, invalidateSession: noop, dispose: noop,
       registerTokenRefreshCallback: (cb) => { callbacks.refresh = cb; return noop; },
       registerAuthEvictedCallback: (cb) => { callbacks.eviction = cb; return noop; },
     };
-    const runtime = exports.createAirrestRuntime({ adapter: { dispose: noop }, store, cloudClient: client, legacyCloudCallbacks });
+    const runtime = exports.createAirrestRuntime({ adapter: { dispose: noop }, store, cloudClient: client });
     return { runtime, state, callbacks };
   };
   const first = make();
@@ -385,16 +391,10 @@ test('runtime callbacks stay isolated from the legacy client unless explicitly e
   assert.equal(first.state.cloudConfig.token, 'first-refreshed');
   assert.equal(second.state.cloudConfig.token, 'same-access');
 
-  const legacy = make(true);
-  assert.equal(globals.refresh.size, 1);
-  for (const callback of globals.refresh) callback({ token: 'legacy-refreshed', refreshToken: 'new', previousRefreshToken: 'same-refresh' });
-  assert.equal(legacy.state.cloudConfig.token, 'legacy-refreshed');
+  first.callbacks.eviction('expired', 'first-refreshed');
+  assert.equal(first.state.cloudConfig.token, undefined);
   assert.equal(second.state.cloudConfig.token, 'same-access');
-  const later = make();
-  for (const callback of globals.eviction) callback('expired', 'legacy-refreshed');
-  assert.equal(legacy.state.cloudConfig.token, 'legacy-refreshed');
-  later.runtime.dispose();
-  legacy.runtime.dispose();
+
   second.runtime.dispose();
   first.runtime.dispose();
   assert.equal(globals.refresh.size, 0);

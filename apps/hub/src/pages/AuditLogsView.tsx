@@ -35,7 +35,6 @@ function formatTargetTypeLabel(targetType: string): string {
 export const AuditLogsView: React.FC = () => {
   const apiUrl = useHubStore((state) => state.apiUrl);
   const token = useHubStore((state) => state.token);
-  const refreshToken = useHubStore((state) => state.refreshToken);
   const currentUser = useHubStore((state) => state.user);
 
   const [auditLogs, setAuditLogs] = useState<SecurityAuditLog[]>([]);

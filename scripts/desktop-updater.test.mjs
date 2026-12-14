@@ -285,7 +285,7 @@ test('T-UPDATER-7: Tauri config, capabilities, and GitHub workflow contracts are
   assert.equal(tauriConf.bundle.macOS.signingIdentity, '-');
   assert.equal(tauriConf.plugins?.updater?.pubkey, '');
   assert.ok(libRs.includes('option_env!("TAURI_UPDATER_PUBLIC_KEY")'));
-  assert.ok(workflow.includes('conf.bundle.createUpdaterArtifacts = true'));
+  assert.ok(workflow.includes('node scripts/configure-tauri-updater.mjs'));
   assert.deepEqual(tauriConf.plugins?.updater?.endpoints, [
     'https://github.com/adiputera/AirREST/releases/latest/download/latest.json',
   ]);
@@ -475,7 +475,6 @@ test('T-UPDATER-12: skipped versions are suppressed on startup check, released c
   // Manual check (no shouldSkipVersion) surfaces the update and dismissPrompt() frees it
   const manualResult = await controller.checkForUpdate({
     autoDownload: false,
-    surfaceCheckError: true,
   });
   assert.equal(manualResult.status, 'available');
   await controller.dismissPrompt();
@@ -501,7 +500,6 @@ test('T-UPDATER-13: manual check surfaces structured error message while keeping
 
     const result = await controller.checkForUpdate({
       autoDownload: false,
-      surfaceCheckError: true,
     });
     assert.equal(result.status, 'error');
     assert.equal(result.message, 'Request timed out');

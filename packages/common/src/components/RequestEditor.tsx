@@ -6,20 +6,14 @@ import {
   Code2,
   Sliders,
   AlignLeft,
-  Sparkles,
   Plus,
-  Trash2,
-  Paperclip,
   PlayCircle,
   FlaskConical,
   Bookmark,
   Copy,
   Check,
-  UploadCloud,
   FileText,
-  FileUp,
   Layers,
-  RefreshCw,
   XCircle,
   Folder,
   ChevronDown,
@@ -38,8 +32,8 @@ import { useApiStore } from '../store/useApiStore';
 import { useStoreContext } from '../store/storeContext';
 import { usePlatformAdapter } from '../context';
 import { buildSingleRequestPerformanceLaunchConfig } from '../lib/perfLaunch';
-import { HttpMethod, BodyType, RawType, KeyValuePair } from '../types/api';
-import { KeyValueEditor, ReadonlyKeyValueRow } from './KeyValueEditor';
+import { HttpMethod } from '../types/api';
+import { ReadonlyKeyValueRow } from './KeyValueEditor';
 import { METHOD_COLORS } from './MethodBadge';
 import { SaveToCollectionModal } from './SaveToCollectionModal';
 import { CookieManagerModal } from './CookieManagerModal';
@@ -47,9 +41,8 @@ import { useBackHandler } from '../lib/backNavigation';
 import { generateCurlCommandAsync, tryParseCurlCommand } from '../lib/curl';
 import { exportRequestAsHttp } from '../lib/httpFile';
 import { VariableInput } from './VariableInput';
-import { VariableTextarea } from './VariableTextarea';
-import { interpolateVariables, MAX_REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from '../lib/fetcher';
-import { getLocalIgnoreSslErrors, setLocalIgnoreSslErrors } from '../store/storeHelpers';
+import { interpolateVariables } from '../lib/fetcher';
+import { getLocalIgnoreSslErrors } from '../store/storeHelpers';
 import {
   analyzeHeadersForEditor,
   analyzeQueryParamsForEditor,
@@ -70,9 +63,7 @@ import {
 } from '../lib/requestDiff';
 import { MarkdownDescriptionPanel } from './MarkdownDescriptionPanel';
 import { OverviewMetadataCard } from './OverviewMetadataCard';
-import { handleCodeEditorKeyDown } from '../lib/editorHelper';
 import { canModifyCollection, hasScopePermission } from '../lib/jwt';
-import { PayloadBuilder } from './payload';
 import {
   getRequestEditorSection,
   migrateRequestEditorSection,
@@ -84,62 +75,17 @@ import {
 } from './requestEditorSectionState';
 import { getRequestShortcutLabels, isApplePlatform } from './tabBarShortcuts';
 
-function formatFileSize(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
-}
-
-function serializeKeyValueBulkLines(items: KeyValuePair[]): string {
-  return (items || [])
-    .filter((item) => item.key || item.value)
-    .map((item) => `${item.enabled === false ? '// ' : ''}${item.key}: ${item.value}`)
-    .join('\n');
-}
-
-function parseKeyValueBulkLines(
-  text: string,
-  options: { allowEquals?: boolean; idPrefix: string; ensureOneRow?: boolean }
-): KeyValuePair[] {
-  const lines = text.split('\n');
-  const items: KeyValuePair[] = [];
-  for (const rawLine of lines) {
-    let line = rawLine.trim();
-    if (!line) continue;
-    let enabled = true;
-    if (line.startsWith('//')) {
-      enabled = false;
-      line = line.slice(2).trim();
-      if (!line) continue;
-    }
-    let key = '';
-    let value = '';
-    const colonIdx = line.indexOf(':');
-    const eqIdx = options.allowEquals ? line.indexOf('=') : -1;
-    if (colonIdx >= 0 && (!options.allowEquals || eqIdx < 0 || colonIdx < eqIdx)) {
-      key = line.substring(0, colonIdx).trim();
-      value = line.substring(colonIdx + 1).trim();
-    } else if (options.allowEquals && eqIdx >= 0) {
-      key = line.substring(0, eqIdx).trim();
-      value = line.substring(eqIdx + 1).trim();
-    } else {
-      key = line;
-    }
-    items.push({
-      id: `${options.idPrefix}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      key,
-      value,
-      enabled,
-    });
-  }
-  if (items.length === 0 && options.ensureOneRow) {
-    items.push({ id: `${options.idPrefix}_${Date.now()}`, key: '', value: '', enabled: true });
-  }
-  return items;
-}
-
+import {
+  parseKeyValueBulkLines,
+  serializeKeyValueBulkLines,
+} from './request-editor/bulkEditUtils';
+import { RequestBodyPanel } from './request-editor/RequestBodyPanel';
+import { RequestHeadersPanel, RequestParamsPanel } from './request-editor/RequestParamsHeadersPanels';
+import {
+  RequestPreRequestPanel,
+  RequestSettingsPanel,
+  RequestTestsPanel,
+} from './request-editor/RequestScriptsSettingsPanels';
 export interface RequestEditorProps {
   onCollapseChange?: (collapsed: boolean) => void;
   mobileScrollContent?: React.ReactNode;
@@ -1747,159 +1693,34 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             })()}
 
             {activeTab === 'params' && (
-              <div className="space-y-6">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs font-semibold text-tx-secondary">
-                    <span>Query Params</span>
-                    <button
-                      type="button"
-                      onClick={handleToggleParamsBulkEdit}
-                      className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                    >
-                      <Sliders className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                      <span>{isParamsBulkEdit ? 'Key-Value Edit' : 'Bulk Edit'}</span>
-                    </button>
-                  </div>
-                  {isParamsBulkEdit ? (
-                    <div className="flex flex-col space-y-1.5">
-                      <div className="text-[11px] text-tx-muted">
-                        Enter query params as <code className="text-sky-600 dark:text-sky-300">key: value</code> or <code className="text-sky-600 dark:text-sky-300">key=value</code> (prefix with <code className="text-sky-600 dark:text-sky-300">{'//'}</code> to disable):
-                      </div>
-                      <VariableTextarea
-                        value={paramsBulkText}
-                        onValueChange={setParamsBulkText}
-                        onKeyDown={(e) =>
-                          handleCodeEditorKeyDown(e, {
-                            onChange: (val) => setParamsBulkText(val),
-                          })
-                        }
-                        placeholder={'page: 1\nlimit=20\n// debug: true'}
-                        rows={6}
-                        className="w-full min-h-[140px] rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition resize-y"
-                      />
-                    </div>
-                  ) : (
-                    <KeyValueEditor
-                      items={Array.isArray(currentTab?.params) ? currentTab.params : []}
-                      onUpdate={updateParam}
-                      onAdd={addParam}
-                      onRemove={removeParam}
-                      keyPlaceholder="Parameter name"
-                      valuePlaceholder="Value or {{variable}}"
-                      readonlyRows={derivedQueryReadonlyRows}
-                      rowWarnings={queryRowWarnings}
-                    />
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs font-semibold text-tx-secondary">
-                    <div className="flex items-center gap-2">
-                      <span>Path Variables</span>
-                      {(currentTab?.pathVariables?.length || 0) > 0 && (
-                        <span className="rounded-full bg-element text-tx-muted px-1.5 py-0.2 text-[10px] font-mono">
-                          {currentTab?.pathVariables?.length}
-                        </span>
-                      )}
-                    </div>
-                    {(currentTab?.pathVariables?.length || 0) === 0 && (
-                      <span className="text-[11px] font-normal text-tx-muted">
-                        Use <code className="text-sky-500 dark:text-sky-400 font-mono">:variable</code> in the URL path to define path variables.
-                      </span>
-                    )}
-                  </div>
-                  {currentTab?.pathVariables && currentTab.pathVariables.length > 0 ? (
-                    <div className="overflow-hidden rounded-xl border border-line bg-surface">
-                      <table className="w-full text-left text-xs">
-                        <thead className="border-b border-line bg-element text-tx-muted font-medium">
-                          <tr>
-                            <th className="w-1/4 px-3 py-2 font-mono">Key</th>
-                            <th className="w-1/2 px-3 py-2">Value</th>
-                            <th className="px-3 py-2">Description</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-line">
-                          {currentTab.pathVariables.map((pv) => (
-                            <tr key={pv.id} className="group hover:bg-hover transition">
-                              <td className="px-3 py-1.5 font-mono text-xs text-sky-500 dark:text-sky-400 font-semibold select-none">
-                                {pv.key}
-                              </td>
-                              <td className="px-2 py-1.5">
-                                <VariableInput
-                                  value={pv.value}
-                                  onChange={(value) => updatePathVariable(pv.id, { value })}
-                                  placeholder="Value or {{variable}}"
-                                  size="sm"
-                                />
-                              </td>
-                              <td className="px-2 py-1.5">
-                                <input
-                                  type="text"
-                                  value={pv.description || ''}
-                                  onChange={(e) => updatePathVariable(pv.id, { description: e.target.value })}
-                                  placeholder="Description"
-                                  className="w-full rounded bg-transparent px-2 py-1 text-xs text-tx-primary placeholder-tx-faint focus:bg-card focus:outline-none"
-                                />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-dashed border-line bg-element/50 p-4 text-center text-xs text-tx-muted">
-                      This request does not have any path variables. Define them by adding <code className="text-sky-500 dark:text-sky-400 font-mono">:variable</code> in the URL path.
-                    </div>
-                  )}
-                </div>
-              </div>
+              <RequestParamsPanel
+                currentTab={currentTab}
+                isParamsBulkEdit={isParamsBulkEdit}
+                paramsBulkText={paramsBulkText}
+                setParamsBulkText={setParamsBulkText}
+                onToggleParamsBulkEdit={handleToggleParamsBulkEdit}
+                updateParam={updateParam}
+                addParam={addParam}
+                removeParam={removeParam}
+                updatePathVariable={updatePathVariable}
+                derivedQueryReadonlyRows={derivedQueryReadonlyRows}
+                queryRowWarnings={queryRowWarnings}
+              />
             )}
 
             {activeTab === 'headers' && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs font-semibold text-tx-secondary">
-                  <span>Headers</span>
-                  <button
-                    type="button"
-                    onClick={handleToggleHeadersBulkEdit}
-                    className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                  >
-                    <Sliders className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                    <span>{isHeadersBulkEdit ? 'Key-Value Edit' : 'Bulk Edit'}</span>
-                  </button>
-                </div>
-                {isHeadersBulkEdit ? (
-                  <div className="flex flex-col space-y-1.5">
-                    <div className="text-[11px] text-tx-muted">
-                      Enter headers as <code className="text-sky-600 dark:text-sky-300">Header: Value</code> (prefix with <code className="text-sky-600 dark:text-sky-300">{'//'}</code> to disable):
-                    </div>
-                    <VariableTextarea
-                      value={headersBulkText}
-                      onValueChange={setHeadersBulkText}
-                      onKeyDown={(e) =>
-                        handleCodeEditorKeyDown(e, {
-                          onChange: (val) => setHeadersBulkText(val),
-                        })
-                      }
-                      placeholder={'Content-Type: application/json\nAuthorization: Bearer {{token}}\n// X-Debug: 1'}
-                      rows={6}
-                      className="w-full min-h-[140px] rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition resize-y"
-                    />
-                  </div>
-                ) : (
-                  <KeyValueEditor
-                    items={Array.isArray(currentTab?.headers) ? currentTab.headers : []}
-                    onUpdate={updateHeader}
-                    onAdd={addHeader}
-                    onRemove={removeHeader}
-                    keyPlaceholder="Header name (e.g. Authorization)"
-                    valuePlaceholder="Header value or {{token}}"
-                    keyAutocompleteMode="header-name"
-                    readonlyRows={derivedReadonlyRows}
-                    rowWarnings={headerRowWarnings}
-                  />
-                )}
-              </div>
+              <RequestHeadersPanel
+                currentTab={currentTab}
+                isHeadersBulkEdit={isHeadersBulkEdit}
+                headersBulkText={headersBulkText}
+                setHeadersBulkText={setHeadersBulkText}
+                onToggleHeadersBulkEdit={handleToggleHeadersBulkEdit}
+                updateHeader={updateHeader}
+                addHeader={addHeader}
+                removeHeader={removeHeader}
+                derivedReadonlyRows={derivedReadonlyRows}
+                headerRowWarnings={headerRowWarnings}
+              />
             )}
 
             {activeTab === 'auth' && (
@@ -1944,837 +1765,68 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             )}
 
             {activeTab === 'body' && (
-              <div className="flex-1 min-h-0 flex flex-col space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-                  {/* Body Type Selectors & Raw Type Subselector */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      {(['none', 'json', 'xml', 'graphql', 'form-data', 'x-www-form-urlencoded', 'raw', 'binary'] as BodyType[]).map((type) => (
-                        <button
-                          key={type}
-                          type="button"
-                          onClick={() => {
-                            setBodyType(type);
-                            setJsonFormatError(null);
-                            setXmlFormatError(null);
-                            setGraphqlQueryError(null);
-                            setGraphqlVariablesError(null);
-                          }}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${currentTab.bodyType === type
-                              ? 'bg-element text-sky-600 dark:text-sky-400 border border-line font-medium'
-                              : 'text-tx-muted hover:text-tx-primary hover:bg-hover'
-                            }`}
-                        >
-                          {type}
-                        </button>
-                      ))}
-                    </div>
-
-                    {currentTab.bodyType === 'raw' && (
-                      <div className="flex items-center gap-1.5 pl-2 border-l border-line">
-                        <span className="text-[11px] text-tx-muted font-medium">Type:</span>
-                        <div className="flex rounded-lg border border-line bg-element p-0.5">
-                          {(['text', 'json', 'xml', 'html'] as RawType[]).map((rType) => (
-                            <button
-                              key={rType}
-                              type="button"
-                              onClick={() => {
-                                setRawType(rType);
-                                setJsonFormatError(null);
-                                setXmlFormatError(null);
-                              }}
-                              className={`rounded-md px-2 py-0.5 text-xs font-medium transition ${(currentTab.rawType || 'text') === rType
-                                  ? 'bg-card text-sky-600 dark:text-sky-400 font-semibold shadow-sm'
-                                  : 'text-tx-muted hover:text-tx-primary'
-                                }`}
-                            >
-                              {rType}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {(currentTab.bodyType === 'json' || (currentTab.bodyType === 'raw' && currentTab.rawType === 'json')) && (
-                      <button
-                        type="button"
-                        onClick={handleBeautifyJson}
-                        className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                        title="Format JSON payload"
-                      >
-                        <Sparkles className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
-                        <span>Beautify JSON</span>
-                      </button>
-                    )}
-
-                    {(currentTab.bodyType === 'xml' || (currentTab.bodyType === 'raw' && currentTab.rawType === 'xml')) && (
-                      <button
-                        type="button"
-                        onClick={handleBeautifyXml}
-                        className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                        title="Format and validate XML payload"
-                      >
-                        <Sparkles className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />
-                        <span>Beautify XML</span>
-                      </button>
-                    )}
-
-                    {currentTab.bodyType === 'x-www-form-urlencoded' && (
-                      <button
-                        type="button"
-                        onClick={handleToggleBulkEdit}
-                        className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                        title="Toggle between Key-Value rows and Bulk Edit text"
-                      >
-                        <Sliders className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                        <span>{isUrlEncodedBulkEdit ? 'Key-Value Edit' : 'Bulk Edit'}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {currentTab.bodyType === 'form-data' ? (
-                  /* Multipart Form-Data with File Attachment Table */
-                  <div className="space-y-2">
-                    <datalist id="airrest-formdata-content-types">
-                      <option value="application/json" />
-                      <option value="text/plain" />
-                      <option value="application/xml" />
-                      <option value="text/html" />
-                      <option value="application/octet-stream" />
-                      <option value="application/pdf" />
-                    </datalist>
-                    <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-                      <table className="w-full min-w-[600px] text-left text-xs">
-                        <thead className="border-b border-line bg-element text-tx-muted">
-                          <tr>
-                            <th className="w-10 px-3 py-2 text-center">Use</th>
-                            <th className="w-1/4 px-3 py-2 font-medium">Field Key</th>
-                            <th className="w-24 px-3 py-2 font-medium">Type</th>
-                            <th className="px-3 py-2 font-medium">Value / Attachment</th>
-                            <th className="w-40 px-3 py-2 font-medium">Content-Type</th>
-                            <th className="w-10 px-3 py-2 text-center"></th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-line">
-                          {(currentTab.bodyFormData || []).map((item) => (
-                            <tr key={item.id} className="group hover:bg-hover transition">
-                              <td className="px-3 py-1.5 text-center">
-                                <input
-                                  type="checkbox"
-                                  checked={item.enabled}
-                                  onChange={(e) => updateFormDataItem(item.id, { enabled: e.target.checked })}
-                                  className="h-3.5 w-3.5 rounded border-line bg-card text-sky-500 accent-sky-500 cursor-pointer"
-                                />
-                              </td>
-                              <td className="px-2 py-1.5">
-                                <VariableInput
-                                  value={item.key}
-                                  onChange={(key) => updateFormDataItem(item.id, { key })}
-                                  placeholder="Key"
-                                  size="sm"
-                                />
-                              </td>
-                              <td className="px-2 py-1.5">
-                                <select
-                                  value={item.type}
-                                  onChange={(e) =>
-                                    updateFormDataItem(item.id, {
-                                      type: e.target.value as 'text' | 'file',
-                                      file: undefined,
-                                      value: '',
-                                    })
-                                  }
-                                  className="rounded border border-line bg-card px-2 py-1 font-mono text-xs text-tx-secondary focus:outline-none cursor-pointer"
-                                >
-                                  <option value="text">Text</option>
-                                  <option value="file">File</option>
-                                </select>
-                              </td>
-                              <td className="px-2 py-1.5">
-                                {item.type === 'file' ? (
-                                  <div className="flex items-center gap-2">
-                                    <label className="flex items-center gap-1.5 rounded-lg border border-dashed border-line bg-card px-2.5 py-1 text-xs text-tx-secondary hover:border-sky-500 hover:text-tx-primary cursor-pointer transition">
-                                      <Paperclip className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                                      <span>{item.file ? item.file.name : item.fileName || 'Select File...'}</span>
-                                      <input
-                                        type="file"
-                                        className="hidden"
-                                        onChange={(e) => {
-                                          const file = e.target.files?.[0];
-                                          if (file) {
-                                            updateFormDataItem(item.id, { file, value: file.name });
-                                          }
-                                        }}
-                                      />
-                                    </label>
-                                    {(item.file || item.needsReselection) && (
-                                      <span className="text-[10px] text-tx-muted font-mono">
-                                        {item.file ? `(${Math.round(item.file.size / 1024)} KB)` : '(select again before sending)'}
-                                      </span>
-                                    )}
-                                  </div>
-                                ) : (
-                                  <VariableInput
-                                    value={item.value}
-                                    onChange={(value) => updateFormDataItem(item.id, { value })}
-                                    placeholder="Text value or {{variable}}"
-                                    size="sm"
-                                  />
-                                )}
-                              </td>
-                              <td className="px-2 py-1.5">
-                                <input
-                                  type="text"
-                                  list="airrest-formdata-content-types"
-                                  value={item.contentType || ''}
-                                  onChange={(e) => {
-                                    const raw = e.target.value;
-                                    updateFormDataItem(item.id, {
-                                      contentType: raw.trim() === '' ? undefined : raw,
-                                    });
-                                  }}
-                                  placeholder="Auto"
-                                  title="Optional per-part MIME Content-Type (blank = Auto)"
-                                  className="w-full rounded-lg border border-line bg-card px-2 py-1 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none"
-                                />
-                              </td>
-                              <td className="px-2 py-1.5 text-center">
-                                <button
-                                  onClick={() => removeFormDataItem(item.id)}
-                                  className="rounded p-1 text-tx-muted opacity-60 hover:bg-hover hover:text-rose-500 group-hover:opacity-100 transition"
-                                  title="Delete row"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={addFormDataItem}
-                      className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition"
-                    >
-                      <Plus className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                      <span>Add Form Field</span>
-                    </button>
-                  </div>
-                ) : currentTab.bodyType === 'x-www-form-urlencoded' ? (
-                  /* URL-Encoded Key-Value Form Table */
-                  <div className={isUrlEncodedBulkEdit ? "flex-1 min-h-0 flex flex-col space-y-2" : "space-y-2"}>
-                    {isUrlEncodedBulkEdit ? (
-                      <div className="flex-1 min-h-0 flex flex-col space-y-1.5">
-                        <div className="flex items-center justify-between text-[11px] text-tx-muted shrink-0">
-                          <span>Enter fields as <code className="text-sky-600 dark:text-sky-300">key: value</code> or <code className="text-sky-600 dark:text-sky-300">key=value</code> (one per line):</span>
-                        </div>
-                        <VariableTextarea
-                          value={urlEncodedBulkText}
-                          onValueChange={setUrlEncodedBulkText}
-                          onKeyDown={(e) =>
-                            handleCodeEditorKeyDown(e, {
-                              onChange: (val) => setUrlEncodedBulkText(val),
-                            })
-                          }
-                          placeholder="username: user123&#10;password: secret&#10;grant_type: password"
-                          rows={6}
-                          className="w-full flex-1 min-h-[140px] rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition resize-y"
-                        />
-                      </div>
-                    ) : (
-                      <KeyValueEditor
-                        items={
-                          currentTab.bodyUrlEncoded && currentTab.bodyUrlEncoded.length > 0
-                            ? currentTab.bodyUrlEncoded
-                            : [{ id: 'u1', key: '', value: '', enabled: true }]
-                        }
-                        onUpdate={updateUrlEncodedItem}
-                        onAdd={addUrlEncodedItem}
-                        onRemove={removeUrlEncodedItem}
-                        keyPlaceholder="Field Key"
-                        valuePlaceholder="Field Value or {{variable}}"
-                      />
-                    )}
-                  </div>
-                ) : currentTab.bodyType === 'binary' ? (
-                  /* Direct Raw Binary File Upload */
-                  <div
-                    className="space-y-3"
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      const file = e.dataTransfer.files?.[0];
-                      if (file) {
-                        setBodyBinaryFile({
-                          name: file.name,
-                          size: file.size,
-                          type: file.type || 'application/octet-stream',
-                          file,
-                        });
-                      }
-                    }}
-                  >
-                    {currentTab.bodyBinaryFile?.file || currentTab.bodyBinaryFile?.name ? (
-                      <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 dark:bg-sky-950/20 p-4">
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="flex items-center gap-3">
-                            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-600 dark:text-sky-400">
-                              <FileUp className="h-6 w-6" />
-                            </div>
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono text-xs font-semibold text-tx-primary">
-                                  {currentTab.bodyBinaryFile.name}
-                                </span>
-                                {currentTab.bodyBinaryFile.size > 0 && (
-                                  <span className="rounded bg-element px-1.5 py-0.5 text-[10px] font-mono text-tx-muted">
-                                    {formatFileSize(currentTab.bodyBinaryFile.size)}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-tx-muted">
-                                <span>MIME Type:</span>
-                                <code className="rounded bg-card border border-line px-1.5 py-0.5 font-mono text-sky-600 dark:text-sky-300">
-                                  {currentTab.bodyBinaryFile.type || 'application/octet-stream'}
-                                </code>
-                                {currentTab.bodyBinaryFile.needsReselection && (
-                                  <span className="text-amber-500 dark:text-amber-300">Select the file again before sending.</span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <label className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary cursor-pointer transition">
-                              <RefreshCw className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                              <span>Replace</span>
-                              <input
-                                type="file"
-                                className="hidden"
-                                onChange={(e) => {
-                                  const file = e.target.files?.[0];
-                                  if (file) {
-                                    setBodyBinaryFile({
-                                      name: file.name,
-                                      size: file.size,
-                                      type: file.type || 'application/octet-stream',
-                                      file,
-                                    });
-                                  }
-                                }}
-                              />
-                            </label>
-
-                            <button
-                              type="button"
-                              onClick={() => setBodyBinaryFile(undefined)}
-                              className="flex items-center gap-1 rounded-lg border border-rose-500/20 bg-rose-500/10 px-2 py-1 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition"
-                              title="Remove attached file"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              <span>Remove</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="mt-3.5 flex items-center gap-2 rounded-lg bg-element border border-line px-3 py-2 text-[11px] text-tx-muted">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                          <span>
-                            Direct binary payload: file will be streamed directly in the request body with{' '}
-                            <code className="text-tx-secondary">Content-Type: {currentTab.bodyBinaryFile.type || 'application/octet-stream'}</code>{' '}
-                            (override anytime in the Headers tab).
-                          </span>
-                        </div>
-                      </div>
-                    ) : (
-                      <label
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          const file = e.dataTransfer.files?.[0];
-                          if (file) {
-                            setBodyBinaryFile({
-                              name: file.name,
-                              size: file.size,
-                              type: file.type || 'application/octet-stream',
-                              file,
-                            });
-                          }
-                        }}
-                        className="group flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-line bg-card/40 hover:border-sky-500/60 hover:bg-hover p-8 text-center cursor-pointer transition"
-                      >
-                        <input
-                          type="file"
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              setBodyBinaryFile({
-                                name: file.name,
-                                size: file.size,
-                                type: file.type || 'application/octet-stream',
-                                file,
-                              });
-                            }
-                          }}
-                        />
-                        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-card border border-line text-tx-muted group-hover:scale-110 group-hover:text-sky-500 group-hover:border-sky-500/40 transition">
-                          <UploadCloud className="h-6 w-6" />
-                        </div>
-                        <div className="mt-3 text-xs font-semibold text-tx-secondary group-hover:text-tx-primary transition">
-                          Drop binary file here or click to browse
-                        </div>
-                        <div className="mt-1 text-[11px] text-tx-muted max-w-sm">
-                          Raw binary stream (images, PDFs, documents, audio, zip). Sent directly in the HTTP request body without multipart boundaries.
-                        </div>
-                      </label>
-                    )}
-                  </div>
-                ) : currentTab.bodyType === 'graphql' ? (
-                  /* GraphQL Query & Variables Dual Editor */
-                  <div className="flex-1 min-h-0 flex flex-col space-y-4">
-                    {/* Query Editor */}
-                    <div className="flex-1 min-h-0 flex flex-col space-y-1.5">
-                      <div className="flex items-center justify-between shrink-0">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-tx-secondary">
-                          <Code2 className="h-3.5 w-3.5 text-pink-500 dark:text-pink-400" />
-                          <span>Query / Mutation</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleBeautifyGraphQLQuery}
-                          className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition shrink-0"
-                          title="Prettify GraphQL Query"
-                        >
-                          <Sparkles className="h-3.5 w-3.5 text-pink-500 dark:text-pink-400" />
-                          <span>Prettify Query</span>
-                        </button>
-                      </div>
-                      <VariableTextarea
-                        value={currentTab.graphqlQuery ?? currentTab.bodyContent}
-                        onValueChange={(val) => {
-                          setGraphqlQuery(val);
-                          setBodyContent(val);
-                          if (graphqlQueryError) setGraphqlQueryError(null);
-                        }}
-                        onKeyDown={(e) =>
-                          handleCodeEditorKeyDown(e, {
-                            onChange: (val) => {
-                              setGraphqlQuery(val);
-                              setBodyContent(val);
-                              if (graphqlQueryError) setGraphqlQueryError(null);
-                            },
-                          })
-                        }
-                        placeholder={`query GetUsers($limit: Int) {\n  users(limit: $limit) {\n    id\n    name\n    email\n  }\n}`}
-                        rows={8}
-                        className="w-full flex-1 min-h-[100px] rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-pink-500 focus:outline-none focus:ring-1 focus:ring-pink-500 transition resize-y"
-                      />
-                      {graphqlQueryError && (
-                        <p className="text-[11px] text-rose-500 dark:text-rose-400 font-mono shrink-0">{graphqlQueryError}</p>
-                      )}
-                    </div>
-
-                    {/* Variables Editor */}
-                    <div className="h-32 shrink-0 flex flex-col space-y-1.5">
-                      <div className="flex items-center justify-between shrink-0">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-tx-secondary">
-                          <Sliders className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                          <span>GraphQL Variables (JSON)</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleBeautifyGraphQLVariables}
-                          className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition shrink-0"
-                          title="Beautify Variables JSON"
-                        >
-                          <Sparkles className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                          <span>Beautify Variables</span>
-                        </button>
-                      </div>
-                      <VariableTextarea
-                        value={currentTab.graphqlVariables || ''}
-                        onValueChange={(val) => {
-                          setGraphqlVariables(val);
-                          if (graphqlVariablesError) setGraphqlVariablesError(null);
-                        }}
-                        onKeyDown={(e) =>
-                          handleCodeEditorKeyDown(e, {
-                            onChange: (val) => {
-                              setGraphqlVariables(val);
-                              if (graphqlVariablesError) setGraphqlVariablesError(null);
-                            },
-                          })
-                        }
-                        placeholder={`{\n  "limit": 10\n}`}
-                        rows={4}
-                        className="w-full flex-1 min-h-[60px] rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition resize-y"
-                      />
-                      {graphqlVariablesError && (
-                        <p className="text-[11px] text-rose-500 dark:text-rose-400 font-mono shrink-0">{graphqlVariablesError}</p>
-                      )}
-                    </div>
-                  </div>
-                ) : currentTab.bodyType === 'json' || (currentTab.bodyType === 'raw' && currentTab.rawType === 'json') ? (
-                  <PayloadBuilder
-                    key={`${currentTab.id}_json`}
-                    format="json"
-                    bodyContent={currentTab.bodyContent}
-                    onBodyContentChange={setBodyContent}
-                    onUndo={undoActiveRequest}
-                    onRedo={redoActiveRequest}
-                  />
-                ) : currentTab.bodyType === 'xml' || (currentTab.bodyType === 'raw' && currentTab.rawType === 'xml') ? (
-                  <PayloadBuilder
-                    key={`${currentTab.id}_xml`}
-                    format="xml"
-                    bodyContent={currentTab.bodyContent}
-                    onBodyContentChange={setBodyContent}
-                    onUndo={undoActiveRequest}
-                    onRedo={redoActiveRequest}
-                  />
-                ) : currentTab.bodyType !== 'none' ? (
-                  <div className="flex-1 min-h-0 flex flex-col space-y-1">
-                    <VariableTextarea
-                      value={currentTab.bodyContent}
-                      onValueChange={(val) => {
-                        setBodyContent(val);
-                        if (jsonFormatError) setJsonFormatError(null);
-                        if (xmlFormatError) setXmlFormatError(null);
-                      }}
-                      onKeyDown={(e) =>
-                        handleCodeEditorKeyDown(e, {
-                          onChange: (val) => {
-                            setBodyContent(val);
-                            if (jsonFormatError) setJsonFormatError(null);
-                            if (xmlFormatError) setXmlFormatError(null);
-                          },
-                        })
-                      }
-                      placeholder={
-                        currentTab.bodyType === 'raw' && currentTab.rawType === 'html'
-                          ? '<!DOCTYPE html>\n<html>\n  <body>\n    <h1>Hello</h1>\n  </body>\n</html>'
-                          : 'Raw body payload with {{variable}}...'
-                      }
-                      rows={6}
-                      className="w-full flex-1 min-h-[140px] rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition resize-y"
-                    />
-                    {jsonFormatError && (
-                      <p className="text-[11px] text-rose-500 dark:text-rose-400 font-mono shrink-0">{jsonFormatError}</p>
-                    )}
-                    {xmlFormatError && (
-                      <p className="text-[11px] text-rose-500 dark:text-rose-400 font-mono shrink-0">{xmlFormatError}</p>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-center rounded-xl border border-dashed border-line p-8 text-center text-xs text-tx-muted">
-                    This request does not have a body. Select JSON, XML, GraphQL, form-data, Raw, or Binary to attach payload.
-                  </div>
-                )}
-              </div>
+              <RequestBodyPanel
+                currentTab={currentTab}
+                isUrlEncodedBulkEdit={isUrlEncodedBulkEdit}
+                urlEncodedBulkText={urlEncodedBulkText}
+                setUrlEncodedBulkText={setUrlEncodedBulkText}
+                jsonFormatError={jsonFormatError}
+                setJsonFormatError={setJsonFormatError}
+                xmlFormatError={xmlFormatError}
+                setXmlFormatError={setXmlFormatError}
+                graphqlQueryError={graphqlQueryError}
+                setGraphqlQueryError={setGraphqlQueryError}
+                graphqlVariablesError={graphqlVariablesError}
+                setGraphqlVariablesError={setGraphqlVariablesError}
+                setBodyType={setBodyType}
+                setRawType={setRawType}
+                setBodyContent={setBodyContent}
+                setGraphqlQuery={setGraphqlQuery}
+                setGraphqlVariables={setGraphqlVariables}
+                setBodyBinaryFile={setBodyBinaryFile}
+                updateFormDataItem={updateFormDataItem}
+                addFormDataItem={addFormDataItem}
+                removeFormDataItem={removeFormDataItem}
+                updateUrlEncodedItem={updateUrlEncodedItem}
+                addUrlEncodedItem={addUrlEncodedItem}
+                removeUrlEncodedItem={removeUrlEncodedItem}
+                onToggleBulkEdit={handleToggleBulkEdit}
+                onBeautifyJson={handleBeautifyJson}
+                onBeautifyXml={handleBeautifyXml}
+                onBeautifyGraphQLQuery={handleBeautifyGraphQLQuery}
+                onBeautifyGraphQLVariables={handleBeautifyGraphQLVariables}
+                onUndo={undoActiveRequest}
+                onRedo={redoActiveRequest}
+              />
             )}
 
             {activeTab === 'prerequest' && (
-              /* Pre-request Script Tab */
-              <div className="flex-1 min-h-0 flex flex-col space-y-3">
-                <div className="flex items-center justify-between shrink-0">
-                  <span className="text-xs font-semibold text-tx-secondary">
-                    Pre-request Script (Runs before request is sent)
-                  </span>
-
-                  {/* Code Snippet Helpers */}
-                  <div className="flex flex-wrap gap-2 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleInsertPreScriptSnippet('pm.environment.set("timestamp", Date.now());')
-                      }
-                      className="rounded-lg border border-line bg-card px-2.5 py-1 text-tx-muted hover:text-tx-primary hover:bg-hover transition"
-                    >
-                      + Set Timestamp
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleInsertPreScriptSnippet('pm.environment.set("token", "your_token_value");')
-                      }
-                      className="rounded-lg border border-line bg-card px-2.5 py-1 text-tx-muted hover:text-tx-primary hover:bg-hover transition"
-                    >
-                      + Set Env Var
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleInsertPreScriptSnippet('const token = pm.environment.get("token");\nconsole.log("Current token:", token);')
-                      }
-                      className="rounded-lg border border-line bg-card px-2.5 py-1 text-tx-muted hover:text-tx-primary hover:bg-hover transition"
-                    >
-                      + Get Env Var
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleInsertPreScriptSnippet('pm.collectionVariables.set("key", "value");')
-                      }
-                      className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/20 transition"
-                    >
-                      + Set Col Var
-                    </button>
-                  </div>
-                </div>
-
-                <textarea
-                  value={currentTab.preRequestScript || ''}
-                  onChange={(e) => setPreRequestScript(e.target.value)}
-                  onKeyDown={(e) =>
-                    handleCodeEditorKeyDown(e, {
-                      onChange: (val) => setPreRequestScript(val),
-                    })
-                  }
-                  placeholder="// JavaScript code executed before sending request:\n// pm.environment.set('token', 'sample_bearer_token');\n// pm.collectionVariables.set('baseUrl', 'https://example.com');\n// pm.variables.set('reqId', 'req_' + Date.now());"
-                  rows={8}
-                  className="w-full flex-1 min-h-[140px] rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500 transition resize-y"
-                />
-
-                <p className="text-[11px] text-tx-muted leading-relaxed shrink-0">
-                  Use <code className="text-violet-500 dark:text-violet-400">pm.environment.set(key, value)</code> or <code className="text-indigo-500 dark:text-indigo-400">pm.collectionVariables.set(key, value)</code> to dynamically update variables before sending. Code runs in an isolated sandbox.
-                </p>
-              </div>
+              <RequestPreRequestPanel
+                preRequestScript={currentTab.preRequestScript || ''}
+                setPreRequestScript={setPreRequestScript}
+                onInsertSnippet={handleInsertPreScriptSnippet}
+              />
             )}
 
             {activeTab === 'tests' && (
-              /* Tests / Post-response Script Tab */
-              <div className="flex-1 min-h-0 flex flex-col space-y-3">
-                <div className="flex items-center justify-between shrink-0">
-                  <span className="text-xs font-semibold text-tx-secondary">
-                    Tests & Post-response Script (Runs after response is received)
-                  </span>
-
-                  {/* Code Snippet Helpers */}
-                  <div className="flex flex-wrap gap-2 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleInsertPostScriptSnippet(
-                          `// Extract auth token from response and save to active environment\nconst res = pm.response.json();\nconst token = res.token || res.access_token || res.data?.token || res.id_token;\nif (token) {\n  pm.environment.set("token", token);\n  console.log("Token saved as {{token}}");\n}`
-                        )
-                      }
-                      className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20 transition font-medium"
-                    >
-                      + Save Auth Token to Env
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleInsertPostScriptSnippet(
-                          `const res = pm.response.json();\nif (res.id) {\n  pm.environment.set("savedId", res.id);\n}`
-                        )
-                      }
-                      className="rounded-lg border border-line bg-card px-2.5 py-1 text-tx-muted hover:text-tx-primary hover:bg-hover transition"
-                    >
-                      + Set Env from JSON
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleInsertPostScriptSnippet(
-                          `const res = pm.response.json();\nconst token = res.token || res.access_token || res.data?.token;\nif (token) {\n  pm.collectionVariables.set("token", token);\n}`
-                        )
-                      }
-                      className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/20 transition font-medium"
-                    >
-                      + Save to Col Var
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleInsertPostScriptSnippet(
-                          `if (pm.response.code !== 200) {\n  throw new Error("Expected status 200, got " + pm.response.code);\n}`
-                        )
-                      }
-                      className="rounded-lg border border-line bg-card px-2.5 py-1 text-tx-muted hover:text-tx-primary hover:bg-hover transition"
-                    >
-                      + Status 200 Check
-                    </button>
-                  </div>
-                </div>
-
-                <textarea
-                  value={currentTab.postResponseScript || ''}
-                  onChange={(e) => setPostResponseScript(e.target.value)}
-                  onKeyDown={(e) =>
-                    handleCodeEditorKeyDown(e, {
-                      onChange: (val) => setPostResponseScript(val),
-                    })
-                  }
-                  placeholder="// JavaScript executed after response is received:\n// const data = pm.response.json();\n// pm.environment.set('token', data.token);\n// pm.collectionVariables.set('itemId', data.id);\n// if (pm.response.code !== 200) throw new Error('Status failed');"
-                  rows={8}
-                  className="w-full flex-1 min-h-[140px] rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 transition resize-y"
-                />
-
-                <p className="text-[11px] text-tx-muted leading-relaxed shrink-0">
-                  Use <code className="text-emerald-500 dark:text-emerald-400">pm.response.json()</code> to inspect payload and <code className="text-emerald-500 dark:text-emerald-400">pm.environment.set(&apos;token&apos;, token)</code> or <code className="text-indigo-500 dark:text-indigo-400">pm.collectionVariables.set(&apos;token&apos;, token)</code> to automatically persist tokens or IDs. Subsequent requests will immediately use <code className="text-sky-500 dark:text-sky-400">&#123;&#123;token&#125;&#125;</code> in Headers or Auth!
-                </p>
-              </div>
+              <RequestTestsPanel
+                postResponseScript={currentTab.postResponseScript || ''}
+                setPostResponseScript={setPostResponseScript}
+                onInsertSnippet={handleInsertPostScriptSnippet}
+              />
             )}
 
             {activeTab === 'settings' && (
-              <div className="space-y-3 text-xs">
-                <div className="rounded-xl border border-line bg-surface p-3 space-y-3">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-0.5 max-w-xl">
-                      <label htmlFor="req-settings-timeout" className="font-semibold text-tx-primary block">
-                        Request Timeout (ms)
-                      </label>
-                      <p className="text-[11px] text-tx-muted">
-                        Leave blank to inherit{' '}
-                        {typeof requestDefaults?.timeoutMs === 'number'
-                          ? `Global Default (${requestDefaults.timeoutMs.toLocaleString()} ms)`
-                          : `built-in default (${REQUEST_TIMEOUT_MS.toLocaleString()} ms)`}
-                        . Set <code className="font-mono">0</code> for no timeout (infinite), up to <code className="font-mono">{MAX_REQUEST_TIMEOUT_MS.toLocaleString()}</code> ms (10 min).
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        id="req-settings-timeout"
-                        type="number"
-                        min={0}
-                        max={MAX_REQUEST_TIMEOUT_MS}
-                        step={500}
-                        disabled={isReadOnly}
-                        value={currentTab.settings?.timeoutMs ?? ''}
-                        onChange={(e) => {
-                          const raw = e.target.value.trim();
-                          if (raw === '') {
-                            updateRequestSettings({ timeoutMs: undefined });
-                            return;
-                          }
-                          const parsed = Number(raw);
-                          if (!Number.isFinite(parsed)) return;
-                          const clamped = Math.trunc(parsed) <= 0 ? 0 : Math.min(MAX_REQUEST_TIMEOUT_MS, Math.trunc(parsed));
-                          updateRequestSettings({ timeoutMs: clamped });
-                        }}
-                        placeholder={
-                          typeof requestDefaults?.timeoutMs === 'number'
-                            ? `Global (${requestDefaults.timeoutMs})`
-                            : `Default (${REQUEST_TIMEOUT_MS})`
-                        }
-                        className="w-36 rounded-lg border border-line bg-card px-2.5 py-1.5 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none disabled:opacity-60"
-                      />
-                      {currentTab.settings?.timeoutMs !== undefined && !isReadOnly && (
-                        <button
-                          type="button"
-                          onClick={() => updateRequestSettings({ timeoutMs: undefined })}
-                          className="rounded-lg border border-line bg-card px-2 py-1 text-[11px] text-tx-muted hover:text-tx-primary hover:bg-hover transition"
-                        >
-                          Reset
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="border-t border-line pt-3 flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-0.5 max-w-xl">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-tx-primary">Follow Redirects</span>
-                        {!supportsManualRedirects && (
-                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                            Desktop only
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-tx-muted">
-                        {supportsManualRedirects
-                          ? 'Automatically follow HTTP 3xx Location redirects. Turn off to inspect raw 301/302/307 responses.'
-                          : 'Desktop only: Browser Extension fetch() masks raw 3xx redirects as opaque responses, so redirects always follow here (synced value preserved).'}
-                      </p>
-                    </div>
-                    <select
-                      aria-label="Follow Redirects"
-                      disabled={isReadOnly || !supportsManualRedirects}
-                      value={
-                        currentTab.settings?.followRedirects === true
-                          ? 'on'
-                          : currentTab.settings?.followRedirects === false
-                            ? 'off'
-                            : 'inherit'
-                      }
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        updateRequestSettings({
-                          followRedirects: val === 'on' ? true : val === 'off' ? false : undefined,
-                        });
-                      }}
-                      className="rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none disabled:opacity-60 cursor-pointer"
-                    >
-                      <option value="inherit">
-                        Inherit (Global: {requestDefaults?.followRedirects === false ? 'Off' : 'On'})
-                      </option>
-                      <option value="on">On (Follow)</option>
-                      <option value="off">Off (Disable)</option>
-                    </select>
-                  </div>
-
-                  <div className="border-t border-line pt-3 flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-0.5 max-w-xl">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-tx-primary">Ignore SSL Certificate Errors</span>
-                        <span className="rounded-full bg-slate-500/15 px-2 py-0.5 text-[10px] font-semibold text-tx-secondary">
-                          Local to this device (not synced)
-                        </span>
-                        {supportsIgnoreSslErrors && requestDefaults?.ignoreSslErrors && (
-                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                            Global bypass active
-                          </span>
-                        )}
-                        {!supportsIgnoreSslErrors && (
-                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                            Desktop only
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-tx-muted">
-                        {supportsIgnoreSslErrors
-                          ? 'Bypass TLS certificate verification for self-signed staging hosts on this machine only. Never uploaded to Cloud Sync or exported.'
-                          : 'Desktop only: Chrome Extension enforces browser TLS verification and cannot bypass invalid certificates.'}
-                      </p>
-                    </div>
-                    <label className={`inline-flex items-center gap-2 ${!supportsIgnoreSslErrors ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
-                      <input
-                        type="checkbox"
-                        disabled={!supportsIgnoreSslErrors}
-                        checked={supportsIgnoreSslErrors && localIgnoreSsl}
-                        onChange={(e) => {
-                          const next = e.target.checked;
-                          setLocalIgnoreSslErrors(currentTab.id, next);
-                          setLocalIgnoreSsl(next);
-                        }}
-                        className="h-4 w-4 rounded border-line bg-card text-sky-500 accent-sky-500"
-                      />
-                      <span className="text-tx-secondary font-medium">
-                        {supportsIgnoreSslErrors && localIgnoreSsl ? 'Enabled' : 'Disabled'}
-                      </span>
-                    </label>
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-tx-muted leading-relaxed">
-                  Applies to Single Request runs only. Functional, Chained, and Performance Runners use their own Network Settings.
-                </p>
-              </div>
+              <RequestSettingsPanel
+                currentTab={currentTab}
+                isReadOnly={isReadOnly}
+                requestDefaults={requestDefaults}
+                supportsManualRedirects={supportsManualRedirects}
+                supportsIgnoreSslErrors={supportsIgnoreSslErrors}
+                localIgnoreSsl={localIgnoreSsl}
+                setLocalIgnoreSsl={setLocalIgnoreSsl}
+                updateRequestSettings={updateRequestSettings}
+              />
             )}
           </div>
         )}

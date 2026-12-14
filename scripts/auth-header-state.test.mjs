@@ -79,7 +79,9 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
     return require(id);
   });
   const secretRedaction = transpileRun('../packages/common/src/lib/secretRedaction.ts', (id) => require(id));
+  const postmanAuth = transpileRun('../packages/common/src/lib/postmanAuth.ts', (id) => require(id));
   const postman = transpileRun('../packages/common/src/lib/postman.ts', (id) => {
+    if (id.includes('postmanAuth')) return postmanAuth;
     if (id.includes('urlParams')) return urlParams;
     if (id.includes('examples')) return examples;
     if (id.includes('secretRedaction')) return secretRedaction;

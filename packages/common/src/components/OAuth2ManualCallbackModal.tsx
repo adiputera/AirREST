@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useEffect, useState } from 'react';
 import { Copy, Check, ExternalLink, KeyRound, X } from 'lucide-react';
 import { parseOAuth2CallbackInput } from '../lib/oauth2Client';

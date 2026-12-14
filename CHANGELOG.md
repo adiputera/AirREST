@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.21.2] - 2026-12-14
+
+### Changed
+- **Extension Bundle Hygiene & Workspace Cleanup (Extension, Desktop & Hub)**: Relocated unreferenced master branding images out of packaged app public assets, consolidated shared client styling across the extension and native builds, and removed unused dependencies and dead internal symbols.
+- **Backend Service & Query Optimization Cleanup (Backend)**: Removed unused legacy endpoints/wrappers, consolidated shared RBAC and SQL query/retry helpers across collections, environments, duplication, sync, and validation, and eliminated redundant role lookups and parent-item queries during item reordering while preserving 100% API contract parity.
+- **Script Sandbox Unification & Native Engine Cleanup (Extension, Desktop & Android)**: Consolidated the shared Postman-compatible script sandbox runtime across browser extension and desktop workers, streamlined native desktop transport and script worker execution, unified shared native authentication utilities, and modularized the native desktop performance runner while preserving full execution parity.
+- **Workspace Studio & Hub UI Consolidation (Extension, Desktop & Hub)**: Unified shared error recovery, cloud API session transport, duplication flows, runner report inspectors, and Hub administration dialogs while modularizing workspace navigation, request/response editing, performance execution, and state management with full behavioral parity.
+- **Type Safety Hardening & Runtime Store Cleanup (Extension, Desktop & Hub)**: Strengthened cloud synchronization, API transport, and Hub administration typing, modularized shared domain type definitions, and retired legacy global store and callback fallback shims while enforcing scoped runtime ownership.
+
+### Fixed
+- **Native HTTP Request Cleanup (Desktop & Android)**: Guaranteed automatic active-request deregistration when native HTTP or NTLM authentication requests exit early or encounter handshake errors, preventing leaked in-flight request entries.
+
 ## [1.21.1] - 2026-12-14
 
 ### Added

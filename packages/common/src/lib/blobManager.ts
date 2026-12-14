@@ -96,7 +96,3 @@ export function evictRawBodiesToBudget(
 
   return evicted;
 }
-
-export function getRawBodyStats(): { count: number; totalBytes: number } {
-  return { count: rawBodyRegistry.size, totalBytes: totalRawBodyBytes };
-}

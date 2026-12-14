@@ -108,11 +108,16 @@ import type {
 } from './sliceContext';
 import { createCloudAuthWorkspaceSlice } from './slices/cloudAuthWorkspaceSlice';
 import { createCollectionCrudMoveSlice } from './slices/collectionCrudMoveSlice';
+import { createContainerTabsSlice } from './slices/containerTabsSlice';
 import { createDuplicateSlice } from './slices/duplicateSlice';
 import { createEnvironmentSlice } from './slices/environmentSlice';
-import { createExamplesAndPerformanceSlice } from './slices/examplesAndPerformanceSlice';
+import { registerExampleHelpers } from './slices/exampleHelpers';
 import { createNetworkCookieSlice } from './slices/networkCookieSlice';
+import { createOAuth2VaultSlice } from './slices/oauth2VaultSlice';
+import { createPerformanceTabsSlice } from './slices/performanceTabsSlice';
 import { createRequestTabsSlice } from './slices/requestTabsSlice';
+import { createSavedChainsSlice } from './slices/savedChainsSlice';
+import { createSavedExamplesSlice } from './slices/savedExamplesSlice';
 
 export type { ApiStore } from './storeContext';
 export {
@@ -634,7 +639,12 @@ export function createApiStore(
         ctx.get = get;
 
         const environmentSlice = createEnvironmentSlice(ctx);
-        const examplesAndPerformanceSlice = createExamplesAndPerformanceSlice(ctx);
+        registerExampleHelpers(ctx);
+        const containerTabsSlice = createContainerTabsSlice(ctx);
+        const savedExamplesSlice = createSavedExamplesSlice(ctx);
+        const performanceTabsSlice = createPerformanceTabsSlice(ctx);
+        const savedChainsSlice = createSavedChainsSlice(ctx);
+        const oauth2VaultSlice = createOAuth2VaultSlice(ctx);
         const collectionCrudMoveSlice = createCollectionCrudMoveSlice(ctx);
         const duplicateSlice = createDuplicateSlice(ctx);
         const requestTabsSlice = createRequestTabsSlice(ctx);
@@ -727,7 +737,11 @@ export function createApiStore(
           ...environmentSlice,
           ...requestTabsSlice,
           ...collectionCrudMoveSlice,
-          ...examplesAndPerformanceSlice,
+          ...containerTabsSlice,
+          ...savedExamplesSlice,
+          ...performanceTabsSlice,
+          ...savedChainsSlice,
+          ...oauth2VaultSlice,
           ...duplicateSlice,
           ...networkCookieSlice,
         };
@@ -1155,7 +1169,6 @@ export function createApiStore(
 }
 
 let _activeRuntimeStore: ApiStore | null = null;
-let _defaultApiStoreInstance: ApiStore | null = null;
 
 export function setActiveRuntimeStore(store: ApiStore | null): void {
   _activeRuntimeStore = store;
@@ -1165,32 +1178,13 @@ export function getActiveRuntimeStore(): ApiStore | null {
   return _activeRuntimeStore;
 }
 
-export function getDefaultApiStore(): ApiStore {
-  if (!_defaultApiStoreInstance) {
-    _defaultApiStoreInstance = createApiStore();
-  }
-  return _defaultApiStoreInstance;
-}
-
 function resolveCurrentStore(contextStore?: ApiStore | null): ApiStore {
-  return contextStore || _activeRuntimeStore || _defaultApiStoreInstance || getDefaultApiStore();
+  const store = contextStore || _activeRuntimeStore;
+  if (!store) {
+    throw new Error('useApiStore must be used inside an AirrestProvider or active runtime store.');
+  }
+  return store;
 }
-
-export const defaultApiStore: ApiStore = new Proxy({} as ApiStore, {
-  get(_target, prop, receiver) {
-    const store = resolveCurrentStore();
-    const val = Reflect.get(store, prop, receiver);
-    if (typeof val === 'function') {
-      return val.bind(store);
-    }
-    return val;
-  },
-  apply(_target, thisArg, argArray) {
-    const store = resolveCurrentStore();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return Reflect.apply(store as any, thisArg, argArray);
-  },
-});
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const useApiStore = ((...args: [any?, any?]) => {

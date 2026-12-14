@@ -48,11 +48,6 @@ export function clearPerformanceTabDataRows(tabId: string): void {
   tabRawDataRowsStore.delete(tabId);
 }
 
-export function clearAllPerformanceDataRows(): void {
-  tabDataRowsStore.clear();
-  tabRawDataRowsStore.clear();
-}
-
 registerPerfDataRowsCleanup((tabId) => {
   if (tabId) {
     tabDataRowsStore.delete(tabId);

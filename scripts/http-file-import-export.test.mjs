@@ -436,6 +436,7 @@ test('UI & adapter integration contracts for .http/.rest import & ExportModal', 
   const appSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/App.tsx'), 'utf8');
   const envModalSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/EnvironmentModal.tsx'), 'utf8');
   const sidebarSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/Sidebar.tsx'), 'utf8');
+  const folderItemSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/sidebar/FolderItem.tsx'), 'utf8');
   const reqEditorSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/RequestEditor.tsx'), 'utf8');
   const tauriAdapterSrc = fs.readFileSync(path.join(ROOT, 'apps/native/src/adapters/tauriAdapter.ts'), 'utf8');
   const chromeAdapterSrc = fs.readFileSync(path.join(ROOT, 'apps/extension/src/adapters/chromeAdapter.ts'), 'utf8');
@@ -461,8 +462,8 @@ test('UI & adapter integration contracts for .http/.rest import & ExportModal', 
   assert.match(envModalSrc, /importHttpClientEnvironments/);
   assert.match(envModalSrc, /<ExportModal/);
 
-  assert.match(sidebarSrc, /Export Folder/);
-  assert.match(sidebarSrc, /Export Request/);
+  assert.match(folderItemSrc, /Export Folder/);
+  assert.match(folderItemSrc, /Export Request/);
   assert.match(sidebarSrc, /<ExportModal/);
 
   assert.match(reqEditorSrc, /handleCopyHttp/);

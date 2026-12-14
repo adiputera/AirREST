@@ -121,7 +121,7 @@ func TestSecurityIntegration(t *testing.T) {
 	}
 	newUser := func(name string) (*domain.User, *service.TokenPair) {
 		t.Helper()
-		user, err := auth.CreateUserByAdmin(ctx, name+"@example.com", "initial-test-password", name, domain.RoleUser)
+		user, err := auth.CreateUserByActor(ctx, admin, name+"@example.com", "initial-test-password", name, domain.RoleUser)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,7 +157,7 @@ func TestSecurityIntegration(t *testing.T) {
 	}
 
 	t.Run("password resets and changes revoke access and refresh", func(t *testing.T) {
-		if err := auth.ResetPasswordByAdmin(ctx, uuid.New(), "admin-reset-password"); !errors.Is(err, postgres.ErrUserNotFound) {
+		if err := auth.ResetPasswordByActor(ctx, admin, uuid.New(), "admin-reset-password"); !errors.Is(err, postgres.ErrUserNotFound) {
 			t.Fatalf("nonexistent reset: %v", err)
 		}
 		user, pair := newUser("sessions")
@@ -169,7 +169,7 @@ func TestSecurityIntegration(t *testing.T) {
 		if _, _, err := auth.RefreshToken(ctx, pair.RefreshToken); err != nil {
 			t.Fatal("profile update revoked session")
 		}
-		if err := auth.ResetPasswordByAdmin(ctx, user.ID, "admin-reset-password"); err != nil {
+		if err := auth.ResetPasswordByActor(ctx, admin, user.ID, "admin-reset-password"); err != nil {
 			t.Fatal(err)
 		}
 		assertStatus(request("GET", "/api/v1/auth/me", pair.AccessToken, nil), 401)
@@ -255,7 +255,7 @@ func TestSecurityIntegration(t *testing.T) {
 		target := createCollection("Import target", domain.ProjectRoleReader)
 		item := service.ImportItemRequest{ID: uuid.NewString(), Name: "Import copy", Type: "request"}
 		for _, col := range []*domain.Collection{source, target, target} {
-			if err := syncService.ImportBatch(ctx, contributor, nil, &projectID, []service.ImportCollectionRequest{{ID: col.ID.String(), Name: col.Name, Items: []service.ImportItemRequest{item}}}); err != nil {
+			if _, err := syncService.ImportBatchWithSummary(ctx, contributor, nil, &projectID, []service.ImportCollectionRequest{{ID: col.ID.String(), Name: col.Name, Items: []service.ImportItemRequest{item}}}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -276,7 +276,7 @@ func TestSecurityIntegration(t *testing.T) {
 		payload := service.ImportItemRequest{ID: itemID.String(), Name: name, Type: "request", Method: &method, BodyContent: &body}
 		importItem := func(colID uuid.UUID) {
 			t.Helper()
-			if err := syncService.ImportBatch(ctx, contributor, nil, &projectID, []service.ImportCollectionRequest{{ID: colID.String(), Name: "Move collection", Items: []service.ImportItemRequest{payload}}}); err != nil {
+			if _, err := syncService.ImportBatchWithSummary(ctx, contributor, nil, &projectID, []service.ImportCollectionRequest{{ID: colID.String(), Name: "Move collection", Items: []service.ImportItemRequest{payload}}}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -354,7 +354,7 @@ func TestSecurityIntegration(t *testing.T) {
 	t.Run("imports enforce restriction and rollback preceding writes", func(t *testing.T) {
 		newID := uuid.New()
 		batch := []service.ImportCollectionRequest{{ID: newID.String(), Name: "Must roll back"}, {ID: restricted.ID.String(), Name: "Attempted overwrite", Items: []service.ImportItemRequest{{ID: uuid.NewString(), Name: "Injected", Type: "request"}}}}
-		if err := syncService.ImportBatch(ctx, contributor, nil, &projectID, batch); !errors.Is(err, service.ErrForbidden) {
+		if _, err := syncService.ImportBatchWithSummary(ctx, contributor, nil, &projectID, batch); !errors.Is(err, service.ErrForbidden) {
 			t.Fatalf("restricted import: %v", err)
 		}
 		var count int
@@ -365,18 +365,18 @@ func TestSecurityIntegration(t *testing.T) {
 		if err != nil || col.Name != "Restricted" || len(col.Items) != 0 {
 			t.Fatalf("restricted data changed: %+v %v", col, err)
 		}
-		if err := syncService.ImportBatch(ctx, contributor, &workspaceID, &projectID, batch); !errors.Is(err, service.ErrInvalidScope) {
+		if _, err := syncService.ImportBatchWithSummary(ctx, contributor, &workspaceID, &projectID, batch); !errors.Is(err, service.ErrInvalidScope) {
 			t.Fatal("ambiguous scope accepted")
 		}
 		valid := []service.ImportCollectionRequest{{ID: open.ID.String(), Name: "Authorized", Items: []service.ImportItemRequest{{ID: uuid.NewString(), Name: "Allowed", Type: "request"}}}}
-		if err := syncService.ImportBatch(ctx, contributor, nil, &projectID, valid); err != nil {
+		if _, err := syncService.ImportBatchWithSummary(ctx, contributor, nil, &projectID, valid); err != nil {
 			t.Fatal(err)
 		}
-		if err := syncService.ImportBatch(ctx, reader, nil, &projectID, valid); !errors.Is(err, service.ErrForbidden) {
+		if _, err := syncService.ImportBatchWithSummary(ctx, reader, nil, &projectID, valid); !errors.Is(err, service.ErrForbidden) {
 			t.Fatalf("reader import: %v", err)
 		}
 		// Cross-scope IDs are remapped into fresh collections, never overwritten.
-		if err := syncService.ImportBatch(ctx, contributor, &workspaceID, nil, []service.ImportCollectionRequest{{ID: restricted.ID.String(), Name: "Private copy"}}); err != nil {
+		if _, err := syncService.ImportBatchWithSummary(ctx, contributor, &workspaceID, nil, []service.ImportCollectionRequest{{ID: restricted.ID.String(), Name: "Private copy"}}); err != nil {
 			t.Fatal(err)
 		}
 		col, err = collections.GetCollection(ctx, admin, restricted.ID)
@@ -387,7 +387,7 @@ func TestSecurityIntegration(t *testing.T) {
 		if err := collections.DeleteCollection(ctx, admin, deleted.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := syncService.ImportBatch(ctx, contributor, nil, &projectID, []service.ImportCollectionRequest{{ID: deleted.ID.String(), Name: "Zombie"}}); !errors.Is(err, service.ErrForbidden) {
+		if _, err := syncService.ImportBatchWithSummary(ctx, contributor, nil, &projectID, []service.ImportCollectionRequest{{ID: deleted.ID.String(), Name: "Zombie"}}); !errors.Is(err, service.ErrForbidden) {
 			t.Fatalf("deleted import: %v", err)
 		}
 	})

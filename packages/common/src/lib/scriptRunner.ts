@@ -15,8 +15,6 @@ import {
 } from '../types/platform';
 import { SCRIPT_LIMITS, validateScriptInput, validateScriptOutput } from './scriptProtocol';
 
-let sandboxIframe: HTMLIFrameElement | null = null;
-let isIframeReady = false;
 let injectedScriptExecutor: ScriptExecutor | null = null;
 
 export function setScriptExecutor(executor: ScriptExecutor | null) {
@@ -27,12 +25,6 @@ export function getScriptExecutor(): ScriptExecutor | null {
   return injectedScriptExecutor;
 }
 
-interface IframeWaiter {
-  resolve: (iframe: HTMLIFrameElement) => void;
-  reject: (err: Error) => void;
-}
-
-const pendingIframeWaiters: IframeWaiter[] = [];
 const activeDisposableIframes = new Set<{
   iframe: HTMLIFrameElement;
   dispose: (reason?: string) => void;
@@ -50,15 +42,6 @@ function removeIframeElement(iframe: HTMLIFrameElement | null): void {
 }
 
 export function resetSandboxIframe(): void {
-  const waiters = pendingIframeWaiters.splice(0, pendingIframeWaiters.length);
-  for (const w of waiters) {
-    w.reject(new Error('Sandbox iframe was reset or destroyed'));
-  }
-  if (sandboxIframe) {
-    removeIframeElement(sandboxIframe);
-    sandboxIframe = null;
-    isIframeReady = false;
-  }
   for (const entry of Array.from(activeDisposableIframes)) {
     entry.dispose('Sandbox iframe was reset or destroyed');
   }
@@ -134,62 +117,6 @@ function createMountedSandboxIframe(): {
   });
 
   return { promise, dispose: entry.dispose };
-}
-
-export function getSandboxIframe(): Promise<HTMLIFrameElement> {
-  return new Promise((resolve, reject) => {
-    if (typeof document === 'undefined') {
-      reject(new Error('Document is not available in current execution environment'));
-      return;
-    }
-
-    if (sandboxIframe && isIframeReady) {
-      resolve(sandboxIframe);
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      const idx = pendingIframeWaiters.findIndex((w) => w.resolve === safeResolve);
-      if (idx !== -1) {
-        pendingIframeWaiters.splice(idx, 1);
-        reject(new Error('Timed out waiting for sandbox iframe readiness'));
-      }
-    }, 3000);
-
-    const safeResolve = (el: HTMLIFrameElement) => {
-      clearTimeout(timer);
-      resolve(el);
-    };
-    const safeReject = (err: Error) => {
-      clearTimeout(timer);
-      reject(err);
-    };
-
-    pendingIframeWaiters.push({ resolve: safeResolve, reject: safeReject });
-
-    if (!sandboxIframe) {
-      sandboxIframe = document.createElement('iframe');
-      if (typeof sandboxIframe.setAttribute === 'function') {
-        sandboxIframe.setAttribute('sandbox', 'allow-scripts');
-      }
-      sandboxIframe.style.display = 'none';
-      sandboxIframe.src = 'sandbox.html';
-      sandboxIframe.onload = () => {
-        isIframeReady = true;
-        const waiters = pendingIframeWaiters.splice(0, pendingIframeWaiters.length);
-        for (const w of waiters) {
-          w.resolve(sandboxIframe!);
-        }
-      };
-      sandboxIframe.onerror = (err) => {
-        const waiters = pendingIframeWaiters.splice(0, pendingIframeWaiters.length);
-        for (const w of waiters) {
-          w.reject(new Error('Failed to load sandbox iframe: ' + String(err)));
-        }
-      };
-      document.body.appendChild(sandboxIframe);
-    }
-  });
 }
 
 export interface ScriptExecutionResult {

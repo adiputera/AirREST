@@ -98,7 +98,6 @@ export type CloudAuthWorkspaceSlice = Pick<
   | 'setActiveScope'
   | 'logoutCloud'
   | 'setAuthRequiredNotice'
-  | 'setSyncStatus'
   | 'pullCloudDelta'
   | 'importLocalToCloud'
   | 'createCloudWorkspace'
@@ -1240,8 +1239,6 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
     },
 
     setAuthRequiredNotice: (authRequiredNotice) => set({ authRequiredNotice }),
-
-    setSyncStatus: (syncStatus, syncError = null) => set({ syncStatus, syncError }),
 
     pullCloudDelta: async () => {
       if (isOfflineOnly || movingCollections.size > 0 || duplicatingCollections.size > 0) return;

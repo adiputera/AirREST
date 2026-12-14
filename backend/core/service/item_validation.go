@@ -129,10 +129,6 @@ func ValidateName(name string) error {
 	return nil
 }
 
-func validateName(name string) error {
-	return ValidateName(name)
-}
-
 func validateType(itemType domain.ItemType) error {
 	switch itemType {
 	case domain.ItemTypeFolder, domain.ItemTypeRequest:
@@ -184,63 +180,122 @@ func validateRawType(rawType *string) error {
 	}
 }
 
-func validateKeyValueArray(raw *json.RawMessage, fieldName string) error {
-	if raw == nil {
+func validateMapStringFields(m map[string]any, prefix string, fields ...string) error {
+	for _, field := range fields {
+		if val, exists := m[field]; exists && val != nil {
+			if _, ok := val.(string); !ok {
+				return newValidationError(prefix+"."+field, "must be a string")
+			}
+		}
+	}
+	return nil
+}
+
+func validateMapBoolFields(m map[string]any, prefix string, fields ...string) error {
+	for _, field := range fields {
+		if val, exists := m[field]; exists && val != nil {
+			if _, ok := val.(bool); !ok {
+				return newValidationError(prefix+"."+field, "must be a boolean")
+			}
+		}
+	}
+	return nil
+}
+
+func validateMapIntRangeField(m map[string]any, field, path string, minVal, maxVal float64, msg string) error {
+	val, exists := m[field]
+	if !exists || val == nil {
 		return nil
+	}
+	num, ok := val.(float64)
+	if !ok || math.IsNaN(num) || math.IsInf(num, 0) || num < minVal || num > maxVal || math.Trunc(num) != num {
+		return newValidationError(path, msg)
+	}
+	return nil
+}
+
+func validateMapEnumField(m map[string]any, field, path string, allowBlank bool, msg string, allowed ...string) error {
+	val, exists := m[field]
+	if !exists || val == nil {
+		return nil
+	}
+	str, ok := val.(string)
+	if !ok {
+		return newValidationError(path, "must be a string")
+	}
+	if allowBlank && strings.TrimSpace(str) == "" {
+		return nil
+	}
+	for _, a := range allowed {
+		if str == a {
+			return nil
+		}
+	}
+	return newValidationError(path, msg)
+}
+
+func parseJSONObjectArray(raw *json.RawMessage, fieldName, nonObjectMsg string) ([]map[string]any, error) {
+	if raw == nil {
+		return nil, nil
 	}
 	trimmed := strings.TrimSpace(string(*raw))
 	if trimmed == "" || trimmed == "null" {
-		return nil
+		return nil, nil
 	}
 
 	var rawItems []json.RawMessage
 	if err := json.Unmarshal([]byte(trimmed), &rawItems); err != nil {
-		return newValidationError(fieldName, "must be a JSON array")
+		return nil, newValidationError(fieldName, "must be a JSON array")
 	}
 
+	maps := make([]map[string]any, len(rawItems))
 	for i, elem := range rawItems {
 		elemTrimmed := strings.TrimSpace(string(elem))
 		if elemTrimmed == "" || elemTrimmed == "null" {
-			return newValidationError(fmt.Sprintf("%s[%d]", fieldName, i), "item cannot be null")
+			return nil, newValidationError(fmt.Sprintf("%s[%d]", fieldName, i), "item cannot be null")
 		}
-
 		var itemMap map[string]any
 		if err := json.Unmarshal([]byte(elemTrimmed), &itemMap); err != nil {
-			return newValidationError(fmt.Sprintf("%s[%d]", fieldName, i), "item must be a key-value object")
+			return nil, newValidationError(fmt.Sprintf("%s[%d]", fieldName, i), nonObjectMsg)
 		}
+		maps[i] = itemMap
+	}
+	return maps, nil
+}
 
-		if idVal, exists := itemMap["id"]; exists && idVal != nil {
-			if _, ok := idVal.(string); !ok {
-				return newValidationError(fmt.Sprintf("%s[%d].id", fieldName, i), "must be a string")
-			}
+func validateKeyValueArray(raw *json.RawMessage, fieldName string) error {
+	items, err := parseJSONObjectArray(raw, fieldName, "item must be a key-value object")
+	if err != nil {
+		return err
+	}
+	for i, itemMap := range items {
+		prefix := fmt.Sprintf("%s[%d]", fieldName, i)
+		if err := validateMapStringFields(itemMap, prefix, "id", "key", "value"); err != nil {
+			return err
 		}
-
-		if keyVal, exists := itemMap["key"]; exists && keyVal != nil {
-			if _, ok := keyVal.(string); !ok {
-				return newValidationError(fmt.Sprintf("%s[%d].key", fieldName, i), "must be a string")
-			}
+		if err := validateMapBoolFields(itemMap, prefix, "enabled"); err != nil {
+			return err
 		}
-
-		if valVal, exists := itemMap["value"]; exists && valVal != nil {
-			if _, ok := valVal.(string); !ok {
-				return newValidationError(fmt.Sprintf("%s[%d].value", fieldName, i), "must be a string")
-			}
-		}
-
-		if enabledVal, exists := itemMap["enabled"]; exists && enabledVal != nil {
-			if _, ok := enabledVal.(bool); !ok {
-				return newValidationError(fmt.Sprintf("%s[%d].enabled", fieldName, i), "must be a boolean")
-			}
-		}
-
-		if descVal, exists := itemMap["description"]; exists && descVal != nil {
-			if _, ok := descVal.(string); !ok {
-				return newValidationError(fmt.Sprintf("%s[%d].description", fieldName, i), "must be a string")
-			}
+		if err := validateMapStringFields(itemMap, prefix, "description"); err != nil {
+			return err
 		}
 	}
-
 	return nil
+}
+
+var nestedAuthValidators = []struct {
+	key string
+	fn  func(any) error
+}{
+	{"oauth2", validateOAuth2Config},
+	{"oauth1", validateOAuth1Config},
+	{"awsv4", validateAwsV4Config},
+	{"jwt", validateJwtConfig},
+	{"digest", validateDigestConfig},
+	{"hawk", validateHawkConfig},
+	{"edgegrid", validateEdgeGridConfig},
+	{"asap", validateAsapConfig},
+	{"ntlm", validateNtlmConfig},
 }
 
 func validateAuthConfigWithMode(raw *json.RawMessage, allowInherit bool) error {
@@ -277,75 +332,22 @@ func validateAuthConfigWithMode(raw *json.RawMessage, allowInherit bool) error {
 		return newValidationError("auth.type", "unsupported auth type")
 	}
 
-	for _, stringField := range []string{"bearerToken", "basicUsername", "basicPassword", "apiKeyKey", "apiKeyValue"} {
-		if val, exists := authMap[stringField]; exists && val != nil {
-			if _, ok := val.(string); !ok {
-				return newValidationError("auth."+stringField, "must be a string")
-			}
-		}
+	if err := validateMapStringFields(authMap, "auth", "bearerToken", "basicUsername", "basicPassword", "apiKeyKey", "apiKeyValue"); err != nil {
+		return err
 	}
-
 	if inVal, exists := authMap["apiKeyIn"]; exists && inVal != nil {
-		inStr, ok := inVal.(string)
-		if !ok || (inStr != "header" && inStr != "query") {
+		if inStr, ok := inVal.(string); !ok || (inStr != "header" && inStr != "query") {
 			return newValidationError("auth.apiKeyIn", "must be 'header' or 'query'")
 		}
 	}
 
-	if oauth2Val, exists := authMap["oauth2"]; exists && oauth2Val != nil {
-		if err := validateOAuth2Config(oauth2Val); err != nil {
-			return err
+	for _, entry := range nestedAuthValidators {
+		if subVal, exists := authMap[entry.key]; exists && subVal != nil {
+			if err := entry.fn(subVal); err != nil {
+				return err
+			}
 		}
 	}
-
-	if oauth1Val, exists := authMap["oauth1"]; exists && oauth1Val != nil {
-		if err := validateOAuth1Config(oauth1Val); err != nil {
-			return err
-		}
-	}
-
-	if awsv4Val, exists := authMap["awsv4"]; exists && awsv4Val != nil {
-		if err := validateAwsV4Config(awsv4Val); err != nil {
-			return err
-		}
-	}
-
-	if jwtVal, exists := authMap["jwt"]; exists && jwtVal != nil {
-		if err := validateJwtConfig(jwtVal); err != nil {
-			return err
-		}
-	}
-
-	if digestVal, exists := authMap["digest"]; exists && digestVal != nil {
-		if err := validateDigestConfig(digestVal); err != nil {
-			return err
-		}
-	}
-
-	if hawkVal, exists := authMap["hawk"]; exists && hawkVal != nil {
-		if err := validateHawkConfig(hawkVal); err != nil {
-			return err
-		}
-	}
-
-	if edgeGridVal, exists := authMap["edgegrid"]; exists && edgeGridVal != nil {
-		if err := validateEdgeGridConfig(edgeGridVal); err != nil {
-			return err
-		}
-	}
-
-	if asapVal, exists := authMap["asap"]; exists && asapVal != nil {
-		if err := validateAsapConfig(asapVal); err != nil {
-			return err
-		}
-	}
-
-	if ntlmVal, exists := authMap["ntlm"]; exists && ntlmVal != nil {
-		if err := validateNtlmConfig(ntlmVal); err != nil {
-			return err
-		}
-	}
-
 	return nil
 }
 
@@ -354,55 +356,24 @@ func validateOAuth1Config(raw any) error {
 	if !ok {
 		return newValidationError("auth.oauth1", "must be a JSON object")
 	}
-
-	if sigVal, exists := oauth1Map["signatureMethod"]; exists && sigVal != nil {
-		sigStr, ok := sigVal.(string)
-		if !ok {
-			return newValidationError("auth.oauth1.signatureMethod", "must be a string")
-		}
-		if strings.TrimSpace(sigStr) != "" {
-			switch sigStr {
-			case "HMAC-SHA1", "HMAC-SHA256", "HMAC-SHA512", "RSA-SHA1", "RSA-SHA256", "RSA-SHA512", "PLAINTEXT":
-			default:
-				return newValidationError("auth.oauth1.signatureMethod", "unsupported OAuth 1.0 signatureMethod")
-			}
-		}
+	if err := validateMapEnumField(
+		oauth1Map, "signatureMethod", "auth.oauth1.signatureMethod", true,
+		"unsupported OAuth 1.0 signatureMethod",
+		"HMAC-SHA1", "HMAC-SHA256", "HMAC-SHA512", "RSA-SHA1", "RSA-SHA256", "RSA-SHA512", "PLAINTEXT",
+	); err != nil {
+		return err
 	}
-
-	for _, strField := range []string{
-		"consumerKey",
-		"consumerSecret",
-		"token",
-		"tokenSecret",
-		"privateKey",
-		"callback",
-		"verifier",
-		"timestamp",
-		"nonce",
-		"version",
-		"realm",
-	} {
-		if val, exists := oauth1Map[strField]; exists && val != nil {
-			if _, ok := val.(string); !ok {
-				return newValidationError("auth.oauth1."+strField, "must be a string")
-			}
-		}
+	if err := validateMapStringFields(
+		oauth1Map, "auth.oauth1",
+		"consumerKey", "consumerSecret", "token", "tokenSecret", "privateKey",
+		"callback", "verifier", "timestamp", "nonce", "version", "realm",
+	); err != nil {
+		return err
 	}
-
-	for _, boolField := range []string{
-		"addParamsToHeader",
-		"addEmptyParamsToSign",
-		"includeBodyHash",
-		"encodeSignature",
-	} {
-		if val, exists := oauth1Map[boolField]; exists && val != nil {
-			if _, ok := val.(bool); !ok {
-				return newValidationError("auth.oauth1."+boolField, "must be a boolean")
-			}
-		}
-	}
-
-	return nil
+	return validateMapBoolFields(
+		oauth1Map, "auth.oauth1",
+		"addParamsToHeader", "addEmptyParamsToSign", "includeBodyHash", "encodeSignature",
+	)
 }
 
 func validateDigestConfig(raw any) error {
@@ -410,21 +381,13 @@ func validateDigestConfig(raw any) error {
 	if !ok {
 		return newValidationError("auth.digest", "must be a JSON object")
 	}
-
-	if algVal, exists := digestMap["algorithm"]; exists && algVal != nil {
-		algStr, ok := algVal.(string)
-		if !ok {
-			return newValidationError("auth.digest.algorithm", "must be a string")
-		}
-		if strings.TrimSpace(algStr) != "" {
-			switch algStr {
-			case "MD5", "MD5-sess", "SHA-256", "SHA-256-sess", "SHA-512-256", "SHA-512-256-sess":
-			default:
-				return newValidationError("auth.digest.algorithm", "unsupported Digest algorithm")
-			}
-		}
+	if err := validateMapEnumField(
+		digestMap, "algorithm", "auth.digest.algorithm", true,
+		"unsupported Digest algorithm",
+		"MD5", "MD5-sess", "SHA-256", "SHA-256-sess", "SHA-512-256", "SHA-512-256-sess",
+	); err != nil {
+		return err
 	}
-
 	if qopVal, exists := digestMap["qop"]; exists && qopVal != nil {
 		qopStr, ok := qopVal.(string)
 		if !ok {
@@ -434,30 +397,13 @@ func validateDigestConfig(raw any) error {
 			return newValidationError("auth.digest.qop", "must be 'auth' or 'auth-int'")
 		}
 	}
-
-	for _, strField := range []string{
-		"username",
-		"password",
-		"realm",
-		"nonce",
-		"nonceCount",
-		"clientNonce",
-		"opaque",
-	} {
-		if val, exists := digestMap[strField]; exists && val != nil {
-			if _, ok := val.(string); !ok {
-				return newValidationError("auth.digest."+strField, "must be a string")
-			}
-		}
+	if err := validateMapStringFields(
+		digestMap, "auth.digest",
+		"username", "password", "realm", "nonce", "nonceCount", "clientNonce", "opaque",
+	); err != nil {
+		return err
 	}
-
-	if retryVal, exists := digestMap["disableRetryRequest"]; exists && retryVal != nil {
-		if _, ok := retryVal.(bool); !ok {
-			return newValidationError("auth.digest.disableRetryRequest", "must be a boolean")
-		}
-	}
-
-	return nil
+	return validateMapBoolFields(digestMap, "auth.digest", "disableRetryRequest")
 }
 
 func validateJwtConfig(raw any) error {
@@ -465,65 +411,29 @@ func validateJwtConfig(raw any) error {
 	if !ok {
 		return newValidationError("auth.jwt", "must be a JSON object")
 	}
-
-	if algVal, exists := jwtMap["algorithm"]; exists && algVal != nil {
-		algStr, ok := algVal.(string)
-		if !ok {
-			return newValidationError("auth.jwt.algorithm", "must be a string")
-		}
-		if strings.TrimSpace(algStr) != "" {
-			switch algStr {
-			case "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "EdDSA":
-			default:
-				return newValidationError("auth.jwt.algorithm", "unsupported JWT algorithm")
-			}
-		}
+	if err := validateMapEnumField(
+		jwtMap, "algorithm", "auth.jwt.algorithm", true,
+		"unsupported JWT algorithm",
+		"HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "EdDSA",
+	); err != nil {
+		return err
 	}
-
 	if addToVal, exists := jwtMap["addTokenTo"]; exists && addToVal != nil {
-		addToStr, ok := addToVal.(string)
-		if !ok || (addToStr != "header" && addToStr != "query") {
+		if addToStr, ok := addToVal.(string); !ok || (addToStr != "header" && addToStr != "query") {
 			return newValidationError("auth.jwt.addTokenTo", "must be 'header' or 'query'")
 		}
 	}
-
-	for _, strField := range []string{
-		"secret",
-		"privateKey",
-		"privateKeyPassphrase",
-		"payload",
-		"headers",
-		"headerName",
-		"headerPrefix",
-		"queryParamKey",
-	} {
-		if val, exists := jwtMap[strField]; exists && val != nil {
-			if _, ok := val.(string); !ok {
-				return newValidationError("auth.jwt."+strField, "must be a string")
-			}
-		}
+	if err := validateMapStringFields(
+		jwtMap, "auth.jwt",
+		"secret", "privateKey", "privateKeyPassphrase", "payload",
+		"headers", "headerName", "headerPrefix", "queryParamKey",
+	); err != nil {
+		return err
 	}
-
-	for _, boolField := range []string{
-		"isSecretBase64Encoded",
-		"autoIat",
-		"autoJti",
-	} {
-		if val, exists := jwtMap[boolField]; exists && val != nil {
-			if _, ok := val.(bool); !ok {
-				return newValidationError("auth.jwt."+boolField, "must be a boolean")
-			}
-		}
+	if err := validateMapBoolFields(jwtMap, "auth.jwt", "isSecretBase64Encoded", "autoIat", "autoJti"); err != nil {
+		return err
 	}
-
-	if expVal, exists := jwtMap["expiresInSeconds"]; exists && expVal != nil {
-		expNum, ok := expVal.(float64)
-		if !ok || math.IsNaN(expNum) || math.IsInf(expNum, 0) || expNum < 1 || expNum > 31536000 || math.Trunc(expNum) != expNum {
-			return newValidationError("auth.jwt.expiresInSeconds", "must be an integer between 1 and 31536000")
-		}
-	}
-
-	return nil
+	return validateMapIntRangeField(jwtMap, "expiresInSeconds", "auth.jwt.expiresInSeconds", 1, 31536000, "must be an integer between 1 and 31536000")
 }
 
 func validateAwsV4Config(raw any) error {
@@ -531,35 +441,13 @@ func validateAwsV4Config(raw any) error {
 	if !ok {
 		return newValidationError("auth.awsv4", "must be a JSON object")
 	}
-
-	for _, strField := range []string{
-		"accessKey",
-		"secretKey",
-		"region",
-		"service",
-		"sessionToken",
-	} {
-		if val, exists := awsMap[strField]; exists && val != nil {
-			if _, ok := val.(string); !ok {
-				return newValidationError("auth.awsv4."+strField, "must be a string")
-			}
-		}
+	if err := validateMapStringFields(awsMap, "auth.awsv4", "accessKey", "secretKey", "region", "service", "sessionToken"); err != nil {
+		return err
 	}
-
-	if queryVal, exists := awsMap["addAuthDataToQuery"]; exists && queryVal != nil {
-		if _, ok := queryVal.(bool); !ok {
-			return newValidationError("auth.awsv4.addAuthDataToQuery", "must be a boolean")
-		}
+	if err := validateMapBoolFields(awsMap, "auth.awsv4", "addAuthDataToQuery"); err != nil {
+		return err
 	}
-
-	if expiresVal, exists := awsMap["expires"]; exists && expiresVal != nil {
-		expiresNum, ok := expiresVal.(float64)
-		if !ok || math.IsNaN(expiresNum) || math.IsInf(expiresNum, 0) || expiresNum < 1 || expiresNum > 604800 || math.Trunc(expiresNum) != expiresNum {
-			return newValidationError("auth.awsv4.expires", "must be an integer between 1 and 604800")
-		}
-	}
-
-	return nil
+	return validateMapIntRangeField(awsMap, "expires", "auth.awsv4.expires", 1, 604800, "must be an integer between 1 and 604800")
 }
 
 func validateOAuth2Config(raw any) error {
@@ -567,117 +455,69 @@ func validateOAuth2Config(raw any) error {
 	if !ok {
 		return newValidationError("auth.oauth2", "must be a JSON object")
 	}
-
-	if grantVal, exists := oauthMap["grantType"]; exists && grantVal != nil {
-		grantStr, ok := grantVal.(string)
-		if !ok {
-			return newValidationError("auth.oauth2.grantType", "must be a string")
-		}
-		switch grantStr {
-		case "authorization_code", "authorization_code_with_pkce", "implicit", "client_credentials", "password_credentials", "refresh_token", "device_code", "jwt_bearer":
-		default:
-			return newValidationError("auth.oauth2.grantType", "unsupported grantType")
-		}
+	if err := validateMapEnumField(
+		oauthMap, "grantType", "auth.oauth2.grantType", false,
+		"unsupported grantType",
+		"authorization_code", "authorization_code_with_pkce", "implicit", "client_credentials",
+		"password_credentials", "refresh_token", "device_code", "jwt_bearer",
+	); err != nil {
+		return err
 	}
-
 	if modeVal, exists := oauthMap["jwtAssertionMode"]; exists && modeVal != nil {
-		modeStr, ok := modeVal.(string)
-		if !ok || (modeStr != "sign" && modeStr != "raw") {
+		if modeStr, ok := modeVal.(string); !ok || (modeStr != "sign" && modeStr != "raw") {
 			return newValidationError("auth.oauth2.jwtAssertionMode", "must be 'sign' or 'raw'")
 		}
 	}
-
-	if algVal, exists := oauthMap["jwtAssertionAlgorithm"]; exists && algVal != nil {
-		algStr, ok := algVal.(string)
-		if !ok {
-			return newValidationError("auth.oauth2.jwtAssertionAlgorithm", "must be a string")
-		}
-		if strings.TrimSpace(algStr) != "" {
-			switch algStr {
-			case "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "EdDSA":
-			default:
-				return newValidationError("auth.oauth2.jwtAssertionAlgorithm", "unsupported JWT assertion algorithm")
-			}
-		}
+	if err := validateMapEnumField(
+		oauthMap, "jwtAssertionAlgorithm", "auth.oauth2.jwtAssertionAlgorithm", true,
+		"unsupported JWT assertion algorithm",
+		"HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "EdDSA",
+	); err != nil {
+		return err
+	}
+	if err := validateMapBoolFields(oauthMap, "auth.oauth2", "jwtAssertionSecretBase64"); err != nil {
+		return err
+	}
+	if err := validateMapIntRangeField(oauthMap, "jwtAssertionExpiresInSeconds", "auth.oauth2.jwtAssertionExpiresInSeconds", 1, 86400, "must be an integer between 1 and 86400"); err != nil {
+		return err
 	}
 
-	if secretB64Val, exists := oauthMap["jwtAssertionSecretBase64"]; exists && secretB64Val != nil {
-		if _, ok := secretB64Val.(bool); !ok {
-			return newValidationError("auth.oauth2.jwtAssertionSecretBase64", "must be a boolean")
-		}
-	}
-
-	if expVal, exists := oauthMap["jwtAssertionExpiresInSeconds"]; exists && expVal != nil {
-		expNum, ok := expVal.(float64)
-		if !ok || math.IsNaN(expNum) || math.IsInf(expNum, 0) || expNum < 1 || expNum > 86400 || math.Trunc(expNum) != expNum {
-			return newValidationError("auth.oauth2.jwtAssertionExpiresInSeconds", "must be an integer between 1 and 86400")
-		}
-	}
-
-	if addToVal, exists := oauthMap["addTokenTo"]; exists && addToVal != nil {
-		addToStr, ok := addToVal.(string)
-		if !ok || (addToStr != "header" && addToStr != "query") {
-			return newValidationError("auth.oauth2.addTokenTo", "must be 'header' or 'query'")
-		}
-	}
-
-	if clientAuthVal, exists := oauthMap["clientAuthentication"]; exists && clientAuthVal != nil {
-		clientAuthStr, ok := clientAuthVal.(string)
-		if !ok || (clientAuthStr != "header" && clientAuthStr != "body") {
-			return newValidationError("auth.oauth2.clientAuthentication", "must be 'header' or 'body'")
-		}
-	}
-
-	if pkceVal, exists := oauthMap["pkceMethod"]; exists && pkceVal != nil {
-		pkceStr, ok := pkceVal.(string)
-		if !ok || (pkceStr != "S256" && pkceStr != "plain") {
-			return newValidationError("auth.oauth2.pkceMethod", "must be 'S256' or 'plain'")
-		}
-	}
-
-	if sourceVal, exists := oauthMap["tokenSource"]; exists && sourceVal != nil {
-		sourceStr, ok := sourceVal.(string)
-		if !ok || (sourceStr != "access_token" && sourceStr != "id_token") {
-			return newValidationError("auth.oauth2.tokenSource", "must be 'access_token' or 'id_token'")
-		}
-	}
-
-	if autoRefreshVal, exists := oauthMap["autoRefresh"]; exists && autoRefreshVal != nil {
-		if _, ok := autoRefreshVal.(bool); !ok {
-			return newValidationError("auth.oauth2.autoRefresh", "must be a boolean")
-		}
-	}
-
-	for _, strField := range []string{
-		"selectedTokenId",
-		"tokenName",
-		"accessToken",
-		"headerPrefix",
-		"queryParamKey",
-		"authUrl",
-		"accessTokenUrl",
-		"deviceAuthUrl",
-		"callbackUrl",
-		"clientId",
-		"clientSecret",
-		"scope",
-		"state",
-		"username",
-		"password",
-		"refreshToken",
-		"codeVerifier",
-		"jwtAssertion",
-		"jwtAssertionSecret",
-		"jwtAssertionPrivateKey",
-		"jwtAssertionPrivateKeyPassphrase",
-		"jwtAssertionPayload",
-		"jwtAssertionHeaders",
+	for _, check := range []struct {
+		field, msg string
+		allowed    []string
+	}{
+		{"addTokenTo", "must be 'header' or 'query'", []string{"header", "query"}},
+		{"clientAuthentication", "must be 'header' or 'body'", []string{"header", "body"}},
+		{"pkceMethod", "must be 'S256' or 'plain'", []string{"S256", "plain"}},
+		{"tokenSource", "must be 'access_token' or 'id_token'", []string{"access_token", "id_token"}},
 	} {
-		if val, exists := oauthMap[strField]; exists && val != nil {
-			if _, ok := val.(string); !ok {
-				return newValidationError("auth.oauth2."+strField, "must be a string")
+		if val, exists := oauthMap[check.field]; exists && val != nil {
+			s, ok := val.(string)
+			matched := false
+			for _, a := range check.allowed {
+				if ok && s == a {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return newValidationError("auth.oauth2."+check.field, check.msg)
 			}
 		}
+	}
+
+	if err := validateMapBoolFields(oauthMap, "auth.oauth2", "autoRefresh"); err != nil {
+		return err
+	}
+	if err := validateMapStringFields(
+		oauthMap, "auth.oauth2",
+		"selectedTokenId", "tokenName", "accessToken", "headerPrefix", "queryParamKey",
+		"authUrl", "accessTokenUrl", "deviceAuthUrl", "callbackUrl", "clientId", "clientSecret",
+		"scope", "state", "username", "password", "refreshToken", "codeVerifier",
+		"jwtAssertion", "jwtAssertionSecret", "jwtAssertionPrivateKey",
+		"jwtAssertionPrivateKeyPassphrase", "jwtAssertionPayload", "jwtAssertionHeaders",
+	); err != nil {
+		return err
 	}
 
 	if extraVal, exists := oauthMap["extraParams"]; exists && extraVal != nil {
@@ -690,22 +530,17 @@ func validateOAuth2Config(raw any) error {
 			if !ok {
 				return newValidationError(fmt.Sprintf("auth.oauth2.extraParams[%d]", i), "must be an object")
 			}
-			for _, sf := range []string{"id", "key", "value"} {
-				if v, ok := paramMap[sf]; ok && v != nil {
-					if _, isStr := v.(string); !isStr {
-						return newValidationError(fmt.Sprintf("auth.oauth2.extraParams[%d].%s", i, sf), "must be a string")
-					}
-				}
+			prefix := fmt.Sprintf("auth.oauth2.extraParams[%d]", i)
+			if err := validateMapStringFields(paramMap, prefix, "id", "key", "value"); err != nil {
+				return err
 			}
-			if en, ok := paramMap["enabled"]; ok && en != nil {
-				if _, isBool := en.(bool); !isBool {
-					return newValidationError(fmt.Sprintf("auth.oauth2.extraParams[%d].enabled", i), "must be a boolean")
-				}
+			if err := validateMapBoolFields(paramMap, prefix, "enabled"); err != nil {
+				return err
 			}
 			if target, ok := paramMap["sendIn"]; ok && target != nil {
 				tStr, isStr := target.(string)
 				if !isStr || (tStr != "auth" && tStr != "token" && tStr != "refresh") {
-					return newValidationError(fmt.Sprintf("auth.oauth2.extraParams[%d].sendIn", i), "must be 'auth', 'token', or 'refresh'")
+					return newValidationError(prefix+".sendIn", "must be 'auth', 'token', or 'refresh'")
 				}
 			}
 		}
@@ -733,19 +568,10 @@ func validateHawkConfig(raw any) error {
 			return newValidationError("auth.hawk.algorithm", "must be 'sha256' or 'sha1'")
 		}
 	}
-	if incVal, exists := hawkMap["includePayloadHash"]; exists && incVal != nil {
-		if _, ok := incVal.(bool); !ok {
-			return newValidationError("auth.hawk.includePayloadHash", "must be a boolean")
-		}
+	if err := validateMapBoolFields(hawkMap, "auth.hawk", "includePayloadHash"); err != nil {
+		return err
 	}
-	for _, strField := range []string{"authId", "authKey", "user", "nonce", "timestamp", "ext", "app", "dlg"} {
-		if val, exists := hawkMap[strField]; exists && val != nil {
-			if _, ok := val.(string); !ok {
-				return newValidationError("auth.hawk."+strField, "must be a string")
-			}
-		}
-	}
-	return nil
+	return validateMapStringFields(hawkMap, "auth.hawk", "authId", "authKey", "user", "nonce", "timestamp", "ext", "app", "dlg")
 }
 
 func validateEdgeGridConfig(raw any) error {
@@ -753,20 +579,10 @@ func validateEdgeGridConfig(raw any) error {
 	if !ok {
 		return newValidationError("auth.edgegrid", "must be a JSON object")
 	}
-	for _, strField := range []string{"accessToken", "clientToken", "clientSecret", "nonce", "timestamp", "baseURL", "headersToSign"} {
-		if val, exists := egMap[strField]; exists && val != nil {
-			if _, ok := val.(string); !ok {
-				return newValidationError("auth.edgegrid."+strField, "must be a string")
-			}
-		}
+	if err := validateMapStringFields(egMap, "auth.edgegrid", "accessToken", "clientToken", "clientSecret", "nonce", "timestamp", "baseURL", "headersToSign"); err != nil {
+		return err
 	}
-	if maxVal, exists := egMap["maxBody"]; exists && maxVal != nil {
-		maxNum, ok := maxVal.(float64)
-		if !ok || math.IsNaN(maxNum) || math.IsInf(maxNum, 0) || maxNum < 1 || maxNum > 10485760 || math.Trunc(maxNum) != maxNum {
-			return newValidationError("auth.edgegrid.maxBody", "must be an integer between 1 and 10485760")
-		}
-	}
-	return nil
+	return validateMapIntRangeField(egMap, "maxBody", "auth.edgegrid.maxBody", 1, 10485760, "must be an integer between 1 and 10485760")
 }
 
 func validateAsapConfig(raw any) error {
@@ -774,33 +590,17 @@ func validateAsapConfig(raw any) error {
 	if !ok {
 		return newValidationError("auth.asap", "must be a JSON object")
 	}
-	if algVal, exists := asapMap["algorithm"]; exists && algVal != nil {
-		algStr, ok := algVal.(string)
-		if !ok {
-			return newValidationError("auth.asap.algorithm", "must be a string")
-		}
-		if strings.TrimSpace(algStr) != "" {
-			switch algStr {
-			case "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "EdDSA":
-			default:
-				return newValidationError("auth.asap.algorithm", "unsupported ASAP algorithm")
-			}
-		}
+	if err := validateMapEnumField(
+		asapMap, "algorithm", "auth.asap.algorithm", true,
+		"unsupported ASAP algorithm",
+		"RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "EdDSA",
+	); err != nil {
+		return err
 	}
-	for _, strField := range []string{"issuer", "audience", "subject", "kid", "privateKey", "privateKeyPassphrase", "claims"} {
-		if val, exists := asapMap[strField]; exists && val != nil {
-			if _, ok := val.(string); !ok {
-				return newValidationError("auth.asap."+strField, "must be a string")
-			}
-		}
+	if err := validateMapStringFields(asapMap, "auth.asap", "issuer", "audience", "subject", "kid", "privateKey", "privateKeyPassphrase", "claims"); err != nil {
+		return err
 	}
-	if expVal, exists := asapMap["expiresInSeconds"]; exists && expVal != nil {
-		expNum, ok := expVal.(float64)
-		if !ok || math.IsNaN(expNum) || math.IsInf(expNum, 0) || expNum < 1 || expNum > 3600 || math.Trunc(expNum) != expNum {
-			return newValidationError("auth.asap.expiresInSeconds", "must be an integer between 1 and 3600")
-		}
-	}
-	return nil
+	return validateMapIntRangeField(asapMap, "expiresInSeconds", "auth.asap.expiresInSeconds", 1, 3600, "must be an integer between 1 and 3600")
 }
 
 func validateNtlmConfig(raw any) error {
@@ -808,122 +608,54 @@ func validateNtlmConfig(raw any) error {
 	if !ok {
 		return newValidationError("auth.ntlm", "must be a JSON object")
 	}
-	for _, strField := range []string{"username", "password", "domain", "workstation"} {
-		if val, exists := ntlmMap[strField]; exists && val != nil {
-			if _, ok := val.(string); !ok {
-				return newValidationError("auth.ntlm."+strField, "must be a string")
-			}
-		}
-	}
-	return nil
-}
-
-func validateAuthConfig(raw *json.RawMessage) error {
-	return validateAuthConfigWithMode(raw, true)
+	return validateMapStringFields(ntlmMap, "auth.ntlm", "username", "password", "domain", "workstation")
 }
 
 func validateFormDataArray(raw *json.RawMessage) error {
-	if raw == nil {
-		return nil
+	items, err := parseJSONObjectArray(raw, "body_form_data", "item must be an object")
+	if err != nil {
+		return err
 	}
-	trimmed := strings.TrimSpace(string(*raw))
-	if trimmed == "" || trimmed == "null" {
-		return nil
-	}
-
-	var rawItems []json.RawMessage
-	if err := json.Unmarshal([]byte(trimmed), &rawItems); err != nil {
-		return newValidationError("body_form_data", "must be a JSON array")
-	}
-
-	for i, elem := range rawItems {
-		elemTrimmed := strings.TrimSpace(string(elem))
-		if elemTrimmed == "" || elemTrimmed == "null" {
-			return newValidationError(fmt.Sprintf("body_form_data[%d]", i), "item cannot be null")
+	for i, itemMap := range items {
+		prefix := fmt.Sprintf("body_form_data[%d]", i)
+		if err := validateMapStringFields(itemMap, prefix, "id", "key", "value"); err != nil {
+			return err
 		}
-
-		var itemMap map[string]any
-		if err := json.Unmarshal([]byte(elemTrimmed), &itemMap); err != nil {
-			return newValidationError(fmt.Sprintf("body_form_data[%d]", i), "item must be an object")
-		}
-
-		if idVal, exists := itemMap["id"]; exists && idVal != nil {
-			if _, ok := idVal.(string); !ok {
-				return newValidationError(fmt.Sprintf("body_form_data[%d].id", i), "must be a string")
-			}
-		}
-
-		if keyVal, exists := itemMap["key"]; exists && keyVal != nil {
-			if _, ok := keyVal.(string); !ok {
-				return newValidationError(fmt.Sprintf("body_form_data[%d].key", i), "must be a string")
-			}
-		}
-
-		if valVal, exists := itemMap["value"]; exists && valVal != nil {
-			if _, ok := valVal.(string); !ok {
-				return newValidationError(fmt.Sprintf("body_form_data[%d].value", i), "must be a string")
-			}
-		}
-
 		if typeVal, exists := itemMap["type"]; exists && typeVal != nil {
 			if tStr, ok := typeVal.(string); !ok || (tStr != "text" && tStr != "file") {
-				return newValidationError(fmt.Sprintf("body_form_data[%d].type", i), "type must be 'text' or 'file'")
+				return newValidationError(prefix+".type", "type must be 'text' or 'file'")
 			}
 		}
-
-		if enabledVal, exists := itemMap["enabled"]; exists && enabledVal != nil {
-			if _, ok := enabledVal.(bool); !ok {
-				return newValidationError(fmt.Sprintf("body_form_data[%d].enabled", i), "must be a boolean")
-			}
+		if err := validateMapBoolFields(itemMap, prefix, "enabled"); err != nil {
+			return err
 		}
-
-		if descVal, exists := itemMap["description"]; exists && descVal != nil {
-			if _, ok := descVal.(string); !ok {
-				return newValidationError(fmt.Sprintf("body_form_data[%d].description", i), "must be a string")
-			}
+		if err := validateMapStringFields(itemMap, prefix, "description", "fileName"); err != nil {
+			return err
 		}
-
-		if fileNameVal, exists := itemMap["fileName"]; exists && fileNameVal != nil {
-			if _, ok := fileNameVal.(string); !ok {
-				return newValidationError(fmt.Sprintf("body_form_data[%d].fileName", i), "must be a string")
-			}
+		if err := validateMapIntRangeField(itemMap, "fileSize", prefix+".fileSize", 0, math.MaxFloat64, "must be a non-negative integer"); err != nil {
+			return err
 		}
-
-		if fileSizeVal, exists := itemMap["fileSize"]; exists && fileSizeVal != nil {
-			sizeFloat, ok := fileSizeVal.(float64)
-			if !ok || math.IsNaN(sizeFloat) || math.IsInf(sizeFloat, 0) || sizeFloat < 0 || math.Trunc(sizeFloat) != sizeFloat {
-				return newValidationError(fmt.Sprintf("body_form_data[%d].fileSize", i), "must be a non-negative integer")
-			}
+		if err := validateMapStringFields(itemMap, prefix, "fileType"); err != nil {
+			return err
 		}
-
-		if fileTypeVal, exists := itemMap["fileType"]; exists && fileTypeVal != nil {
-			if _, ok := fileTypeVal.(string); !ok {
-				return newValidationError(fmt.Sprintf("body_form_data[%d].fileType", i), "must be a string")
-			}
+		if err := validateMapBoolFields(itemMap, prefix, "needsReselection"); err != nil {
+			return err
 		}
-
-		if reselectVal, exists := itemMap["needsReselection"]; exists && reselectVal != nil {
-			if _, ok := reselectVal.(bool); !ok {
-				return newValidationError(fmt.Sprintf("body_form_data[%d].needsReselection", i), "must be a boolean")
-			}
-		}
-
 		if ctVal, exists := itemMap["contentType"]; exists && ctVal != nil {
 			ctStr, ok := ctVal.(string)
 			if !ok {
-				return newValidationError(fmt.Sprintf("body_form_data[%d].contentType", i), "must be a string")
+				return newValidationError(prefix+".contentType", "must be a string")
 			}
 			if len(ctStr) > 255 {
-				return newValidationError(fmt.Sprintf("body_form_data[%d].contentType", i), "must not exceed 255 characters")
+				return newValidationError(prefix+".contentType", "must not exceed 255 characters")
 			}
 			for _, r := range ctStr {
 				if r < 0x20 || r == 0x7f {
-					return newValidationError(fmt.Sprintf("body_form_data[%d].contentType", i), "must not contain control characters")
+					return newValidationError(prefix+".contentType", "must not contain control characters")
 				}
 			}
 		}
 	}
-
 	return nil
 }
 
@@ -967,109 +699,116 @@ func validateRequestSettings(raw *json.RawMessage) error {
 	return nil
 }
 
+type validatableItemFields struct {
+	name         string
+	description  *string
+	itemType     domain.ItemType
+	hasChildren  bool
+	method       *string
+	bodyType     *string
+	rawType      *string
+	params       *json.RawMessage
+	pathVars     *json.RawMessage
+	headers      *json.RawMessage
+	auth         *json.RawMessage
+	bodyFormData *json.RawMessage
+	settings     *json.RawMessage
+	examples     *domain.OptionalRawJSON
+}
+
+func validateItemCore(f validatableItemFields) error {
+	if err := ValidateName(f.name); err != nil {
+		return err
+	}
+	if err := ValidateDescription(f.description); err != nil {
+		return err
+	}
+	if err := validateType(f.itemType); err != nil {
+		return err
+	}
+	if f.itemType != domain.ItemTypeFolder && f.hasChildren {
+		return newValidationError("items", "only folder items may contain child items")
+	}
+	if err := validateMethod(f.method, f.itemType); err != nil {
+		return err
+	}
+	if err := validateBodyType(f.bodyType); err != nil {
+		return err
+	}
+	if err := validateRawType(f.rawType); err != nil {
+		return err
+	}
+	if err := validateKeyValueArray(f.params, "params"); err != nil {
+		return err
+	}
+	if err := validateKeyValueArray(f.pathVars, "path_variables"); err != nil {
+		return err
+	}
+	if err := validateKeyValueArray(f.headers, "headers"); err != nil {
+		return err
+	}
+	if err := validateAuthConfigWithMode(f.auth, true); err != nil {
+		return err
+	}
+	if err := validateFormDataArray(f.bodyFormData); err != nil {
+		return err
+	}
+	if err := validateRequestSettings(f.settings); err != nil {
+		return err
+	}
+	if f.examples.Present {
+		normalized, err := ValidateAndNormalizeExamples(*f.examples, f.itemType)
+		if err != nil {
+			return err
+		}
+		*f.examples = domain.NewOptionalRawJSON(normalized)
+	}
+	return nil
+}
+
 func ValidateCollectionItem(item *domain.CollectionItem) error {
 	if item == nil {
 		return newValidationError("item", "item cannot be nil")
 	}
-	if err := validateName(item.Name); err != nil {
-		return err
-	}
-	if err := ValidateDescription(item.Description); err != nil {
-		return err
-	}
-	if err := validateType(item.Type); err != nil {
-		return err
-	}
-	if err := validateMethod(item.Method, item.Type); err != nil {
-		return err
-	}
-	if err := validateBodyType(item.BodyType); err != nil {
-		return err
-	}
-	if err := validateRawType(item.RawType); err != nil {
-		return err
-	}
-	if err := validateKeyValueArray(item.Params, "params"); err != nil {
-		return err
-	}
-	if err := validateKeyValueArray(item.PathVariables, "path_variables"); err != nil {
-		return err
-	}
-	if err := validateKeyValueArray(item.Headers, "headers"); err != nil {
-		return err
-	}
-	if err := validateAuthConfig(item.Auth); err != nil {
-		return err
-	}
-	if err := validateFormDataArray(item.BodyFormData); err != nil {
-		return err
-	}
-	if err := validateRequestSettings(item.Settings); err != nil {
-		return err
-	}
-	if item.Examples.Present {
-		normalized, err := ValidateAndNormalizeExamples(item.Examples, item.Type)
-		if err != nil {
-			return err
-		}
-		item.Examples = domain.NewOptionalRawJSON(normalized)
-	}
-	return nil
+	return validateItemCore(validatableItemFields{
+		name:         item.Name,
+		description:  item.Description,
+		itemType:     item.Type,
+		method:       item.Method,
+		bodyType:     item.BodyType,
+		rawType:      item.RawType,
+		params:       item.Params,
+		pathVars:     item.PathVariables,
+		headers:      item.Headers,
+		auth:         item.Auth,
+		bodyFormData: item.BodyFormData,
+		settings:     item.Settings,
+		examples:     &item.Examples,
+	})
 }
 
 func ValidateImportItem(item *ImportItemRequest) error {
 	if item == nil {
 		return newValidationError("item", "item cannot be nil")
 	}
-	if err := validateName(item.Name); err != nil {
-		return err
-	}
-	if err := ValidateDescription(item.Description); err != nil {
-		return err
-	}
 	itemType := domain.ItemType(item.Type)
 	if item.Type == "" {
 		itemType = domain.ItemTypeRequest
 	}
-	if err := validateType(itemType); err != nil {
-		return err
-	}
-	if itemType != domain.ItemTypeFolder && len(item.Items) > 0 {
-		return newValidationError("items", "only folder items may contain child items")
-	}
-	if err := validateMethod(item.Method, itemType); err != nil {
-		return err
-	}
-	if err := validateBodyType(item.BodyType); err != nil {
-		return err
-	}
-	if err := validateRawType(item.RawType); err != nil {
-		return err
-	}
-	if err := validateKeyValueArray(item.Params, "params"); err != nil {
-		return err
-	}
-	if err := validateKeyValueArray(item.PathVariables, "path_variables"); err != nil {
-		return err
-	}
-	if err := validateKeyValueArray(item.Headers, "headers"); err != nil {
-		return err
-	}
-	if err := validateAuthConfig(item.Auth); err != nil {
-		return err
-	}
-	if err := validateFormDataArray(item.BodyFormData); err != nil {
-		return err
-	}
-	if err := validateRequestSettings(item.Settings); err != nil {
-		return err
-	}
-	if item.Examples.Present {
-		normalized, err := ValidateAndNormalizeExamples(item.Examples, itemType)
-		if err != nil {
-			return err
-		}
-		item.Examples = domain.NewOptionalRawJSON(normalized)
-	}
-	return nil
+	return validateItemCore(validatableItemFields{
+		name:         item.Name,
+		description:  item.Description,
+		itemType:     itemType,
+		hasChildren:  len(item.Items) > 0,
+		method:       item.Method,
+		bodyType:     item.BodyType,
+		rawType:      item.RawType,
+		params:       item.Params,
+		pathVars:     item.PathVariables,
+		headers:      item.Headers,
+		auth:         item.Auth,
+		bodyFormData: item.BodyFormData,
+		settings:     item.Settings,
+		examples:     &item.Examples,
+	})
 }

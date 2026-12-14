@@ -78,21 +78,6 @@ func ValidReportStatus(status ReportStatus) bool {
 	return status == ReportStatusCompleted || status == ReportStatusStopped || status == ReportStatusFailed
 }
 
-func ProjectRoleRank(role ProjectRole) int {
-	switch role {
-	case ProjectRoleAdmin:
-		return 4
-	case ProjectRoleMaintainer:
-		return 3
-	case ProjectRoleContributor:
-		return 2
-	case ProjectRoleReader:
-		return 1
-	default:
-		return 0
-	}
-}
-
 func ProjectRoleFromRank(rank int) ProjectRole {
 	switch rank {
 	case 4:

@@ -60,8 +60,8 @@ func (h *FeaturePolicyHandler) GetAdmin(w http.ResponseWriter, r *http.Request) 
 
 func (h *FeaturePolicyHandler) Update(w http.ResponseWriter, r *http.Request) {
 	startedAt := time.Now()
-	actorID, ok := middleware.GetUserIDFromContext(r.Context())
-	if !ok {
+	actor := middleware.GetUserFromContext(r.Context())
+	if actor == nil {
 		response.Error(w, http.StatusUnauthorized, "unauthenticated", "UNAUTHORIZED")
 		return
 	}
@@ -100,13 +100,7 @@ func (h *FeaturePolicyHandler) Update(w http.ResponseWriter, r *http.Request) {
 		CollectionDelete: *req.Flags.CollectionDelete,
 		CollectionExport: *req.Flags.CollectionExport,
 	}
-	var policy *domain.FeaturePolicy
-	var err error
-	if actor := middleware.GetUserFromContext(r.Context()); actor != nil {
-		policy, err = h.service.UpdateByActor(r.Context(), flags, sessionOverrides, req.BaseRevision, actor)
-	} else {
-		policy, err = h.service.Update(r.Context(), flags, sessionOverrides, req.BaseRevision, actorID)
-	}
+	policy, err := h.service.UpdateByActor(r.Context(), flags, sessionOverrides, req.BaseRevision, actor)
 	if errors.Is(err, service.ErrFeaturePolicyConflict) {
 		current, getErr := h.service.Get(r.Context())
 		if getErr == nil {
@@ -121,11 +115,11 @@ func (h *FeaturePolicyHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		slog.Error("update feature policy failed", "operation", "update_feature_policy", "user_id", actorID, "duration_ms", time.Since(startedAt).Milliseconds(), "error", err)
+		slog.Error("update feature policy failed", "operation", "update_feature_policy", "user_id", actor.ID, "duration_ms", time.Since(startedAt).Milliseconds(), "error", err)
 		response.Error(w, http.StatusServiceUnavailable, "feature policy unavailable", "FEATURE_POLICY_UNAVAILABLE")
 		return
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	slog.Info("update feature policy succeeded", "operation", "update_feature_policy", "user_id", actorID, "revision", policy.Revision, "duration_ms", time.Since(startedAt).Milliseconds())
+	slog.Info("update feature policy succeeded", "operation", "update_feature_policy", "user_id", actor.ID, "revision", policy.Revision, "duration_ms", time.Since(startedAt).Milliseconds())
 	response.JSON(w, http.StatusOK, policy)
 }

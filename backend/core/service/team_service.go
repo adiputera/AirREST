@@ -12,7 +12,6 @@ import (
 )
 
 var (
-	ErrSuperadminRequired = errors.New("superadmin access required")
 	ErrTeamAdminRequired  = errors.New("team admin access required")
 	ErrForbidden          = errors.New("forbidden")
 )

@@ -28,10 +28,12 @@ function load(file, overrides = {}, globals = {}) {
     exports, console, Headers, Response, TextEncoder, URL, Error, VITE_ENV: {},
     require: (id) => id in overrides ? overrides[id]
       : (id === '../lib/permissions' || id === './lib/permissions') ? load('apps/hub/src/lib/permissions.ts', {}, globals)
+      : (id === '../lib/hubHelpers' || id === './lib/hubHelpers') ? load('apps/hub/src/lib/hubHelpers.ts', {}, globals)
       : (id === '../lib/userDirectory' || id === './lib/userDirectory') ? load('apps/hub/src/lib/userDirectory.ts', {}, globals)
       : (id === '../extensions/hubExtensions' || id === './extensions/hubExtensions') ? load('apps/hub/src/extensions/hubExtensions.ts', {}, globals)
       : (id === '../lib/routes' || id === './lib/routes') ? load('apps/hub/src/lib/routes.ts', {}, globals)
       : id === '@airrest/common/cloud' ? load('packages/common/src/lib/cloudApi.ts', {}, globals)
+        : id === '@airrest/common/jwt' ? load('packages/common/src/lib/jwt.ts', {}, globals)
         : id === '@airrest/common/session-lease' ? load('packages/common/src/workspace/sessionLease.ts', {}, globals)
         : id === '@airrest/common/date' ? load('packages/common/src/lib/dateFormat.ts', {}, globals)
           : id === '@airrest/common/configuration' ? load('packages/common/src/distributionConfig.ts', {
@@ -277,12 +279,15 @@ function component(file, exportName, initialState = {}, api = {}, extraOverrides
   };
   const extensions = load('apps/hub/src/extensions/hubExtensions.ts', {}, globals);
   const routes = load('apps/hub/src/lib/routes.ts', {}, globals);
+  const hubModalExports = load('apps/hub/src/components/HubModal.tsx', { react: reactOverride }, globals);
   const overrides = {
     react: reactOverride,
     '../store/useHubStore': { useHubStore }, './store/useHubStore': { useHubStore },
     '../lib/api': apiWithDefaults, './lib/api': apiWithDefaults,
     '../lib/permissions': load('apps/hub/src/lib/permissions.ts'),
     './lib/permissions': load('apps/hub/src/lib/permissions.ts'),
+    '../lib/hubHelpers': load('apps/hub/src/lib/hubHelpers.ts'),
+    './lib/hubHelpers': load('apps/hub/src/lib/hubHelpers.ts'),
     '../lib/environmentVariables': load('apps/hub/src/lib/environmentVariables.ts'),
     '../lib/audit': load('apps/hub/src/lib/audit.ts'),
     '../extensions/hubExtensions': extensions,
@@ -293,6 +298,15 @@ function component(file, exportName, initialState = {}, api = {}, extraOverrides
       react: reactOverride,
       '../lib/audit': load('apps/hub/src/lib/audit.ts'),
     }),
+    '../components/HubModal': hubModalExports,
+    './HubModal': hubModalExports,
+    '../components/EditMemberRoleModal': load('apps/hub/src/components/EditMemberRoleModal.tsx', {
+      react: reactOverride,
+      './HubModal': hubModalExports,
+    }, globals),
+    '../components/MemberMultiSelectPicker': load('apps/hub/src/components/MemberMultiSelectPicker.tsx', {
+      react: reactOverride,
+    }, globals),
     '../components/ConfirmModal': { ConfirmModal: () => null },
     './AccountModal': stub('AccountModal'),
   };

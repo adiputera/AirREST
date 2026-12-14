@@ -1,5 +1,3 @@
-'use client';
-
 import React from 'react';
 import { Database, Cloud, Shield, Zap, Users, Check, ArrowRight, X } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';

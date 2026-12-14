@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, KeyRound, Sliders } from 'lucide-react';
 import type { AuthConfig, HawkAlgorithm, HawkConfig } from '../types/api';

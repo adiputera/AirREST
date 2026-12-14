@@ -17,6 +17,8 @@ interface CloudClientState {
   refreshRequests: Map<string, Promise<SilentRefreshResult>>;
   supersededTokens: Map<string, TokenSupersedeTarget>;
   authorizeRequest?: CloudRequestAuthorizer;
+  tokenProvider?: CloudTokenProvider;
+  disableGzip: boolean;
   passwordRefresh: boolean;
   providerSessionActive: boolean;
   sessionGeneration: number;
@@ -36,6 +38,7 @@ function createCloudClientState(
     networkErrorListeners: new Set(),
     refreshRequests: new Map(),
     supersededTokens: new Map(),
+    disableGzip: false,
     passwordRefresh: true,
     providerSessionActive: false,
     sessionGeneration: 0,
@@ -108,21 +111,121 @@ async function cloudFetch(
   return response;
 }
 import {
-  CloudUser,
-  CloudWorkspace,
-  CloudTeam,
-  CloudProject,
   ActiveScope,
-  Collection,
+  AuthConfig,
+  BodyType,
+  CloudProject,
   CloudReportDetail,
   CloudReportKind,
   CloudReportListItem,
+  CloudTeam,
+  CloudUser,
+  CloudWorkspace,
+  Collection,
+  CollectionItem,
+  DuplicateCollectionWireItem,
+  EnvironmentVariable,
   FeaturePolicy,
+  FormDataItem,
+  HttpMethod,
+  KeyValuePair,
   ProjectRole,
+  RawType,
+  RequestSettings,
   SavedExample,
   SavedExampleSummary,
   SyncCloudReportPayload,
 } from '../types/api';
+
+export interface CloudBatchImportResult {
+  imported_examples?: number;
+  [key: string]: unknown;
+}
+
+export interface CloudCollectionItemDto {
+  id?: string;
+  parent_id?: string | null;
+  type?: string;
+  name?: string;
+  description?: string | null;
+  method?: string;
+  url?: string;
+  params?: unknown;
+  path_variables?: unknown;
+  headers?: unknown;
+  auth?: unknown;
+  body_type?: BodyType;
+  raw_type?: RawType;
+  body_content?: string;
+  graphql_query?: string;
+  graphql_variables?: string;
+  body_form_data?: unknown;
+  pre_request_script?: string;
+  post_response_script?: string;
+  settings?: unknown;
+  sort_order?: number;
+  version?: number;
+  deleted_at?: string | null;
+  created_at?: unknown;
+  updated_at?: unknown;
+  examples?: SavedExample[] | string;
+  example_summaries?: SavedExampleSummary[];
+  example_count?: number;
+  examples_loaded?: boolean;
+  example_summaries_truncated?: boolean;
+  [key: string]: unknown;
+}
+
+export interface CloudCollectionSummaryDto {
+  id: string;
+  name: string;
+  description?: string;
+  variables?: EnvironmentVariable[];
+  auth?: AuthConfig;
+  version?: number;
+  min_role?: ProjectRole;
+  created_at?: string;
+  updated_at?: string;
+  deleted_at?: string | null;
+  items?: CloudCollectionItemDto[];
+  [key: string]: unknown;
+}
+
+export interface CloudEnvironmentDto {
+  id: string;
+  name: string;
+  variables?: EnvironmentVariable[];
+  min_role?: ProjectRole;
+  version?: number;
+  deleted_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  [key: string]: unknown;
+}
+
+interface CloudBatchImportItemPayload {
+  id: string;
+  type: 'folder' | 'request';
+  name: string;
+  description: string;
+  method: HttpMethod;
+  url: string;
+  params: KeyValuePair[];
+  path_variables: KeyValuePair[];
+  headers: KeyValuePair[];
+  auth: AuthConfig | undefined;
+  body_type: BodyType;
+  raw_type: RawType;
+  body_content: string;
+  graphql_query: string;
+  graphql_variables: string;
+  body_form_data: FormDataItem[] | KeyValuePair[];
+  pre_request_script: string;
+  post_response_script: string;
+  settings?: Record<string, unknown>;
+  items: CloudBatchImportItemPayload[];
+  examples?: SavedExample[];
+}
 
 function sanitizeCollectionVariablesForUpstream(vars: Collection['variables']) {
   return (vars || []).map((v) => ({
@@ -134,7 +237,7 @@ function sanitizeCollectionVariablesForUpstream(vars: Collection['variables']) {
   }));
 }
 
-function sanitizeAuthConfigForUpstream<T extends { type?: string; oauth2?: Record<string, any> } | undefined | null>(
+function sanitizeAuthConfigForUpstream<T extends { type?: string; oauth2?: { selectedTokenId?: string } } | undefined | null>(
   auth: T,
 ): T {
   if (!auth || typeof auth !== 'object' || auth.type !== 'oauth2' || !auth.oauth2) {
@@ -153,7 +256,11 @@ export interface TokenRefreshCallback {
 }
 
 export interface AuthEvictedCallback {
-  (reason: string, failedToken?: string): void;
+  (reason: string, failedToken?: string, failedRefreshToken?: string): void;
+}
+
+export interface CloudTokenProvider {
+  (baseApiUrl: string): { apiUrl?: string | null; token?: string | null; refreshToken?: string | null } | null;
 }
 
 export interface OnlineVerifiedCallback {
@@ -239,10 +346,15 @@ function notifyTokenRefreshed(tokens: {
   }
 }
 
-function notifyAuthEvicted(reason: string, failedToken?: string, client = defaultCloudClientState) {
+function notifyAuthEvicted(
+  reason: string,
+  failedToken?: string,
+  client = defaultCloudClientState,
+  failedRefreshToken?: string,
+) {
   for (const listener of client.authEvictedListeners) {
     try {
-      listener(reason, failedToken);
+      listener(reason, failedToken, failedRefreshToken);
     } catch {
       // Ignore listener error to protect notification cycle
     }
@@ -303,8 +415,8 @@ export function normalizeCloudApiUrl(rawUrl?: string): string {
 
 export interface ApiFetchOptions extends RequestInit {
   apiUrl: string;
-  token?: string;
-  refreshToken?: string;
+  token?: string | null;
+  refreshToken?: string | null;
   tokenExpiresAt?: string;
 }
 
@@ -469,7 +581,12 @@ async function gzipRequestBody(body: string, signal?: AbortSignal, maxCompressed
   return new Response(compressed).arrayBuffer();
 }
 
-async function prepareRequestBody(endpoint: string, body: BodyInit | null | undefined, signal?: AbortSignal): Promise<{ body: BodyInit | null | undefined; gzip: boolean }> {
+async function prepareRequestBody(
+  endpoint: string,
+  body: BodyInit | null | undefined,
+  signal?: AbortSignal,
+  disableGzip = false,
+): Promise<{ body: BodyInit | null | undefined; gzip: boolean }> {
   if (typeof body !== 'string') return { body, gzip: false };
   const path = endpoint.split('?', 1)[0];
   const isReportUpload = path === '/api/v1/reports';
@@ -483,7 +600,7 @@ async function prepareRequestBody(endpoint: string, body: BodyInit | null | unde
         : 'This request exceeds the 16 MiB decoded transfer limit.'
     );
   }
-  if (decodedSize < GZIP_THRESHOLD || !supportsGzipRequest(endpoint)) {
+  if (decodedSize < GZIP_THRESHOLD || disableGzip || !supportsGzipRequest(endpoint)) {
     if (decodedSize > IDENTITY_REQUEST_LIMIT) {
       throw new Error('This request exceeds the 4 MiB limit. Reduce its size or import fewer collections.');
     }
@@ -508,26 +625,42 @@ async function prepareRequestBody(endpoint: string, body: BodyInit | null | unde
   return { body: compressed, gzip: true };
 }
 
-function unwrapData<T>(json: any): T {
-  if (json && typeof json === 'object' && 'data' in json && json.data !== undefined) {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function unwrapCloudData<T>(json: unknown): T {
+  if (isRecord(json) && 'data' in json && json.data !== undefined) {
     return json.data as T;
   }
   return json as T;
 }
 
-function extractError(json: any, fallback: string, status?: number): string {
-  if (typeof json?.error === 'string') return json.error;
-  if (json?.error?.message) return json.error.message;
-  if (json?.message) return json.message;
+const unwrapData = unwrapCloudData;
+
+export function extractCloudError(json: unknown, fallback: string, status?: number): string {
+  if (isRecord(json)) {
+    if (typeof json.error === 'string') return json.error;
+    if (isRecord(json.error) && typeof json.error.message === 'string' && json.error.message) {
+      return json.error.message;
+    }
+    if (typeof json.message === 'string' && json.message) return json.message;
+  }
   if (status) return `${fallback} (HTTP ${status})`;
   return fallback;
 }
 
+const extractError = extractCloudError;
+
 function extractErrorCode(json: unknown): string | undefined {
-  if (json && typeof json === 'object' && typeof (json as { code?: unknown }).code === 'string') {
-    return (json as { code: string }).code;
+  if (isRecord(json) && typeof json.code === 'string') {
+    return json.code;
   }
   return undefined;
+}
+
+function extractErrorData(json: unknown): unknown {
+  return isRecord(json) ? json.data : undefined;
 }
 
 export class CloudApiError extends Error {
@@ -544,7 +677,7 @@ export class CloudApiError extends Error {
   }
 }
 
-async function safeJson(res: Response): Promise<any> {
+async function safeJson(res: Response): Promise<unknown> {
   try {
     return await res.json();
   } catch {
@@ -596,10 +729,6 @@ async function readSuccessfulJson(res: Response): Promise<unknown> {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function resolveActiveSessionTokens(
   base: string,
   token: string | undefined,
@@ -644,6 +773,25 @@ function recordSupersededTokens(
   }
 }
 
+function resolveProviderSessionTokens(
+  base: string,
+  token: string | null | undefined,
+  refreshToken: string | null | undefined,
+  client: CloudClientState,
+): { token: string | undefined; refreshToken: string | undefined } {
+  const live = client.tokenProvider?.(base);
+  const liveBase = live?.apiUrl ? normalizeCloudApiUrl(live.apiUrl) : base;
+  if (live && liveBase === base && live.token) {
+    return resolveActiveSessionTokens(
+      base,
+      live.token,
+      (live.refreshToken || refreshToken) ?? undefined,
+      client,
+    );
+  }
+  return resolveActiveSessionTokens(base, token ?? undefined, refreshToken ?? undefined, client);
+}
+
 /**
  * Robust fetch wrapper that automatically handles Bearer authorization and
  * silent token refresh upon encountering 401 Unauthorized / TOKEN_EXPIRED.
@@ -659,10 +807,17 @@ export async function fetchWithAuth(
     if (generation !== client.sessionGeneration) throw new Error('Session changed. Please try again.');
   };
   const { apiUrl, token: rawToken, refreshToken: rawRefreshToken, tokenExpiresAt, ...fetchInit } = options;
-  const requestBody = await prepareRequestBody(endpoint, fetchInit.body, fetchInit.signal as AbortSignal | undefined);
+  const requestBody = typeof fetchInit.body === 'string'
+    ? await prepareRequestBody(
+        endpoint,
+        fetchInit.body,
+        fetchInit.signal as AbortSignal | undefined,
+        client.disableGzip,
+      )
+    : { body: fetchInit.body, gzip: false };
   ensureCurrentSession();
   const base = normalizeCloudApiUrl(apiUrl);
-  let { token, refreshToken } = resolveActiveSessionTokens(base, rawToken, rawRefreshToken, client);
+  let { token, refreshToken } = resolveProviderSessionTokens(base, rawToken, rawRefreshToken, client);
   const url = `${base}${endpoint.startsWith('/') ? endpoint : '/' + endpoint}`;
 
   const headers = new Headers(fetchInit.headers || {});
@@ -689,7 +844,7 @@ export async function fetchWithAuth(
     // The provider has already had the opportunity to retry or refresh. A
     // final 401 invalidates only the bearer session associated with this call.
     if (response.status === 401 && (token || client.providerSessionActive)) {
-      notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
+      notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client, refreshToken);
       ensureCurrentSession();
     } else if (response.ok) {
       notifyOnlineVerified(client);
@@ -697,10 +852,10 @@ export async function fetchWithAuth(
     return response;
   }
 
-  if (refreshToken && client.passwordRefresh && shouldProactivelyRefreshAccessToken(token, rawToken, tokenExpiresAt)) {
+  if (refreshToken && client.passwordRefresh && shouldProactivelyRefreshAccessToken(token, rawToken ?? undefined, tokenExpiresAt)) {
     if (isJwtExpired(refreshToken)) {
-      notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
       ensureCurrentSession();
+      notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client, refreshToken);
       return createSyntheticUnauthorizedResponse(SESSION_EXPIRED_MESSAGE);
     }
     const refreshResult = await handleSilentRefresh(base, refreshToken, client, token);
@@ -710,12 +865,12 @@ export async function fetchWithAuth(
       token = resolved.token || refreshResult.token;
       refreshToken = resolved.refreshToken || refreshToken;
     } else if (isJwtExpired(refreshToken)) {
-      notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
       ensureCurrentSession();
+      notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client, refreshToken);
       return createSyntheticUnauthorizedResponse(SESSION_EXPIRED_MESSAGE);
     } else if (refreshResult.evicted) {
-      notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
       ensureCurrentSession();
+      notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client, refreshToken);
       return createSyntheticUnauthorizedResponse(AUTH_EVICTED_MESSAGE);
     } else if (refreshResult.networkError) {
       notifyNetworkError(refreshResult.networkError, client);
@@ -736,7 +891,7 @@ export async function fetchWithAuth(
   } catch (error) {
     ensureCurrentSession();
     if (refreshToken && client.passwordRefresh && isJwtExpired(refreshToken)) {
-      notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
+      notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client, refreshToken);
       ensureCurrentSession();
     } else {
       notifyNetworkError(error, client);
@@ -744,6 +899,28 @@ export async function fetchWithAuth(
     throw error;
   }
   ensureCurrentSession();
+
+  if (response.status === 401 && client.tokenProvider) {
+    const afterAttemptAuth = resolveProviderSessionTokens(base, token, refreshToken, client);
+    if (afterAttemptAuth.token && afterAttemptAuth.token !== token) {
+      token = afterAttemptAuth.token;
+      refreshToken = afterAttemptAuth.refreshToken || refreshToken;
+      headers.set('Authorization', `Bearer ${token}`);
+      try {
+        response = await cloudFetch(url, requestInit, client);
+      } catch (error) {
+        ensureCurrentSession();
+        if (refreshToken && client.passwordRefresh && isJwtExpired(refreshToken)) {
+          notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client, refreshToken);
+          ensureCurrentSession();
+        } else {
+          notifyNetworkError(error, client);
+        }
+        throw error;
+      }
+      ensureCurrentSession();
+    }
+  }
 
   // If 401 Unauthorized, attempt background refresh if refreshToken is available
   if (response.status === 401 && refreshToken && client.passwordRefresh) {
@@ -755,8 +932,8 @@ export async function fetchWithAuth(
       } catch {
         // ignore stream cancel error
       }
-      notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
       ensureCurrentSession();
+      notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client, refreshToken);
       return createSyntheticUnauthorizedResponse(SESSION_EXPIRED_MESSAGE);
     }
     try {
@@ -777,7 +954,7 @@ export async function fetchWithAuth(
         } catch (error) {
           ensureCurrentSession();
           if (isJwtExpired(refreshToken)) {
-            notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, result.token, client);
+            notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, result.token, client, refreshToken);
             ensureCurrentSession();
           } else {
             notifyNetworkError(error, client);
@@ -785,25 +962,25 @@ export async function fetchWithAuth(
           throw error;
         }
         ensureCurrentSession();
-        if (response.status === 401) notifyAuthEvicted(AUTH_EVICTED_MESSAGE, result.token, client);
+        if (response.status === 401) notifyAuthEvicted(AUTH_EVICTED_MESSAGE, result.token, client, refreshToken);
         else if (response.ok) notifyOnlineVerified(client);
       } else if (isJwtExpired(refreshToken)) {
-        notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
+        notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client, refreshToken);
       } else if (result.evicted) {
-        notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
+        notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client, refreshToken);
       } else if (result.networkError) {
         notifyNetworkError(result.networkError, client);
       }
     } catch (error) {
       if (isJwtExpired(refreshToken)) {
-        notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client);
+        notifyAuthEvicted(SESSION_EXPIRED_MESSAGE, token, client, refreshToken);
       } else {
         notifyNetworkError(error, client);
       }
       // Network or transient error during refresh attempt while refresh token is still valid - do not evict session
     }
   } else if (response.status === 401) {
-    notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client);
+    notifyAuthEvicted(AUTH_EVICTED_MESSAGE, token, client, refreshToken);
   } else if (response.ok && token) {
     notifyOnlineVerified(client);
   }
@@ -912,27 +1089,6 @@ export async function loginUser(apiUrl: string, email: string, password: string,
     throw new Error(extractError(json, 'Login failed', res.status));
   }
   notifyOnlineVerified(client);
-  return unwrapData<{
-    user: CloudUser;
-    token: string;
-    refresh_token: string;
-    expires_at: string;
-  }>(json);
-}
-
-export async function registerUser(apiUrl: string, email: string, password: string, name: string) {
-  const base = normalizeCloudApiUrl(apiUrl);
-  const res = await cloudFetch(`${base}/api/v1/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, name }),
-  });
-
-  const json = await safeJson(res);
-  if (!res.ok) {
-    throw new Error(extractError(json, 'Registration failed', res.status));
-  }
-  notifyOnlineVerified(defaultCloudClientState);
   return unwrapData<{
     user: CloudUser;
     token: string;
@@ -1090,7 +1246,7 @@ export async function fetchUserWorkspaces(
   if (!res.ok) {
     throw new Error(extractError(json, 'Failed to fetch workspaces', res.status));
   }
-  const data = unwrapData<any>(json);
+  const data = unwrapData<unknown>(json);
   return (Array.isArray(data) ? data : []) as CloudWorkspace[];
 }
 
@@ -1175,7 +1331,7 @@ export async function fetchUserTeams(
   if (!res.ok) {
     throw new Error(extractError(json, 'Failed to fetch teams', res.status));
   }
-  const data = unwrapData<any>(json);
+  const data = unwrapData<unknown>(json);
   return (Array.isArray(data) ? data : []) as CloudTeam[];
 }
 
@@ -1192,7 +1348,7 @@ export async function fetchTeamProjects(
   if (!res.ok) {
     throw new Error(extractError(json, 'Failed to fetch team projects', res.status));
   }
-  const data = unwrapData<any>(json);
+  const data = unwrapData<unknown>(json);
   return (Array.isArray(data) ? data : []) as CloudProject[];
 }
 
@@ -1226,11 +1382,22 @@ export async function batchImportToScope(
     name: c.name,
     description: c.description || '',
     variables: sanitizeCollectionVariablesForUpstream(c.variables),
-    auth: sanitizeAuthConfigForUpstream(c.auth && c.auth.type !== 'inherit' ? c.auth : { type: 'none' }),
+    auth: sanitizeAuthConfigForUpstream(c.auth && c.auth.type !== 'inherit' ? c.auth : ({ type: 'none' } as AuthConfig)),
     items: (c.items || []).map((item) => formatImportItem(item, includeExamples)),
   }));
 
-  const payload: any = {
+  const payload: {
+    collections: Array<{
+      id: string;
+      name: string;
+      description: string;
+      variables: ReturnType<typeof sanitizeCollectionVariablesForUpstream>;
+      auth: AuthConfig | undefined;
+      items: CloudBatchImportItemPayload[];
+    }>;
+    workspace_id?: string;
+    project_id?: string;
+  } = {
     collections: formattedCollections,
   };
 
@@ -1257,10 +1424,10 @@ export async function batchImportToScope(
       extractError(json, 'Batch import failed', res.status),
       res.status,
       extractErrorCode(json),
-      json?.data,
+      extractErrorData(json),
     );
   }
-  return unwrapData<any>(json);
+  return unwrapData<CloudBatchImportResult>(json);
 }
 
 export async function moveScopeCollection(
@@ -1272,7 +1439,7 @@ export async function moveScopeCollection(
   signal?: AbortSignal,
   client = defaultCloudClientState,
 ) {
-  const payload: any = {};
+  const payload: { target_workspace_id?: string; target_project_id?: string } = {};
   if (targetScope.type === 'workspace') {
     payload.target_workspace_id = targetScope.id;
   } else {
@@ -1292,7 +1459,7 @@ export async function moveScopeCollection(
   if (!res.ok) {
     throw new CloudApiError(extractError(json, 'Failed to move collection', res.status), res.status, extractErrorCode(json));
   }
-  return unwrapData<any>(json);
+  return unwrapData<Record<string, unknown>>(json);
 }
 
 export interface ReorderItemPayload {
@@ -1328,9 +1495,9 @@ export interface DuplicateItemReceipt {
 export interface ImportDuplicateCollectionBody {
   name: string;
   description?: string;
-  variables?: any[];
-  auth?: any;
-  items: any[];
+  variables?: EnvironmentVariable[];
+  auth?: AuthConfig;
+  items: DuplicateCollectionWireItem[];
 }
 
 export interface DuplicateEnvironmentReceipt {
@@ -1348,7 +1515,7 @@ export interface DuplicateEnvironmentReceipt {
 
 export interface ImportDuplicateEnvironmentBody {
   name: string;
-  variables: any[];
+  variables: EnvironmentVariable[];
 }
 
 export async function duplicateScopeCollection(
@@ -1394,7 +1561,7 @@ export async function importDuplicateCollection(
   signal?: AbortSignal,
   client = defaultCloudClientState,
 ): Promise<DuplicateCollectionReceipt> {
-  const payload: Record<string, any> = {
+  const payload: Record<string, unknown> = {
     operation_id: operationId,
     collection,
   };
@@ -1495,10 +1662,10 @@ export async function reorderCollectionItems(
   if (!res.ok) {
     throw new Error(extractError(json, 'Failed to reorder collection items', res.status));
   }
-  return unwrapData<any>(json);
+  return unwrapData<{ message?: string; [key: string]: unknown }>(json);
 }
 
-function sanitizeRequestSettingsForCloud(settings: any): Record<string, unknown> {
+function sanitizeRequestSettingsForCloud(settings?: RequestSettings | null): Record<string, unknown> {
   if (!settings || typeof settings !== 'object') return {};
   const out: Record<string, unknown> = {};
   if (typeof settings.followRedirects === 'boolean') {
@@ -1511,7 +1678,7 @@ function sanitizeRequestSettingsForCloud(settings: any): Record<string, unknown>
   return out;
 }
 
-function formatImportItem(item: any, includeExamples = true): any {
+function formatImportItem(item: CollectionItem, includeExamples = true): CloudBatchImportItemPayload {
   const itemType = item.type || 'request';
   const resolvedDescription =
     itemType === 'request'
@@ -1520,7 +1687,7 @@ function formatImportItem(item: any, includeExamples = true): any {
   const sanitizedSettings = itemType === 'request'
     ? sanitizeRequestSettingsForCloud(item.request?.settings)
     : {};
-  const formatted: any = {
+  const formatted: CloudBatchImportItemPayload = {
     id: item.id,
     type: itemType,
     name: item.name,
@@ -1542,7 +1709,7 @@ function formatImportItem(item: any, includeExamples = true): any {
     pre_request_script: item.request?.preRequestScript || '',
     post_response_script: item.request?.postResponseScript || '',
     ...(Object.keys(sanitizedSettings).length > 0 ? { settings: sanitizedSettings } : {}),
-    items: (item.items || []).map((child: any) => formatImportItem(child, includeExamples)),
+    items: (item.items || []).map((child) => formatImportItem(child, includeExamples)),
   };
   if (
     includeExamples &&
@@ -1573,7 +1740,7 @@ export async function patchScopeItemExamples(
   refreshToken?: string,
   signal?: AbortSignal,
   client = defaultCloudClientState,
-): Promise<any> {
+): Promise<CloudCollectionItemDto> {
   const res = await fetchWithAuth(`/api/v1/items/${itemId}/examples`, {
     method: 'PATCH',
     apiUrl,
@@ -1589,10 +1756,10 @@ export async function patchScopeItemExamples(
       extractError(json, 'Failed to update saved examples', res.status),
       res.status,
       extractErrorCode(json),
-      (json as any)?.data,
+      extractErrorData(json),
     );
   }
-  return unwrapData<any>(json);
+  return unwrapData<CloudCollectionItemDto>(json);
 }
 
 export async function fetchScopeItem(
@@ -1602,7 +1769,7 @@ export async function fetchScopeItem(
   refreshToken?: string,
   signal?: AbortSignal,
   client = defaultCloudClientState,
-): Promise<any> {
+): Promise<CloudCollectionItemDto> {
   const res = await fetchWithAuth(`/api/v1/items/${itemId}`, {
     apiUrl,
     token,
@@ -1616,10 +1783,10 @@ export async function fetchScopeItem(
       extractError(json, 'Failed to fetch item', res.status),
       res.status,
       extractErrorCode(json),
-      (json as any)?.data,
+      extractErrorData(json),
     );
   }
-  return unwrapData<any>(json);
+  return unwrapData<CloudCollectionItemDto>(json);
 }
 
 export interface CollectionExamplesPageItem {
@@ -1666,7 +1833,7 @@ export async function fetchScopeCollectionExamples(
       extractError(json, 'Failed to fetch collection examples', res.status),
       res.status,
       extractErrorCode(json),
-      (json as any)?.data,
+      extractErrorData(json),
     );
   }
   return unwrapData<CollectionExamplesPageResponse>(json);
@@ -1719,7 +1886,7 @@ export async function replaceScopeCollection(
       extractError(json, 'Failed to replace collection', res.status),
       res.status,
       extractErrorCode(json),
-      json?.data,
+      extractErrorData(json),
     );
   }
   return unwrapData<ReplaceCollectionReceipt>(json);
@@ -1731,12 +1898,12 @@ export async function createScopeEnvironment(
   apiUrl: string,
   token: string | undefined,
   scope: ActiveScope,
-  env: { name: string; variables: any[]; min_role?: string },
+  env: { name: string; variables: Array<Partial<EnvironmentVariable> & { key: string }>; min_role?: string },
   refreshToken?: string,
   signal?: AbortSignal,
   client = defaultCloudClientState,
 ) {
-  const payload: any = {
+  const payload: Record<string, unknown> = {
     name: env.name,
     variables: env.variables,
     min_role: env.min_role || 'reader',
@@ -1761,19 +1928,19 @@ export async function createScopeEnvironment(
   if (!res.ok) {
     throw new Error(extractError(json, 'Failed to create environment', res.status));
   }
-  return unwrapData<any>(json);
+  return unwrapData<CloudEnvironmentDto>(json);
 }
 
 export async function updateScopeEnvironment(
   apiUrl: string,
   token: string | undefined,
   envId: string,
-  updates: { name?: string; variables?: any[]; min_role?: string; base_version?: number },
+  updates: { name?: string; variables?: Array<Partial<EnvironmentVariable> & { key: string }>; min_role?: string; base_version?: number },
   refreshToken?: string,
   signal?: AbortSignal,
   client = defaultCloudClientState,
 ) {
-  const payload: any = {
+  const payload: Record<string, unknown> = {
     name: updates.name,
     variables: updates.variables,
     min_role: updates.min_role,
@@ -1794,12 +1961,12 @@ export async function updateScopeEnvironment(
   const json = await safeJson(res);
   if (!res.ok) {
     const errorMsg = extractError(json, 'Failed to update environment', res.status);
-    const err: any = new Error(errorMsg);
-    err.status = res.status;
-    err.data = json?.data;
-    throw err;
+    throw Object.assign(new Error(errorMsg), {
+      status: res.status,
+      data: extractErrorData(json),
+    });
   }
-  return unwrapData<any>(json);
+  return unwrapData<CloudEnvironmentDto>(json);
 }
 
 export async function deleteScopeEnvironment(
@@ -1822,7 +1989,7 @@ export async function deleteScopeEnvironment(
   if (!res.ok) {
     throw new Error(extractError(json, 'Failed to delete environment', res.status));
   }
-  return unwrapData<any>(json);
+  return unwrapData<{ message?: string }>(json);
 }
 
 export async function fetchEnvironmentById(
@@ -1832,7 +1999,7 @@ export async function fetchEnvironmentById(
   refreshToken?: string,
   signal?: AbortSignal,
   client = defaultCloudClientState,
-): Promise<any> {
+): Promise<CloudEnvironmentDto> {
   const res = await fetchWithAuth(`/api/v1/environments/${envId}`, {
     apiUrl,
     token,
@@ -1848,7 +2015,7 @@ export async function fetchEnvironmentById(
   if (!isRecord(data) || typeof data.id !== 'string') {
     throw new Error('Cloud response contains an invalid environment detail.');
   }
-  return data;
+  return data as CloudEnvironmentDto;
 }
 
 export async function duplicateScopeEnvironment(
@@ -1894,7 +2061,7 @@ export async function importDuplicateEnvironment(
   signal?: AbortSignal,
   client = defaultCloudClientState,
 ): Promise<DuplicateEnvironmentReceipt> {
-  const payload: Record<string, any> = {
+  const payload: Record<string, unknown> = {
     operation_id: operationId,
     environment,
   };
@@ -1940,7 +2107,7 @@ export async function deleteScopeCollection(
   if (!res.ok) {
     throw new CloudApiError(extractError(json, 'Failed to delete collection', res.status), res.status, extractErrorCode(json));
   }
-  return unwrapData<any>(json);
+  return unwrapData<{ message?: string }>(json);
 }
 
 export async function updateScopeCollection(
@@ -1950,8 +2117,8 @@ export async function updateScopeCollection(
   updates: {
     name?: string;
     description?: string;
-    variables?: any[];
-    auth?: any;
+    variables?: Array<Partial<EnvironmentVariable> & { key: string }>;
+    auth?: AuthConfig;
     min_role?: ProjectRole;
     base_version: number;
   },
@@ -1977,10 +2144,10 @@ export async function updateScopeCollection(
       extractError(json, 'Failed to update collection', res.status),
       res.status,
       extractErrorCode(json),
-      json?.data,
+      extractErrorData(json),
     );
   }
-  return unwrapData<any>(json);
+  return unwrapData<CloudCollectionSummaryDto>(json);
 }
 
 export async function updateScopeCollectionPermission(
@@ -2006,7 +2173,7 @@ export async function updateScopeCollectionPermission(
   if (!res.ok) {
     throw new CloudApiError(extractError(json, 'Failed to update collection permission', res.status), res.status, extractErrorCode(json));
   }
-  return unwrapData<any>(json);
+  return unwrapData<CloudCollectionSummaryDto>(json);
 }
 
 export async function deleteScopeItem(
@@ -2029,7 +2196,7 @@ export async function deleteScopeItem(
   if (!res.ok) {
     throw new Error(extractError(json, 'Failed to delete item'));
   }
-  return unwrapData<any>(json);
+  return unwrapData<{ message?: string }>(json);
 }
 
 /**
@@ -2043,7 +2210,7 @@ export async function fetchScopeCollections(
   refreshToken?: string,
   signal?: AbortSignal,
   client = defaultCloudClientState,
-): Promise<any[]> {
+): Promise<CloudCollectionSummaryDto[]> {
   const query = new URLSearchParams();
   if (scope.type === 'workspace') {
     query.set('workspace_id', scope.id);
@@ -2062,8 +2229,8 @@ export async function fetchScopeCollections(
   if (!res.ok) {
     throw new Error(extractError(json, 'Failed to fetch collections', res.status));
   }
-  const data = unwrapData<any>(json);
-  return (Array.isArray(data) ? data : []) as any[];
+  const data = unwrapData<unknown>(json);
+  return (Array.isArray(data) ? data : []) as CloudCollectionSummaryDto[];
 }
 
 /**
@@ -2077,7 +2244,7 @@ export async function fetchCollectionById(
   refreshToken?: string,
   signal?: AbortSignal,
   client = defaultCloudClientState,
-): Promise<any> {
+): Promise<CloudCollectionSummaryDto> {
   const res = await fetchWithAuth(`/api/v1/collections/${collectionId}`, {
     apiUrl,
     token,
@@ -2093,7 +2260,7 @@ export async function fetchCollectionById(
   if (!isRecord(data) || typeof data.id !== 'string') {
     throw new Error('Cloud response contains an invalid collection detail.');
   }
-  return data;
+  return data as CloudCollectionSummaryDto;
 }
 
 /**
@@ -2106,7 +2273,7 @@ export async function fetchScopeEnvironments(
   refreshToken?: string,
   signal?: AbortSignal,
   client = defaultCloudClientState,
-): Promise<any[]> {
+): Promise<CloudEnvironmentDto[]> {
   const query = new URLSearchParams();
   if (scope.type === 'workspace') {
     query.set('workspace_id', scope.id);
@@ -2125,8 +2292,8 @@ export async function fetchScopeEnvironments(
   if (!res.ok) {
     throw new Error(extractError(json, 'Failed to fetch environments', res.status));
   }
-  const data = unwrapData<any>(json);
-  return (Array.isArray(data) ? data : []) as any[];
+  const data = unwrapData<unknown>(json);
+  return (Array.isArray(data) ? data : []) as CloudEnvironmentDto[];
 }
 
 export interface ListCloudReportsOptions {
@@ -2171,7 +2338,7 @@ export async function apiListCloudReports(
   return Array.isArray(data) ? (data as CloudReportListItem[]) : [];
 }
 
-export async function apiGetCloudReport<T = any>(
+export async function apiGetCloudReport<T = CloudReportDetail['report_json']>(
   apiUrl: string,
   token: string | undefined,
   reportId: string,
@@ -2257,6 +2424,8 @@ export interface CloudClientConfig {
   /** Compatibility bridge for hosts that have not yet supplied a platform transport. */
   useDefaultTransport?: boolean;
   authorizeRequest?: CloudRequestAuthorizer;
+  tokenProvider?: CloudTokenProvider;
+  disableGzip?: boolean;
   passwordRefresh?: boolean;
 }
 
@@ -2269,6 +2438,8 @@ export function createCloudClient(config: CloudClientConfig = {}) {
   const state = createCloudClientState(config.transport ?? null, config.useDefaultTransport);
   state.enabled = config.enabled ?? true;
   state.authorizeRequest = config.authorizeRequest;
+  state.tokenProvider = config.tokenProvider;
+  state.disableGzip = config.disableGzip ?? false;
   state.passwordRefresh = config.passwordRefresh ?? true;
 
   return Object.freeze({
@@ -2329,9 +2500,9 @@ export function createCloudClient(config: CloudClientConfig = {}) {
       duplicateScopeItem(apiUrl, token, itemId, sourceCollectionId, targetCollectionId, targetParentId, operationId, refreshToken, signal, state),
     reorderCollectionItems: (apiUrl: string, token: string | undefined, collectionId: string, items: ReorderItemPayload[], refreshToken?: string, signal?: AbortSignal) =>
       reorderCollectionItems(apiUrl, token, collectionId, items, refreshToken, signal, state),
-    createScopeEnvironment: (apiUrl: string, token: string | undefined, scope: ActiveScope, env: { name: string; variables: any[]; min_role?: string }, refreshToken?: string, signal?: AbortSignal) =>
+    createScopeEnvironment: (apiUrl: string, token: string | undefined, scope: ActiveScope, env: { name: string; variables: Array<Partial<EnvironmentVariable> & { key: string }>; min_role?: string }, refreshToken?: string, signal?: AbortSignal) =>
       createScopeEnvironment(apiUrl, token, scope, env, refreshToken, signal, state),
-    updateScopeEnvironment: (apiUrl: string, token: string | undefined, envId: string, updates: { name?: string; variables?: any[]; min_role?: string; base_version?: number }, refreshToken?: string, signal?: AbortSignal) =>
+    updateScopeEnvironment: (apiUrl: string, token: string | undefined, envId: string, updates: { name?: string; variables?: Array<Partial<EnvironmentVariable> & { key: string }>; min_role?: string; base_version?: number }, refreshToken?: string, signal?: AbortSignal) =>
       updateScopeEnvironment(apiUrl, token, envId, updates, refreshToken, signal, state),
     deleteScopeEnvironment: (apiUrl: string, token: string | undefined, envId: string, refreshToken?: string, signal?: AbortSignal) =>
       deleteScopeEnvironment(apiUrl, token, envId, refreshToken, signal, state),
@@ -2341,7 +2512,7 @@ export function createCloudClient(config: CloudClientConfig = {}) {
       apiUrl: string,
       token: string | undefined,
       collectionId: string,
-      updates: { name?: string; description?: string; variables?: any[]; auth?: any; min_role?: ProjectRole; base_version: number },
+      updates: { name?: string; description?: string; variables?: Array<Partial<EnvironmentVariable> & { key: string }>; auth?: AuthConfig; min_role?: ProjectRole; base_version: number },
       refreshToken?: string,
       signal?: AbortSignal,
     ) => updateScopeCollection(apiUrl, token, collectionId, updates, refreshToken, signal, state),
@@ -2351,7 +2522,7 @@ export function createCloudClient(config: CloudClientConfig = {}) {
       deleteScopeItem(apiUrl, token, itemId, refreshToken, signal, state),
     listCloudReports: (apiUrl: string, token: string | undefined, options: ListCloudReportsOptions, refreshToken?: string, signal?: AbortSignal) =>
       apiListCloudReports(apiUrl, token, options, refreshToken, signal, state),
-    getCloudReport: <T = any>(apiUrl: string, token: string | undefined, reportId: string, refreshToken?: string, signal?: AbortSignal) =>
+    getCloudReport: <T = CloudReportDetail['report_json']>(apiUrl: string, token: string | undefined, reportId: string, refreshToken?: string, signal?: AbortSignal) =>
       apiGetCloudReport<T>(apiUrl, token, reportId, refreshToken, signal, state),
     syncCloudReport: (apiUrl: string, token: string | undefined, payload: SyncCloudReportPayload, refreshToken?: string, signal?: AbortSignal) =>
       apiSyncCloudReport(apiUrl, token, payload, refreshToken, signal, state),

@@ -6,7 +6,7 @@ import type {
   PendingDuplicateIntent,
   ProjectRole,
 } from '../../types/api';
-import { CloudApiError, normalizeCloudApiUrl } from '../../lib/cloudApi';
+import { normalizeCloudApiUrl } from '../../lib/cloudApi';
 import { buildCollectionFromDetails, buildEnvironmentsFromDelta } from '../../lib/cloudSyncTransformer';
 import {
   duplicateCollectionTree,
@@ -32,9 +32,19 @@ import { DEFAULT_OFFLINE_WORKSPACE_ID, type ApiStoreState } from '../storeTypes'
 import {
   createInitialTab,
   withoutPendingDuplicateIntent,
-  withReconcileRequiredIntent,
 } from '../storeHelpers';
 import type { StoreSliceContext } from '../sliceContext';
+import {
+  clearDuplicateAffectedScopeCaches,
+  DUPLICATE_IMPORT_REJECTED_STATUSES,
+  DUPLICATE_IMPORT_REPLAY_REJECTED_STATUSES,
+  DUPLICATE_REJECTED_STATUSES,
+  DUPLICATE_REJECTED_WITH_UNAUTH_STATUSES,
+  handleDuplicateOperationFailure,
+  isSameDuplicateOwner,
+  resolveDuplicateReceiptScopeKey,
+  resolveDuplicateReceiptTargetScope,
+} from './duplicateOrchestration';
 
 export type DuplicateSlice = Pick<
   ApiStoreState,
@@ -44,32 +54,6 @@ export type DuplicateSlice = Pick<
   | 'duplicateEnvironment'
   | 'duplicateCollectionItem'
 >;
-
-function resolveDuplicateReceiptScopeKey(
-  receipt: { workspace_id?: string | null; project_id?: string | null },
-  fallbackScopeKey: string,
-): string {
-  if (receipt.workspace_id) return `workspace:${receipt.workspace_id}`;
-  if (receipt.project_id) return `project:${receipt.project_id}`;
-  return fallbackScopeKey;
-}
-
-function resolveDuplicateReceiptTargetScope(
-  receipt: { workspace_id?: string | null; project_id?: string | null },
-  fallbackScope: ActiveScope,
-): ActiveScope {
-  if (receipt.workspace_id) {
-    return fallbackScope.type === 'workspace' && fallbackScope.id === receipt.workspace_id
-      ? fallbackScope
-      : { id: receipt.workspace_id, name: fallbackScope.name, type: 'workspace' };
-  }
-  if (receipt.project_id) {
-    return fallbackScope.type === 'project' && fallbackScope.id === receipt.project_id
-      ? fallbackScope
-      : { id: receipt.project_id, name: fallbackScope.name, type: 'project' };
-  }
-  return fallbackScope;
-}
 
 export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
   const { set, get, isOfflineOnly, allowsOfflineWorkspace, cloudClient, refs, collections, helpers } = ctx;
@@ -193,32 +177,6 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
         ? cloudCacheOwnerKey(cloudConfig, normalizeCloudApiUrl)
         : null;
 
-      const resolveReceiptScopeKey = (
-        receipt: { workspace_id?: string | null; project_id?: string | null },
-        fallbackScopeKey: string,
-      ): string => {
-        if (receipt.workspace_id) return `workspace:${receipt.workspace_id}`;
-        if (receipt.project_id) return `project:${receipt.project_id}`;
-        return fallbackScopeKey;
-      };
-
-      const resolveReceiptTargetScope = (
-        receipt: { workspace_id?: string | null; project_id?: string | null },
-        fallbackScope: ActiveScope,
-      ): ActiveScope => {
-        if (receipt.workspace_id) {
-          return fallbackScope.type === 'workspace' && fallbackScope.id === receipt.workspace_id
-            ? fallbackScope
-            : { id: receipt.workspace_id, name: fallbackScope.name, type: 'workspace' };
-        }
-        if (receipt.project_id) {
-          return fallbackScope.type === 'project' && fallbackScope.id === receipt.project_id
-            ? fallbackScope
-            : { id: receipt.project_id, name: fallbackScope.name, type: 'project' };
-        }
-        return fallbackScope;
-      };
-
       // Shared reconciliation for a committed/replayed collection duplicate receipt (import_duplicate or collection).
       const finalizeCommittedCollectionReceipt = async (
         opId: string,
@@ -238,8 +196,8 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
         checkActiveOp: () => boolean,
       ): Promise<ReturnType<ApiStoreState['duplicateCollection']> extends Promise<infer R> ? R : never> => {
         const fallbackScopeKey = getScopeCacheKey(fallbackTargetScope);
-        const authoritativeScopeKey = resolveReceiptScopeKey(receipt, fallbackScopeKey);
-        const resolvedTargetScope = resolveReceiptTargetScope(receipt, fallbackTargetScope);
+        const authoritativeScopeKey = resolveDuplicateReceiptScopeKey(receipt, fallbackScopeKey);
+        const resolvedTargetScope = resolveDuplicateReceiptTargetScope(receipt, fallbackTargetScope);
 
         const latestState = get();
         const latestActiveScopeKey =
@@ -253,17 +211,7 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           baseCache: Record<string, any> | undefined,
           extraScopeKey?: string | null,
-        ) => {
-          const nextScopeCache = { ...(baseCache || {}) };
-          delete nextScopeCache[authoritativeScopeKey];
-          if (fallbackScopeKey !== authoritativeScopeKey) {
-            delete nextScopeCache[fallbackScopeKey];
-          }
-          if (extraScopeKey && extraScopeKey !== authoritativeScopeKey && extraScopeKey !== fallbackScopeKey) {
-            delete nextScopeCache[extraScopeKey];
-          }
-          return nextScopeCache;
-        };
+        ) => clearDuplicateAffectedScopeCaches(baseCache, authoritativeScopeKey, fallbackScopeKey, extraScopeKey);
 
         if (receipt.status === 'committed_deleted') {
           set((state) => ({
@@ -435,33 +383,15 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
               () => !refs.isStoreDisposed && isAsyncOperationCurrent(operation),
             );
           } catch (err: unknown) {
-            const rejected = err instanceof CloudApiError && [400, 403, 404, 409, 413, 415].includes(err.status);
-            const errMsg = err instanceof Error ? err.message : 'Failed to upload duplicated collection';
-            const stillSameOwner =
-              !refs.isStoreDisposed &&
-              refs.cloudSessionGeneration === capturedSessionGen &&
-              currentOwnerKey !== null &&
-              cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey;
-            if (stillSameOwner) {
-              set((state) => ({
-                pendingDuplicateIntents: rejected
-                  ? withoutPendingDuplicateIntent(state.pendingDuplicateIntents, existingIntent.operationId)
-                  : withReconcileRequiredIntent(
-                    state.pendingDuplicateIntents,
-                    existingIntent.operationId,
-                    existingIntent,
-                    errMsg,
-                  ),
-                syncStatus: 'error',
-                syncError: errMsg,
-              }));
-            }
-            return {
-              success: false,
+            return handleDuplicateOperationFailure(ctx, {
+              err,
+              fallbackError: 'Failed to upload duplicated collection',
               operationId: existingIntent.operationId,
-              reconcilePending: !rejected,
-              error: errMsg,
-            };
+              intent: existingIntent,
+              capturedSessionGen,
+              currentOwnerKey,
+              rejectionStatuses: DUPLICATE_IMPORT_REPLAY_REJECTED_STATUSES,
+            });
           } finally {
             completeAsyncOperation(operation);
             clearDuplicateOperationInFlight(existingIntent.operationId);
@@ -507,33 +437,15 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
               () => !refs.isStoreDisposed && isAsyncOperationCurrent(operation),
             );
           } catch (err: unknown) {
-            const rejected = err instanceof CloudApiError && [400, 403, 404, 409, 413].includes(err.status);
-            const errMsg = err instanceof Error ? err.message : 'Failed to duplicate collection';
-            const stillSameOwner =
-              !refs.isStoreDisposed &&
-              refs.cloudSessionGeneration === capturedSessionGen &&
-              currentOwnerKey !== null &&
-              cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey;
-            if (stillSameOwner) {
-              set((state) => ({
-                pendingDuplicateIntents: rejected
-                  ? withoutPendingDuplicateIntent(state.pendingDuplicateIntents, existingIntent.operationId)
-                  : withReconcileRequiredIntent(
-                    state.pendingDuplicateIntents,
-                    existingIntent.operationId,
-                    existingIntent,
-                    errMsg,
-                  ),
-                syncStatus: 'error',
-                syncError: errMsg,
-              }));
-            }
-            return {
-              success: false,
+            return handleDuplicateOperationFailure(ctx, {
+              err,
+              fallbackError: 'Failed to duplicate collection',
               operationId: existingIntent.operationId,
-              reconcilePending: !rejected,
-              error: errMsg,
-            };
+              intent: existingIntent,
+              capturedSessionGen,
+              currentOwnerKey,
+              rejectionStatuses: DUPLICATE_REJECTED_STATUSES,
+            });
           } finally {
             completeAsyncOperation(operation);
             clearDuplicateOperationInFlight(existingIntent.operationId);
@@ -792,27 +704,16 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
                 cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey,
             );
           } catch (err: unknown) {
-            const rejected = err instanceof CloudApiError && [400, 401, 403, 404, 409, 413, 415].includes(err.status);
-            const errMsg = err instanceof Error ? err.message : 'Failed to upload duplicated collection';
-            const stillSameOwner =
-              !refs.isStoreDisposed &&
-              refs.cloudSessionGeneration === capturedSessionGen &&
-              cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey;
-            if (stillSameOwner) {
-              set((state) => ({
-                pendingDuplicateIntents: rejected
-                  ? withoutPendingDuplicateIntent(state.pendingDuplicateIntents, opId)
-                  : withReconcileRequiredIntent(state.pendingDuplicateIntents, opId, intent, errMsg),
-                syncStatus: 'error',
-                syncError: errMsg,
-              }));
-            }
-            return {
-              success: false,
+            return handleDuplicateOperationFailure(ctx, {
+              err,
+              fallbackError: 'Failed to upload duplicated collection',
               operationId: opId,
-              reconcilePending: !rejected,
-              error: errMsg,
-            };
+              intent,
+              capturedSessionGen,
+              currentOwnerKey,
+              rejectionStatuses: DUPLICATE_IMPORT_REJECTED_STATUSES,
+              requireNonNullOwner: false,
+            });
           }
         } finally {
           completeAsyncOperation(operation);
@@ -917,12 +818,7 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
           liveCloudMainDup.refreshToken,
           operation.controller.signal,
         );
-        const stillSameOwner =
-          !refs.isStoreDisposed &&
-          refs.cloudSessionGeneration === capturedSessionGen &&
-          currentOwnerKey !== null &&
-          cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey;
-        if (!stillSameOwner) {
+        if (!isSameDuplicateOwner(refs, get, capturedSessionGen, currentOwnerKey)) {
           return { success: false, operationId: opId, error: 'Session changed.' };
         }
 
@@ -931,33 +827,20 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
           receipt,
           targetScope,
           capturedSessionGen,
-          currentOwnerKey,
+          currentOwnerKey!,
           operation.controller.signal,
           () => isAsyncOperationCurrent(operation),
         );
       } catch (err: unknown) {
-        const rejected = err instanceof CloudApiError && [400, 401, 403, 404, 409, 413].includes(err.status);
-        const errMsg = err instanceof Error ? err.message : 'Failed to duplicate collection';
-        const stillSameOwner =
-          !refs.isStoreDisposed &&
-          refs.cloudSessionGeneration === capturedSessionGen &&
-          currentOwnerKey !== null &&
-          cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey;
-        if (stillSameOwner) {
-          set((state) => ({
-            pendingDuplicateIntents: rejected
-              ? withoutPendingDuplicateIntent(state.pendingDuplicateIntents, opId)
-              : withReconcileRequiredIntent(state.pendingDuplicateIntents, opId, intent, errMsg),
-            syncStatus: 'error',
-            syncError: errMsg,
-          }));
-        }
-        return {
-          success: false,
+        return handleDuplicateOperationFailure(ctx, {
+          err,
+          fallbackError: 'Failed to duplicate collection',
           operationId: opId,
-          reconcilePending: !rejected,
-          error: errMsg,
-        };
+          intent,
+          capturedSessionGen,
+          currentOwnerKey,
+          rejectionStatuses: DUPLICATE_REJECTED_WITH_UNAUTH_STATUSES,
+        });
       } finally {
         completeAsyncOperation(operation);
         clearDuplicateOperationInFlight(opId);
@@ -1242,33 +1125,15 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
             () => isAsyncOperationCurrent(operation),
           );
         } catch (err: unknown) {
-          const rejected = err instanceof CloudApiError && [400, 403, 404, 409, 413].includes(err.status);
-          const errMsg = err instanceof Error ? err.message : 'Failed to duplicate item';
-          const stillSameOwner =
-            !refs.isStoreDisposed &&
-            refs.cloudSessionGeneration === capturedSessionGen &&
-            currentOwnerKey !== null &&
-            cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey;
-          if (stillSameOwner) {
-            set((state) => ({
-              pendingDuplicateIntents: rejected
-                ? withoutPendingDuplicateIntent(state.pendingDuplicateIntents, existingIntent.operationId)
-                : withReconcileRequiredIntent(
-                  state.pendingDuplicateIntents,
-                  existingIntent.operationId,
-                  existingIntent,
-                  errMsg,
-                ),
-              syncStatus: 'error',
-              syncError: errMsg,
-            }));
-          }
-          return {
-            success: false,
+          return handleDuplicateOperationFailure(ctx, {
+            err,
+            fallbackError: 'Failed to duplicate item',
             operationId: existingIntent.operationId,
-            reconcilePending: !rejected,
-            error: errMsg,
-          };
+            intent: existingIntent,
+            capturedSessionGen,
+            currentOwnerKey,
+            rejectionStatuses: DUPLICATE_REJECTED_STATUSES,
+          });
         } finally {
           completeAsyncOperation(operation);
           clearDuplicateOperationInFlight(existingIntent.operationId);
@@ -1510,28 +1375,15 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
           () => isAsyncOperationCurrent(operation),
         );
       } catch (err: unknown) {
-        const rejected = err instanceof CloudApiError && [400, 401, 403, 404, 409, 413].includes(err.status);
-        const errMsg = err instanceof Error ? err.message : 'Failed to duplicate item';
-        const stillSameOwner =
-          !refs.isStoreDisposed &&
-          refs.cloudSessionGeneration === capturedSessionGen &&
-          currentOwnerKey !== null &&
-          cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey;
-        if (stillSameOwner) {
-          set((state) => ({
-            pendingDuplicateIntents: rejected
-              ? withoutPendingDuplicateIntent(state.pendingDuplicateIntents, opId)
-              : withReconcileRequiredIntent(state.pendingDuplicateIntents, opId, intent, errMsg),
-            syncStatus: 'error',
-            syncError: errMsg,
-          }));
-        }
-        return {
-          success: false,
+        return handleDuplicateOperationFailure(ctx, {
+          err,
+          fallbackError: 'Failed to duplicate item',
           operationId: opId,
-          reconcilePending: !rejected,
-          error: errMsg,
-        };
+          intent,
+          capturedSessionGen,
+          currentOwnerKey,
+          rejectionStatuses: DUPLICATE_REJECTED_WITH_UNAUTH_STATUSES,
+        });
       } finally {
         completeAsyncOperation(operation);
         clearDuplicateOperationInFlight(opId);
@@ -1591,17 +1443,8 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
           latestActiveScopeKey !== null && latestActiveScopeKey === authoritativeScopeKey;
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const clearAffectedScopeCaches = (baseCache: Record<string, any> | undefined, extraScopeKey?: string | null) => {
-          const nextScopeCache = { ...(baseCache || {}) };
-          delete nextScopeCache[authoritativeScopeKey];
-          if (fallbackScopeKey !== authoritativeScopeKey) {
-            delete nextScopeCache[fallbackScopeKey];
-          }
-          if (extraScopeKey && extraScopeKey !== authoritativeScopeKey && extraScopeKey !== fallbackScopeKey) {
-            delete nextScopeCache[extraScopeKey];
-          }
-          return nextScopeCache;
-        };
+        const clearAffectedScopeCaches = (baseCache: Record<string, any> | undefined, extraScopeKey?: string | null) =>
+          clearDuplicateAffectedScopeCaches(baseCache, authoritativeScopeKey, fallbackScopeKey, extraScopeKey);
 
         if (receipt.status === 'committed_deleted') {
           set((state) => ({
@@ -1773,33 +1616,15 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
               () => !refs.isStoreDisposed && isAsyncOperationCurrent(operation),
             );
           } catch (err: unknown) {
-            const rejected = err instanceof CloudApiError && [400, 403, 404, 409, 413, 415].includes(err.status);
-            const errMsg = err instanceof Error ? err.message : 'Failed to upload duplicated environment';
-            const stillSameOwner =
-              !refs.isStoreDisposed &&
-              refs.cloudSessionGeneration === capturedSessionGen &&
-              currentOwnerKey !== null &&
-              cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey;
-            if (stillSameOwner) {
-              set((state) => ({
-                pendingDuplicateIntents: rejected
-                  ? withoutPendingDuplicateIntent(state.pendingDuplicateIntents, existingIntent.operationId)
-                  : withReconcileRequiredIntent(
-                    state.pendingDuplicateIntents,
-                    existingIntent.operationId,
-                    existingIntent,
-                    errMsg,
-                  ),
-                syncStatus: 'error',
-                syncError: errMsg,
-              }));
-            }
-            return {
-              success: false,
+            return handleDuplicateOperationFailure(ctx, {
+              err,
+              fallbackError: 'Failed to upload duplicated environment',
               operationId: existingIntent.operationId,
-              reconcilePending: !rejected,
-              error: errMsg,
-            };
+              intent: existingIntent,
+              capturedSessionGen,
+              currentOwnerKey,
+              rejectionStatuses: DUPLICATE_IMPORT_REPLAY_REJECTED_STATUSES,
+            });
           } finally {
             completeAsyncOperation(operation);
             clearDuplicateOperationInFlight(existingIntent.operationId);
@@ -1846,33 +1671,15 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
               () => !refs.isStoreDisposed && isAsyncOperationCurrent(operation),
             );
           } catch (err: unknown) {
-            const rejected = err instanceof CloudApiError && [400, 403, 404, 409, 413].includes(err.status);
-            const errMsg = err instanceof Error ? err.message : 'Failed to duplicate environment';
-            const stillSameOwner =
-              !refs.isStoreDisposed &&
-              refs.cloudSessionGeneration === capturedSessionGen &&
-              currentOwnerKey !== null &&
-              cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey;
-            if (stillSameOwner) {
-              set((state) => ({
-                pendingDuplicateIntents: rejected
-                  ? withoutPendingDuplicateIntent(state.pendingDuplicateIntents, existingIntent.operationId)
-                  : withReconcileRequiredIntent(
-                    state.pendingDuplicateIntents,
-                    existingIntent.operationId,
-                    existingIntent,
-                    errMsg,
-                  ),
-                syncStatus: 'error',
-                syncError: errMsg,
-              }));
-            }
-            return {
-              success: false,
+            return handleDuplicateOperationFailure(ctx, {
+              err,
+              fallbackError: 'Failed to duplicate environment',
               operationId: existingIntent.operationId,
-              reconcilePending: !rejected,
-              error: errMsg,
-            };
+              intent: existingIntent,
+              capturedSessionGen,
+              currentOwnerKey,
+              rejectionStatuses: DUPLICATE_REJECTED_STATUSES,
+            });
           } finally {
             completeAsyncOperation(operation);
             clearDuplicateOperationInFlight(existingIntent.operationId);
@@ -2102,27 +1909,16 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
                 cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey,
             );
           } catch (err: unknown) {
-            const rejected = err instanceof CloudApiError && [400, 401, 403, 404, 409, 413, 415].includes(err.status);
-            const errMsg = err instanceof Error ? err.message : 'Failed to upload duplicated environment';
-            const stillSameOwner =
-              !refs.isStoreDisposed &&
-              refs.cloudSessionGeneration === capturedSessionGen &&
-              cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey;
-            if (stillSameOwner) {
-              set((state) => ({
-                pendingDuplicateIntents: rejected
-                  ? withoutPendingDuplicateIntent(state.pendingDuplicateIntents, opId)
-                  : withReconcileRequiredIntent(state.pendingDuplicateIntents, opId, intent, errMsg),
-                syncStatus: 'error',
-                syncError: errMsg,
-              }));
-            }
-            return {
-              success: false,
+            return handleDuplicateOperationFailure(ctx, {
+              err,
+              fallbackError: 'Failed to upload duplicated environment',
               operationId: opId,
-              reconcilePending: !rejected,
-              error: errMsg,
-            };
+              intent,
+              capturedSessionGen,
+              currentOwnerKey,
+              rejectionStatuses: DUPLICATE_IMPORT_REJECTED_STATUSES,
+              requireNonNullOwner: false,
+            });
           }
         } finally {
           completeAsyncOperation(operation);
@@ -2258,27 +2054,17 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
               cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey,
           );
         } catch (err: unknown) {
-          const rejected = err instanceof CloudApiError && [400, 401, 403, 404, 409, 413].includes(err.status);
-          const errMsg = err instanceof Error ? err.message : 'Failed to duplicate environment';
-          const stillSameOwner =
-            !refs.isStoreDisposed &&
-            refs.cloudSessionGeneration === capturedSessionGen &&
-            cloudCacheOwnerKey(get().cloudConfig, normalizeCloudApiUrl) === currentOwnerKey;
-          if (stillSameOwner && intentOpIdAdded) {
-            set((state) => ({
-              pendingDuplicateIntents: rejected
-                ? withoutPendingDuplicateIntent(state.pendingDuplicateIntents, opId)
-                : withReconcileRequiredIntent(state.pendingDuplicateIntents, opId, intent, errMsg),
-              syncStatus: 'error',
-              syncError: errMsg,
-            }));
-          }
-          return {
-            success: false,
+          return handleDuplicateOperationFailure(ctx, {
+            err,
+            fallbackError: 'Failed to duplicate environment',
             operationId: opId,
-            reconcilePending: !rejected,
-            error: errMsg,
-          };
+            intent,
+            capturedSessionGen,
+            currentOwnerKey,
+            rejectionStatuses: DUPLICATE_REJECTED_WITH_UNAUTH_STATUSES,
+            requireNonNullOwner: false,
+            shouldRecordIntent: intentOpIdAdded,
+          });
         }
       } finally {
         completeAsyncOperation(operation);

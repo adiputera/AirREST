@@ -82,8 +82,9 @@ func TestAuthServiceValidationRules(t *testing.T) {
 		}
 	})
 
-	t.Run("ResetPasswordByAdmin requires minimum 8 characters", func(t *testing.T) {
-		err := authService.ResetPasswordByAdmin(ctx, uuid.New(), "short")
+	t.Run("ResetPasswordByActor requires minimum 8 characters", func(t *testing.T) {
+		actor := &domain.User{ID: uuid.New(), Role: domain.RoleSuperadmin}
+		err := authService.ResetPasswordByActor(ctx, actor, uuid.New(), "short")
 		if err != ErrPasswordTooShort {
 			t.Fatalf("expected ErrPasswordTooShort, got: %v", err)
 		}

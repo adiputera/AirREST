@@ -1,3 +1,4 @@
+use crate::crypto_utils::{md5_hex, url_path_and_query};
 use serde::Deserialize;
 use sha2::{Digest as Sha2Digest, Sha256, Sha512_256};
 use std::collections::HashMap;
@@ -9,35 +10,35 @@ static CNONCE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct DigestConfigInput {
-    pub username: Option<String>,
-    pub password: Option<String>,
-    pub realm: Option<String>,
-    pub nonce: Option<String>,
-    pub algorithm: Option<String>,
-    pub qop: Option<String>,
-    pub nonce_count: Option<String>,
-    pub client_nonce: Option<String>,
-    pub opaque: Option<String>,
-    pub disable_retry_request: Option<bool>,
+pub(crate) struct DigestConfigInput {
+    pub(crate) username: Option<String>,
+    pub(crate) password: Option<String>,
+    pub(crate) realm: Option<String>,
+    pub(crate) nonce: Option<String>,
+    pub(crate) algorithm: Option<String>,
+    pub(crate) qop: Option<String>,
+    pub(crate) nonce_count: Option<String>,
+    pub(crate) client_nonce: Option<String>,
+    pub(crate) opaque: Option<String>,
+    pub(crate) disable_retry_request: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
-pub struct ResolvedDigestConfig {
-    pub username: String,
-    pub password: String,
-    pub realm: String,
-    pub nonce: String,
-    pub algorithm: Option<DigestAlgorithm>,
-    pub qop: Option<DigestQop>,
-    pub nonce_count: String,
-    pub client_nonce: String,
-    pub opaque: String,
-    pub disable_retry_request: bool,
+pub(crate) struct ResolvedDigestConfig {
+    pub(crate) username: String,
+    pub(crate) password: String,
+    pub(crate) realm: String,
+    pub(crate) nonce: String,
+    pub(crate) algorithm: Option<DigestAlgorithm>,
+    pub(crate) qop: Option<DigestQop>,
+    pub(crate) nonce_count: String,
+    pub(crate) client_nonce: String,
+    pub(crate) opaque: String,
+    pub(crate) disable_retry_request: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DigestAlgorithm {
+pub(crate) enum DigestAlgorithm {
     Md5,
     Md5Sess,
     Sha256,
@@ -47,7 +48,7 @@ pub enum DigestAlgorithm {
 }
 
 impl DigestAlgorithm {
-    pub fn parse(raw: &str) -> Option<Self> {
+    pub(crate) fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "md5" => Some(Self::Md5),
             "md5-sess" => Some(Self::Md5Sess),
@@ -59,7 +60,7 @@ impl DigestAlgorithm {
         }
     }
 
-    pub fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Md5 => "MD5",
             Self::Md5Sess => "MD5-sess",
@@ -70,7 +71,7 @@ impl DigestAlgorithm {
         }
     }
 
-    pub fn is_sess(self) -> bool {
+    pub(crate) fn is_sess(self) -> bool {
         matches!(
             self,
             Self::Md5Sess | Self::Sha256Sess | Self::Sha512_256Sess
@@ -90,13 +91,13 @@ impl DigestAlgorithm {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DigestQop {
+pub(crate) enum DigestQop {
     Auth,
     AuthInt,
 }
 
 impl DigestQop {
-    pub fn parse(raw: &str) -> Option<Self> {
+    pub(crate) fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "auth" => Some(Self::Auth),
             "auth-int" => Some(Self::AuthInt),
@@ -104,7 +105,7 @@ impl DigestQop {
         }
     }
 
-    pub fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Auth => "auth",
             Self::AuthInt => "auth-int",
@@ -113,16 +114,16 @@ impl DigestQop {
 }
 
 #[derive(Clone, Debug)]
-pub struct ParsedDigestChallenge {
-    pub realm: Option<String>,
-    pub nonce: Option<String>,
-    pub opaque: Option<String>,
-    pub algorithm: Option<DigestAlgorithm>,
-    pub qop_options: Vec<String>,
-    pub userhash: bool,
+pub(crate) struct ParsedDigestChallenge {
+    pub(crate) realm: Option<String>,
+    pub(crate) nonce: Option<String>,
+    pub(crate) opaque: Option<String>,
+    pub(crate) algorithm: Option<DigestAlgorithm>,
+    pub(crate) qop_options: Vec<String>,
+    pub(crate) userhash: bool,
 }
 
-pub fn resolve_digest_config_with_vars<F>(
+pub(crate) fn resolve_digest_config_with_vars<F>(
     input: Option<&DigestConfigInput>,
     vars: &HashMap<String, String>,
     interpolate: F,
@@ -173,88 +174,6 @@ where
             .to_string(),
         disable_retry_request: cfg.disable_retry_request.unwrap_or(false),
     }
-}
-
-// ---------------------------------------------------------------------------
-// Pure RFC 1321 MD5
-// ---------------------------------------------------------------------------
-
-const MD5_S: [u32; 64] = [
-    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9,
-    14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15,
-    21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
-];
-
-const MD5_K: [u32; 64] = [
-    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
-    0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
-    0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
-    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
-    0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
-    0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
-    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
-    0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
-];
-
-pub fn md5_hex(input: &[u8]) -> String {
-    let bit_len = (input.len() as u64).wrapping_mul(8);
-    let mut buf = input.to_vec();
-    buf.push(0x80);
-    while (buf.len() % 64) != 56 {
-        buf.push(0);
-    }
-    buf.extend_from_slice(&bit_len.to_le_bytes());
-
-    let mut a0: u32 = 0x67452301;
-    let mut b0: u32 = 0xefcdab89;
-    let mut c0: u32 = 0x98badcfe;
-    let mut d0: u32 = 0x10325476;
-
-    for chunk in buf.chunks_exact(64) {
-        let mut m = [0u32; 16];
-        for (j, word) in m.iter_mut().enumerate() {
-            let start = j * 4;
-            *word = u32::from_le_bytes([
-                chunk[start],
-                chunk[start + 1],
-                chunk[start + 2],
-                chunk[start + 3],
-            ]);
-        }
-
-        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
-        for i in 0..64 {
-            let (f, g) = if i < 16 {
-                ((b & c) | (!b & d), i)
-            } else if i < 32 {
-                ((d & b) | (!d & c), (5 * i + 1) % 16)
-            } else if i < 48 {
-                (b ^ c ^ d, (3 * i + 5) % 16)
-            } else {
-                (c ^ (b | !d), (7 * i) % 16)
-            };
-            let sum = f
-                .wrapping_add(a)
-                .wrapping_add(MD5_K[i])
-                .wrapping_add(m[g]);
-            a = d;
-            d = c;
-            c = b;
-            b = b.wrapping_add(sum.rotate_left(MD5_S[i]));
-        }
-
-        a0 = a0.wrapping_add(a);
-        b0 = b0.wrapping_add(b);
-        c0 = c0.wrapping_add(c);
-        d0 = d0.wrapping_add(d);
-    }
-
-    let mut out = Vec::with_capacity(16);
-    out.extend_from_slice(&a0.to_le_bytes());
-    out.extend_from_slice(&b0.to_le_bytes());
-    out.extend_from_slice(&c0.to_le_bytes());
-    out.extend_from_slice(&d0.to_le_bytes());
-    hex::encode(out)
 }
 
 fn hash_digest_value(alg: DigestAlgorithm, data: &[u8]) -> String {
@@ -330,7 +249,7 @@ fn read_param_value(raw: &str, start: usize) -> (String, usize) {
     (raw[i..end].trim().to_string(), end)
 }
 
-pub fn parse_www_authenticate_digest(header_value: &str) -> Vec<ParsedDigestChallenge> {
+pub(crate) fn parse_www_authenticate_digest(header_value: &str) -> Vec<ParsedDigestChallenge> {
     let raw = header_value.trim();
     if raw.is_empty() {
         return Vec::new();
@@ -402,7 +321,7 @@ pub fn parse_www_authenticate_digest(header_value: &str) -> Vec<ParsedDigestChal
     challenges
 }
 
-pub fn select_best_digest_challenge(
+pub(crate) fn select_best_digest_challenge(
     challenges: &[ParsedDigestChallenge],
     preferred_alg: Option<DigestAlgorithm>,
 ) -> Option<ParsedDigestChallenge> {
@@ -463,7 +382,7 @@ fn quote_param(val: &str) -> String {
     format!("\"{}\"", escaped)
 }
 
-pub fn build_digest_authorization_header(
+pub(crate) fn build_digest_authorization_header(
     method: &str,
     parsed_url: &url::Url,
     config: &ResolvedDigestConfig,
@@ -513,10 +432,7 @@ pub fn build_digest_authorization_header(
             .filter(|o| !o.is_empty())
     };
 
-    let digest_uri = match parsed_url.query() {
-        Some(q) => format!("{}?{}", parsed_url.path(), q),
-        None => parsed_url.path().to_string(),
-    };
+    let digest_uri = url_path_and_query(parsed_url);
     let method_upper = method.to_ascii_uppercase();
 
     let cnonce = if qop.is_some() || algorithm.is_sess() {
@@ -625,16 +541,16 @@ struct CachedEntry {
 }
 
 #[derive(Default)]
-pub struct DigestNonceCache {
+pub(crate) struct DigestNonceCache {
     entries: Mutex<HashMap<String, CachedEntry>>,
 }
 
 impl DigestNonceCache {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub fn url_origin(parsed_url: &url::Url) -> String {
+    pub(crate) fn url_origin(parsed_url: &url::Url) -> String {
         let host = parsed_url.host_str().unwrap_or("");
         match parsed_url.port() {
             Some(port) => format!("{}://{}:{}", parsed_url.scheme(), host, port),
@@ -642,7 +558,7 @@ impl DigestNonceCache {
         }
     }
 
-    pub fn get_and_increment(
+    pub(crate) fn get_and_increment(
         &self,
         origin: &str,
         username: &str,
@@ -671,7 +587,7 @@ impl DigestNonceCache {
         Some((entry.challenge.clone(), nc))
     }
 
-    pub fn store(&self, origin: &str, username: &str, challenge: ParsedDigestChallenge) {
+    pub(crate) fn store(&self, origin: &str, username: &str, challenge: ParsedDigestChallenge) {
         if let Ok(mut guard) = self.entries.lock() {
             let realm = challenge.realm.clone().unwrap_or_default();
             let key = format!("{}|{}|{}", origin, username, realm);
@@ -697,7 +613,7 @@ impl DigestNonceCache {
         }
     }
 
-    pub fn evict(&self, origin: &str, username: &str, realm: &str) {
+    pub(crate) fn evict(&self, origin: &str, username: &str, realm: &str) {
         if let Ok(mut guard) = self.entries.lock() {
             let realm_trim = realm.trim();
             if !realm_trim.is_empty() {

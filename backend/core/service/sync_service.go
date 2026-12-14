@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/adiputera/airrest-backend/core/domain"
+	"github.com/adiputera/airrest-backend/core/repository/postgres"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -49,7 +50,8 @@ func (s *SyncService) PullDelta(
 	workspaceID, projectID *uuid.UUID,
 	since time.Time,
 ) (*SyncDeltaResult, error) {
-	if err := s.collectionService.CheckPermission(ctx, user, workspaceID, projectID, false); err != nil {
+	userRole, err := s.collectionService.checkScopeRole(ctx, user, workspaceID, projectID, false)
+	if err != nil {
 		return nil, err
 	}
 
@@ -57,15 +59,6 @@ func (s *SyncService) PullDelta(
 		Collections:  []*domain.Collection{},
 		Items:        []*domain.CollectionItem{},
 		Environments: []*domain.Environment{},
-	}
-
-	var userRole domain.ProjectRole
-	if projectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
-		var err error
-		userRole, err = s.collectionService.projectService.GetEffectiveRole(ctx, user, *projectID)
-		if err != nil {
-			return nil, err
-		}
 	}
 
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{
@@ -77,9 +70,43 @@ func (s *SyncService) PullDelta(
 	}
 	defer tx.Rollback(ctx)
 
+	serverTime, err := readDeltaServerTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	result.ServerTime = serverTime
+
+	bypass := user.HasCapability(domain.CapWorkspaceBypass)
+
+	cols, err := pullCollectionsDelta(ctx, tx, workspaceID, projectID, since, bypass, userRole)
+	if err != nil {
+		return nil, err
+	}
+	result.Collections = cols
+
+	items, err := pullItemsDelta(ctx, tx, workspaceID, projectID, since, bypass, userRole)
+	if err != nil {
+		return nil, err
+	}
+	ApplySummaryModeToItems(items)
+	result.Items = items
+
+	envs, err := pullEnvironmentsDelta(ctx, tx, workspaceID, projectID, since, bypass, userRole)
+	if err != nil {
+		return nil, err
+	}
+	result.Environments = envs
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit delta transaction: %w", err)
+	}
+	return result, nil
+}
+
+func readDeltaServerTime(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 	var serverTime time.Time
 	if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&serverTime); err != nil {
-		return nil, fmt.Errorf("failed to read database clock for delta sync: %w", err)
+		return time.Time{}, fmt.Errorf("failed to read database clock for delta sync: %w", err)
 	}
 	serverTime = serverTime.UTC()
 
@@ -104,169 +131,137 @@ func (s *SyncService) PullDelta(
 			serverTime = candidate
 		}
 	}
-	result.ServerTime = serverTime
+	return serverTime, nil
+}
 
-	// 1. Fetch Collections
-	var colQuery string
-	var colParam uuid.UUID
-	if workspaceID != nil {
-		colQuery = fmt.Sprintf(`
-			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.auth, c.min_role, c.version,
-			       c.created_by, c.last_modified_by, c.created_at, c.updated_at, c.deleted_at, c.deleted_by,
-			       %s
-			FROM collections c
-			%s
-			WHERE c.workspace_id = $1 AND c.updated_at > $2
-		`, syncActorJoinSelectSQL, syncActorUsersJoinSQL("c"))
-		colParam = *workspaceID
-	} else if projectID != nil {
-		colQuery = fmt.Sprintf(`
-			SELECT c.id, c.workspace_id, c.project_id, c.name, c.description, c.variables, c.auth, c.min_role, c.version,
-			       c.created_by, c.last_modified_by, c.created_at, c.updated_at, c.deleted_at, c.deleted_by,
-			       %s
-			FROM collections c
-			%s
-			WHERE c.project_id = $1 AND c.updated_at > $2
-		`, syncActorJoinSelectSQL, syncActorUsersJoinSQL("c"))
-		colParam = *projectID
-	} else {
-		return nil, errors.New("must specify workspace_id or project_id")
+func syncScopeColumn(alias string, workspaceID, projectID *uuid.UUID) (string, uuid.UUID, error) {
+	switch {
+	case workspaceID != nil:
+		return alias + ".workspace_id", *workspaceID, nil
+	case projectID != nil:
+		return alias + ".project_id", *projectID, nil
+	default:
+		return "", uuid.Nil, errors.New("must specify workspace_id or project_id")
 	}
+}
 
-	colRows, err := tx.Query(ctx, colQuery, colParam, since)
+func pullCollectionsDelta(
+	ctx context.Context,
+	tx pgx.Tx,
+	workspaceID, projectID *uuid.UUID,
+	since time.Time,
+	bypass bool,
+	userRole domain.ProjectRole,
+) ([]*domain.Collection, error) {
+	scopeCol, scopeID, err := syncScopeColumn("c", workspaceID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	query := fmt.Sprintf(`
+		SELECT %s
+		FROM collections c
+		%s
+		WHERE %s = $1 AND c.updated_at > $2
+	`, postgres.CollectionSelectColumns("c"), postgres.ActorUsersJoinSQL("c"), scopeCol)
+
+	rows, err := tx.Query(ctx, query, scopeID, since)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query collections delta: %w", err)
 	}
-	defer colRows.Close()
+	defer rows.Close()
 
-	for colRows.Next() {
-		var c domain.Collection
-		if err := colRows.Scan(
-			&c.ID, &c.WorkspaceID, &c.ProjectID, &c.Name, &c.Description, &c.Variables, &c.Auth, &c.MinRole,
-			&c.Version, &c.CreatedBy, &c.LastModifiedBy, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt, &c.DeletedBy,
-			&c.CreatedByName, &c.CreatedByEmail, &c.CreatedByInactive,
-			&c.LastModifiedByName, &c.LastModifiedByEmail, &c.LastModifiedByInactive,
-			&c.DeletedByName, &c.DeletedByEmail, &c.DeletedByInactive,
-		); err != nil {
+	collections := make([]*domain.Collection, 0)
+	for rows.Next() {
+		c, err := postgres.ScanCollection(rows)
+		if err != nil {
 			return nil, fmt.Errorf("failed to scan collection delta: %w", err)
 		}
-
-		if projectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
-			if !CanAccessCollection(userRole, c.MinRole) {
-				continue // Do NOT send protected collection to unauthorized user
-			}
+		if projectID != nil && !bypass && !domain.CanAccessMinRole(userRole, c.MinRole) {
+			continue // Do NOT send protected collection to unauthorized user
 		}
-
-		result.Collections = append(result.Collections, &c)
+		collections = append(collections, c)
 	}
-
-	if err := colRows.Err(); err != nil {
+	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to read delta: %w", err)
 	}
-	colRows.Close()
+	return collections, nil
+}
 
-	// 2. Fetch Items
-	var itemQuery string
-	if workspaceID != nil {
-		itemQuery = fmt.Sprintf(`
-			SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.description, ci.sort_order,
-			       ci.method, ci.url, ci.params, ci.path_variables, ci.headers, ci.auth, ci.body_type, ci.raw_type,
-			       ci.body_content, ci.graphql_query, ci.graphql_variables, ci.body_form_data,
-			       ci.pre_request_script, ci.post_response_script, ci.settings, ci.examples, ci.version,
-			       ci.created_by, ci.last_modified_by, ci.created_at, ci.updated_at, ci.deleted_at, ci.deleted_by,
-			       %s, c.min_role
-			FROM collection_items ci
-			JOIN collections c ON ci.collection_id = c.id
-			%s
-			WHERE c.workspace_id = $1 AND ci.updated_at > $2
-		`, syncActorJoinSelectSQL, syncActorUsersJoinSQL("ci"))
-	} else {
-		itemQuery = fmt.Sprintf(`
-			SELECT ci.id, ci.collection_id, ci.parent_id, ci.type, ci.name, ci.description, ci.sort_order,
-			       ci.method, ci.url, ci.params, ci.path_variables, ci.headers, ci.auth, ci.body_type, ci.raw_type,
-			       ci.body_content, ci.graphql_query, ci.graphql_variables, ci.body_form_data,
-			       ci.pre_request_script, ci.post_response_script, ci.settings, ci.examples, ci.version,
-			       ci.created_by, ci.last_modified_by, ci.created_at, ci.updated_at, ci.deleted_at, ci.deleted_by,
-			       %s, c.min_role
-			FROM collection_items ci
-			JOIN collections c ON ci.collection_id = c.id
-			%s
-			WHERE c.project_id = $1 AND ci.updated_at > $2
-		`, syncActorJoinSelectSQL, syncActorUsersJoinSQL("ci"))
+func pullItemsDelta(
+	ctx context.Context,
+	tx pgx.Tx,
+	workspaceID, projectID *uuid.UUID,
+	since time.Time,
+	bypass bool,
+	userRole domain.ProjectRole,
+) ([]*domain.CollectionItem, error) {
+	scopeCol, scopeID, err := syncScopeColumn("c", workspaceID, projectID)
+	if err != nil {
+		return nil, err
 	}
+	query := fmt.Sprintf(`
+		SELECT %s, c.min_role
+		FROM collection_items ci
+		JOIN collections c ON ci.collection_id = c.id
+		%s
+		WHERE %s = $1 AND ci.updated_at > $2
+	`, postgres.CollectionItemSelectColumns("ci"), postgres.ActorUsersJoinSQL("ci"), scopeCol)
 
-	itemRows, err := tx.Query(ctx, itemQuery, colParam, since)
+	rows, err := tx.Query(ctx, query, scopeID, since)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query item deltas: %w", err)
 	}
-	defer itemRows.Close()
+	defer rows.Close()
 
-	for itemRows.Next() {
-		var item domain.CollectionItem
-		var typeStr string
+	items := make([]*domain.CollectionItem, 0)
+	for rows.Next() {
 		var colMinRole domain.ProjectRole
-		if err := itemRows.Scan(
-			&item.ID, &item.CollectionID, &item.ParentID, &typeStr, &item.Name, &item.Description, &item.SortOrder,
-			&item.Method, &item.URL, &item.Params, &item.PathVariables, &item.Headers, &item.Auth, &item.BodyType, &item.RawType,
-			&item.BodyContent, &item.GraphQLQuery, &item.GraphQLVariables, &item.BodyFormData,
-			&item.PreRequestScript, &item.PostResponseScript, &item.Settings, &item.Examples, &item.Version,
-			&item.CreatedBy, &item.LastModifiedBy, &item.CreatedAt, &item.UpdatedAt, &item.DeletedAt, &item.DeletedBy,
-			&item.CreatedByName, &item.CreatedByEmail, &item.CreatedByInactive,
-			&item.LastModifiedByName, &item.LastModifiedByEmail, &item.LastModifiedByInactive,
-			&item.DeletedByName, &item.DeletedByEmail, &item.DeletedByInactive,
-			&colMinRole,
-		); err != nil {
+		item, err := postgres.ScanCollectionItem(rows, &colMinRole)
+		if err != nil {
 			return nil, fmt.Errorf("failed to scan item delta: %w", err)
 		}
-
-		if projectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
-			if !CanAccessCollection(userRole, colMinRole) {
-				continue // Do NOT send item if collection is protected
-			}
+		if projectID != nil && !bypass && !domain.CanAccessMinRole(userRole, colMinRole) {
+			continue // Do NOT send item if collection is protected
 		}
-
-		item.Type = domain.ItemType(typeStr)
-		result.Items = append(result.Items, &item)
+		items = append(items, item)
 	}
-
-	if err := itemRows.Err(); err != nil {
+	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to read delta: %w", err)
 	}
-	itemRows.Close()
-	ApplySummaryModeToItems(result.Items)
+	return items, nil
+}
 
-	// 3. Fetch Environments
-	var envQuery string
-	if workspaceID != nil {
-		envQuery = fmt.Sprintf(`
-			SELECT e.id, e.workspace_id, e.project_id, e.name, e.variables, e.min_role, e.version,
-			       e.created_by, e.last_modified_by, e.created_at, e.updated_at, e.deleted_at, e.deleted_by,
-			       %s
-			FROM environments e
-			%s
-			WHERE e.workspace_id = $1 AND e.updated_at > $2
-		`, syncActorJoinSelectSQL, syncActorUsersJoinSQL("e"))
-	} else {
-		envQuery = fmt.Sprintf(`
-			SELECT e.id, e.workspace_id, e.project_id, e.name, e.variables, e.min_role, e.version,
-			       e.created_by, e.last_modified_by, e.created_at, e.updated_at, e.deleted_at, e.deleted_by,
-			       %s
-			FROM environments e
-			%s
-			WHERE e.project_id = $1 AND e.updated_at > $2
-		`, syncActorJoinSelectSQL, syncActorUsersJoinSQL("e"))
+func pullEnvironmentsDelta(
+	ctx context.Context,
+	tx pgx.Tx,
+	workspaceID, projectID *uuid.UUID,
+	since time.Time,
+	bypass bool,
+	userRole domain.ProjectRole,
+) ([]*domain.Environment, error) {
+	scopeCol, scopeID, err := syncScopeColumn("e", workspaceID, projectID)
+	if err != nil {
+		return nil, err
 	}
+	query := fmt.Sprintf(`
+		SELECT e.id, e.workspace_id, e.project_id, e.name, e.variables, e.min_role, e.version,
+		       e.created_by, e.last_modified_by, e.created_at, e.updated_at, e.deleted_at, e.deleted_by,
+		       %s
+		FROM environments e
+		%s
+		WHERE %s = $1 AND e.updated_at > $2
+	`, postgres.ActorJoinSelectSQL, postgres.ActorUsersJoinSQL("e"), scopeCol)
 
-	envRows, err := tx.Query(ctx, envQuery, colParam, since)
+	rows, err := tx.Query(ctx, query, scopeID, since)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query environments delta: %w", err)
 	}
-	defer envRows.Close()
-	// userRole was already computed above for projectRBAC if projectID != nil
+	defer rows.Close()
 
-	for envRows.Next() {
+	envs := make([]*domain.Environment, 0)
+	for rows.Next() {
 		var env domain.Environment
-		if err := envRows.Scan(
+		if err := rows.Scan(
 			&env.ID, &env.WorkspaceID, &env.ProjectID, &env.Name, &env.Variables, &env.MinRole,
 			&env.Version, &env.CreatedBy, &env.LastModifiedBy, &env.CreatedAt, &env.UpdatedAt, &env.DeletedAt, &env.DeletedBy,
 			&env.CreatedByName, &env.CreatedByEmail, &env.CreatedByInactive,
@@ -275,26 +270,15 @@ func (s *SyncService) PullDelta(
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan environment delta: %w", err)
 		}
-
-		if projectID != nil && !user.HasCapability(domain.CapWorkspaceBypass) {
-			if !CanAccessEnv(userRole, env.MinRole) {
-				continue // Do NOT send protected env to unauthorized user!
-			}
+		if projectID != nil && !bypass && !domain.CanAccessMinRole(userRole, env.MinRole) {
+			continue // Do NOT send protected env to unauthorized user!
 		}
-
-		result.Environments = append(result.Environments, &env)
+		envs = append(envs, &env)
 	}
-
-	if err := envRows.Err(); err != nil {
+	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to read delta: %w", err)
 	}
-	envRows.Close()
-
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("failed to commit delta transaction: %w", err)
-	}
-
-	return result, nil
+	return envs, nil
 }
 
 // Batch Push Request and Response Types
@@ -400,6 +384,56 @@ func sameSyncOptionalUUID(a, b *uuid.UUID) bool {
 	return *a == *b
 }
 
+func handleSyncCreate(resp *SyncPushResponse, itemType string, id uuid.UUID, createErr error, fetchExisting func() (bool, any, error)) {
+	if createErr == nil {
+		resp.AppliedIDs = append(resp.AppliedIDs, id)
+		return
+	}
+	if isUniqueConstraintError(createErr) && id != uuid.Nil {
+		sameScope, existing, getErr := fetchExisting()
+		if getErr == nil && sameScope {
+			resp.AppliedIDs = append(resp.AppliedIDs, id)
+			return
+		}
+		slog.Warn("sync push "+itemType+" create conflict", itemType+"_id", id, "error", createErr)
+		resp.Conflicts = append(resp.Conflicts, SyncConflictReport{
+			ID:         id,
+			Type:       itemType,
+			Message:    createErr.Error(),
+			ServerData: existing,
+		})
+		return
+	}
+	slog.Warn("sync push "+itemType+" create failed", itemType+"_id", id, "error", createErr)
+	resp.Conflicts = append(resp.Conflicts, SyncConflictReport{
+		ID:      id,
+		Type:    itemType,
+		Message: createErr.Error(),
+	})
+}
+
+func recordSyncMutationResult(resp *SyncPushResponse, itemType string, id uuid.UUID, err error, serverData any, logDeleteErr bool) {
+	if err == nil {
+		resp.AppliedIDs = append(resp.AppliedIDs, id)
+		return
+	}
+	if logDeleteErr {
+		slog.Warn("sync push "+itemType+" delete failed", itemType+"_id", id, "error", err)
+	}
+	conflict := SyncConflictReport{
+		ID:         id,
+		Type:       itemType,
+		Message:    err.Error(),
+		ServerData: serverData,
+	}
+	if errors.Is(err, ErrFeatureDisabled) {
+		conflict.Code = "FEATURE_DISABLED"
+	} else if errors.Is(err, ErrFeaturePolicyUnavailable) {
+		conflict.Code = "FEATURE_POLICY_UNAVAILABLE"
+	}
+	resp.Conflicts = append(resp.Conflicts, conflict)
+}
+
 // PushChangeset processes a batch of offline mutations, applying non-conflicting mutations
 // and returning detailed conflict reports for any stale updates.
 func (s *SyncService) PushChangeset(ctx context.Context, user *domain.User, req SyncPushRequest) (*SyncPushResponse, error) {
@@ -427,55 +461,22 @@ func (s *SyncService) PushChangeset(ctx context.Context, user *domain.User, req 
 			if req.ProjectID != nil {
 				col.ProjectID = req.ProjectID
 			}
-			if err := s.collectionService.CreateCollection(ctx, user, &col); err == nil {
-				resp.AppliedIDs = append(resp.AppliedIDs, col.ID)
-			} else if isUniqueConstraintError(err) && col.ID != uuid.Nil {
-				if existing, getErr := s.collectionService.GetCollection(ctx, user, col.ID); getErr == nil &&
-					sameSyncOptionalUUID(existing.WorkspaceID, col.WorkspaceID) &&
-					sameSyncOptionalUUID(existing.ProjectID, col.ProjectID) {
-					resp.AppliedIDs = append(resp.AppliedIDs, col.ID)
-				} else {
-					slog.Warn("sync push collection create conflict", "collection_id", col.ID, "error", err)
-					resp.Conflicts = append(resp.Conflicts, SyncConflictReport{
-						ID:         col.ID,
-						Type:       "collection",
-						Message:    err.Error(),
-						ServerData: existing,
-					})
+			err := s.collectionService.CreateCollection(ctx, user, &col)
+			handleSyncCreate(resp, "collection", col.ID, err, func() (bool, any, error) {
+				existing, getErr := s.collectionService.GetCollection(ctx, user, col.ID)
+				if getErr != nil {
+					return false, nil, getErr
 				}
-			} else {
-				slog.Warn("sync push collection create failed", "collection_id", col.ID, "error", err)
-				resp.Conflicts = append(resp.Conflicts, SyncConflictReport{
-					ID:      col.ID,
-					Type:    "collection",
-					Message: err.Error(),
-				})
-			}
+				return sameSyncOptionalUUID(existing.WorkspaceID, col.WorkspaceID) &&
+					sameSyncOptionalUUID(existing.ProjectID, col.ProjectID), existing, nil
+			})
 		case "update":
 			col := m.Collection
 			updated, err := s.collectionService.UpdateCollection(ctx, user, &col, m.BaseVersion)
-			if err != nil {
-				resp.Conflicts = append(resp.Conflicts, SyncConflictReport{
-					ID:         col.ID,
-					Type:       "collection",
-					Message:    err.Error(),
-					ServerData: updated,
-				})
-			} else {
-				resp.AppliedIDs = append(resp.AppliedIDs, col.ID)
-			}
+			recordSyncMutationResult(resp, "collection", col.ID, err, updated, false)
 		case "delete":
-			if err := s.collectionService.DeleteCollection(ctx, user, m.Collection.ID); err == nil {
-				resp.AppliedIDs = append(resp.AppliedIDs, m.Collection.ID)
-			} else {
-				conflict := SyncConflictReport{ID: m.Collection.ID, Type: "collection", Message: err.Error()}
-				if errors.Is(err, ErrFeatureDisabled) {
-					conflict.Code = "FEATURE_DISABLED"
-				} else if errors.Is(err, ErrFeaturePolicyUnavailable) {
-					conflict.Code = "FEATURE_POLICY_UNAVAILABLE"
-				}
-				resp.Conflicts = append(resp.Conflicts, conflict)
-			}
+			err := s.collectionService.DeleteCollection(ctx, user, m.Collection.ID)
+			recordSyncMutationResult(resp, "collection", m.Collection.ID, err, nil, false)
 		}
 	}
 
@@ -484,53 +485,21 @@ func (s *SyncService) PushChangeset(ctx context.Context, user *domain.User, req 
 		switch m.Action {
 		case "create":
 			item := m.Item
-			if err := s.collectionService.CreateItem(ctx, user, &item); err == nil {
-				resp.AppliedIDs = append(resp.AppliedIDs, item.ID)
-			} else if isUniqueConstraintError(err) && item.ID != uuid.Nil {
-				if existing, getErr := s.collectionService.GetItem(ctx, user, item.ID); getErr == nil &&
-					existing.CollectionID == item.CollectionID {
-					resp.AppliedIDs = append(resp.AppliedIDs, item.ID)
-				} else {
-					slog.Warn("sync push item create conflict", "item_id", item.ID, "error", err)
-					resp.Conflicts = append(resp.Conflicts, SyncConflictReport{
-						ID:         item.ID,
-						Type:       "item",
-						Message:    err.Error(),
-						ServerData: existing,
-					})
+			err := s.collectionService.CreateItem(ctx, user, &item)
+			handleSyncCreate(resp, "item", item.ID, err, func() (bool, any, error) {
+				existing, getErr := s.collectionService.GetItem(ctx, user, item.ID)
+				if getErr != nil {
+					return false, nil, getErr
 				}
-			} else {
-				slog.Warn("sync push item create failed", "item_id", item.ID, "error", err)
-				resp.Conflicts = append(resp.Conflicts, SyncConflictReport{
-					ID:      item.ID,
-					Type:    "item",
-					Message: err.Error(),
-				})
-			}
+				return existing.CollectionID == item.CollectionID, existing, nil
+			})
 		case "update":
 			item := m.Item
 			updated, err := s.collectionService.UpdateItem(ctx, user, &item, m.BaseVersion)
-			if err != nil {
-				resp.Conflicts = append(resp.Conflicts, SyncConflictReport{
-					ID:         item.ID,
-					Type:       "item",
-					Message:    err.Error(),
-					ServerData: updated,
-				})
-			} else {
-				resp.AppliedIDs = append(resp.AppliedIDs, item.ID)
-			}
+			recordSyncMutationResult(resp, "item", item.ID, err, updated, false)
 		case "delete":
-			if err := s.collectionService.DeleteItem(ctx, user, m.Item.ID); err == nil {
-				resp.AppliedIDs = append(resp.AppliedIDs, m.Item.ID)
-			} else {
-				slog.Warn("sync push item delete failed", "item_id", m.Item.ID, "error", err)
-				resp.Conflicts = append(resp.Conflicts, SyncConflictReport{
-					ID:      m.Item.ID,
-					Type:    "item",
-					Message: err.Error(),
-				})
-			}
+			err := s.collectionService.DeleteItem(ctx, user, m.Item.ID)
+			recordSyncMutationResult(resp, "item", m.Item.ID, err, nil, true)
 		}
 	}
 
@@ -545,54 +514,22 @@ func (s *SyncService) PushChangeset(ctx context.Context, user *domain.User, req 
 			if req.ProjectID != nil {
 				env.ProjectID = req.ProjectID
 			}
-			if err := s.envService.Create(ctx, user, &env); err == nil {
-				resp.AppliedIDs = append(resp.AppliedIDs, env.ID)
-			} else if isUniqueConstraintError(err) && env.ID != uuid.Nil {
-				if existing, getErr := s.envService.Get(ctx, user, env.ID); getErr == nil &&
-					sameSyncOptionalUUID(existing.WorkspaceID, env.WorkspaceID) &&
-					sameSyncOptionalUUID(existing.ProjectID, env.ProjectID) {
-					resp.AppliedIDs = append(resp.AppliedIDs, env.ID)
-				} else {
-					slog.Warn("sync push environment create conflict", "environment_id", env.ID, "error", err)
-					resp.Conflicts = append(resp.Conflicts, SyncConflictReport{
-						ID:         env.ID,
-						Type:       "environment",
-						Message:    err.Error(),
-						ServerData: existing,
-					})
+			err := s.envService.Create(ctx, user, &env)
+			handleSyncCreate(resp, "environment", env.ID, err, func() (bool, any, error) {
+				existing, getErr := s.envService.Get(ctx, user, env.ID)
+				if getErr != nil {
+					return false, nil, getErr
 				}
-			} else {
-				slog.Warn("sync push environment create failed", "environment_id", env.ID, "error", err)
-				resp.Conflicts = append(resp.Conflicts, SyncConflictReport{
-					ID:      env.ID,
-					Type:    "environment",
-					Message: err.Error(),
-				})
-			}
+				return sameSyncOptionalUUID(existing.WorkspaceID, env.WorkspaceID) &&
+					sameSyncOptionalUUID(existing.ProjectID, env.ProjectID), existing, nil
+			})
 		case "update":
 			env := m.Environment
 			updated, err := s.envService.Update(ctx, user, &env, m.BaseVersion)
-			if err != nil {
-				resp.Conflicts = append(resp.Conflicts, SyncConflictReport{
-					ID:         env.ID,
-					Type:       "environment",
-					Message:    err.Error(),
-					ServerData: updated,
-				})
-			} else {
-				resp.AppliedIDs = append(resp.AppliedIDs, env.ID)
-			}
+			recordSyncMutationResult(resp, "environment", env.ID, err, updated, false)
 		case "delete":
-			if err := s.envService.Delete(ctx, user, m.Environment.ID); err == nil {
-				resp.AppliedIDs = append(resp.AppliedIDs, m.Environment.ID)
-			} else {
-				slog.Warn("sync push environment delete failed", "environment_id", m.Environment.ID, "error", err)
-				resp.Conflicts = append(resp.Conflicts, SyncConflictReport{
-					ID:      m.Environment.ID,
-					Type:    "environment",
-					Message: err.Error(),
-				})
-			}
+			err := s.envService.Delete(ctx, user, m.Environment.ID)
+			recordSyncMutationResult(resp, "environment", m.Environment.ID, err, nil, true)
 		}
 	}
 
@@ -648,9 +585,11 @@ type lockedImportCollection struct {
 	deletedAt   *time.Time
 }
 
-func isRetryableSyncTxError(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "40001")
+var importScopeAuthErrors = postgres.ScopeAuthErrors{
+	InvalidScopeErr:    ErrInvalidScope,
+	NotFoundErr:        postgres.ErrWorkspaceNotFound,
+	ProjectNotFoundErr: postgres.ErrProjectNotFound,
+	ForbiddenErr:       ErrForbidden,
 }
 
 // ImportBatchWithSummary claims and migrates offline collections and returns summary metadata.
@@ -689,27 +628,23 @@ func (s *SyncService) ImportBatchWithSummary(ctx context.Context, user *domain.U
 	}
 	sort.Strings(candidateIDs)
 
-	const maxAttempts = 3
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		result, err := s.importBatchTxAttempt(ctx, user, workspaceID, projectID, collections, candidateIDs)
-		if err == nil {
-			return result, nil
+	var result *ImportBatchResult
+	err := postgres.ExecTxWithRetry(ctx, s.pool, 0, func(tx pgx.Tx) error {
+		res, err := s.importBatchTxAttempt(ctx, tx, user, workspaceID, projectID, collections, candidateIDs)
+		if err != nil {
+			return err
 		}
-		if isRetryableSyncTxError(err) && attempt < maxAttempts-1 && ctx.Err() == nil {
-			continue
-		}
+		result = res
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	return nil, ErrImportConflict
+	return result, nil
 }
 
-func (s *SyncService) importBatchTxAttempt(ctx context.Context, user *domain.User, workspaceID *uuid.UUID, projectID *uuid.UUID, collections []ImportCollectionRequest, candidateIDs []string) (*ImportBatchResult, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to start import transaction: %w", err)
-	}
-	defer tx.Rollback(ctx)
-	role, err := authorizeImportScope(ctx, tx, user, workspaceID, projectID)
+func (s *SyncService) importBatchTxAttempt(ctx context.Context, tx pgx.Tx, user *domain.User, workspaceID *uuid.UUID, projectID *uuid.UUID, collections []ImportCollectionRequest, candidateIDs []string) (*ImportBatchResult, error) {
+	role, err := postgres.AuthorizeScopeInTx(ctx, tx, user, workspaceID, projectID, true, domain.PermissionCollectionWrite, importScopeAuthErrors)
 	if err != nil {
 		return nil, err
 	}
@@ -762,7 +697,7 @@ func (s *SyncService) importBatchTxAttempt(ctx context.Context, user *domain.Use
 			if !sameScope {
 				colID = uuid.New()
 			} else {
-				if existing.deletedAt != nil || !CanAccessCollection(role, existing.minRole) {
+				if existing.deletedAt != nil || !domain.CanAccessMinRole(role, existing.minRole) {
 					return nil, ErrForbidden
 				}
 				exists = true
@@ -771,16 +706,13 @@ func (s *SyncService) importBatchTxAttempt(ctx context.Context, user *domain.Use
 		seenColIDs[colID] = struct{}{}
 
 		if exists {
-			switch {
-			case colReq.Variables != nil && colReq.Auth != nil:
-				_, err = tx.Exec(ctx, `UPDATE collections SET name=$2, description=$3, variables=$4, auth=$5, version=version+1, last_modified_by=$6, updated_at=$7 WHERE id=$1`, colID, colName, colReq.Description, colReq.Variables, colReq.Auth, user.ID, now)
-			case colReq.Variables != nil:
-				_, err = tx.Exec(ctx, `UPDATE collections SET name=$2, description=$3, variables=$4, version=version+1, last_modified_by=$5, updated_at=$6 WHERE id=$1`, colID, colName, colReq.Description, colReq.Variables, user.ID, now)
-			case colReq.Auth != nil:
-				_, err = tx.Exec(ctx, `UPDATE collections SET name=$2, description=$3, auth=$4, version=version+1, last_modified_by=$5, updated_at=$6 WHERE id=$1`, colID, colName, colReq.Description, colReq.Auth, user.ID, now)
-			default:
-				_, err = tx.Exec(ctx, `UPDATE collections SET name=$2, description=$3, version=version+1, last_modified_by=$4, updated_at=$5 WHERE id=$1`, colID, colName, colReq.Description, user.ID, now)
-			}
+			_, err = tx.Exec(ctx, `
+				UPDATE collections
+				SET name=$2, description=$3, variables=COALESCE($4, variables), auth=COALESCE($5, auth),
+				    version=version+1, last_modified_by=$6, updated_at=$7
+				WHERE id=$1`,
+				colID, colName, colReq.Description, colReq.Variables, colReq.Auth, user.ID, now,
+			)
 		} else {
 			varsArg := colReq.Variables
 			if varsArg == nil {
@@ -792,15 +724,11 @@ func (s *SyncService) importBatchTxAttempt(ctx context.Context, user *domain.Use
 				defaultAuth := json.RawMessage(`{"type":"none"}`)
 				authArg = &defaultAuth
 			}
-			var affected int64
 			res, insertErr := tx.Exec(ctx, `INSERT INTO collections (id, workspace_id, project_id, name, description, variables, auth, min_role, version, created_by, last_modified_by, created_at, updated_at)
     VALUES ($1,$2,$3,$4,$5,$6,$7,'reader',1,$8,$8,$9,$9) ON CONFLICT (id) DO NOTHING`, colID, workspaceID, projectID, colName, colReq.Description, varsArg, authArg, user.ID, now)
 			err = insertErr
-			if err == nil {
-				affected = res.RowsAffected()
-				if affected != 1 {
-					return nil, ErrImportConflict
-				}
+			if err == nil && res.RowsAffected() != 1 {
+				return nil, ErrImportConflict
 			}
 		}
 		if err != nil {
@@ -811,16 +739,7 @@ func (s *SyncService) importBatchTxAttempt(ctx context.Context, user *domain.Use
 			return nil, err
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
 	return result, nil
-}
-
-// ImportBatch allows claiming and migrating offline LocalStorage collections into user's workspace or project.
-func (s *SyncService) ImportBatch(ctx context.Context, user *domain.User, workspaceID *uuid.UUID, projectID *uuid.UUID, collections []ImportCollectionRequest) error {
-	_, err := s.ImportBatchWithSummary(ctx, user, workspaceID, projectID, collections)
-	return err
 }
 
 func (s *SyncService) insertImportItems(
@@ -834,6 +753,22 @@ func (s *SyncService) insertImportItems(
 	summary *ImportBatchResult,
 	seenItemIDs map[uuid.UUID]struct{},
 ) error {
+	insertItemQuery := fmt.Sprintf(`
+		INSERT INTO collection_items (%s
+		) VALUES (
+			$1, $2, $3, $4, $5, $6, $7,
+			$8, $9, $10, $11, $12, $13, $14, $15,
+			$16, $17, $18, $19,
+			$20, $21, COALESCE($22, '{}'::jsonb), $23::jsonb, 1, $24, $24,
+			$25, $25
+		)
+		ON CONFLICT (id) DO UPDATE SET
+			%s,
+			examples = CASE WHEN $26 THEN EXCLUDED.examples ELSE collection_items.examples END
+		WHERE collection_items.collection_id = EXCLUDED.collection_id
+		RETURNING version
+	`, postgres.CollectionItemInsertColumns, postgres.CollectionItemUpsertSetClause)
+
 	for _, itemReq := range items {
 		itemID, err := uuid.Parse(itemReq.ID)
 		if err != nil || itemID == uuid.Nil {
@@ -864,61 +799,13 @@ func (s *SyncService) insertImportItems(
 		hasExplicitExamples := itemReq.Examples.Present && !itemReq.Examples.IsNull
 		examplesArg := "[]"
 		importedCountForItem := 0
-		if hasExplicitExamples && itemType == "request" {
-			if len(itemReq.Examples.Raw) > 0 {
-				examplesArg = string(itemReq.Examples.Raw)
-				var list []domain.SavedExample
-				if jsonErr := json.Unmarshal(itemReq.Examples.Raw, &list); jsonErr == nil {
-					importedCountForItem = len(list)
-				}
+		if hasExplicitExamples && itemType == "request" && len(itemReq.Examples.Raw) > 0 {
+			examplesArg = string(itemReq.Examples.Raw)
+			var list []domain.SavedExample
+			if jsonErr := json.Unmarshal(itemReq.Examples.Raw, &list); jsonErr == nil {
+				importedCountForItem = len(list)
 			}
 		}
-
-		insertItemQuery := `
-			INSERT INTO collection_items (
-				id, collection_id, parent_id, type, name, description, sort_order,
-				method, url, params, path_variables, headers, auth, body_type, raw_type,
-				body_content, graphql_query, graphql_variables, body_form_data,
-				pre_request_script, post_response_script, settings, examples, version, created_by, last_modified_by,
-				created_at, updated_at
-			) VALUES (
-				$1, $2, $3, $4, $5, $6, $7,
-				$8, $9, $10, $11, $12, $13, $14, $15,
-				$16, $17, $18, $19,
-				$20, $21, COALESCE($22, '{}'::jsonb), $23::jsonb, 1, $24, $24,
-				$25, $25
-			)
-			ON CONFLICT (id) DO UPDATE SET
-				collection_id = EXCLUDED.collection_id,
-				parent_id = EXCLUDED.parent_id,
-				type = EXCLUDED.type,
-				deleted_at = NULL,
-				deleted_by = NULL,
-				name = EXCLUDED.name,
-				description = EXCLUDED.description,
-				sort_order = EXCLUDED.sort_order,
-				method = EXCLUDED.method,
-				url = EXCLUDED.url,
-				params = EXCLUDED.params,
-				path_variables = EXCLUDED.path_variables,
-				headers = EXCLUDED.headers,
-				auth = EXCLUDED.auth,
-				body_type = EXCLUDED.body_type,
-				raw_type = EXCLUDED.raw_type,
-				body_content = EXCLUDED.body_content,
-				graphql_query = EXCLUDED.graphql_query,
-				graphql_variables = EXCLUDED.graphql_variables,
-				body_form_data = EXCLUDED.body_form_data,
-				pre_request_script = EXCLUDED.pre_request_script,
-				post_response_script = EXCLUDED.post_response_script,
-				settings = EXCLUDED.settings,
-				examples = CASE WHEN $26 THEN EXCLUDED.examples ELSE collection_items.examples END,
-				version = collection_items.version + 1,
-				last_modified_by = EXCLUDED.last_modified_by,
-				updated_at = EXCLUDED.updated_at
-			WHERE collection_items.collection_id = EXCLUDED.collection_id
-			RETURNING version
-		`
 
 		var savedVersion int64
 		err = tx.QueryRow(ctx, insertItemQuery,

@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Sparkles, CheckCircle2, Globe, Hash } from 'lucide-react';

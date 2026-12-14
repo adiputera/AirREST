@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useState, useEffect } from 'react';
 import { Shield, X, Loader2, Check } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';

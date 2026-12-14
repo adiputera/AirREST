@@ -37,7 +37,6 @@ export type UpdateState =
 export interface CheckForUpdateOptions {
   autoDownload?: boolean;
   shouldSkipVersion?: (version: string) => boolean;
-  surfaceCheckError?: boolean;
 }
 
 export type ControllerCheckResult =
@@ -266,14 +265,8 @@ export function createUpdaterController(deps: UpdaterControllerDeps) {
         if (deps.platform === 'windows') {
           // On Windows, install({ restartAfterInstall: true }) launches passive installer & restarts
           await currentUpdate.install({ restartAfterInstall: true });
-        } else if (deps.platform === 'macos') {
-          if (!isInstalledOnDisk) {
-            await currentUpdate.install();
-            isInstalledOnDisk = true;
-          }
-          await deps.relaunchApp();
         } else {
-          // On Linux (.AppImage / .deb / .rpm), install then relaunch
+          // On macOS and Linux (.AppImage / .deb / .rpm), stage/install then relaunch
           if (!isInstalledOnDisk) {
             await currentUpdate.install();
             isInstalledOnDisk = true;
@@ -454,13 +447,12 @@ export const DesktopUpdateBanner: React.FC = () => {
     controllerRef.current = controller;
     let inFlightCheckPromise: Promise<ControllerCheckResult> | null = null;
 
-    const runCheck = async (options: { autoDownload: boolean; bypassSkip: boolean; surfaceCheckError?: boolean }) => {
+    const runCheck = async (options: { autoDownload: boolean; bypassSkip: boolean }) => {
       if (!isMounted) return { status: 'cancelled' as const };
       if (isMounted) setMessage(null);
       const storage = browserStorage();
       const promise = controller.checkForUpdate({
         autoDownload: options.autoDownload,
-        surfaceCheckError: options.surfaceCheckError,
         ...(options.bypassSkip
           ? {}
           : {
@@ -559,7 +551,6 @@ export const DesktopUpdateBanner: React.FC = () => {
           result = await runCheck({
             autoDownload: autoEnabled,
             bypassSkip: true,
-            surfaceCheckError: true,
           });
         } else {
           result = activeResult;
@@ -568,7 +559,6 @@ export const DesktopUpdateBanner: React.FC = () => {
         result = await runCheck({
           autoDownload: autoEnabled,
           bypassSkip: true,
-          surfaceCheckError: true,
         });
       }
 

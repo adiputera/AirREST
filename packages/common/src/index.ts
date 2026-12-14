@@ -11,11 +11,9 @@ export * from './auth';
 export { App, default as MainApp } from './App';
 export {
   useApiStore,
-  defaultApiStore,
   createApiStore,
   setActiveRuntimeStore,
   getActiveRuntimeStore,
-  getDefaultApiStore,
 } from './store/useApiStore';
 export * from './store/storeContext';
 export * from './lib/fetcher';

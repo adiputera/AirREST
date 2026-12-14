@@ -27,13 +27,41 @@ function loadTsModule(relPath, customModules = {}) {
   const compiled = transpileTsx(relPath);
   const mod = { exports: {} };
   const fn = new Function('require', 'module', 'exports', 'window', 'document', 'crypto', compiled);
-  const stubRequire = (id) => {
+  const moduleCache = new Map();
+  let extraRuntimeArgs = [];
+  const createStubRequire = (callerRelPath) => (id) => {
     if (id in customModules) return customModules[id];
     const base = path.basename(id, path.extname(id));
     if (base in customModules) return customModules[base];
+    if (id.startsWith('.')) {
+      const callerDir = path.dirname(path.join(ROOT, callerRelPath));
+      const candidates = [
+        path.join(callerDir, id),
+        path.join(callerDir, `${id}.ts`),
+        path.join(callerDir, `${id}.tsx`),
+        path.join(callerDir, id, 'index.ts'),
+      ];
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+          const nextRel = path.relative(ROOT, candidate);
+          if (moduleCache.has(nextRel)) return moduleCache.get(nextRel).exports;
+          const subMod = { exports: {} };
+          moduleCache.set(nextRel, subMod);
+          const subCompiled = transpileTsx(nextRel);
+          const subFn = new Function('require', 'module', 'exports', 'window', 'document', 'crypto', subCompiled);
+          subFn(createStubRequire(nextRel), subMod, subMod.exports, ...extraRuntimeArgs);
+          return subMod.exports;
+        }
+      }
+    }
     return require(id);
   };
-  return { fn, mod, stubRequire };
+  const stubRequire = createStubRequire(relPath);
+  const wrappedFn = (req, moduleObj, exportsObj, win, doc, cryptoObj) => {
+    extraRuntimeArgs = [win, doc, cryptoObj];
+    return fn(req, moduleObj, exportsObj, win, doc, cryptoObj);
+  };
+  return { fn: wrappedFn, mod, stubRequire };
 }
 
 function createIconProxy() {
@@ -331,6 +359,10 @@ test('E01/E02 Sidebar source wires Duplicate Collection, Folder, and Request men
     path.join(ROOT, 'packages/common/src/components/Sidebar.tsx'),
     'utf8',
   );
+  const folderItemSrc = fs.readFileSync(
+    path.join(ROOT, 'packages/common/src/components/sidebar/FolderItem.tsx'),
+    'utf8',
+  );
 
   // Icons & modals imported and mounted
   assert.match(sidebarSrc, /import\s*\{\s*DuplicateCollectionModal\s*\}\s*from\s*'\.\/DuplicateCollectionModal'/);
@@ -342,9 +374,9 @@ test('E01/E02 Sidebar source wires Duplicate Collection, Folder, and Request men
 
   // All 3 levels expose Duplicate action and pass trigger ref for focus restoration
   assert.match(sidebarSrc, /<span>Duplicate Collection<\/span>/);
-  assert.match(sidebarSrc, /<span>Duplicate Folder<\/span>/);
-  assert.match(sidebarSrc, /<span>Duplicate Request<\/span>/);
-  assert.match(sidebarSrc, /onRequestDuplicateItem\?\.\(item,\s*collectionId,\s*buttonRef\.current\)/);
+  assert.match(folderItemSrc, /<span>Duplicate Folder<\/span>/);
+  assert.match(folderItemSrc, /<span>Duplicate Request<\/span>/);
+  assert.match(folderItemSrc, /onRequestDuplicateItem\?\.\(item,\s*collectionId,\s*buttonRef\.current\)/);
 
   // Duplicate Collection is inside canEditCol block (hidden for reader), NOT gated by isMoveEnabled/canMoveScope
   const colMenuMatch = sidebarSrc.match(
@@ -355,13 +387,13 @@ test('E01/E02 Sidebar source wires Duplicate Collection, Folder, and Request men
   assert.doesNotMatch(colMenuMatch[1], /isMoveEnabled/);
 
   // Folder & Request duplicate menus sit inside canEdit gates
-  const folderMenuMatch = sidebarSrc.match(/\{canEdit && \(\s*<>([\s\S]*?)<span>Duplicate Folder<\/span>/);
+  const folderMenuMatch = folderItemSrc.match(/\{canEdit && \(\s*<>([\s\S]*?)<span>Duplicate Folder<\/span>/);
   assert.ok(folderMenuMatch, 'Duplicate Folder must be gated by canEdit');
-  const reqMenuMatch = sidebarSrc.match(/\{canEdit && \(\s*<>[\s\S]*?<span>Duplicate Request<\/span>/);
+  const reqMenuMatch = folderItemSrc.match(/\{canEdit && \(\s*<>[\s\S]*?<span>Duplicate Request<\/span>/);
   assert.ok(reqMenuMatch, 'Duplicate Request must be gated by canEdit');
 
   // Keyboard focus & mobile touch visibility on 3-dots trigger wrappers
-  const triggerMatches = sidebarSrc.match(/hidden max-md:flex group-hover:flex group-focus-within:flex/g) || [];
+  const triggerMatches = `${sidebarSrc}\n${folderItemSrc}`.match(/hidden max-md:flex group-hover:flex group-focus-within:flex/g) || [];
   assert.ok(
     triggerMatches.length >= 3,
     `Expected mobile + keyboard focus-within visibility on collection, folder, and request triggers (found ${triggerMatches.length})`,

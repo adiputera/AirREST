@@ -10,8 +10,6 @@ import {
   setCloudTransport,
   getCloudTransport,
   createCloudClient,
-  registerTokenRefreshCallback,
-  registerAuthEvictedCallback,
   isJwtExpired,
   SESSION_EXPIRED_MESSAGE,
 } from './lib/cloudApi';
@@ -56,8 +54,6 @@ export interface AirrestRuntimeConfig {
   distributionConfig?: ApplicationDistributionConfig;
   authProvider?: AuthProvider;
   cloudClient?: CloudClient;
-  /** Opt in only when an injected legacy store makes requests through module-level cloud APIs. */
-  legacyCloudCallbacks?: boolean;
   assets?: Record<string, string>;
   /** Stores created by createApiStore are checked; legacy unbranded stores are trusted. */
   store?: ApiStore;
@@ -149,8 +145,6 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
   }
 
   // Register scoped token refresh and auth eviction listeners for this runtime store
-  let unregTokenRefresh: (() => void) | null = null;
-  let unregAuthEvicted: (() => void) | null = null;
   let unregCloudClientTokenRefresh: (() => void) | null = null;
   let unregCloudClientAuthEvicted: (() => void) | null = null;
   let unregCloudClientOnlineVerified: (() => void) | null = null;
@@ -332,16 +326,6 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
       }
     };
 
-    // Runtime-owned stores use the scoped client. A legacy injected store can
-    // explicitly opt into the old global callback bridge when migrating.
-    if (config.legacyCloudCallbacks) {
-      unregTokenRefresh = registerTokenRefreshCallback((tokens) => {
-        if (getActiveRuntimeStore() === store) updateSessionTokens(tokens);
-      });
-      unregAuthEvicted = registerAuthEvictedCallback((reason, failedToken) => {
-        if (getActiveRuntimeStore() === store) evictSession(reason, failedToken);
-      });
-    }
     unregCloudClientTokenRefresh = cloudClient.registerTokenRefreshCallback(updateSessionTokens);
     unregCloudClientAuthEvicted = cloudClient.registerAuthEvictedCallback((reason, failedToken) => {
       evictSession(reason, failedToken);
@@ -539,14 +523,6 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
       setScriptExecutor(null);
     }
 
-    if (unregTokenRefresh) {
-      unregTokenRefresh();
-      unregTokenRefresh = null;
-    }
-    if (unregAuthEvicted) {
-      unregAuthEvicted();
-      unregAuthEvicted = null;
-    }
     if (unregCloudClientTokenRefresh) {
       unregCloudClientTokenRefresh();
       unregCloudClientTokenRefresh = null;

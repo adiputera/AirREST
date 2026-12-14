@@ -900,7 +900,7 @@ test('Saved Examples pagination & version drift detection + delta overlay/preser
 test('Saved Examples UI: SavedExampleViewer renders HTML strictly as CodeEditor text, blocks App send/save shortcuts, and Sidebar chevron/drag rules hold', () => {
   const viewerSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/SavedExampleViewer.tsx'), 'utf8');
   const appSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/App.tsx'), 'utf8');
-  const sidebarSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/Sidebar.tsx'), 'utf8');
+  const folderItemSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/sidebar/FolderItem.tsx'), 'utf8');
 
   // Strict security rule: HTML must never render in dangerouslySetInnerHTML or iframe
   assert.equal(viewerSrc.includes('dangerouslySetInnerHTML'), false);
@@ -917,10 +917,10 @@ test('Saved Examples UI: SavedExampleViewer renders HTML strictly as CodeEditor 
   assert.match(viewerSrc, /resolveSnapshotBody/);
   assert.match(viewerSrc, /Headers \(\{snapshotHeaders\.length\}\)/);
 
-  // Sidebar chevron only on items with getItemExampleCount(item) > 0, child example row draggable={false}
-  assert.match(sidebarSrc, /const exampleCount = getItemExampleCount\(item\)/);
-  assert.match(sidebarSrc, /exampleCount > 0/);
-  assert.match(sidebarSrc, /draggable=\{false\}/);
+  // FolderItem chevron only on items with getItemExampleCount(item) > 0, child example row draggable={false}
+  assert.match(folderItemSrc, /const exampleCount = getItemExampleCount\(item\)/);
+  assert.match(folderItemSrc, /exampleCount > 0/);
+  assert.match(folderItemSrc, /draggable=\{false\}/);
 });
 
 test('Saved Examples Tabs: dedicated session-only tabs, mixed tab ordering, adjacent focus on close, and close scopes', async () => {

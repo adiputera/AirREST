@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useState, useRef, useEffect } from 'react';
 import { useBackHandler } from '../lib/backNavigation';
 import { User, KeyRound, LogOut, ChevronDown, Pencil } from 'lucide-react';

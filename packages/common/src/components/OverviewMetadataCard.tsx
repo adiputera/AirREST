@@ -1,5 +1,3 @@
-'use client';
-
 import React from 'react';
 import { Calendar, ChevronDown, ChevronUp, Clock, GitCommit, Globe, Shield } from 'lucide-react';
 import {

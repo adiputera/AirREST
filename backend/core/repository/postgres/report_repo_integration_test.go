@@ -16,7 +16,7 @@ func TestReportRepository_RetentionPruneAndCollectionLifecycle(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	pool, err := Connect(ctx, scopedURL)
+	pool, err := ConnectWithPoolConfig(ctx, scopedURL, 25, 2, false)
 	if err != nil {
 		t.Fatal(err)
 	}

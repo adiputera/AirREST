@@ -138,11 +138,8 @@ func TestDuplicateIntegration_EndToEndMatrixRBACIdempotencyAndLimits(t *testing.
 
 	createUser := func(email string) (*domain.User, uuid.UUID, string) {
 		u := &domain.User{Email: email, PasswordHash: "hash", Name: email, Role: domain.RoleUser}
-		if err := userRepo.Create(ctx, u); err != nil {
-			t.Fatal(err)
-		}
-		ws := &domain.Workspace{OwnerID: u.ID, Name: "Personal " + email, IsDefault: true}
-		if err := wsRepo.Create(ctx, ws); err != nil {
+		ws, err := userRepo.CreateWithDefaultWorkspace(ctx, u, "Personal "+email)
+		if err != nil {
 			t.Fatal(err)
 		}
 		tok, _, err := tm.GenerateToken(u.ID, u.Email, string(u.Role), u.TokenVersion)
@@ -498,11 +495,11 @@ func TestDuplicateIntegration_ConcurrentReplayAndRoleRevoke(t *testing.T) {
 	projRepo := postgres.NewProjectRepository(a.Pool)
 
 	owner := &domain.User{Email: "owner-race@example.com", PasswordHash: "hash", Name: "Owner", Role: domain.RoleUser}
-	if err := userRepo.Create(ctx, owner); err != nil {
+	if _, err := userRepo.CreateWithDefaultWorkspace(ctx, owner, "Owner Workspace"); err != nil {
 		t.Fatal(err)
 	}
 	member := &domain.User{Email: "member-race@example.com", PasswordHash: "hash", Name: "Member", Role: domain.RoleUser}
-	if err := userRepo.Create(ctx, member); err != nil {
+	if _, err := userRepo.CreateWithDefaultWorkspace(ctx, member, "Member Workspace"); err != nil {
 		t.Fatal(err)
 	}
 	memberTok, _, err := tm.GenerateToken(member.ID, member.Email, string(member.Role), member.TokenVersion)

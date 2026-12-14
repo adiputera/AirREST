@@ -19,15 +19,14 @@ if (androidReleaseRepository === undefined && androidUpdateEndpoint === undefine
   throw new Error('Native Android builds require an Android release repository or update endpoint.');
 }
 
-const effectiveAdapter = __AIRREST_ANDROID__ ? { ...tauriAdapter, platformId: 'android' as const } : tauriAdapter;
 const authProvider = nativeExtensions.createAuthProvider?.({
-  adapter: effectiveAdapter,
+  adapter: tauriAdapter,
   distributionConfig: nativeDistributionConfig,
   isAndroid: __AIRREST_ANDROID__,
 });
 
 const runtime = createAirrestRuntime({
-  adapter: effectiveAdapter,
+  adapter: tauriAdapter,
   distributionConfig: nativeDistributionConfig,
   ...(authProvider ? { authProvider } : {}),
 });

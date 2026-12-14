@@ -15,6 +15,31 @@ const (
 	ProjectRoleReader      ProjectRole = "reader"
 )
 
+// ProjectRoleRank returns the ordinal privilege rank of a project role (admin=4 .. reader=1, unknown=0).
+func ProjectRoleRank(role ProjectRole) int {
+	switch role {
+	case ProjectRoleAdmin:
+		return 4
+	case ProjectRoleMaintainer:
+		return 3
+	case ProjectRoleContributor:
+		return 2
+	case ProjectRoleReader:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// CanAccessMinRole reports whether userRole satisfies the required minRole boundary (defaulting empty minRole to reader).
+func CanAccessMinRole(userRole, minRole ProjectRole) bool {
+	minRank := ProjectRoleRank(minRole)
+	if minRank == 0 {
+		minRank = 1
+	}
+	return ProjectRoleRank(userRole) >= minRank
+}
+
 const (
 	PermissionWildcard         = "*"
 	PermissionCollectionRead   = "collection:read"

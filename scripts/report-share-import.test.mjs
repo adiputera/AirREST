@@ -502,11 +502,15 @@ test('parseImportBatchFiles handles mixed Postman + report files cleanly regardl
 });
 
 test('UI & store contracts for report share, import modal ordering, session banner, and tab cleanup', () => {
-  const storeSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/store/slices/examplesAndPerformanceSlice.ts'), 'utf8');
+  const storeSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/store/slices/performanceTabsSlice.ts'), 'utf8');
   const appSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/App.tsx'), 'utf8');
   const importModalSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/ImportModal.tsx'), 'utf8');
   const tabViewSrc = fs.readFileSync(
     path.join(ROOT, 'packages/common/src/components/performance/PerformanceTabView.tsx'),
+    'utf8'
+  );
+  const toolbarMenusSrc = fs.readFileSync(
+    path.join(ROOT, 'packages/common/src/components/performance/ReportToolbarMenus.tsx'),
     'utf8'
   );
   const perfViewSrc = fs.readFileSync(
@@ -525,11 +529,13 @@ test('UI & store contracts for report share, import modal ordering, session bann
   assert.match(importModalSrc, /Always process collections and environments before reports/);
   assert.match(tabViewSrc, /downloadShareBundle/);
   assert.match(tabViewSrc, /attachSessionReportToCollection/);
-  assert.match(perfViewSrc, /Share \(\.airrest-report\.json\)/);
-  assert.match(perfViewSrc, /Import Report \(\.airrest-report\.json\)/);
+  assert.match(toolbarMenusSrc, /Share \(\.airrest-report\.json\)/);
+  assert.match(toolbarMenusSrc, /Import Report \(\.airrest-report\.json\)/);
+  assert.match(perfViewSrc, /ReportExportMenu/);
+  assert.match(perfViewSrc, /ReportHistoryMenu/);
   assert.match(perfViewSrc, /SessionOnlyReportBanner/);
-  assert.match(funcViewSrc, /Share \(\.airrest-report\.json\)/);
-  assert.match(funcViewSrc, /Import Report \(\.airrest-report\.json\)/);
+  assert.match(funcViewSrc, /ReportExportMenu/);
+  assert.match(funcViewSrc, /ReportHistoryMenu/);
   assert.match(funcViewSrc, /SessionOnlyReportBanner/);
   assert.match(tabBarSrc, /perfTab\.isSessionOnlyImported/);
 });

@@ -215,10 +215,11 @@ test('detectInputAutocompleteContext & applyAutocompleteSuggestion handle cursor
 });
 
 test('UI Components integrate Header & Variable Autocomplete across RequestEditor, KeyValueEditor, PayloadNodeRow, and CodeEditor', () => {
-  const requestEditorContent = fs.readFileSync(
-    path.resolve(__dirname, '../packages/common/src/components/RequestEditor.tsx'),
-    'utf-8'
-  );
+  const requestEditorContent = [
+    fs.readFileSync(path.resolve(__dirname, '../packages/common/src/components/RequestEditor.tsx'), 'utf-8'),
+    fs.readFileSync(path.resolve(__dirname, '../packages/common/src/components/request-editor/RequestParamsHeadersPanels.tsx'), 'utf-8'),
+    fs.readFileSync(path.resolve(__dirname, '../packages/common/src/components/request-editor/RequestBodyPanel.tsx'), 'utf-8'),
+  ].join('\n');
   const kvEditorContent = fs.readFileSync(
     path.resolve(__dirname, '../packages/common/src/components/KeyValueEditor.tsx'),
     'utf-8'

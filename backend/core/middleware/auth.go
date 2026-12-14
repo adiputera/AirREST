@@ -52,11 +52,6 @@ func NewPasswordAuthenticator(verifier TokenVerifier, users UserResolver) Authen
 	return &passwordAuthenticator{verifier: verifier, users: users}
 }
 
-// Authenticate remains available for callers using the original JWT adapter.
-func Authenticate(verifier TokenVerifier, users UserResolver) func(http.Handler) http.Handler {
-	return AuthenticateWith(NewPasswordAuthenticator(verifier, users))
-}
-
 func AuthenticateWith(authenticator Authenticator) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -109,24 +104,6 @@ func (a *passwordAuthenticator) Authenticate(r *http.Request) (*domain.User, *Au
 		return nil, &AuthenticationError{http.StatusUnauthorized, "session revoked; sign in again", "SESSION_REVOKED"}
 	}
 	return user, nil
-}
-
-// RequireSuperadmin ensures the authenticated user is a Superadmin
-func RequireSuperadmin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user := GetUserFromContext(r.Context())
-		if user == nil {
-			response.Error(w, http.StatusUnauthorized, "unauthenticated", "UNAUTHORIZED")
-			return
-		}
-
-		if !user.IsSuperadmin() {
-			response.Error(w, http.StatusForbidden, "forbidden: superadmin access required", "FORBIDDEN")
-			return
-		}
-
-		next.ServeHTTP(w, r)
-	})
 }
 
 // RequireCapability ensures the authenticated user holds the specified system capability.

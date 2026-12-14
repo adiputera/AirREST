@@ -1,19 +1,109 @@
-import { AuditActorMetadata, Collection, CollectionItem, Environment, EnvironmentVariable, ApiRequest, FormDataItem, SavedExample, SavedExampleSummary } from '../types/api';
+import {
+  AuditActorMetadata,
+  AuthConfig,
+  BodyType,
+  Collection,
+  CollectionAuthType,
+  CollectionItem,
+  Environment,
+  EnvironmentVariable,
+  FormDataItem,
+  HttpMethod,
+  ApiRequest,
+  KeyValuePair,
+  ProjectRole,
+  RawType,
+  SavedExample,
+  SavedExampleSummary,
+} from '../types/api';
 import { buildExampleSummariesFromExamples, cloneSavedExamplesList, cloneSavedExampleSummaries } from './examples';
 import { parsePathVariablesFromUrl } from './urlParams';
 import { normalizeVariablesArray } from './variables';
 import { normalizeCollectionAuth, normalizeItemAuth } from './authHeaders';
 
-function extractAuditActorMetadata(raw: Record<string, any> | null | undefined): AuditActorMetadata {
+export interface CloudRawRecord {
+  [key: string]: unknown;
+}
+
+export interface CloudRawCollectionItem extends CloudRawRecord {
+  id?: string;
+  parent_id?: string | null;
+  type?: string;
+  name?: string;
+  description?: string | null;
+  method?: string;
+  url?: string;
+  params?: unknown;
+  path_variables?: unknown;
+  headers?: unknown;
+  auth?: unknown;
+  body_type?: BodyType;
+  raw_type?: RawType;
+  body_content?: string;
+  graphql_query?: string;
+  graphql_variables?: string;
+  body_form_data?: unknown;
+  pre_request_script?: string;
+  post_response_script?: string;
+  settings?: unknown;
+  sort_order?: number;
+  version?: number;
+  deleted_at?: string | null;
+  created_at?: unknown;
+  updated_at?: unknown;
+  examples?: unknown;
+  example_summaries?: unknown;
+  example_count?: number;
+  examples_loaded?: boolean;
+  example_summaries_truncated?: boolean;
+}
+
+export interface CloudRawCollection extends CloudRawRecord {
+  id?: string;
+  name?: string;
+  description?: string | null;
+  variables?: unknown;
+  auth?: unknown;
+  version?: number;
+  min_role?: ProjectRole;
+  created_at?: unknown;
+  updated_at?: unknown;
+  deleted_at?: string | null;
+  items?: CloudRawCollectionItem[];
+}
+
+export interface CloudRawEnvironment extends CloudRawRecord {
+  id?: string;
+  name?: string;
+  variables?: unknown;
+  min_role?: ProjectRole;
+  version?: number;
+  deleted_at?: string | null;
+  created_at?: unknown;
+  updated_at?: unknown;
+}
+
+const VALID_HTTP_METHODS = new Set<HttpMethod>(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+
+function normalizeHttpMethod(method: unknown): HttpMethod {
+  const upper = typeof method === 'string' ? method.toUpperCase() : 'GET';
+  return VALID_HTTP_METHODS.has(upper as HttpMethod) ? (upper as HttpMethod) : 'GET';
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function extractAuditActorMetadata(raw: Record<string, unknown> | null | undefined): AuditActorMetadata {
   if (!raw || typeof raw !== 'object') return {};
   const meta: AuditActorMetadata = {};
-  if ('created_by' in raw) meta.createdBy = raw.created_by ?? null;
-  if ('created_by_name' in raw) meta.createdByName = raw.created_by_name ?? null;
-  if ('created_by_email' in raw) meta.createdByEmail = raw.created_by_email ?? null;
+  if ('created_by' in raw) meta.createdBy = (raw.created_by as string | null | undefined) ?? null;
+  if ('created_by_name' in raw) meta.createdByName = (raw.created_by_name as string | null | undefined) ?? null;
+  if ('created_by_email' in raw) meta.createdByEmail = (raw.created_by_email as string | null | undefined) ?? null;
   if (raw.created_by_inactive === true) meta.createdByInactive = true;
-  if ('last_modified_by' in raw) meta.lastModifiedBy = raw.last_modified_by ?? null;
-  if ('last_modified_by_name' in raw) meta.lastModifiedByName = raw.last_modified_by_name ?? null;
-  if ('last_modified_by_email' in raw) meta.lastModifiedByEmail = raw.last_modified_by_email ?? null;
+  if ('last_modified_by' in raw) meta.lastModifiedBy = (raw.last_modified_by as string | null | undefined) ?? null;
+  if ('last_modified_by_name' in raw) meta.lastModifiedByName = (raw.last_modified_by_name as string | null | undefined) ?? null;
+  if ('last_modified_by_email' in raw) meta.lastModifiedByEmail = (raw.last_modified_by_email as string | null | undefined) ?? null;
   if (raw.last_modified_by_inactive === true) meta.lastModifiedByInactive = true;
   return meta;
 }
@@ -31,16 +121,16 @@ function parseTimestampMs(raw: unknown): number | undefined {
 /**
  * Builds a single frontend Collection from a detailed backend collection object (with its items).
  */
-export function buildCollectionFromDetails(bc: any): Collection {
-  const colItems = (bc.items || []).filter((item: any) => !item.deleted_at);
+export function buildCollectionFromDetails(bc: CloudRawCollection): Collection {
+  const colItems = (bc.items || []).filter((item) => !item.deleted_at);
   const nestedItems = buildItemTree(colItems, null);
 
   return {
-    id: bc.id,
-    name: bc.name,
+    id: String(bc.id || ''),
+    name: String(bc.name || ''),
     description: bc.description || '',
-    variables: normalizeVariablesArray(bc.variables),
-    auth: normalizeCollectionAuth(safeJsonObject(bc.auth, { type: 'none' }) as any),
+    variables: normalizeVariablesArray(bc.variables as Parameters<typeof normalizeVariablesArray>[0]),
+    auth: normalizeCollectionAuth(safeJsonObject<{ type: CollectionAuthType }>(bc.auth, { type: 'none' })),
     items: nestedItems,
     version: typeof bc.version === 'number' ? bc.version : undefined,
     minRole: bc.min_role || 'reader',
@@ -55,11 +145,11 @@ export function buildCollectionFromDetails(bc: any): Collection {
 export const MAX_TREE_DEPTH = 32;
 
 export function buildItemTree(
-  items: any[],
+  items: CloudRawCollectionItem[],
   parentId: string | null = null,
   depth: number = 0,
   visited: Set<string> = new Set(),
-  groupedByParent?: Map<string | null, any[]>
+  groupedByParent?: Map<string | null, CloudRawCollectionItem[]>
 ): CollectionItem[] {
   if (depth > MAX_TREE_DEPTH || !Array.isArray(items)) {
     return [];
@@ -68,7 +158,7 @@ export function buildItemTree(
   // Pre-group by parent_id on root invocation to reduce complexity from O(N^2) to O(N)
   let parentMap = groupedByParent;
   if (!parentMap) {
-    parentMap = new Map<string | null, any[]>();
+    parentMap = new Map<string | null, CloudRawCollectionItem[]>();
     for (const item of items) {
       if (!item || typeof item !== 'object') continue;
       const pid = item.parent_id || null;
@@ -100,13 +190,13 @@ export function buildItemTree(
 
     if (item.type === 'folder') {
       const folderRawAuth = item.auth !== undefined && item.auth !== null
-        ? safeJsonObject(item.auth, undefined as any)
+        ? safeJsonObject<AuthConfig | undefined>(item.auth, undefined)
         : undefined;
       return [{
         id: item.id,
-        name: item.name,
+        name: item.name || '',
         ...(typeof item.description === 'string' && item.description ? { description: item.description } : {}),
-        ...(folderRawAuth ? { auth: normalizeItemAuth(folderRawAuth as any, 'inherit') } : {}),
+        ...(folderRawAuth ? { auth: normalizeItemAuth(folderRawAuth, 'inherit') } : {}),
         type: 'folder' as const,
         ...(typeof item.version === 'number' ? { version: item.version } : {}),
         ...(itemCreatedAt !== undefined ? { createdAt: itemCreatedAt } : {}),
@@ -121,14 +211,14 @@ export function buildItemTree(
     const parsedSettings = safeRequestSettings(item.settings);
     const req: ApiRequest = {
       id: item.id,
-      name: item.name,
+      name: item.name || '',
       description: reqDescription,
-      method: (item.method || 'GET').toUpperCase() as any,
+      method: normalizeHttpMethod(item.method),
       url: item.url || '',
       params: safeJsonArray(item.params, [{ id: 'p1', key: '', value: '', enabled: true }]),
       pathVariables: parsePathVariablesFromUrl(item.url || '', safeJsonArray(item.path_variables, [])),
       headers: safeJsonArray(item.headers, [{ id: 'h1', key: 'Accept', value: 'application/json', enabled: true }]),
-      auth: safeJsonObject(item.auth, { type: 'none' }) as any,
+      auth: safeJsonObject<AuthConfig>(item.auth, { type: 'none' }),
       bodyType: item.body_type || 'none',
       rawType: item.raw_type || 'text',
       bodyContent: item.body_content || '',
@@ -146,16 +236,16 @@ export function buildItemTree(
 
     let examples: SavedExample[] | undefined;
     if (Array.isArray(item.examples)) {
-      examples = cloneSavedExamplesList(item.examples);
+      examples = cloneSavedExamplesList(item.examples as SavedExample[]);
     } else if (typeof item.examples === 'string' && item.examples.trim()) {
-      const parsedEx = safeJsonParse(item.examples, undefined);
+      const parsedEx = safeJsonParse<unknown>(item.examples, undefined);
       if (Array.isArray(parsedEx)) {
-        examples = cloneSavedExamplesList(parsedEx);
+        examples = cloneSavedExamplesList(parsedEx as SavedExample[]);
       }
     }
 
     const exampleSummaries: SavedExampleSummary[] | undefined = Array.isArray(item.example_summaries)
-      ? cloneSavedExampleSummaries(item.example_summaries)
+      ? cloneSavedExampleSummaries(item.example_summaries as SavedExampleSummary[])
       : examples
         ? buildExampleSummariesFromExamples(examples)
         : undefined;
@@ -176,7 +266,7 @@ export function buildItemTree(
 
     return [{
       id: item.id,
-      name: item.name,
+      name: item.name || '',
       ...(reqDescription ? { description: reqDescription } : {}),
       type: 'request' as const,
       request: req,
@@ -196,28 +286,30 @@ export function buildItemTree(
 /**
  * Transforms backend environment rows into frontend Environment models.
  */
-export function buildEnvironmentsFromDelta(backendEnvs: any[]): Environment[] {
+export function buildEnvironmentsFromDelta(backendEnvs: readonly unknown[]): Environment[] {
   return (backendEnvs || [])
+    .filter(isPlainRecord)
     .filter((e) => !e.deleted_at)
     .map((e) => {
       const parsedVars = safeJsonArray(e.variables, []);
-      const variables: EnvironmentVariable[] = (Array.isArray(parsedVars) ? parsedVars : []).map((v: any) => {
-        const initialVal = String(v?.initialValue ?? v?.initial_value ?? v?.value ?? '');
-        const currentVal = String(v?.currentValue ?? v?.current_value ?? v?.value ?? initialVal);
+      const variables: EnvironmentVariable[] = (Array.isArray(parsedVars) ? parsedVars : []).map((rawVar) => {
+        const v: Record<string, unknown> = rawVar;
+        const initialVal = String(v.initialValue ?? v.initial_value ?? v.value ?? '');
+        const currentVal = String(v.currentValue ?? v.current_value ?? v.value ?? initialVal);
         return {
-          id: String(v?.id || Math.random().toString(36).substring(2, 9)),
-          key: String(v?.key ?? ''),
+          id: String(v.id || Math.random().toString(36).substring(2, 9)),
+          key: String(v.key ?? ''),
           value: initialVal,
           initialValue: initialVal,
           currentValue: currentVal,
-          enabled: v?.enabled !== false,
+          enabled: v.enabled !== false,
         };
       });
       return {
-        id: e.id,
-        name: e.name,
+        id: String(e.id || ''),
+        name: String(e.name || ''),
         variables,
-        minRole: e.min_role || 'reader',
+        minRole: (e.min_role as ProjectRole | undefined) || 'reader',
         version: typeof e.version === 'number' ? e.version : 1,
         createdAt: parseTimestampMs(e.created_at) ?? Date.now(),
         updatedAt: parseTimestampMs(e.updated_at) ?? Date.now(),
@@ -226,19 +318,22 @@ export function buildEnvironmentsFromDelta(backendEnvs: any[]): Environment[] {
     });
 }
 
-export function safeJsonArray(val: any, fallback: any[]): any[] {
-  if (val === null || val === undefined) return fallback;
-  let parsed = val;
+export function safeJsonArray(
+  val: unknown,
+  fallback: KeyValuePair[],
+): Array<KeyValuePair & Record<string, unknown>> {
+  if (val === null || val === undefined) return fallback as Array<KeyValuePair & Record<string, unknown>>;
+  let parsed: unknown = val;
   if (typeof val === 'string') {
     try {
       parsed = JSON.parse(val);
     } catch {
-      return fallback;
+      return fallback as Array<KeyValuePair & Record<string, unknown>>;
     }
   }
-  if (!Array.isArray(parsed)) return fallback;
+  if (!Array.isArray(parsed)) return fallback as Array<KeyValuePair & Record<string, unknown>>;
   return parsed
-    .filter((item) => item !== null && typeof item === 'object')
+    .filter(isPlainRecord)
     .map((item) => ({
       id: String(item.id || Math.random().toString(36).substring(2, 9)),
       key: String(item.key ?? ''),
@@ -252,9 +347,9 @@ export function safeJsonArray(val: any, fallback: any[]): any[] {
 /**
  * Parses form-data rows while retaining typed attachment metadata allowlist fields.
  */
-export function safeFormDataArray(val: any, fallback: FormDataItem[]): FormDataItem[] {
+export function safeFormDataArray(val: unknown, fallback: FormDataItem[]): FormDataItem[] {
   if (val === null || val === undefined) return fallback;
-  let parsed = val;
+  let parsed: unknown = val;
   if (typeof val === 'string') {
     try {
       parsed = JSON.parse(val);
@@ -264,7 +359,7 @@ export function safeFormDataArray(val: any, fallback: FormDataItem[]): FormDataI
   }
   if (!Array.isArray(parsed)) return fallback;
   return parsed
-    .filter((item) => item !== null && typeof item === 'object')
+    .filter(isPlainRecord)
     .map((item): FormDataItem => {
       const type: 'text' | 'file' = item.type === 'file' ? 'file' : 'text';
       const entry: FormDataItem = {
@@ -289,9 +384,9 @@ export function safeFormDataArray(val: any, fallback: FormDataItem[]): FormDataI
     });
 }
 
-export function safeRequestSettings(val: any): ApiRequest['settings'] | undefined {
+export function safeRequestSettings(val: unknown): ApiRequest['settings'] | undefined {
   if (val === null || val === undefined) return undefined;
-  let parsed = val;
+  let parsed: unknown = val;
   if (typeof val === 'string') {
     try {
       parsed = JSON.parse(val);
@@ -299,7 +394,7 @@ export function safeRequestSettings(val: any): ApiRequest['settings'] | undefine
       return undefined;
     }
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+  if (!isPlainRecord(parsed)) return undefined;
   const out: NonNullable<ApiRequest['settings']> = {};
   if (typeof parsed.followRedirects === 'boolean') {
     out.followRedirects = parsed.followRedirects;
@@ -311,9 +406,9 @@ export function safeRequestSettings(val: any): ApiRequest['settings'] | undefine
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-export function safeJsonObject(val: any, fallback: Record<string, any>): Record<string, any> {
+export function safeJsonObject<T = Record<string, unknown>>(val: unknown, fallback: T): T {
   if (val === null || val === undefined) return fallback;
-  let parsed = val;
+  let parsed: unknown = val;
   if (typeof val === 'string') {
     try {
       parsed = JSON.parse(val);
@@ -321,15 +416,16 @@ export function safeJsonObject(val: any, fallback: Record<string, any>): Record<
       return fallback;
     }
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return fallback;
-  return parsed;
+  if (!isPlainRecord(parsed)) return fallback;
+  return parsed as T;
 }
 
-export function safeJsonParse(val: any, fallback: any): any {
+export function safeJsonParse<T = unknown>(val: unknown, fallback: T): T {
   if (!val) return fallback;
-  if (typeof val === 'object') return val;
+  if (typeof val === 'object') return val as T;
+  if (typeof val !== 'string') return fallback;
   try {
-    return JSON.parse(val);
+    return JSON.parse(val) as T;
   } catch {
     return fallback;
   }

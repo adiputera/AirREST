@@ -87,14 +87,6 @@ export function generateOAuth1Nonce(): string {
   return out;
 }
 
-export function normalizeOAuth1SignatureMethod(raw?: string): OAuth1SignatureMethod {
-  const upper = String(raw ?? '').trim().toUpperCase();
-  if (OAUTH1_SIG_METHOD_SET.has(upper)) {
-    return upper as OAuth1SignatureMethod;
-  }
-  return 'HMAC-SHA1';
-}
-
 export function resolveOAuth1Settings(
   config: OAuth1Config | undefined,
   resolveVariable: (input: string) => string = (s) => s,

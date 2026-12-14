@@ -2,30 +2,18 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
-  Check,
   CheckCircle2,
-  ChevronDown,
-  Copy,
-  Database,
-  Download,
   Eye,
   EyeOff,
-  FileCode2,
-  FileText,
-  FlaskConical,
-  History,
   Info,
   Link2,
   Lock,
   Play,
   RefreshCw,
   Settings,
-  Share2,
   SkipForward,
   Sparkles,
   Square,
-  Trash2,
-  Upload,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -45,10 +33,21 @@ import { ScriptConsolePanel } from '../ScriptConsolePanel';
 import { JsonPathPicker } from './JsonPathPicker';
 import { SessionOnlyReportBanner } from './SessionOnlyReportBanner';
 import {
-  CloudReportHistoryDropdownContent,
   CloudReportSyncButton,
   type CloudReportViewSyncProps,
 } from './CloudReportSyncControls';
+import { tryPrettyBody } from './reportFormatHelpers';
+import {
+  ReportCommittedVarsBanners,
+  ReportExportMenu,
+  ReportHistoryMenu,
+  ReportSyncErrorBanner,
+} from './ReportToolbarMenus';
+import {
+  StepBodyBlock,
+  StepHeadersBlock,
+  StepTestsInspectorPanel,
+} from './StepExchangeInspectorPanels';
 
 interface ChainedReportViewProps {
   report: ChainedRunReport;
@@ -87,16 +86,6 @@ interface ChainedReportViewProps {
 type InspectorTab = 'variables' | 'response' | 'request' | 'tests' | 'console' | 'attempts';
 type StepFilter = 'all' | FunctionalStepStatus;
 
-function tryPrettyBody(raw: string): string {
-  const trimmed = (raw || '').trim();
-  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return raw;
-  try {
-    return JSON.stringify(JSON.parse(trimmed), null, 2);
-  } catch {
-    return raw;
-  }
-}
-
 export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
   report,
   recentReports,
@@ -132,7 +121,6 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
   const [responseSubView, setResponseSubView] = useState<'pretty' | 'picker'>('pretty');
   const [statusFilter, setStatusFilter] = useState<StepFilter>('all');
   const [iterFilter, setIterFilter] = useState<number | 'all'>('all');
-  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({});
@@ -292,224 +280,82 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
               )}
 
               {/* History Dropdown */}
-              {((cloudSync ? cloudSync.historyItems.length > 0 || (cloudSync.cloudFeatureVisible && cloudSync.cloudMode) : recentReports.length > 0) || Boolean(onImportReportFile)) && (
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHistoryOpen((p) => !p);
-                      setExportOpen(false);
-                    }}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                  >
-                    <History className="h-3.5 w-3.5 text-violet-500" />
-                    <span>History ({cloudSync ? cloudSync.historyItems.length : recentReports.length})</span>
-                    <ChevronDown className="h-3 w-3" />
-                  </button>
-                  {historyOpen && (
+              {((cloudSync
+                ? cloudSync.historyItems.length > 0 || (cloudSync.cloudFeatureVisible && cloudSync.cloudMode)
+                : recentReports.length > 0) ||
+                Boolean(onImportReportFile)) && (
+                <ReportHistoryMenu
+                  open={historyOpen}
+                  onToggle={() => {
+                    setHistoryOpen((p) => !p);
+                    setExportOpen(false);
+                  }}
+                  onClose={() => setHistoryOpen(false)}
+                  buttonLabel={`History (${cloudSync ? cloudSync.historyItems.length : recentReports.length})`}
+                  historyIconClass="h-3.5 w-3.5 text-violet-500"
+                  dropdownBgClass="bg-card"
+                  dropdownTitle="Chained Runs"
+                  accentBgClass="bg-violet-500/10 text-tx-primary"
+                  localRowActiveClass="bg-violet-500/10"
+                  importLabel="Import Report (.json / .airrest-report.json)"
+                  importButtonClassName="mb-1.5 flex w-full items-center gap-2 rounded-lg border border-dashed border-violet-500/35 bg-violet-500/5 px-2.5 py-2 text-left text-xs font-medium text-violet-600 dark:text-violet-300 hover:bg-violet-500/15 transition"
+                  deleteButtonTitle="Delete history report"
+                  cloudSync={cloudSync}
+                  recentReports={recentReports}
+                  activeReportId={report.id}
+                  onSelectHistoryReport={onSelectHistoryReport}
+                  onDeleteHistoryReport={onDeleteHistoryReport}
+                  onImportReportFile={onImportReportFile}
+                  renderCloudTitle={(item) => {
+                    const summary = item.localReport || item.cloudMeta?.summary_json;
+                    const passed = summary?.stepsPassed ?? 0;
+                    const total = summary?.totalStepsExecuted ?? 0;
+                    return `${item.title || `${item.status.toUpperCase()} • ${passed}/${total}`}`;
+                  }}
+                  renderCloudSubtitle={(item) => {
+                    const summary = item.localReport || item.cloudMeta?.summary_json;
+                    const passed = summary?.stepsPassed ?? 0;
+                    const total = summary?.totalStepsExecuted ?? 0;
+                    return `${item.status.toUpperCase()} • ${passed}/${total} passed • ${formatDateTimeOrFallback(item.startedAt, '')}`;
+                  }}
+                  extraCloudSection={
+                    allScopeChainItems
+                      ? {
+                          showAll: allScopeChainItems.showAll,
+                          onToggleShowAll: allScopeChainItems.onToggleShowAll,
+                          items: allScopeChainItems.items,
+                          isLoading: allScopeChainItems.isLoading,
+                        }
+                      : undefined
+                  }
+                  renderLocalRowBody={(r) => (
                     <>
-                      <div className="fixed inset-0 z-20" onClick={() => setHistoryOpen(false)} />
-                      <div className="absolute right-0 z-30 mt-1 max-h-80 w-80 overflow-y-auto rounded-xl border border-line bg-card p-1.5 shadow-xl">
-                        {onImportReportFile && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setHistoryOpen(false);
-                              onImportReportFile();
-                            }}
-                            className="mb-1.5 flex w-full items-center gap-2 rounded-lg border border-dashed border-violet-500/35 bg-violet-500/5 px-2.5 py-2 text-left text-xs font-medium text-violet-600 dark:text-violet-300 hover:bg-violet-500/15 transition"
-                          >
-                            <Upload className="h-3.5 w-3.5 shrink-0" />
-                            <span>Import Report (.json / .airrest-report.json)</span>
-                          </button>
-                        )}
-                        {cloudSync ? (
-                          <CloudReportHistoryDropdownContent
-                            title="Chained Runs"
-                            items={cloudSync.historyItems}
-                            activeReportId={report.id}
-                            accentBgClass="bg-violet-500/10 text-tx-primary"
-                            cloudMode={cloudSync.cloudFeatureVisible && cloudSync.cloudMode}
-                            isLoadingCloud={cloudSync.isLoadingCloudHistory}
-                            loadingReportId={cloudSync.loadingCloudReportId}
-                            cloudError={cloudSync.cloudHistoryError}
-                            onRefreshCloud={cloudSync.onRefreshCloudHistory}
-                            onSelectItem={(item) => {
-                              if (item.localReport) {
-                                setHistoryOpen(false);
-                              }
-                              cloudSync.onSelectHistoryItem(item);
-                            }}
-                            onDeleteItem={(item) => cloudSync.onDeleteHistoryItem(item)}
-                            canDeleteItem={cloudSync.canDeleteHistoryItem}
-                            renderTitle={(item) => {
-                              const summary = item.localReport || item.cloudMeta?.summary_json;
-                              const passed = summary?.stepsPassed ?? 0;
-                              const total = summary?.totalStepsExecuted ?? 0;
-                              return `${item.title || `${item.status.toUpperCase()} • ${passed}/${total}`}`;
-                            }}
-                            renderSubtitle={(item) => {
-                              const summary = item.localReport || item.cloudMeta?.summary_json;
-                              const passed = summary?.stepsPassed ?? 0;
-                              const total = summary?.totalStepsExecuted ?? 0;
-                              return `${item.status.toUpperCase()} • ${passed}/${total} passed • ${formatDateTimeOrFallback(item.startedAt, '')}`;
-                            }}
-                            extraCloudSection={
-                              allScopeChainItems
-                                ? {
-                                    showAll: allScopeChainItems.showAll,
-                                    onToggleShowAll: allScopeChainItems.onToggleShowAll,
-                                    items: allScopeChainItems.items,
-                                    isLoading: allScopeChainItems.isLoading,
-                                  }
-                                : undefined
-                            }
-                          />
-                        ) : (
-                          recentReports.map((r) => (
-                            <div
-                              key={r.id}
-                              className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs ${
-                                r.id === report.id ? 'bg-violet-500/10' : 'hover:bg-hover'
-                              }`}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onSelectHistoryReport(r);
-                                  setHistoryOpen(false);
-                                }}
-                                className="min-w-0 flex-1 text-left"
-                              >
-                                <div className="truncate font-semibold text-tx-primary">
-                                  {r.status.toUpperCase()} • {r.stepsPassed}/{r.totalStepsExecuted} passed
-                                </div>
-                                <div className="text-[10px] text-tx-muted">
-                                  {formatDateTimeOrFallback(r.startedAt, '')}
-                                </div>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onDeleteHistoryReport(r.id)}
-                                className="rounded p-1 text-tx-muted hover:text-rose-500"
-                                title="Delete history report"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          ))
-                        )}
+                      <div className="truncate font-semibold text-tx-primary">
+                        {r.status.toUpperCase()} • {r.stepsPassed}/{r.totalStepsExecuted} passed
+                      </div>
+                      <div className="text-[10px] text-tx-muted">
+                        {formatDateTimeOrFallback(r.startedAt, '')}
                       </div>
                     </>
                   )}
-                </div>
+                />
               )}
 
               {/* Export Dropdown */}
-              {copiedMarkdown && (
-                <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
-                  <Check className="h-3.5 w-3.5" />
-                  <span>Markdown copied</span>
-                </span>
-              )}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setExportOpen((p) => !p);
-                    setHistoryOpen(false);
-                  }}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Export</span>
-                  <ChevronDown className="h-3 w-3" />
-                </button>
-                {exportOpen && (
-                  <>
-                    <div className="fixed inset-0 z-20" onClick={() => setExportOpen(false)} />
-                    <div className="absolute right-0 z-30 mt-1 w-60 rounded-xl border border-line bg-surface p-1 shadow-2xl text-xs">
-                      {onShareReport && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onShareReport(report);
-                            setExportOpen(false);
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-sky-600 dark:text-sky-300 hover:bg-sky-500/10"
-                        >
-                          <Share2 className="h-3.5 w-3.5 shrink-0" />
-                          <span>Share (.airrest-report.json)</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onExportHtml(report);
-                          setExportOpen(false);
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                      >
-                        <FileCode2 className="h-3.5 w-3.5 text-sky-500" />
-                        <span>HTML Report</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onExportJson(report);
-                          setExportOpen(false);
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                      >
-                        <Database className="h-3.5 w-3.5 text-amber-500" />
-                        <span>JSON Results</span>
-                      </button>
-                      {onExportJunitXml && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onExportJunitXml(report);
-                            setExportOpen(false);
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                        >
-                          <FlaskConical className="h-3.5 w-3.5 text-emerald-500" />
-                          <span>JUnit XML</span>
-                        </button>
-                      )}
-                      {onExportMarkdown && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onExportMarkdown(report);
-                            setExportOpen(false);
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                        >
-                          <FileText className="h-3.5 w-3.5 text-violet-500" />
-                          <span>Markdown (.md)</span>
-                        </button>
-                      )}
-                      {onCopyMarkdown && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void Promise.resolve(onCopyMarkdown(report)).then(() => {
-                              setCopiedMarkdown(true);
-                              setTimeout(() => setCopiedMarkdown(false), 2000);
-                            });
-                            setExportOpen(false);
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
-                        >
-                          <Copy className="h-3.5 w-3.5 text-violet-500" />
-                          <span>Copy Markdown Summary</span>
-                        </button>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
+              <ReportExportMenu
+                open={exportOpen}
+                onToggle={() => {
+                  setExportOpen((p) => !p);
+                  setHistoryOpen(false);
+                }}
+                onClose={() => setExportOpen(false)}
+                onShareReport={onShareReport ? () => onShareReport(report) : undefined}
+                onExportHtml={() => onExportHtml(report)}
+                onExportJson={() => onExportJson(report)}
+                onExportJunitXml={onExportJunitXml ? () => onExportJunitXml(report) : undefined}
+                onExportMarkdown={onExportMarkdown ? () => onExportMarkdown(report) : undefined}
+                onCopyMarkdown={onCopyMarkdown ? () => onCopyMarkdown(report) : undefined}
+              />
             </>
           )}
         </div>
@@ -528,16 +374,10 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
       )}
 
       {/* Sync Error Banner */}
-      {cloudSync?.syncError && (
-        <div className="mx-4 mt-3 flex items-center justify-between gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300 shrink-0">
-          <span>{cloudSync.syncError}</span>
-          {cloudSync.onDismissSyncError && (
-            <button type="button" onClick={cloudSync.onDismissSyncError} className="rounded p-0.5 hover:bg-rose-500/20">
-              <XCircle className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      )}
+      <ReportSyncErrorBanner
+        syncError={cloudSync?.syncError}
+        onDismiss={cloudSync?.onDismissSyncError}
+      />
 
       {/* Summary Banner / Early Exit / Stop Reason */}
       {report.earlyExitReason && (
@@ -552,22 +392,13 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
           <span>{report.stopReason}</span>
         </div>
       )}
-      {report.updatedEnvVars && report.updatedEnvVars.length > 0 && (
-        <div className="mx-4 mt-2 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-700 dark:text-emerald-300 shrink-0">
-          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            Committed to Active Environment: <strong>{report.updatedEnvVars.join(', ')}</strong>
-          </span>
-        </div>
-      )}
-      {report.updatedCollectionVars && report.updatedCollectionVars.length > 0 && (
-        <div className="mx-4 mt-2 flex items-center gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-[11px] text-indigo-700 dark:text-indigo-300 shrink-0">
-          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            Committed to Collection Variables: <strong>{report.updatedCollectionVars.join(', ')}</strong>
-          </span>
-        </div>
-      )}
+      <ReportCommittedVarsBanners
+        updatedEnvVars={report.updatedEnvVars}
+        updatedCollectionVars={report.updatedCollectionVars}
+        envLabel="Committed to Active Environment"
+        collectionLabel="Committed to Collection Variables"
+        className="mx-4 mt-2 flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[11px] shrink-0"
+      />
 
       {/* Split Pane: Timeline Left, Inspector Right */}
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
@@ -942,19 +773,14 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                           </pre>
                         )}
 
-                        <div className="rounded-xl border border-line bg-card p-3">
-                          <div className="mb-1.5 font-semibold text-tx-primary">Response Headers</div>
-                          <div className="space-y-1 font-mono text-[11px]">
-                            {Object.entries(capturedExchange.responseHeaders || {}).map(([k, v]) => (
-                              <div key={k} className="flex gap-2">
-                                <span className="font-semibold text-tx-secondary">{k}:</span>
-                                <span className="break-all text-tx-muted">
-                                  {isSensitiveVariableName(k) ? REDACTED_SECRET_LABEL : v}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
+                        <StepHeadersBlock
+                          title="Response Headers"
+                          headers={capturedExchange.responseHeaders || {}}
+                          layout="list"
+                          formatValue={(k, v) =>
+                            isSensitiveVariableName(k) ? REDACTED_SECRET_LABEL : v
+                          }
+                        />
                       </div>
                     )}
                   </>
@@ -968,26 +794,20 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                       </div>
                     ) : (
                       <div className="space-y-3">
-                        <div className="rounded-xl border border-line bg-card p-3">
-                          <div className="mb-1.5 font-semibold text-tx-primary">Request Headers</div>
-                          <div className="space-y-1 font-mono text-[11px]">
-                            {Object.entries(capturedExchange.requestHeaders || {}).map(([k, v]) => (
-                              <div key={k} className="flex gap-2">
-                                <span className="font-semibold text-tx-secondary">{k}:</span>
-                                <span className="break-all text-tx-muted">
-                                  {isSensitiveVariableName(k) ? REDACTED_SECRET_LABEL : v}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
+                        <StepHeadersBlock
+                          title="Request Headers"
+                          headers={capturedExchange.requestHeaders || {}}
+                          layout="list"
+                          formatValue={(k, v) =>
+                            isSensitiveVariableName(k) ? REDACTED_SECRET_LABEL : v
+                          }
+                        />
                         {capturedExchange.requestBody && (
-                          <div className="rounded-xl border border-line bg-card p-3">
-                            <div className="mb-1.5 font-semibold text-tx-primary">Request Body</div>
-                            <pre className="max-h-72 overflow-auto font-mono text-[11px] text-tx-primary whitespace-pre-wrap break-words">
-                              {tryPrettyBody(capturedExchange.requestBody)}
-                            </pre>
-                          </div>
+                          <StepBodyBlock
+                            title="Request Body"
+                            body={capturedExchange.requestBody}
+                            variant="card"
+                          />
                         )}
                       </div>
                     )}
@@ -995,33 +815,16 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                 )}
 
                 {inspectorTab === 'tests' && (
-                  <div className="space-y-2 rounded-xl border border-line bg-card p-3">
-                    {selectedStep.scriptError && (
-                      <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-2 font-mono text-[11px] text-rose-600 dark:text-rose-300">
-                        [{selectedStep.scriptErrorStage}] {selectedStep.scriptError}
-                      </div>
-                    )}
-                    {selectedStep.testResults.length === 0 ? (
-                      <div className="text-[11px] text-tx-muted">No pm.test() assertions executed in this step.</div>
-                    ) : (
-                      selectedStep.testResults.map((t, idx) => (
-                        <div
-                          key={`${t.name}-${idx}`}
-                          className="flex items-start gap-2 rounded-lg border border-line bg-element/40 px-2.5 py-1.5"
-                        >
-                          {t.passed ? (
-                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                          ) : (
-                            <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="font-medium text-tx-primary">{t.name}</div>
-                            {t.error && <div className="font-mono text-[10px] text-rose-500">{t.error}</div>}
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
+                  <StepTestsInspectorPanel
+                    scriptErrorText={
+                      selectedStep.scriptError
+                        ? `[${selectedStep.scriptErrorStage}] ${selectedStep.scriptError}`
+                        : undefined
+                    }
+                    testResults={selectedStep.testResults}
+                    emptyMessage="No pm.test() assertions executed in this step."
+                    variant="chained"
+                  />
                 )}
 
                 {inspectorTab === 'console' && capturedExchange?.scriptLogs && capturedExchange.scriptLogs.length > 0 && (

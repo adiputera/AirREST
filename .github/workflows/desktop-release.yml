@@ -120,14 +120,7 @@ jobs:
         run: |
           if [ -n "$TAURI_UPDATER_PUBLIC_KEY" ] && [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             echo 'enabled=true' >> "$GITHUB_OUTPUT"
-            node -e '
-              const fs = require("fs");
-              const p = "apps/native/src-tauri/tauri.conf.json";
-              const conf = JSON.parse(fs.readFileSync(p, "utf8"));
-              conf.bundle.createUpdaterArtifacts = true;
-              conf.plugins.updater.pubkey = process.env.TAURI_UPDATER_PUBLIC_KEY.trim();
-              fs.writeFileSync(p, JSON.stringify(conf, null, 2) + "\n");
-            '
+            node scripts/configure-tauri-updater.mjs
           else
             echo 'enabled=false' >> "$GITHUB_OUTPUT"
             echo "Updater signing secrets not configured; skipping updater artifacts configuration."

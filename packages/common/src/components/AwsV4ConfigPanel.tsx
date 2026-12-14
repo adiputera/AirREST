@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, ShieldAlert, Sliders } from 'lucide-react';
 import type { AuthConfig, AwsV4Config } from '../types/api';

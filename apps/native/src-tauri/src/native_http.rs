@@ -11,7 +11,7 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{redirect, Client, Method};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -38,14 +38,23 @@ impl NativeHttpManager {
         }
     }
 
-    fn register(&self, request_id: &str) -> Result<watch::Receiver<bool>, String> {
+    fn register(
+        &self,
+        request_id: &str,
+    ) -> Result<(watch::Receiver<bool>, ActiveRequestGuard<'_>), String> {
         let (tx, rx) = watch::channel(false);
         let mut guard = self
             .active_requests
             .lock()
             .map_err(|_| "Native HTTP manager lock poisoned.".to_string())?;
         guard.insert(request_id.to_string(), tx);
-        Ok(rx)
+        Ok((
+            rx,
+            ActiveRequestGuard {
+                manager: self,
+                request_id: request_id.to_string(),
+            },
+        ))
     }
 
     fn remove(&self, request_id: &str) {
@@ -185,13 +194,7 @@ pub async fn native_http_fetch(
         None
     };
 
-    let mut cancel_rx = manager.register(&request_id)?;
-    let _cleanup = CleanupGuard {
-        manager_ptr: Arc::new(RequestDropCleanup {
-            req_id: request_id.clone(),
-        }),
-    };
-    let _ = &_cleanup;
+    let (mut cancel_rx, _active_guard) = manager.inner().register(&request_id)?;
 
     let mut response = if let Some(ref ntlm_cfg) = input.ntlm {
         let mut probe_headers = header_map.clone();
@@ -202,17 +205,10 @@ pub async fn native_http_fetch(
         let probe_builder = client
             .request(method.clone(), parsed_url.as_str())
             .headers(probe_headers);
-        let probe_res = tokio::select! {
+        let mut first_resp = tokio::select! {
             res = probe_builder.send() => res.map_err(|e| e.to_string()),
             _ = cancel_rx.changed() => Err("Request aborted.".to_string()),
-        };
-        let mut first_resp = match probe_res {
-            Ok(r) => r,
-            Err(err) => {
-                manager.remove(&request_id);
-                return Err(err);
-            }
-        };
+        }?;
 
         if first_resp.status().as_u16() == 401
             && let Some(type2_bytes) = extract_ntlm_type2_from_headers(first_resp.headers())?
@@ -232,17 +228,10 @@ pub async fn native_http_fetch(
             if let Some(ref body_vec) = decoded_body {
                 auth_builder = auth_builder.body(body_vec.clone());
             }
-            let auth_res = tokio::select! {
+            tokio::select! {
                 res = auth_builder.send() => res.map_err(|e| e.to_string()),
                 _ = cancel_rx.changed() => Err("Request aborted.".to_string()),
-            };
-            match auth_res {
-                Ok(r) => r,
-                Err(err) => {
-                    manager.remove(&request_id);
-                    return Err(err);
-                }
-            }
+            }?
         } else {
             first_resp
         }
@@ -254,25 +243,16 @@ pub async fn native_http_fetch(
             req_builder = req_builder.body(body_vec);
         }
 
-        let send_res = tokio::select! {
+        tokio::select! {
             res = req_builder.send() => res.map_err(|e| e.to_string()),
             _ = cancel_rx.changed() => Err("Request aborted.".to_string()),
-        };
-
-        match send_res {
-            Ok(r) => r,
-            Err(err) => {
-                manager.remove(&request_id);
-                return Err(err);
-            }
-        }
+        }?
     };
 
     if method != Method::HEAD
         && let Some(content_len) = response.content_length()
         && content_len > MAX_NATIVE_RESPONSE_BYTES
     {
-        manager.remove(&request_id);
         return Err(format!(
             "Response size ({content_len} bytes) exceeded the 10 MiB limit."
         ));
@@ -294,28 +274,21 @@ pub async fn native_http_fetch(
     let mut body_bytes = Vec::new();
     if method != Method::HEAD {
         loop {
-            let chunk_res = tokio::select! {
+            let chunk = tokio::select! {
                 res = response.chunk() => res.map_err(|e| e.to_string()),
                 _ = cancel_rx.changed() => Err("Request aborted.".to_string()),
-            };
-            match chunk_res {
-                Ok(Some(chunk)) => {
+            }?;
+            match chunk {
+                Some(chunk) => {
                     if (body_bytes.len() as u64).saturating_add(chunk.len() as u64) > MAX_NATIVE_RESPONSE_BYTES {
-                        manager.remove(&request_id);
                         return Err("Response size exceeded the 10 MiB limit.".to_string());
                     }
                     body_bytes.extend_from_slice(&chunk);
                 }
-                Ok(None) => break,
-                Err(err) => {
-                    manager.remove(&request_id);
-                    return Err(err);
-                }
+                None => break,
             }
         }
     }
-
-    manager.remove(&request_id);
 
     Ok(NativeHttpResponseOutput {
         status,
@@ -334,14 +307,15 @@ pub fn native_http_cancel(
     manager.cancel(request_id.trim());
 }
 
-struct RequestDropCleanup {
-    #[allow(dead_code)]
-    req_id: String,
+struct ActiveRequestGuard<'a> {
+    manager: &'a NativeHttpManager,
+    request_id: String,
 }
 
-struct CleanupGuard {
-    #[allow(dead_code)]
-    manager_ptr: Arc<RequestDropCleanup>,
+impl Drop for ActiveRequestGuard<'_> {
+    fn drop(&mut self) {
+        self.manager.remove(&self.request_id);
+    }
 }
 
 #[cfg(test)]
@@ -358,14 +332,41 @@ mod tests {
     #[test]
     fn cancels_registered_requests_cleanly() {
         let mgr = NativeHttpManager::default();
-        let rx1 = mgr.register("r1").unwrap();
-        let rx2 = mgr.register("r2").unwrap();
+        let (rx1, _g1) = mgr.register("r1").unwrap();
+        let (rx2, _g2) = mgr.register("r2").unwrap();
         assert!(!*rx1.borrow());
         mgr.cancel("r1");
         assert!(*rx1.borrow());
         assert!(!*rx2.borrow());
         mgr.cancel_all();
         assert!(*rx2.borrow());
+    }
+
+    #[test]
+    fn active_request_guard_removes_entry_on_drop_and_early_return() {
+        let mgr = NativeHttpManager::default();
+
+        {
+            let (_rx, _guard) = mgr.register("req-normal").unwrap();
+            assert!(mgr.active_requests.lock().unwrap().contains_key("req-normal"));
+        }
+        assert!(!mgr.active_requests.lock().unwrap().contains_key("req-normal"));
+
+        let early_err = (|| -> Result<(), String> {
+            let (_rx, _guard) = mgr.register("req-early-err")?;
+            assert!(mgr.active_requests.lock().unwrap().contains_key("req-early-err"));
+            Err("simulated early failure".to_string())
+        })();
+        assert_eq!(early_err, Err("simulated early failure".to_string()));
+        assert!(!mgr.active_requests.lock().unwrap().contains_key("req-early-err"));
+
+        {
+            let (rx, _guard) = mgr.register("req-cancel-then-drop").unwrap();
+            mgr.cancel("req-cancel-then-drop");
+            assert!(*rx.borrow());
+            assert!(!mgr.active_requests.lock().unwrap().contains_key("req-cancel-then-drop"));
+        }
+        assert!(!mgr.active_requests.lock().unwrap().contains_key("req-cancel-then-drop"));
     }
 
     #[tokio::test]
@@ -407,9 +408,6 @@ mod tests {
             stream.flush().unwrap();
         });
 
-        let mgr = NativeHttpManager::default();
-        let active_reqs: Mutex<HashMap<String, watch::Sender<bool>>> = Mutex::new(HashMap::new());
-        drop(active_reqs);
         let client = Client::builder().http1_only().pool_max_idle_per_host(1).build().unwrap();
         let ntlm_cfg = NtlmConfigInput {
             username: "jdoe".to_string(),
@@ -437,7 +435,6 @@ mod tests {
             .expect("Type 3 send");
         assert_eq!(r2.status().as_u16(), 200);
         assert_eq!(r2.text().await.unwrap(), "ok");
-        let _ = mgr;
         server.join().unwrap();
     }
 }

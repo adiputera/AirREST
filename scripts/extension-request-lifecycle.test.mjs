@@ -429,10 +429,7 @@ function loadStore({ executePreRequestScript, executeApiRequest, cloudApi = {}, 
   };
 
   const storeMod = loadStoreFile('../packages/common/src/store/useApiStore.ts');
-  if (adapter) {
-    return storeMod.createApiStore({ adapter });
-  }
-  return storeMod.useApiStore;
+  return storeMod.createApiStore(adapter ? { adapter } : undefined);
 }
 
 function configureRequest(store) {
@@ -960,7 +957,12 @@ function loadResponseViewerHelpers(filePath) {
     '../lib/utils': { cn: (...args) => args.join(' ') },
   };
   const sandbox = {
-    require: (id) => mockModules[id] || {},
+    require: (id) => {
+      if (id === './response-viewer/downloadUtils') {
+        return loadResponseViewerHelpers('../packages/common/src/components/response-viewer/downloadUtils.ts');
+      }
+      return mockModules[id] || {};
+    },
     exports,
     module: { exports },
     console,

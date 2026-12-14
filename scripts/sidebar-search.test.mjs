@@ -3,11 +3,18 @@ import fs from 'node:fs';
 import test from 'node:test';
 
 test('Sidebar component has updated search placeholder and clear button', () => {
-  for (const filePath of [
-    'packages/common/src/components/Sidebar.tsx',
-  ]) {
-    const content = fs.readFileSync(new URL(`../${filePath}`, import.meta.url), 'utf8');
+  const sidebarContent = fs.readFileSync(
+    new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url),
+    'utf8'
+  );
+  const utilsContent = fs.readFileSync(
+    new URL('../packages/common/src/components/sidebar/sidebarUtils.ts', import.meta.url),
+    'utf8'
+  );
 
+  for (const [filePath, content] of [
+    ['packages/common/src/components/Sidebar.tsx', sidebarContent],
+  ]) {
     // Verify placeholder supports collections/requests, saved chains, and history
     assert.match(
       content,
@@ -24,16 +31,16 @@ test('Sidebar component has updated search placeholder and clear button', () => 
 
     // Verify multi-token search splitting
     assert.match(
-      content,
+      utilsContent,
       /query\.toLowerCase\(\)\.split\(\/\\s\+\/\)\.filter\(Boolean\)/,
-      `${filePath} must tokenize search query`
+      'sidebarUtils.ts must tokenize search query'
     );
 
     // Verify request search inspects name, method, url, and example names
     assert.match(
-      content,
+      utilsContent,
       /fullText = `\$\{item\.name \|\| ''\} \$\{item\.request\?\.method \|\| ''\} \$\{item\.request\?\.url \|\| ''\}(?: \$\{exampleNames\})?`\.toLowerCase\(\)/,
-      `${filePath} must search name, method, url, and example names for requests`
+      'sidebarUtils.ts must search name, method, url, and example names for requests'
     );
 
     // Verify collection item matching priority: matched items > col.items

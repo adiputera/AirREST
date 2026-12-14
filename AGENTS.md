@@ -81,6 +81,57 @@ Whenever you run Rust/Tauri builds, checks, or unit tests in `apps/native/src-ta
    ```
 2. **Full Target Clean When Needed**: If disk space remains tight or release/debug target directories grow excessively large, run `cargo clean --manifest-path apps/native/src-tauri/Cargo.toml` (only after any needed installer/binary outputs have been collected).
 
+## Code Modularity, Granularity & Dead Code Prevention
+
+1. **Monitor File LOC & Proactively Suggest Splits**: During every audit, implementation plan (`/plan`), or feature change, inspect the line count (LOC) of files you plan to edit:
+   - Treat **`~800–1,000 LOC`** as a soft ceiling for React components, store slices, core TypeScript libraries, Go services/repositories, and Rust modules.
+   - If a file already exceeds this range or would grow into a multi-concern monolith, **explicitly suggest and plan a modular split** before piling on more code rather than continuing to bloat a single file.
+2. **Granular Modularity & SOLID Design Principles (No "Kitchen-Sink" Monoliths)**:
+   - Actively apply **SOLID** principles across frontend components, store slices, TypeScript libraries, Go services/repositories, and Rust modules:
+     - **Single Responsibility (SRP)**: Keep UI panels, tree nodes, hooks, Zustand domain slices, pure utilities, and transport/DTO mappers focused on one cohesive concern in dedicated subdirectories/files instead of monolithic catch-all files.
+     - **Open/Closed & Liskov Substitution (OCP / LSP)**: Prefer composable hooks, render callbacks, strategy mappings, and shared parameterized helpers over branching monoliths, ensuring substituted implementations preserve contract invariants.
+     - **Interface Segregation & Dependency Inversion (ISP / DIP)**: Keep contracts (`PlatformAdapter`, `AuthProvider`, Go repository interfaces, slice/transport options) narrow and client-specific, and inject transports, storage, and clients via abstractions rather than coupling modules to global singletons.
+   - Extract shared UI chrome, lifecycle hooks, error-narrowing helpers, and API client boilerplate rather than duplicating flows across views or apps.
+3. **Zero Dead Code & Clean Refactors**:
+   - Never leave behind unused exports, unused store actions/fields, orphan files, stale build artifacts, no-op guards, unused `@typescript-eslint/no-unused-vars` imports after splitting files, or redundant npm dependencies.
+   - When replacing or retiring an implementation/shim, check callers across `packages/`, `apps/`, `backend/`, and `scripts/*.test.mjs` and remove dead code cleanly in the same task (preserving intentional `@airrest/common/*` public subpaths and active test harnesses).
+
+## Script Sandbox Synchronization
+
+`packages/common/src/lib/scriptSandboxRuntime.ts` is the canonical source for the shared Postman/`pm.*` sandbox runtime consumed by both desktop/Android QuickJS (`apps/native/src/scripts/quickjsRunner.ts`) and the browser extension (`apps/extension/public/sandbox.html`).
+
+1. **Never Hand-Edit Synced Sandbox Code**: Do not manually edit the generated runtime block inside `apps/extension/public/sandbox.html`.
+2. **Sync & Verify After Changes**: Whenever `packages/common/src/lib/scriptSandboxRuntime.ts` changes, regenerate and verify before finishing:
+   ```bash
+   node scripts/sync-extension-sandbox.mjs
+   node scripts/sync-extension-sandbox.mjs --check
+   ```
+
+## Frontend, Asset & Test Harness Invariants
+
+1. **Node VM Test Loaders (`scripts/*.test.mjs`)**: Many suites execute TypeScript via `ts.transpileModule` inside `vm.runInNewContext` with handwritten relative `require()` maps:
+   - Whenever splitting, renaming, or extracting modules in `packages/common` or `apps/hub`, update matching `require` / loader stubs across `scripts/*.test.mjs` atomically and preserve public `@airrest/common/*` subpaths.
+   - Preserve default `React` imports in components compiled under classic-JSX VM tests, keep browserless fallbacks (such as `typeof TextEncoder !== 'undefined'`), and avoid introducing hooks inside sub-renderers called conditionally or inside mock-`useState` VDOM harnesses (keep `useState` top-level or use pure `renderXxx(...)` helpers).
+   - Check and update source-regex assertions (`fs.readFileSync`) in `scripts/*.test.mjs` when moving UI or store logic between files without relaxing behavioral checks.
+2. **Master Branding Assets vs. Runtime Public Assets**: Keep unreferenced master logo/branding images under `assets/branding/` rather than deleting them or placing them inside packaged `apps/*/public/` directories (which must only contain assets referenced by builds or manifests).
+3. **Post-Refactor Hygiene & Full Verification**: After decomposing files, prune leftover unused imports (`@typescript-eslint/no-unused-vars`) in modified/split files and run the full verification gate:
+   ```bash
+   npm run typecheck && npm run lint && node scripts/sync-extension-sandbox.mjs --check && npm run test:all && npm run build:all && npm run --prefix apps/native build
+   ```
+
+## Backend Go Verification & Migration Hygiene
+
+Whenever modifying Go code or SQL queries under `backend/`:
+
+1. **Docker PostgreSQL Integration Tests**: Backend DB integration tests require `AIRREST_TEST_DATABASE_URL` pointing to a PostgreSQL test database (check running Docker containers if unset in shell).
+2. **Full Go & Contract Verification**: Verify changes with:
+   ```bash
+   cd backend && go mod tidy -diff && go vet ./... && go test -count=1 ./...
+   ```
+   and run `npm run test:api-contract-parity` from the repository root.
+3. **Immutable Historical Migrations**: Never modify or delete existing SQL migrations in `backend/core/repository/migrations/`—always add new sequential migrations when schema changes are required.
+
+
 
 
 

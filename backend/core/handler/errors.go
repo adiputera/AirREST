@@ -43,8 +43,6 @@ func isForbiddenServiceError(err error) bool {
 	return errors.Is(err, service.ErrForbidden) ||
 		errors.Is(err, service.ErrReaderCannotModify) ||
 		errors.Is(err, service.ErrEnvAccessDenied) ||
-		errors.Is(err, service.ErrAdminRequiredForEnv) ||
-		errors.Is(err, service.ErrSuperadminRequired) ||
 		errors.Is(err, service.ErrTeamAdminRequired) ||
 		errors.Is(err, service.ErrProjectCollectionMoveToPersonalScope)
 }
@@ -59,8 +57,7 @@ func isNotFoundServiceError(err error) bool {
 		errors.Is(err, postgres.ErrTeamMemberNotFound) ||
 		errors.Is(err, postgres.ErrWorkspaceNotFound) ||
 		errors.Is(err, postgres.ErrUserNotFound) ||
-		errors.Is(err, postgres.ErrReportNotFound) ||
-		errors.Is(err, service.ErrExampleNotFound)
+		errors.Is(err, postgres.ErrReportNotFound)
 }
 
 func writeMappedError(w http.ResponseWriter, operation string, err error, conflictData any) {

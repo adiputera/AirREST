@@ -252,18 +252,6 @@ func (r *ProjectRepository) AddMember(ctx context.Context, m *domain.ProjectMemb
 	return nil
 }
 
-func (r *ProjectRepository) UpdateMemberRole(ctx context.Context, projectID, userID uuid.UUID, role domain.ProjectRole) error {
-	query := `UPDATE project_members SET role = $1, updated_at = $2 WHERE project_id = $3 AND user_id = $4`
-	result, err := r.pool.Exec(ctx, query, string(role), time.Now().UTC(), projectID, userID)
-	if err != nil {
-		return fmt.Errorf("failed to update project member role: %w", err)
-	}
-	if result.RowsAffected() == 0 {
-		return ErrProjectMemberNotFound
-	}
-	return nil
-}
-
 func (r *ProjectRepository) RemoveMember(ctx context.Context, projectID, userID uuid.UUID) error {
 	query := `DELETE FROM project_members WHERE project_id = $1 AND user_id = $2`
 	result, err := r.pool.Exec(ctx, query, projectID, userID)

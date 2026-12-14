@@ -723,7 +723,9 @@ test('F01 & F02 ImportModal component harness: close/scope-switch cancellation, 
       './secretRedaction': secretRedactionMod,
     })
   );
+  const postmanAuthMod = loadReal('packages/common/src/lib/postmanAuth.ts');
   const postmanMod = loadReal('packages/common/src/lib/postman.ts', {
+    './postmanAuth': postmanAuthMod,
     './urlParams': urlParamsMod,
     './examples': examplesMod,
     './secretRedaction': secretRedactionMod,
@@ -1440,12 +1442,13 @@ test('I4, I5, I7, I8 & I9: Sidebar file drops bubble, UTF-8 16MB guard, abort/pe
   const { createApiStore, postman } = loadFullStoreModules();
   const requestDiff = loadTsModule('packages/common/src/lib/requestDiff.ts');
   const sidebarSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/Sidebar.tsx'), 'utf8');
+  const folderItemSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/sidebar/FolderItem.tsx'), 'utf8');
   const importModalSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/ImportModal.tsx'), 'utf8');
   const appSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/App.tsx'), 'utf8');
 
-  // I4: Sidebar does not swallow external OS file drops when draggedItem is null
-  assert.match(sidebarSrc, /const handleDrop = \(e: React\.DragEvent\) => \{\s*if \(!draggedItem\)/);
-  assert.match(sidebarSrc, /onDrop=\{\(e\) => \{\s*if \(!draggedItem\) return;/);
+  // I4: FolderItem does not swallow external OS file drops when draggedItem is null
+  assert.match(folderItemSrc, /const handleDrop = \(e: React\.DragEvent\) => \{\s*if \(!draggedItem\)/);
+  assert.match(folderItemSrc, /onDrop=\{\(e\) => \{\s*if \(!draggedItem\) return;/);
 
   // I5: UTF-8 byte length check rejects multi-byte >16 MiB even when .length < 16 MiB
   const sixMillionCjk = '中'.repeat(6 * 1024 * 1024);

@@ -26,8 +26,6 @@ const (
 var (
 	ErrExampleLimitExceeded = errors.New("saved examples limit exceeded")
 	ErrExampleConflict      = errors.New("saved example conflict")
-	ErrExampleNotFound      = errors.New("saved example not found")
-	ErrExampleUnsupported   = errors.New("saved example content type or format is unsupported")
 	htmlTagPattern          = regexp.MustCompile(`(?i)<(?:!doctype\s+html\b|!--[\s\S]*?--|[a-z][a-z0-9:-]*(?:\s[^<>]*)?\/?)>`)
 )
 

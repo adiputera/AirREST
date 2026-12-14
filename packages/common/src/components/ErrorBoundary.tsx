@@ -1,11 +1,13 @@
-'use client';
-
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, RotateCcw, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
   fallbackTitle?: string;
+  description?: string;
+  appName?: string;
+  reloadLabel?: string;
+  variant?: 'studio' | 'hub';
   onReset?: () => void;
 }
 
@@ -55,22 +57,46 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   public render(): ReactNode {
     if (this.state.hasError) {
+      const isHub = this.props.variant === 'hub';
       const title = this.props.fallbackTitle || 'Something went wrong';
+      const appName = this.props.appName || (isHub ? 'AirREST Hub' : 'AirREST');
+      const reloadLabel = this.props.reloadLabel || `Reload ${appName}`;
+      const description =
+        this.props.description ||
+        `${appName} encountered an unexpected error while displaying this component. Your saved data is intact.`;
       const errorMessage = this.state.error?.message || 'An unexpected rendering error occurred.';
 
+      const outerCls = isHub
+        ? 'flex flex-1 min-h-screen w-full items-center justify-center p-6 bg-slate-950 text-slate-200 select-none'
+        : 'flex flex-1 h-full w-full items-center justify-center p-6 bg-app text-tx-primary select-none';
+      const cardCls = isHub
+        ? 'w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl backdrop-blur-md'
+        : 'w-full max-w-lg rounded-2xl border border-line-strong bg-card p-6 shadow-2xl backdrop-blur-md';
+      const titleCls = isHub ? 'text-base font-semibold text-slate-100' : 'text-base font-semibold text-tx-primary';
+      const mutedCls = isHub ? 'text-slate-400' : 'text-tx-muted';
+      const secondaryCls = isHub ? 'text-slate-300' : 'text-tx-secondary';
+      const footerBorderCls = isHub ? 'border-slate-800' : 'border-line';
+      const tryAgainCls = isHub
+        ? 'flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 transition shadow-sm'
+        : 'flex items-center gap-1.5 rounded-xl border border-line bg-element px-3 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition shadow-sm';
+      const reloadCls = isHub
+        ? 'flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition shadow-lg shadow-indigo-500/20'
+        : 'flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-400 transition shadow-lg shadow-sky-500/20';
+      const detailsCls = isHub
+        ? 'mt-4 max-h-48 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-[10px] font-mono text-slate-400 space-y-2'
+        : 'mt-4 max-h-48 overflow-y-auto rounded-lg border border-line bg-element/60 p-3 text-[10px] font-mono text-tx-muted space-y-2';
+
       return (
-        <div className="flex flex-1 h-full w-full items-center justify-center p-6 bg-app text-tx-primary select-none">
-          <div className="w-full max-w-lg rounded-2xl border border-line-strong bg-card p-6 shadow-2xl backdrop-blur-md">
+        <div className={outerCls}>
+          <div className={cardCls}>
             <div className="flex items-start gap-4">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-rose-500/20 bg-rose-500/10 text-rose-400">
                 <AlertTriangle className="h-6 w-6" />
               </div>
 
               <div className="flex-1 min-w-0">
-                <h3 className="text-base font-semibold text-tx-primary">{title}</h3>
-                <p className="mt-1 text-xs text-tx-muted leading-relaxed">
-                  AirREST encountered an unexpected error while displaying this component. Your saved data is intact.
-                </p>
+                <h3 className={titleCls}>{title}</h3>
+                <p className={`mt-1 text-xs leading-relaxed ${mutedCls}`}>{description}</p>
 
                 <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 font-mono text-[11px] text-rose-400 break-words">
                   {errorMessage}
@@ -79,11 +105,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             </div>
 
             {/* Action Buttons */}
-            <div className="mt-5 flex items-center justify-between border-t border-line pt-4">
+            <div className={`mt-5 flex items-center justify-between border-t pt-4 ${footerBorderCls}`}>
               <button
                 type="button"
                 onClick={this.toggleDetails}
-                className="flex items-center gap-1.5 text-xs text-tx-muted hover:text-tx-primary transition"
+                className={`flex items-center gap-1.5 text-xs transition ${mutedCls} ${isHub ? 'hover:text-slate-100' : 'hover:text-tx-primary'}`}
               >
                 <span>Technical details</span>
                 {this.state.showDetails ? (
@@ -97,7 +123,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 <button
                   type="button"
                   onClick={this.handleReset}
-                  className="flex items-center gap-1.5 rounded-xl border border-line bg-element px-3 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition shadow-sm"
+                  className={tryAgainCls}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   <span>Try Again</span>
@@ -105,26 +131,26 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 <button
                   type="button"
                   onClick={this.handleReload}
-                  className="flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-400 transition shadow-lg shadow-sky-500/20"
+                  className={reloadCls}
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Reload AirREST</span>
+                  <span>{reloadLabel}</span>
                 </button>
               </div>
             </div>
 
             {/* Collapsible Technical Details */}
             {this.state.showDetails && (
-              <div className="mt-4 max-h-48 overflow-y-auto rounded-lg border border-line bg-element/60 p-3 text-[10px] font-mono text-tx-muted space-y-2">
+              <div className={detailsCls}>
                 {this.state.error?.stack && (
                   <div>
-                    <div className="text-tx-secondary font-semibold mb-1">Stack Trace:</div>
+                    <div className={`font-semibold mb-1 ${secondaryCls}`}>Stack Trace:</div>
                     <pre className="whitespace-pre-wrap">{this.state.error.stack}</pre>
                   </div>
                 )}
                 {this.state.errorInfo?.componentStack && (
                   <div>
-                    <div className="text-tx-secondary font-semibold mb-1">Component Stack:</div>
+                    <div className={`font-semibold mb-1 ${secondaryCls}`}>Component Stack:</div>
                     <pre className="whitespace-pre-wrap">{this.state.errorInfo.componentStack}</pre>
                   </div>
                 )}

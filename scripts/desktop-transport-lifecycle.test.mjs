@@ -157,7 +157,6 @@ function loadProductionRuntime() {
     if (id.includes('useApiStore')) {
       return {
         createApiStore: () => createMockStore(),
-        defaultApiStore: createMockStore(),
         setActiveRuntimeStore: () => {},
         getActiveRuntimeStore: () => null,
       };
@@ -877,6 +876,7 @@ test('D3 (P2): Multi-runtime isolation with production runtime and store instanc
       if (id.includes('formatters')) return runModule('../packages/common/src/lib/formatters.ts', sandbox);
       if (id.includes('fetcher')) return runModule('../packages/common/src/lib/fetcher.ts', sandbox);
       if (id.includes('blobManager')) return runModule('../packages/common/src/lib/blobManager.ts', sandbox);
+      if (id.includes('postmanAuth')) return runModule('../packages/common/src/lib/postmanAuth.ts', sandbox);
       if (id.includes('postman')) return runModule('../packages/common/src/lib/postman.ts', sandbox);
       if (id.includes('scriptRunner')) return runModule('../packages/common/src/lib/scriptRunner.ts', sandbox);
       if (id.includes('scriptProtocol')) return runModule('../packages/common/src/lib/scriptProtocol.ts', sandbox);
@@ -1111,7 +1111,8 @@ test('V1 (P1): Cross-origin refresh isolation - separate origins do not join or 
         if (id.includes('formatters')) return runModule('../packages/common/src/lib/formatters.ts');
       if (id.includes('fetcher')) return runModule('../packages/common/src/lib/fetcher.ts');
         if (id.includes('blobManager')) return runModule('../packages/common/src/lib/blobManager.ts');
-        if (id.includes('postman')) return runModule('../packages/common/src/lib/postman.ts');
+        if (id.includes('postmanAuth')) return runModule('../packages/common/src/lib/postmanAuth.ts');
+      if (id.includes('postman')) return runModule('../packages/common/src/lib/postman.ts');
         if (id.includes('scriptRunner')) return runModule('../packages/common/src/lib/scriptRunner.ts');
         if (id.includes('scriptProtocol')) return runModule('../packages/common/src/lib/scriptProtocol.ts');
         if (id.includes('hostPermissions')) return { hasHostPermission: async () => true };
@@ -1271,6 +1272,7 @@ test('V2 (P2): Retried 401 after silent token rotation evicts the rotated token 
       if (id.includes('formatters')) return runModule('../packages/common/src/lib/formatters.ts');
       if (id.includes('fetcher')) return runModule('../packages/common/src/lib/fetcher.ts');
       if (id.includes('blobManager')) return runModule('../packages/common/src/lib/blobManager.ts');
+      if (id.includes('postmanAuth')) return runModule('../packages/common/src/lib/postmanAuth.ts');
       if (id.includes('postman')) return runModule('../packages/common/src/lib/postman.ts');
       if (id.includes('scriptRunner')) return runModule('../packages/common/src/lib/scriptRunner.ts');
       if (id.includes('scriptProtocol')) return runModule('../packages/common/src/lib/scriptProtocol.ts');
@@ -1375,6 +1377,13 @@ test('V3 (P2): QuickJS runner defers EVAL_START until WASM initialization finish
   const protoExports = {};
   vm.runInNewContext(protoCompiled, { exports: protoExports, console, TextEncoder }, { filename: 'scriptProtocol.ts' });
 
+  const sandboxRuntimeSrc = fs.readFileSync(new URL('../packages/common/src/lib/scriptSandboxRuntime.ts', import.meta.url), 'utf8');
+  const sandboxRuntimeCompiled = ts.transpileModule(sandboxRuntimeSrc, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const sandboxRuntimeExports = {};
+  vm.runInNewContext(sandboxRuntimeCompiled, { exports: sandboxRuntimeExports }, { filename: 'scriptSandboxRuntime.ts' });
+
   const runnerCompiled = ts.transpileModule(runnerSrc, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
@@ -1382,6 +1391,7 @@ test('V3 (P2): QuickJS runner defers EVAL_START until WASM initialization finish
   const { getQuickJS } = await import('quickjs-emscripten');
   const customRequire = (id) => {
     if (id === 'quickjs-emscripten') return { getQuickJS };
+    if (id.includes('sandbox-runtime')) return sandboxRuntimeExports;
     if (id.includes('protocol') || id.includes('common')) return protoExports;
     return {};
   };
@@ -1480,6 +1490,7 @@ test('V5 (P2): runtime.dispose() aborts in-flight request signals and prevents l
       if (id.includes('formatters')) return runModule('../packages/common/src/lib/formatters.ts');
       if (id.includes('fetcher')) return runModule('../packages/common/src/lib/fetcher.ts');
       if (id.includes('blobManager')) return runModule('../packages/common/src/lib/blobManager.ts');
+      if (id.includes('postmanAuth')) return runModule('../packages/common/src/lib/postmanAuth.ts');
       if (id.includes('postman')) return runModule('../packages/common/src/lib/postman.ts');
       if (id.includes('scriptRunner')) return runModule('../packages/common/src/lib/scriptRunner.ts');
       if (id.includes('scriptProtocol')) return runModule('../packages/common/src/lib/scriptProtocol.ts');
@@ -1638,6 +1649,7 @@ test('R2 (P2): debounced environment cloud sync pending in transport is aborted 
       if (id.includes('formatters')) return runModule('../packages/common/src/lib/formatters.ts');
       if (id.includes('fetcher')) return runModule('../packages/common/src/lib/fetcher.ts');
       if (id.includes('blobManager')) return runModule('../packages/common/src/lib/blobManager.ts');
+      if (id.includes('postmanAuth')) return runModule('../packages/common/src/lib/postmanAuth.ts');
       if (id.includes('postman')) return runModule('../packages/common/src/lib/postman.ts');
       if (id.includes('scriptRunner')) return runModule('../packages/common/src/lib/scriptRunner.ts');
       if (id.includes('scriptProtocol')) return runModule('../packages/common/src/lib/scriptProtocol.ts');
@@ -1805,6 +1817,7 @@ export async function setupRuntimeModules(customStorage = null) {
       if (id.includes('formatters')) return runModule('../packages/common/src/lib/formatters.ts');
       if (id.includes('fetcher')) return runModule('../packages/common/src/lib/fetcher.ts');
       if (id.includes('blobManager')) return runModule('../packages/common/src/lib/blobManager.ts');
+      if (id.includes('postmanAuth')) return runModule('../packages/common/src/lib/postmanAuth.ts');
       if (id.includes('postman')) return runModule('../packages/common/src/lib/postman.ts');
       if (id.includes('scriptRunner')) return runModule('../packages/common/src/lib/scriptRunner.ts');
       if (id.includes('scriptProtocol')) return runModule('../packages/common/src/lib/scriptProtocol.ts');

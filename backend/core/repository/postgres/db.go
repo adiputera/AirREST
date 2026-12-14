@@ -22,11 +22,6 @@ var (
 	ErrMigrationFailed = errors.New("failed to apply migrations")
 )
 
-// Connect connects to PostgreSQL with default pool settings and runs migrations
-func Connect(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
-	return ConnectWithPoolConfig(ctx, databaseURL, 25, 2, false)
-}
-
 // ConnectWithPoolConfig connects to PostgreSQL with custom pool bounds and optional migration bypass
 func ConnectWithPoolConfig(ctx context.Context, databaseURL string, maxConns, minConns int, skipMigrations bool) (*pgxpool.Pool, error) {
 	config, err := pgxpool.ParseConfig(databaseURL)

@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { Plus, X, Layers, ArrowRight, Trash2, Copy, MoreVertical, AlertTriangle, Bookmark, BookOpen, ExternalLink, Flame, FolderOpen, Link2, Play } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';

@@ -301,8 +301,12 @@ test('UI contract: RequestEditor description leftmost, Sidebar chevron isolated,
     new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url),
     'utf8',
   );
+  const folderItemSrc = fs.readFileSync(
+    new URL('../packages/common/src/components/sidebar/FolderItem.tsx', import.meta.url),
+    'utf8',
+  );
   assert.match(sidebarSrc, /openCollectionTab\(col\.id\)/);
-  assert.match(sidebarSrc, /onOpenFolderTab\?\.\(collectionId, item\.id\)/);
+  assert.match(folderItemSrc, /onOpenFolderTab\?\.\(collectionId, item\.id\)/);
   assert.match(sidebarSrc, /toggleCollectionCollapse\(col\)/);
 
   const containerSrc = fs.readFileSync(

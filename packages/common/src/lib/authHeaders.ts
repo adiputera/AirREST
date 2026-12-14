@@ -1662,17 +1662,6 @@ export function deriveAuthQueryPreviews(
 }
 
 /**
- * Derives the primary readonly preview row descriptor for the Query Params table.
- */
-export function deriveAuthQueryPreview(
-  auth?: AuthConfig | null,
-  resolveVariable: VariableResolver = (s) => s,
-  localTokensById: Record<string, StoredOAuth2Token> = {}
-): AuthQueryPreview | null {
-  return deriveAuthQueryPreviews(auth, resolveVariable, localTokensById)[0] ?? null;
-}
-
-/**
  * Analyzes Auth query params (API Key, OAuth 2.0, or AWS SigV4 in query) and manual query params for RequestEditor UI presentation:
  * produces readonly Auth query rows, duplicate override warnings per manual row ID,
  * and the effective configured query param count.

@@ -128,6 +128,7 @@ function loadCommonModule(file, customRequires = {}) {
   const exports = {};
   const require = (id) => {
     if (customRequires[id]) return customRequires[id];
+    if (id.includes('postmanAuth')) return loadCommonModule('packages/common/src/lib/postmanAuth.ts');
     if (id.includes('urlParams')) return loadCommonModule('packages/common/src/lib/urlParams.ts');
     return {};
   };

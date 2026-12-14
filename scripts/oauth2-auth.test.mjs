@@ -124,7 +124,9 @@ const httpFile = compileTsModule('../packages/common/src/lib/httpFile.ts', {
   './secretRedaction': secretRedaction,
   './urlParams': urlParams,
 });
+const postmanAuth = compileTsModule('../packages/common/src/lib/postmanAuth.ts', {});
 const postman = compileTsModule('../packages/common/src/lib/postman.ts', {
+  './postmanAuth': postmanAuth,
   './urlParams': urlParams,
   './examples': examples,
   './secretRedaction': secretRedaction,

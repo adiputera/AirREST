@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useEffect, useMemo, useState } from 'react';
 import { Cookie, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';

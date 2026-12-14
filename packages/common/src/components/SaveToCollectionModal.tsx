@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useState, useEffect } from 'react';
 import { Bookmark, X, Check, AlertCircle, AlertTriangle, Copy, RefreshCw } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';
