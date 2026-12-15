@@ -1,9 +1,12 @@
 # Chrome Web Store Listings — AirREST
 
-> Last Updated: 2026-12-14
+> Last Updated: 2026-12-15
 > Store URL: https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld
 
 > Chrome Web Store release notes describe browser-extension changes only. Do not include backend, Hub, or desktop release notes here.
+
+> **v1.22.0 (Unreleased):**
+> 1.22.0: Simplified the in-flight request loading message in the response panel to `"Dispatching request..."` and replaced internal runtime terminology across request settings, global settings, and runner views with clearer user-facing wording (including `"Native app only"` labels for redirect inspection and TLS bypass).
 
 > **v1.21.1 (Unreleased):**
 > 1.21.1: Improved the compact/narrow-viewport sidebar top layout by placing the **Workspace Switcher** on its own top row and moving **Settings** alongside the **Account** menu (with clean single-line truncation for long account names) onto a dedicated second row, making **Settings** directly accessible on narrow browser windows.
@@ -202,6 +205,8 @@ English
 # 2. Offline Edition (100% Offline & Local-Only)
 
 ### Release Notes
+
+> 1.22.0: Simplified the in-flight request loading message in the response panel to `"Dispatching request..."` and replaced internal runtime terminology across request settings, global settings, and runner views with clearer user-facing wording (including `"Native app only"` labels for redirect inspection and TLS bypass).
 
 > 1.21.1: Improved the compact/narrow-viewport sidebar top layout by placing the **Workspace Switcher** on its own top row and adding a dedicated **Settings** button below it so local **Request Defaults** and **Cookie Manager** remain directly accessible in narrow browser windows.
 

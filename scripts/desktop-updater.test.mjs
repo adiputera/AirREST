@@ -42,7 +42,7 @@ function loadDesktopUpdateModule() {
         if (id === '../desktopUpdaterBridge') {
           return {
             publishDesktopUpdaterStatus: () => {},
-            registerDesktopUpdateCheckHandler: () => () => {},
+            registerDesktopUpdateActionHandlers: () => () => {},
             subscribeDesktopAutoUpdateChange: () => () => {},
           };
         }
@@ -534,4 +534,289 @@ test('T-UPDATER-14: dismissing a ready update keeps it staged for restart/window
   await controller.applyOnWindowClose();
   assert.equal(calls.install.length, 1);
   assert.equal(calls.install[0].restartAfterInstall, false);
+});
+
+function loadDesktopUpdaterBridge() {
+  const srcPath = new URL('../apps/native/src/desktopUpdaterBridge.ts', import.meta.url);
+  const src = fs.readFileSync(srcPath, 'utf8');
+  const compiled = ts.transpileModule(src, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  }).outputText;
+
+  const exports = {};
+  const module = { exports };
+  let autoUpdateEnabled = true;
+  vm.runInNewContext(
+    compiled,
+    {
+      exports,
+      module,
+      require: (id) => {
+        if (id === './desktopUpdateState') {
+          return {
+            readAutoUpdateEnabled: () => autoUpdateEnabled,
+            writeAutoUpdateEnabled: (next) => {
+              autoUpdateEnabled = next;
+              return true;
+            },
+          };
+        }
+        return {};
+      },
+      window: { localStorage: null },
+    },
+    { filename: 'desktopUpdaterBridge.ts' },
+  );
+  return module.exports;
+}
+
+function createSettingsUpdatesTabHarness(initialProps = {}) {
+  const slots = [];
+  let cursor = 0;
+  const react = {
+    createElement: (type, props, ...children) => ({
+      type,
+      props: props || {},
+      children: children.flat(),
+    }),
+    useState(initial) {
+      const idx = cursor++;
+      if (!(idx in slots)) slots[idx] = initial;
+      return [
+        slots[idx],
+        (next) => {
+          slots[idx] = typeof next === 'function' ? next(slots[idx]) : next;
+        },
+      ];
+    },
+  };
+
+  const srcPath = new URL(
+    '../packages/common/src/components/settings/SettingsUpdatesTab.tsx',
+    import.meta.url,
+  );
+  const compiled = ts.transpileModule(fs.readFileSync(srcPath, 'utf8'), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.React,
+      esModuleInterop: true,
+    },
+  }).outputText;
+
+  const exports = {};
+  const module = { exports };
+  const iconStub = (name) => (props) => ({ type: `icon:${name}`, props: props || {}, children: [] });
+  vm.runInNewContext(
+    compiled,
+    {
+      exports,
+      module,
+      require: (id) => {
+        if (id === 'react') return react;
+        if (id === 'lucide-react') {
+          return {
+            AlertTriangle: iconStub('AlertTriangle'),
+            Check: iconStub('Check'),
+            Info: iconStub('Info'),
+            RefreshCw: iconStub('RefreshCw'),
+          };
+        }
+        throw new Error(`Unexpected import in SettingsUpdatesTab: ${id}`);
+      },
+    },
+    { filename: 'SettingsUpdatesTab.tsx' },
+  );
+
+  let currentProps = { ...initialProps };
+  const render = (overrideProps) => {
+    if (overrideProps) currentProps = { ...currentProps, ...overrideProps };
+    cursor = 0;
+    return module.exports.SettingsUpdatesTab(currentProps);
+  };
+  const settle = async (overrideProps) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    return render(overrideProps);
+  };
+  return { render, settle };
+}
+
+const vdomText = (node) =>
+  typeof node === 'string' || typeof node === 'number'
+    ? String(node)
+    : Array.isArray(node)
+      ? node.map(vdomText).join('')
+      : node?.children?.map(vdomText).join('') || '';
+
+function findVdomButton(node, label) {
+  if (!node || typeof node !== 'object') return null;
+  if (node.type === 'button' && vdomText(node).trim() === label) return node;
+  for (const child of node.children || []) {
+    const match = findVdomButton(child, label);
+    if (match) return match;
+  }
+  return null;
+}
+
+test('T-UPDATER-15: desktopUpdaterBridge forwards inline actions and release metadata to subscribers', async () => {
+  const bridge = loadDesktopUpdaterBridge();
+  const seenSnapshots = [];
+  const unsubscribe = bridge.subscribeStatus
+    ? bridge.subscribeStatus((s) => seenSnapshots.push(s))
+    : bridge.desktopUpdaterAdapter.subscribeStatus((s) => seenSnapshots.push(s));
+
+  const calls = [];
+  const unregister = bridge.registerDesktopUpdateActionHandlers({
+    checkForUpdates: async () => {
+      calls.push('check');
+      return { status: 'available', version: '1.22.0' };
+    },
+    downloadUpdate: async () => {
+      calls.push('download');
+    },
+    retryDownload: async () => {
+      calls.push('retryDownload');
+    },
+    restartToUpdate: async () => {
+      calls.push('restart');
+    },
+    dismissUpdate: async () => {
+      calls.push('dismiss');
+    },
+    skipVersion: async () => {
+      calls.push('skip');
+    },
+  });
+
+  bridge.publishDesktopUpdaterStatus({
+    phase: 'available',
+    version: '1.22.0',
+    progress: 0,
+    releaseUrl: 'https://github.com/adiputera/AirREST/releases/tag/v1.22.0',
+    bannerDismissed: false,
+  });
+
+  assert.equal(seenSnapshots.length, 1);
+  assert.equal(
+    bridge.desktopUpdaterAdapter.getStatusSnapshot().releaseUrl,
+    'https://github.com/adiputera/AirREST/releases/tag/v1.22.0',
+  );
+
+  assert.equal((await bridge.desktopUpdaterAdapter.checkForUpdates()).status, 'available');
+  await bridge.desktopUpdaterAdapter.downloadUpdate();
+  await bridge.desktopUpdaterAdapter.retryDownload();
+  await bridge.desktopUpdaterAdapter.restartToUpdate();
+  await bridge.desktopUpdaterAdapter.dismissUpdate();
+  await bridge.desktopUpdaterAdapter.skipVersion();
+  assert.deepEqual(calls, ['check', 'download', 'retryDownload', 'restart', 'dismiss', 'skip']);
+
+  unregister();
+  unsubscribe();
+
+  await assert.rejects(
+    () => bridge.desktopUpdaterAdapter.downloadUpdate(),
+    /still initializing/,
+  );
+});
+
+test('T-UPDATER-16: SettingsUpdatesTab renders inline actions for available, downloading, ready, and error states', async () => {
+  const calls = [];
+  const releaseUrl = 'https://github.com/adiputera/AirREST/releases/tag/v1.22.0';
+  const desktopUpdater = {
+    getAutoUpdateEnabled: () => false,
+    setAutoUpdateEnabled: (v) => calls.push(['setAuto', v]),
+    getStatusSnapshot: () => ({ phase: 'idle' }),
+    subscribeStatus: () => () => {},
+    checkForUpdates: async () => {
+      calls.push(['check']);
+      return { status: 'up_to_date' };
+    },
+    downloadUpdate: async () => calls.push(['download']),
+    retryDownload: async () => calls.push(['retryDownload']),
+    restartToUpdate: async () => calls.push(['restart']),
+    dismissUpdate: async () => calls.push(['dismiss']),
+    skipVersion: async () => calls.push(['skip']),
+  };
+
+  const harness = createSettingsUpdatesTabHarness({
+    desktopUpdater,
+    appVersionBadge: 'v1.21.2',
+    autoUpdateEnabled: false,
+    updaterSnapshot: { phase: 'available', version: '1.22.0', releaseUrl, bannerDismissed: false },
+    onAutoUpdateChange: () => {},
+    onOpenExternalUrl: async (url) => calls.push(['openUrl', url]),
+  });
+
+  // Available phase (auto-update off): Download, View changelog, Later, Skip this version
+  let tree = harness.render();
+  assert.match(vdomText(tree), /Update v1\.22\.0 is available to download\./);
+  findVdomButton(tree, 'Download').props.onClick();
+  await harness.settle();
+  findVdomButton(tree, 'View changelog').props.onClick();
+  await harness.settle();
+  findVdomButton(tree, 'Later').props.onClick();
+  await harness.settle();
+  findVdomButton(tree, 'Skip this version').props.onClick();
+  await harness.settle();
+
+  // Downloading phase: progress text & no action buttons
+  tree = harness.render({
+    updaterSnapshot: { phase: 'downloading', version: '1.22.0', progress: 42, releaseUrl },
+  });
+  assert.match(vdomText(tree), /Downloading update v1\.22\.0\.\.\. \(42%\)/);
+  assert.equal(findVdomButton(tree, 'Download'), null);
+
+  // Ready phase: Restart Now, View changelog, Later (hidden once bannerDismissed is true)
+  tree = harness.render({
+    updaterSnapshot: { phase: 'ready', version: '1.22.0', releaseUrl, bannerDismissed: false },
+  });
+  assert.ok(findVdomButton(tree, 'Restart Now'));
+  assert.ok(findVdomButton(tree, 'View changelog'));
+  assert.ok(findVdomButton(tree, 'Later'));
+  findVdomButton(tree, 'Restart Now').props.onClick();
+  await harness.settle();
+
+  tree = harness.render({
+    updaterSnapshot: { phase: 'ready', version: '1.22.0', releaseUrl, bannerDismissed: true },
+  });
+  assert.ok(findVdomButton(tree, 'Restart Now'));
+  assert.equal(findVdomButton(tree, 'Later'), null);
+
+  // Download error phase: Retry download, Open release, Dismiss
+  tree = harness.render({
+    updaterSnapshot: { phase: 'download_error', version: '1.22.0', releaseUrl },
+  });
+  findVdomButton(tree, 'Retry download').props.onClick();
+  await harness.settle();
+  assert.ok(findVdomButton(tree, 'Open release'));
+  assert.ok(findVdomButton(tree, 'Dismiss'));
+
+  // Apply error phase: Retry restart, View changelog
+  tree = harness.render({
+    updaterSnapshot: { phase: 'error', version: '1.22.0', releaseUrl },
+  });
+  findVdomButton(tree, 'Retry restart').props.onClick();
+  await harness.settle();
+
+  // Manual check up-to-date feedback when idle
+  tree = harness.render({
+    updaterSnapshot: { phase: 'idle' },
+  });
+  findVdomButton(tree, 'Check for Updates').props.onClick();
+  tree = await harness.settle();
+  assert.match(vdomText(tree), /You are running the latest version \(v1\.21\.2\)\./);
+
+  assert.deepEqual(calls, [
+    ['download'],
+    ['openUrl', releaseUrl],
+    ['dismiss'],
+    ['skip'],
+    ['restart'],
+    ['retryDownload'],
+    ['restart'],
+    ['check'],
+  ]);
 });

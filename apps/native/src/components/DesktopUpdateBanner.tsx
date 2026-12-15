@@ -18,7 +18,7 @@ import {
 } from '../desktopUpdateState';
 import {
   publishDesktopUpdaterStatus,
-  registerDesktopUpdateCheckHandler,
+  registerDesktopUpdateActionHandlers,
   subscribeDesktopAutoUpdateChange,
 } from '../desktopUpdaterBridge';
 import { nativeDistributionConfig } from '../distributionConfig';
@@ -363,9 +363,11 @@ export const DesktopUpdateBanner: React.FC = () => {
   const controllerRef = useRef<ReturnType<typeof createUpdaterController> | null>(null);
   const retryDownloadRef = useRef<(() => Promise<void>) | null>(null);
   const downloadAvailableRef = useRef<(() => Promise<void>) | null>(null);
+  const skipVersionRef = useRef<(() => Promise<void>) | null>(null);
   const stateRef = useRef<UpdateState>('idle');
   const versionRef = useRef<string>('');
   const progressRef = useRef<number>(0);
+  const releaseUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
     const platform = detectDesktopPlatform(
@@ -377,12 +379,15 @@ export const DesktopUpdateBanner: React.FC = () => {
     const allowedOrigins = getAllowedDesktopReleaseOrigins();
 
     const syncBridgeStatus = (nextState: UpdateState, nextMessage?: string | null) => {
+      const hasReady = Boolean(controllerRef.current?.hasReadyUpdate());
       const effectivePhase: UpdateState =
-        nextState === 'dismissed' && controllerRef.current?.hasReadyUpdate() ? 'ready' : nextState;
+        nextState === 'dismissed' && hasReady ? 'ready' : nextState;
       publishDesktopUpdaterStatus({
         phase: effectivePhase,
         version: versionRef.current || undefined,
         progress: progressRef.current,
+        releaseUrl: releaseUrlRef.current,
+        bannerDismissed: nextState === 'dismissed' && hasReady,
         message: nextMessage ?? null,
       });
     };
@@ -418,7 +423,11 @@ export const DesktopUpdateBanner: React.FC = () => {
           stateRef.current = next;
           if (next === 'checking') {
             progressRef.current = 0;
-            if (isMounted) setProgress(0);
+            releaseUrlRef.current = null;
+            if (isMounted) {
+              setProgress(0);
+              setReleaseUrl(null);
+            }
           }
           if (isMounted) setState(next);
           syncBridgeStatus(next);
@@ -435,6 +444,7 @@ export const DesktopUpdateBanner: React.FC = () => {
           }
         },
         onReleaseChange: (release) => {
+          releaseUrlRef.current = release.releaseUrl;
           if (isMounted) setReleaseUrl(release.releaseUrl);
         },
         onInstallStarting: (release) => {
@@ -478,8 +488,18 @@ export const DesktopUpdateBanner: React.FC = () => {
       const autoEnabled = readAutoUpdateEnabled(browserStorage());
       await runCheck({ autoDownload: autoEnabled, bypassSkip: false });
     };
+    const handleRetryNow = async () => {
+      const result = await runCheck({ autoDownload: true, bypassSkip: true });
+      if (result.status === 'error') {
+        throw new Error(result.message);
+      }
+    };
     retryDownloadRef.current = async () => {
-      await runCheck({ autoDownload: true, bypassSkip: true });
+      await handleRetryNow().catch((err) => {
+        if (isMounted) {
+          setMessage(err instanceof Error && err.message ? err.message : 'Could not check for updates.');
+        }
+      });
     };
 
     const handleDownloadNow = async () => {
@@ -492,6 +512,15 @@ export const DesktopUpdateBanner: React.FC = () => {
       await attachCloseHookIfNeeded(controller);
     };
     downloadAvailableRef.current = handleDownloadNow;
+
+    const handleSkipCurrentVersion = async () => {
+      const storage = browserStorage();
+      if (storage && versionRef.current) {
+        skipUpdateVersion(versionRef.current, storage);
+      }
+      await controller.dismissPrompt();
+    };
+    skipVersionRef.current = handleSkipCurrentVersion;
 
     const unsubscribeAutoUpdate = subscribeDesktopAutoUpdateChange((enabled) => {
       if (!isMounted) return;
@@ -506,8 +535,10 @@ export const DesktopUpdateBanner: React.FC = () => {
           controller = createController();
           controllerRef.current = controller;
           progressRef.current = 0;
+          releaseUrlRef.current = null;
           stateRef.current = 'idle';
           setProgress(0);
+          setReleaseUrl(null);
           setState('idle');
           syncBridgeStatus('idle');
         }
@@ -526,60 +557,71 @@ export const DesktopUpdateBanner: React.FC = () => {
       }
     });
 
-    const unregisterManualCheck = registerDesktopUpdateCheckHandler(async () => {
-      clearTimeout(timer);
-      if (!isMounted) {
-        return { status: 'error', message: 'Desktop updater is unavailable.' };
-      }
-      if (stateRef.current === 'downloading') {
-        return { status: 'downloading', version: versionRef.current || undefined };
-      }
-      if (stateRef.current === 'ready' || stateRef.current === 'installing' || controller.hasReadyUpdate()) {
-        if (controller.hasReadyUpdate() && stateRef.current !== 'ready') {
-          stateRef.current = 'ready';
-          setState('ready');
-          syncBridgeStatus('ready');
+    const unregisterActionHandlers = registerDesktopUpdateActionHandlers({
+      checkForUpdates: async () => {
+        clearTimeout(timer);
+        if (!isMounted) {
+          return { status: 'error', message: 'Desktop updater is unavailable.' };
         }
-        return { status: 'ready', version: versionRef.current || undefined };
-      }
+        if (stateRef.current === 'downloading') {
+          return { status: 'downloading', version: versionRef.current || undefined };
+        }
+        if (stateRef.current === 'ready' || stateRef.current === 'installing' || controller.hasReadyUpdate()) {
+          if (controller.hasReadyUpdate() && stateRef.current !== 'ready') {
+            stateRef.current = 'ready';
+            setState('ready');
+            syncBridgeStatus('ready');
+          }
+          return { status: 'ready', version: versionRef.current || undefined };
+        }
 
-      const autoEnabled = readAutoUpdateEnabled(browserStorage());
-      let result: ControllerCheckResult;
-      if (inFlightCheckPromise) {
-        const activeResult = await inFlightCheckPromise;
-        if (activeResult.status === 'skipped' || activeResult.status === 'cancelled') {
+        const autoEnabled = readAutoUpdateEnabled(browserStorage());
+        let result: ControllerCheckResult;
+        if (inFlightCheckPromise) {
+          const activeResult = await inFlightCheckPromise;
+          if (activeResult.status === 'skipped' || activeResult.status === 'cancelled') {
+            result = await runCheck({
+              autoDownload: autoEnabled,
+              bypassSkip: true,
+            });
+          } else {
+            result = activeResult;
+          }
+        } else {
           result = await runCheck({
             autoDownload: autoEnabled,
             bypassSkip: true,
           });
-        } else {
-          result = activeResult;
         }
-      } else {
-        result = await runCheck({
-          autoDownload: autoEnabled,
-          bypassSkip: true,
-        });
-      }
 
-      if (result.status === 'ready') {
-        return { status: 'ready', version: result.version };
-      }
-      if (result.status === 'available') {
-        return { status: 'available', version: result.version };
-      }
-      if (result.status === 'up_to_date') {
-        publishDesktopUpdaterStatus({ phase: 'up_to_date' });
+        if (result.status === 'ready') {
+          return { status: 'ready', version: result.version };
+        }
+        if (result.status === 'available') {
+          return { status: 'available', version: result.version };
+        }
+        if (result.status === 'up_to_date') {
+          publishDesktopUpdaterStatus({ phase: 'up_to_date' });
+          return { status: 'up_to_date' };
+        }
+        if (result.status === 'download_error') {
+          return { status: 'error', version: result.version, message: result.message };
+        }
+        if (result.status === 'error') {
+          publishDesktopUpdaterStatus({ phase: 'idle', message: result.message });
+          return { status: 'error', message: result.message };
+        }
         return { status: 'up_to_date' };
-      }
-      if (result.status === 'download_error') {
-        return { status: 'error', version: result.version, message: result.message };
-      }
-      if (result.status === 'error') {
-        publishDesktopUpdaterStatus({ phase: 'idle', message: result.message });
-        return { status: 'error', message: result.message };
-      }
-      return { status: 'up_to_date' };
+      },
+      downloadUpdate: handleDownloadNow,
+      retryDownload: handleRetryNow,
+      restartToUpdate: async () => {
+        await controller.applyAndRestart();
+      },
+      dismissUpdate: async () => {
+        await controller.dismissPrompt();
+      },
+      skipVersion: handleSkipCurrentVersion,
     });
 
     const timer = setTimeout(() => {
@@ -590,9 +632,10 @@ export const DesktopUpdateBanner: React.FC = () => {
       isMounted = false;
       retryDownloadRef.current = null;
       downloadAvailableRef.current = null;
+      skipVersionRef.current = null;
       clearTimeout(timer);
       unsubscribeAutoUpdate();
-      unregisterManualCheck();
+      unregisterActionHandlers();
       detachCloseHook();
       void controller.dispose();
     };
@@ -615,11 +658,7 @@ export const DesktopUpdateBanner: React.FC = () => {
   };
 
   const handleSkipVersion = () => {
-    const storage = browserStorage();
-    if (storage && version) {
-      skipUpdateVersion(version, storage);
-    }
-    void controllerRef.current?.dismissPrompt();
+    void skipVersionRef.current?.();
   };
 
   const handleDismissInstalledUpdate = () => {

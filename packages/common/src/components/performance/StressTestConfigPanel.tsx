@@ -123,7 +123,7 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
         <div className="flex items-start gap-2.5 rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-xs text-sky-700 dark:text-sky-300">
           <Info className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <span className="font-semibold">Desktop Engine Ceiling (Max 10,000 VUs):</span>{' '}
+            <span className="font-semibold">Desktop Limit (Max 10,000 VUs):</span>{' '}
             Desktop single-machine stress ceiling is 10,000 VUs (bounded by OS file descriptors &amp; ephemeral ports). If your API sustains Max VUs without errors, the report still analyzes latency degradation and throughput saturation.
           </div>
         </div>

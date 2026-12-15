@@ -765,7 +765,7 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                         : selectedStep.captureSkippedReason === 'step_limit' ||
                             selectedStep.captureSkippedReason === 'memory_budget'
                           ? 'Response body was not captured because the session safety cap (500 steps / 16 MiB) was reached.'
-                          : 'Response details are only available during the active session (not persisted to IndexedDB across reloads).'}
+                          : 'Response details are only available during this session (not saved across reloads).'}
                     </div>
                   ) : (
                     <>

@@ -94,6 +94,24 @@ test('native bridge delegates direct APK and release-page launches to the extern
   assert.equal(calls[1].args.url, release.html_url);
 });
 
+function loadAndroidUpdaterBridge() {
+  const source = fs.readFileSync(
+    new URL('../apps/native/src/androidUpdaterBridge.ts', import.meta.url),
+    'utf8',
+  );
+  const exports = {};
+  vm.runInNewContext(
+    ts.transpileModule(source, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+      },
+    }).outputText,
+    { exports, require: () => ({}) },
+  );
+  return exports;
+}
+
 function bannerHarness({ cached = true, downloadResult, invokeHandler, props = {}, fetchImpl } = {}) {
   const slots = [];
   const effects = [];
@@ -140,6 +158,7 @@ function bannerHarness({ cached = true, downloadResult, invokeHandler, props = {
     }
     return { target: 'releasePage', url: release.html_url };
   });
+  const bridge = loadAndroidUpdaterBridge();
   const exports = {};
   const source = fs.readFileSync(
     new URL('../apps/native/src/components/AndroidUpdateBanner.tsx', import.meta.url),
@@ -159,6 +178,7 @@ function bannerHarness({ cached = true, downloadResult, invokeHandler, props = {
       require: (name) => {
         if (name === 'react') return react;
         if (name === '../androidUpdater') return logic;
+        if (name === '../androidUpdaterBridge') return bridge;
         throw new Error(`Unexpected import: ${name}`);
       },
       localStorage: {
@@ -182,6 +202,7 @@ function bannerHarness({ cached = true, downloadResult, invokeHandler, props = {
     return render();
   };
   return {
+    bridge,
     calls,
     storage,
     render,
@@ -439,4 +460,162 @@ test('self-hosted Android endpoint parser normalizes sha256, accepts SAS query U
   assert.equal(tree, null);
   assert.equal(emptyApp.storage.has('airrest_android_release_cache'), false);
   emptyApp.unmount();
+});
+
+function createSettingsAndroidUpdatesTabHarness(initialProps = {}) {
+  const slots = [];
+  let cursor = 0;
+  const react = {
+    createElement: (type, props, ...children) => ({
+      type,
+      props: props || {},
+      children: children.flat(),
+    }),
+    useState(initial) {
+      const idx = cursor++;
+      if (!(idx in slots)) slots[idx] = initial;
+      return [
+        slots[idx],
+        (next) => {
+          slots[idx] = typeof next === 'function' ? next(slots[idx]) : next;
+        },
+      ];
+    },
+  };
+  const iconStub = (name) => (props) => ({ type: `icon:${name}`, props: props || {}, children: [] });
+  const exports = {};
+  const source = fs.readFileSync(
+    new URL('../packages/common/src/components/settings/SettingsAndroidUpdatesTab.tsx', import.meta.url),
+    'utf8',
+  );
+  vm.runInNewContext(
+    ts.transpileModule(source, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+        jsx: ts.JsxEmit.React,
+        esModuleInterop: true,
+      },
+    }).outputText,
+    {
+      exports,
+      require: (name) => {
+        if (name === 'react') return react;
+        if (name === 'lucide-react') {
+          return {
+            AlertTriangle: iconStub('AlertTriangle'),
+            Check: iconStub('Check'),
+            Info: iconStub('Info'),
+            RefreshCw: iconStub('RefreshCw'),
+          };
+        }
+        throw new Error(`Unexpected import: ${name}`);
+      },
+    },
+  );
+  let currentProps = { ...initialProps };
+  const render = (overrideProps) => {
+    if (overrideProps) currentProps = { ...currentProps, ...overrideProps };
+    cursor = 0;
+    return exports.SettingsAndroidUpdatesTab(currentProps);
+  };
+  const settle = async (overrideProps) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    return render(overrideProps);
+  };
+  return { render, settle };
+}
+
+test('Android updater bridge exposes manual checks, download, and release page actions from Settings', async () => {
+  let remoteOk = true;
+  let remoteRelease = release;
+  const app = bannerHarness({
+    cached: false,
+    props: { currentVersion: '1.3.3' },
+    fetchImpl: async () =>
+      remoteOk
+        ? { ok: true, json: async () => remoteRelease }
+        : { ok: false, status: 503 },
+  });
+  await app.mount();
+
+  assert.equal(app.bridge.androidUpdaterAdapter.getStatusSnapshot().phase, 'available');
+  assert.equal(app.bridge.androidUpdaterAdapter.getStatusSnapshot().version, 'v1.3.4');
+
+  const downloadRes = await app.bridge.androidUpdaterAdapter.downloadUpdate();
+  assert.match(downloadRes.message, /Opened the APK download in your browser/);
+  const browseRes = await app.bridge.androidUpdaterAdapter.openReleasePage();
+  assert.match(browseRes.message, /Opened the release page in your browser/);
+  assert.deepEqual(
+    app.calls.map((c) => c.command),
+    ['plugin:android-update|download', 'plugin:android-update|browse'],
+  );
+
+  // Manual check returns HTTP error without crashing
+  remoteOk = false;
+  const errCheck = await app.bridge.androidUpdaterAdapter.checkForUpdates();
+  assert.equal(errCheck.status, 'error');
+  assert.match(errCheck.message, /HTTP 503/);
+
+  // Manual check returns up_to_date when remote matches current version
+  remoteOk = true;
+  remoteRelease = { ...release, tag_name: 'v1.3.3' };
+  const upToDateCheck = await app.bridge.androidUpdaterAdapter.checkForUpdates();
+  assert.equal(upToDateCheck.status, 'up_to_date');
+  assert.equal(app.bridge.androidUpdaterAdapter.getStatusSnapshot().phase, 'up_to_date');
+
+  app.unmount();
+});
+
+test('SettingsAndroidUpdatesTab renders Check for Updates, Download APK, and Release page controls', async () => {
+  const calls = [];
+  const androidUpdater = {
+    getStatusSnapshot: () => ({ phase: 'idle' }),
+    subscribeStatus: () => () => {},
+    checkForUpdates: async () => {
+      calls.push('check');
+      return { status: 'up_to_date' };
+    },
+    downloadUpdate: async () => {
+      calls.push('download');
+      return { message: 'Opened the APK download in your browser.' };
+    },
+    openReleasePage: async () => {
+      calls.push('releasePage');
+      return { message: 'Opened the release page in your browser.' };
+    },
+  };
+
+  const tab = createSettingsAndroidUpdatesTabHarness({
+    androidUpdater,
+    appVersionBadge: 'v1.22.0',
+    updaterSnapshot: { phase: 'idle' },
+  });
+
+  // Idle state: Check for Updates shows up_to_date feedback, no Download/Release page buttons
+  let tree = tab.render();
+  assert.equal(findButton(tree, 'Download APK'), null);
+  assert.equal(findButton(tree, 'Release page'), null);
+  findButton(tree, 'Check for Updates').props.onClick();
+  tree = await tab.settle();
+  assert.match(textOf(tree), /You are running the latest version \(v1\.22\.0\)\./);
+
+  // Available state: Download APK & Release page buttons invoke bridge actions
+  tree = tab.render({
+    updaterSnapshot: {
+      phase: 'available',
+      version: 'v1.23.0',
+      releaseUrl: 'https://github.com/adiputera/AirREST/releases/tag/v1.23.0',
+    },
+  });
+  assert.match(textOf(tree), /AirREST v1\.23\.0 is available to download\./);
+  findButton(tree, 'Download APK').props.onClick();
+  tree = await tab.settle();
+  assert.match(textOf(tree), /Opened the APK download in your browser\./);
+
+  findButton(tree, 'Release page').props.onClick();
+  tree = await tab.settle();
+  assert.match(textOf(tree), /Opened the release page in your browser\./);
+
+  assert.deepEqual(calls, ['check', 'download', 'releasePage']);
 });

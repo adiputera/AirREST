@@ -17,8 +17,20 @@ function browserUpdateStorage(): UpdateStorage | null {
   }
 }
 
+export interface DesktopUpdaterActionHandlers {
+  checkForUpdates: () => Promise<DesktopManualUpdateCheckResult>;
+  downloadUpdate: () => Promise<void>;
+  retryDownload: () => Promise<void>;
+  restartToUpdate: () => Promise<void>;
+  dismissUpdate: () => Promise<void>;
+  skipVersion: () => Promise<void>;
+}
+
+const UPDATER_UNAVAILABLE_MESSAGE =
+  'Desktop updater is still initializing. Please try again in a moment.';
+
 let statusSnapshot: DesktopUpdaterStatusSnapshot = { phase: 'idle' };
-let activeCheckHandler: (() => Promise<DesktopManualUpdateCheckResult>) | null = null;
+let activeActionHandlers: DesktopUpdaterActionHandlers | null = null;
 
 const statusListeners = new Set<(snapshot: DesktopUpdaterStatusSnapshot) => void>();
 const autoUpdateListeners = new Set<(enabled: boolean) => void>();
@@ -44,15 +56,15 @@ export function subscribeDesktopAutoUpdateChange(listener: (enabled: boolean) =>
 }
 
 /**
- * Registers the active DesktopUpdateBanner handler for manual update checks.
+ * Registers the active DesktopUpdateBanner handlers for manual checks and inline actions.
  */
-export function registerDesktopUpdateCheckHandler(
-  handler: () => Promise<DesktopManualUpdateCheckResult>,
+export function registerDesktopUpdateActionHandlers(
+  handlers: DesktopUpdaterActionHandlers,
 ): () => void {
-  activeCheckHandler = handler;
+  activeActionHandlers = handlers;
   return () => {
-    if (activeCheckHandler === handler) {
-      activeCheckHandler = null;
+    if (activeActionHandlers === handlers) {
+      activeActionHandlers = null;
     }
   };
 }
@@ -82,12 +94,45 @@ export const desktopUpdaterAdapter: DesktopUpdaterAdapter = {
   },
 
   async checkForUpdates(): Promise<DesktopManualUpdateCheckResult> {
-    if (!activeCheckHandler) {
+    if (!activeActionHandlers) {
       return {
         status: 'error',
-        message: 'Desktop updater is still initializing. Please try again in a moment.',
+        message: UPDATER_UNAVAILABLE_MESSAGE,
       };
     }
-    return activeCheckHandler();
+    return activeActionHandlers.checkForUpdates();
+  },
+
+  async downloadUpdate(): Promise<void> {
+    if (!activeActionHandlers) {
+      throw new Error(UPDATER_UNAVAILABLE_MESSAGE);
+    }
+    await activeActionHandlers.downloadUpdate();
+  },
+
+  async retryDownload(): Promise<void> {
+    if (!activeActionHandlers) {
+      throw new Error(UPDATER_UNAVAILABLE_MESSAGE);
+    }
+    await activeActionHandlers.retryDownload();
+  },
+
+  async restartToUpdate(): Promise<void> {
+    if (!activeActionHandlers) {
+      throw new Error(UPDATER_UNAVAILABLE_MESSAGE);
+    }
+    await activeActionHandlers.restartToUpdate();
+  },
+
+  async dismissUpdate(): Promise<void> {
+    if (!activeActionHandlers) return;
+    await activeActionHandlers.dismissUpdate();
+  },
+
+  async skipVersion(): Promise<void> {
+    if (!activeActionHandlers) {
+      throw new Error(UPDATER_UNAVAILABLE_MESSAGE);
+    }
+    await activeActionHandlers.skipVersion();
   },
 };

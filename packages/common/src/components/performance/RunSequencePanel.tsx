@@ -617,9 +617,9 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
               <div className="mt-0.5 text-[11px] text-tx-muted">
                 {runInLoopScripts
                   ? platformId === 'desktop'
-                    ? 'Active: Desktop uses Reusable JS Worker Pool (slower than Pure Rust fast-path).'
-                    : 'Active: Scripts run per iteration inside the bounded JS sandbox.'
-                  : 'Disabled: Pure HTTP fast-path (highest throughput, skips in-loop JS scripts).'}
+                    ? 'Active: Runs pre/post scripts per iteration (lower max throughput).'
+                    : 'Active: Scripts run per iteration.'
+                  : 'Disabled: Skips per-iteration scripts for maximum HTTP throughput.'}
               </div>
             </div>
             <input

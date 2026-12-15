@@ -961,7 +961,7 @@ export const ResponseViewer: React.FC = () => {
           <div className="my-auto flex shrink-0 flex-col items-center justify-center space-y-3 py-6 text-center">
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
             <p className="text-xs text-tx-muted font-mono animate-pulse">
-              Dispatching request via Hybrid Engine...
+              Dispatching request...
             </p>
           </div>
         ) : !activeResponse ? (

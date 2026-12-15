@@ -243,10 +243,10 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
 
   const engineLabel =
     report.engineMode === 'rust_native'
-      ? 'Native Rust Engine'
+      ? 'Desktop Runner'
       : report.engineMode === 'hybrid_pool'
-        ? 'Hybrid JS Pool'
-        : 'Bounded JS Engine';
+        ? 'Desktop Runner (with Scripts)'
+        : 'Standard Runner';
 
   const chartPoints = useMemo(() => {
     if (comparison) {

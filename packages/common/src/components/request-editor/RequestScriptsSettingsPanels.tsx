@@ -243,14 +243,14 @@ export const RequestSettingsPanel: React.FC<RequestSettingsPanelProps> = ({
             <span className="font-semibold text-tx-primary">Follow Redirects</span>
             {!supportsManualRedirects && (
               <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                Desktop only
+                Native app only
               </span>
             )}
           </div>
           <p className="text-[11px] text-tx-muted">
             {supportsManualRedirects
               ? 'Automatically follow HTTP 3xx Location redirects. Turn off to inspect raw 301/302/307 responses.'
-              : 'Desktop only: Browser Extension fetch() masks raw 3xx redirects as opaque responses, so redirects always follow here (synced value preserved).'}
+              : 'Native app only: Browser runtimes cannot inspect raw 3xx redirect responses, so redirects always follow here (synced value preserved).'}
           </p>
         </div>
         <select
@@ -293,14 +293,14 @@ export const RequestSettingsPanel: React.FC<RequestSettingsPanelProps> = ({
             )}
             {!supportsIgnoreSslErrors && (
               <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                Desktop only
+                Native app only
               </span>
             )}
           </div>
           <p className="text-[11px] text-tx-muted">
             {supportsIgnoreSslErrors
               ? 'Bypass TLS certificate verification for self-signed staging hosts on this machine only. Never uploaded to Cloud Sync or exported.'
-              : 'Desktop only: Chrome Extension enforces browser TLS verification and cannot bypass invalid certificates.'}
+              : 'Native app only: Browser runtimes enforce standard TLS certificate verification and cannot bypass invalid certificates.'}
           </p>
         </div>
         <label className={`inline-flex items-center gap-2 ${!supportsIgnoreSslErrors ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>

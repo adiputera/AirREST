@@ -421,6 +421,8 @@ export interface DesktopUpdaterStatusSnapshot {
   phase: DesktopUpdaterStatusPhase;
   version?: string;
   progress?: number;
+  releaseUrl?: string | null;
+  bannerDismissed?: boolean;
   message?: string | null;
 }
 
@@ -436,12 +438,45 @@ export interface DesktopUpdaterAdapter {
   getStatusSnapshot(): DesktopUpdaterStatusSnapshot;
   subscribeStatus(listener: (snapshot: DesktopUpdaterStatusSnapshot) => void): () => void;
   checkForUpdates(): Promise<DesktopManualUpdateCheckResult>;
+  downloadUpdate?(): Promise<void>;
+  retryDownload?(): Promise<void>;
+  restartToUpdate?(): Promise<void>;
+  dismissUpdate?(): Promise<void>;
+  skipVersion?(): Promise<void>;
+}
+
+export type AndroidUpdaterStatusPhase = 'idle' | 'checking' | 'up_to_date' | 'available' | 'error';
+
+export interface AndroidUpdaterStatusSnapshot {
+  phase: AndroidUpdaterStatusPhase;
+  version?: string;
+  releaseUrl?: string | null;
+  message?: string | null;
+}
+
+export interface AndroidManualUpdateCheckResult {
+  status: 'up_to_date' | 'available' | 'error';
+  version?: string;
+  message?: string;
+}
+
+export interface AndroidUpdateActionResult {
+  message: string;
+}
+
+export interface AndroidUpdaterAdapter {
+  getStatusSnapshot(): AndroidUpdaterStatusSnapshot;
+  subscribeStatus(listener: (snapshot: AndroidUpdaterStatusSnapshot) => void): () => void;
+  checkForUpdates(): Promise<AndroidManualUpdateCheckResult>;
+  downloadUpdate(): Promise<AndroidUpdateActionResult>;
+  openReleasePage(): Promise<AndroidUpdateActionResult>;
 }
 
 export interface PlatformAdapter {
   platformId: 'extension' | 'desktop' | 'android' | 'web';
   capabilities: PlatformCapabilities;
   desktopUpdater?: DesktopUpdaterAdapter;
+  androidUpdater?: AndroidUpdaterAdapter;
   transport: TestTransport;
   cloudTransport: CloudTransport;
   /** Undefined on platforms that deliberately retain browser-managed credential storage. */

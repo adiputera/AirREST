@@ -119,6 +119,14 @@ Whenever you run Rust/Tauri builds, checks, or unit tests in `apps/native/src-ta
    npm run typecheck && npm run lint && node scripts/sync-extension-sandbox.mjs --check && npm run test:all && npm run build:all && npm run --prefix apps/native build
    ```
 
+## User-Facing UI Copy & Plain Language
+
+Whenever writing or updating user-visible UI text (labels, loading indicators, badges, notices, tooltips, empty states, and error messages) across `packages/common/` and `apps/`:
+
+1. **Explain Behavior Without Internal Jargon**: Communicate clearly what the app is doing, what is supported, or why a limitation exists in plain user-facing language. Never expose internal engine names, worker/threading mechanics, storage engines, or library/API internals (avoid terms such as `Hybrid Engine`, `Native Rust Engine`, `JS Worker Pool`, `fast-path`, `bounded JS sandbox`, `rustls-tls`, `IndexedDB`, or `fetch()`).
+2. **Keep It Purposeful & Concise**: Prefer short, clear phrasing that tells the user what they need to know (e.g., `"Dispatching request..."`, `"not saved across reloads"`) while retaining genuinely useful guidance (such as supported certificate formats or actionable next steps).
+3. **Use Accurate Platform Labels**: Ensure platform badges and notices reflect actual runtime capabilities—use `Native app only` when supported on both Desktop and Android, reserve `Desktop only` / `Android only` for single-platform features, and say `Browser runtimes` in shared UI instead of assuming a single browser extension brand.
+
 ## Backend Go Verification & Migration Hygiene
 
 Whenever modifying Go code or SQL queries under `backend/`:

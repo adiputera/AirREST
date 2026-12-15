@@ -50,6 +50,7 @@ import {
 } from '@airrest/common/native-credentials';
 import type { NativeCredentialStorage } from '@airrest/common/platform';
 import { desktopUpdaterAdapter } from '../desktopUpdaterBridge';
+import { androidUpdaterAdapter } from '../androidUpdaterBridge';
 
 export const MAX_IMPORT_FILE_BYTES = 16 * 1024 * 1024; // 16 MiB
 export const MAX_IMPORT_BATCH_FILES = 50;
@@ -1008,6 +1009,7 @@ export const tauriAdapter: PlatformAdapter = {
     supportsAutoUpdate: !IS_ANDROID,
   },
   desktopUpdater: IS_ANDROID ? undefined : desktopUpdaterAdapter,
+  androidUpdater: IS_ANDROID ? androidUpdaterAdapter : undefined,
   transport: tauriTestTransport,
   cloudTransport: tauriCloudTransport,
   credentialStorage: tauriCredentialStorage,

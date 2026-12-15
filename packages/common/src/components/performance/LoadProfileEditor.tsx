@@ -363,7 +363,7 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
         <div className="flex items-start gap-2.5 rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-xs text-tx-secondary">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-500" />
           <div>
-            Running <span className="font-mono font-semibold">{peakVu.toLocaleString()} VUs</span> via AirREST Desktop Native Rust Engine. Higher VUs consume more system resources.
+            Running <span className="font-mono font-semibold">{peakVu.toLocaleString()} VUs</span> on AirREST Desktop. Higher VUs consume more system resources.
           </div>
         </div>
       )}

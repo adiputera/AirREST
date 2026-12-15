@@ -21,6 +21,11 @@ export type {
   TransportInit,
 } from '../types';
 export type {
+  AndroidManualUpdateCheckResult,
+  AndroidUpdateActionResult,
+  AndroidUpdaterAdapter,
+  AndroidUpdaterStatusPhase,
+  AndroidUpdaterStatusSnapshot,
   ClientCertificateRule,
   CookieEntry,
   CookieJarAdapter,

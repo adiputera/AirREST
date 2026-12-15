@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.22.0] - 2026-12-15
+
+### Added
+- **Inline Desktop Update Actions in Settings (Desktop)**: Added live update controls directly inside the **Settings → Updates** tab so users no longer need to close the Settings dialog to act on an update. When an update is available (with **Automatic Updates** disabled), downloading, viewing the changelog, deferring (**Later**), or skipping the version (**Skip this version**) can be triggered right in the modal; active downloads show a live progress bar; ready updates provide **Restart Now** and **View changelog** actions; and download or restart errors expose inline retry and release-page actions synchronized with the floating update banner.
+- **Android Updates Tab in Settings (Android)**: Added an **Updates** tab to **Settings** on Android with a manual **Check for Updates** control and, when a newer release is available, inline **Download APK** and **Release page** buttons synchronized with the Android update banner.
+
+### Changed
+- **UI Copy Simplification (Extension, Desktop & Android)**: Simplified the in-flight response loading message to `"Dispatching request..."` and replaced internal runtime/library terminology across request settings, global settings, and runner views with user-facing wording (including `"Native app only"` badges for redirect inspection and TLS bypass).
+
 ## [1.21.2] - 2026-12-14
 
 ### Changed

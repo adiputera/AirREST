@@ -2061,8 +2061,8 @@ export const PerformanceTabView: React.FC = () => {
                 : isFunctionalMode
                   ? 'Sequential Collection Runner • Scripts & pm.test() Assertions'
                   : platformId === 'desktop'
-                    ? 'Desktop Native Rust Engine • Up to 10,000 VUs'
-                    : `Bounded JS Engine • Max ${limits.maxVUs} VUs`}
+                    ? 'Desktop Runner • Up to 10,000 VUs'
+                    : `${platformId === 'android' ? 'Mobile' : 'Browser'} Runner • Max ${limits.maxVUs} VUs`}
             </p>
           </div>
         </div>
