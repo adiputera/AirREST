@@ -30,7 +30,16 @@ test('RequestEditor collapse/expand configuration verification', () => {
     assert.ok(content.includes('toggleCollapse'), `${filePath} defines toggleCollapse handler`);
 
     // 4. Must render Collapse / Expand button in the subtabs header
-    assert.ok(content.includes("isConfigCollapsed ? 'Expand' : 'Collapse'"), `${filePath} renders Expand/Collapse label`);
+    const requestLocale = fs.readFileSync(
+      path.resolve(__dirname, '../packages/common/src/i18n/locales/en/request.ts'),
+      'utf-8'
+    );
+    assert.ok(
+      content.includes("isConfigCollapsed ? t('request.editor.expandLabel') : t('request.editor.collapseLabel')"),
+      `${filePath} renders Expand/Collapse label`
+    );
+    assert.ok(requestLocale.includes("'request.editor.expandLabel': 'Expand'"), 'Request locale defines Expand label');
+    assert.ok(requestLocale.includes("'request.editor.collapseLabel': 'Collapse'"), 'Request locale defines Collapse label');
     assert.ok(content.includes('isConfigCollapsed ? ('), `${filePath} conditionally renders ChevronDown / ChevronUp`);
 
     // 5. Must conditionally render subtab panels {!isConfigCollapsed && (

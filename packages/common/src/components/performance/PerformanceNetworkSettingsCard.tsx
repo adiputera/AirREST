@@ -7,6 +7,7 @@ import {
   MIN_PERFORMANCE_TIMEOUT_MS,
   sanitizeIntegerInput,
 } from '../../lib/loadProfileMath';
+import { t } from '../../i18n';
 
 interface PerformanceNetworkSettingsCardProps {
   network: PerformanceNetworkOptions;
@@ -52,7 +53,7 @@ export const PerformanceNetworkSettingsCard: React.FC<PerformanceNetworkSettings
       >
         <span className="flex items-center gap-2">
           <Settings2 className="h-3.5 w-3.5 text-tx-muted" />
-          <span>Advanced Network Settings</span>
+          <span>{t('runner.network.title')}</span>
         </span>
         {advancedOpen ? (
           <ChevronDown className="h-3.5 w-3.5 text-tx-muted" />
@@ -65,10 +66,12 @@ export const PerformanceNetworkSettingsCard: React.FC<PerformanceNetworkSettings
         <div className="space-y-3 border-t border-line px-3.5 py-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="font-medium text-tx-primary">Request timeout (ms)</div>
+              <div className="font-medium text-tx-primary">{t('runner.network.timeoutLabel')}</div>
               <div className="text-[11px] text-tx-muted">
-                Auto default: {autoTimeoutMs.toLocaleString()} ms (min 1 min &amp; test duration; max{' '}
-                {maxTimeoutForDuration.toLocaleString()} ms).
+                {t('runner.network.timeoutHelp', {
+                  autoTimeoutMs: autoTimeoutMs.toLocaleString(),
+                  maxTimeoutMs: maxTimeoutForDuration.toLocaleString(),
+                })}
               </div>
             </div>
             <div className="flex items-center gap-1.5">
@@ -85,9 +88,9 @@ export const PerformanceNetworkSettingsCard: React.FC<PerformanceNetworkSettings
                     });
                   }}
                   className="rounded border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[10px] font-semibold text-sky-600 dark:text-sky-300 hover:bg-sky-500/20"
-                  title="Reset timeout to follow min(60s, test duration)"
+                  title={t('runner.network.autoTitle')}
                 >
-                  Auto
+                  {t('runner.network.autoButton')}
                 </button>
               )}
               <input
@@ -134,8 +137,8 @@ export const PerformanceNetworkSettingsCard: React.FC<PerformanceNetworkSettings
 
           <label className="flex items-center justify-between gap-3 cursor-pointer">
             <div>
-              <div className="font-medium text-tx-primary">Follow HTTP redirects</div>
-              <div className="text-[11px] text-tx-muted">Automatically follow 3xx redirect responses.</div>
+              <div className="font-medium text-tx-primary">{t('runner.network.followRedirectsLabel')}</div>
+              <div className="text-[11px] text-tx-muted">{t('runner.network.followRedirectsHelp')}</div>
             </div>
             <input
               type="checkbox"
@@ -151,11 +154,11 @@ export const PerformanceNetworkSettingsCard: React.FC<PerformanceNetworkSettings
             }`}
           >
             <div>
-              <div className="font-medium text-tx-primary">Ignore SSL certificate errors</div>
+              <div className="font-medium text-tx-primary">{t('runner.network.ignoreSslLabel')}</div>
               <div className="text-[11px] text-tx-muted">
                 {supportsIgnoreSslErrors
-                  ? 'Allow self-signed / staging certificates during local load tests.'
-                  : 'Only supported on AirREST Desktop & Android.'}
+                  ? t('runner.network.ignoreSslHelpSupported')
+                  : t('runner.network.ignoreSslHelpUnsupported')}
               </div>
             </div>
             <input

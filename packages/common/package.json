@@ -17,6 +17,8 @@
     "./sandbox-runtime": "./src/lib/scriptSandboxRuntime.ts",
     "./crypto": "./src/lib/cryptoJsSource.ts",
     "./date": "./src/lib/dateFormat.ts",
+    "./i18n": "./src/i18n/index.ts",
+    "./i18n/rich": "./src/i18n/rich.tsx",
     "./styles.css": "./src/styles.css"
   },
   "scripts": {

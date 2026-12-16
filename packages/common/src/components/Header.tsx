@@ -17,6 +17,7 @@ import { formatAppVersionBadge, getAppVersion } from '../lib/appVersion';
 import { usePlatformAdapter, useProductPolicy } from '../context';
 import { useStoreContext } from '../store/storeContext';
 import { useBackHandler } from '../lib/backNavigation';
+import { t } from '../i18n';
 
 export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar }) => {
   const productPolicy = useProductPolicy();
@@ -60,10 +61,10 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
   const isGlobalSslBypassed = Boolean(runtimeAdapter?.capabilities?.supportsIgnoreSslErrors && requestDefaults?.ignoreSslErrors);
   const supportsDesktopUpdates = Boolean(isDesktop && runtimeAdapter?.capabilities?.supportsAutoUpdate);
   const settingsBaseTitle = supportsDesktopUpdates
-    ? 'Settings (Certificates, Proxy, Request Defaults & Updates)'
-    : 'Settings (Certificates, Proxy & Request Defaults)';
+    ? t('header.settings.baseTitleWithUpdates')
+    : t('header.settings.baseTitleDefault');
   const activeEnv = (environments || []).find((e) => e.id === activeEnvironmentId);
-  const activeEnvName = activeEnv ? activeEnv.name : 'No Environment';
+  const activeEnvName = activeEnv ? activeEnv.name : t('header.env.noEnvironment');
 
   useEffect(() => {
     if (!isMobileEnvOpen && !isDesktopEnvOpen) return;
@@ -153,7 +154,7 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
           {onOpenSidebar && (
             <button
               type="button"
-              aria-label="Open collections panel"
+              aria-label={t('header.sidebar.openAria')}
               onClick={onOpenSidebar}
               className="rounded-lg p-2 text-tx-secondary hover:bg-hover md:hidden shrink-0"
             >
@@ -169,7 +170,7 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
             />
             {versionBadge && (
               <span
-                title={`AirREST ${versionBadge} (${platformLabel})`}
+                title={t('header.versionTooltip', { versionBadge, platformLabel })}
                 className={`hidden lg:inline-block rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
                   isOfflineOnly
                     ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
@@ -203,7 +204,7 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
               className="flex flex-1 min-w-0 items-center gap-1.5 text-left focus:outline-none cursor-pointer"
               aria-haspopup="listbox"
               aria-expanded={isMobileEnvOpen}
-              title={`Active Environment: ${activeEnvName}`}
+              title={t('header.env.activeTitle', { name: activeEnvName })}
             >
               <Globe className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400 shrink-0" />
               <span className="flex-1 truncate font-medium text-xs text-tx-primary">
@@ -218,8 +219,8 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
                 setIsEnvModalOpen(true);
               }}
               className="rounded p-1 text-tx-muted hover:text-tx-primary hover:bg-hover transition shrink-0 cursor-pointer"
-              title="Manage Environments"
-              aria-label="Manage Environments"
+              title={t('header.env.manageTitle')}
+              aria-label={t('header.env.manageTitle')}
             >
               <Settings2 className="h-3.5 w-3.5" />
             </button>
@@ -231,7 +232,7 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
                 className="absolute left-0 right-0 top-full mt-1.5 z-50 rounded-xl border border-line bg-card p-1.5 shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 min-w-[220px]"
               >
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-tx-muted">
-                  Active Environment
+                  {t('header.env.activeHeading')}
                 </div>
                 <div className="max-h-56 overflow-y-auto space-y-0.5 py-0.5">
                   <button
@@ -250,7 +251,7 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
                   >
                     <div className="flex items-center gap-2 truncate">
                       <Globe className="h-3.5 w-3.5 text-tx-muted shrink-0" />
-                      <span className="truncate">No Environment</span>
+                      <span className="truncate">{t('header.env.noEnvironment')}</span>
                     </div>
                     {!activeEnvironmentId && <Check className="h-3.5 w-3.5 text-sky-500 shrink-0" />}
                   </button>
@@ -278,7 +279,7 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
                           <Globe className={`h-3.5 w-3.5 shrink-0 ${isSelected ? 'text-sky-500' : 'text-tx-muted'}`} />
                           <span className="truncate">{env.name}</span>
                           <span className="rounded-full bg-element px-1.5 py-0.5 text-[10px] text-tx-muted shrink-0">
-                            {varCount} {varCount === 1 ? 'var' : 'vars'}
+                            {varCount} {varCount === 1 ? t('header.env.varSingular') : t('header.env.varPlural')}
                           </span>
                         </div>
                         {isSelected && <Check className="h-3.5 w-3.5 text-sky-500 shrink-0" />}
@@ -297,7 +298,7 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-tx-muted hover:text-tx-primary hover:bg-hover transition cursor-pointer"
                   >
                     <Settings2 className="h-3.5 w-3.5 shrink-0" />
-                    <span>Manage Environments...</span>
+                    <span>{t('header.env.manageEllipsis')}</span>
                   </button>
                 </div>
               </div>
@@ -316,7 +317,7 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
                 className="flex items-center gap-1.5 text-left focus:outline-none cursor-pointer"
                 aria-haspopup="listbox"
                 aria-expanded={isDesktopEnvOpen}
-                title={`Active Environment: ${activeEnvName}`}
+                title={t('header.env.activeTitle', { name: activeEnvName })}
               >
                 <Globe className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400 shrink-0" />
                 <span className="font-medium text-xs text-tx-primary max-w-[85px] sm:max-w-[105px] lg:max-w-[130px] xl:max-w-[160px] truncate">
@@ -331,8 +332,8 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
                   setIsEnvModalOpen(true);
                 }}
                 className="rounded p-1 text-tx-muted hover:text-tx-primary hover:bg-hover transition shrink-0 cursor-pointer"
-                title="Manage Environments"
-                aria-label="Manage Environments"
+                title={t('header.env.manageTitle')}
+                aria-label={t('header.env.manageTitle')}
               >
                 <Settings2 className="h-3.5 w-3.5" />
               </button>
@@ -345,7 +346,7 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
                 className="absolute right-0 top-full mt-1.5 z-50 w-64 rounded-xl border border-line bg-card p-1.5 shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-100"
               >
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-tx-muted">
-                  Active Environment
+                  {t('header.env.activeHeading')}
                 </div>
                 <div className="max-h-60 overflow-y-auto space-y-0.5 py-0.5">
                   <button
@@ -364,7 +365,7 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
                   >
                     <div className="flex items-center gap-2 truncate">
                       <Globe className="h-3.5 w-3.5 text-tx-muted shrink-0" />
-                      <span className="truncate">No Environment</span>
+                      <span className="truncate">{t('header.env.noEnvironment')}</span>
                     </div>
                     {!activeEnvironmentId && <Check className="h-3.5 w-3.5 text-sky-500 shrink-0" />}
                   </button>
@@ -392,7 +393,7 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
                           <Globe className={`h-3.5 w-3.5 shrink-0 ${isSelected ? 'text-sky-500' : 'text-tx-muted'}`} />
                           <span className="truncate">{env.name}</span>
                           <span className="rounded-full bg-element px-1.5 py-0.5 text-[10px] text-tx-muted shrink-0">
-                            {varCount} {varCount === 1 ? 'var' : 'vars'}
+                            {varCount} {varCount === 1 ? t('header.env.varSingular') : t('header.env.varPlural')}
                           </span>
                         </div>
                         {isSelected && <Check className="h-3.5 w-3.5 text-sky-500 shrink-0" />}
@@ -411,7 +412,7 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-tx-muted hover:text-tx-primary hover:bg-hover transition cursor-pointer"
                   >
                     <Settings2 className="h-3.5 w-3.5 shrink-0" />
-                    <span>Manage Environments...</span>
+                    <span>{t('header.env.manageEllipsis')}</span>
                   </button>
                 </div>
               </div>
@@ -428,10 +429,10 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
             className="relative flex items-center justify-center rounded-lg border border-line bg-card p-1.5 text-tx-muted hover:text-tx-primary hover:bg-hover transition shrink-0 cursor-pointer"
             title={
               isGlobalSslBypassed
-                ? `${settingsBaseTitle} — Global SSL bypass active`
+                ? t('header.settings.sslBypassTitle', { baseTitle: settingsBaseTitle })
                 : settingsBaseTitle
             }
-            aria-label="Open Settings"
+            aria-label={t('header.settings.openAria')}
           >
             <Settings className="h-3.5 w-3.5" />
             {isGlobalSslBypassed && (
@@ -443,10 +444,10 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
             <button
               onClick={() => setIsImportOpen(true)}
               className="flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 lg:px-3 text-xs font-medium text-sky-600 dark:text-sky-300 hover:bg-sky-500/20 transition shadow-sm shrink-0"
-              title="Import Postman Collection or Environment"
+              title={t('header.import.title')}
             >
               <Upload className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Import</span>
+              <span className="hidden xl:inline">{t('header.import.label')}</span>
             </button>
           )}
 

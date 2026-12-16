@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Trash2, X, Loader2 } from 'lucide-react';
 import { useBackHandler } from '../lib/backNavigation';
+import { t } from '../i18n';
 
 export interface ConfirmModalProps {
   isOpen: boolean;
@@ -21,8 +22,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onConfirm,
   title,
   message,
-  confirmText = 'Confirm',
-  cancelText = 'Cancel',
+  confirmText = t('common.actions.confirm'),
+  cancelText = t('common.actions.cancel'),
   variant = 'danger',
   isLoading = false,
 }) => {

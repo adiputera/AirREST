@@ -30,9 +30,16 @@ function loadTsFile(relPath, moduleCache = {}, extraGlobals = {}) {
     if (id in moduleCache) return moduleCache[id];
     if (base in moduleCache) return moduleCache[base];
     if (id.startsWith('.')) {
-      for (const ext of ['.ts', '.tsx']) {
-        const candidate = path.resolve(path.dirname(absPath), `${id}${ext}`);
-        if (fs.existsSync(candidate)) return loadTsFile(path.relative(import.meta.dirname, candidate), moduleCache, extraGlobals);
+      for (const candidate of [
+        path.resolve(path.dirname(absPath), id),
+        path.resolve(path.dirname(absPath), `${id}.ts`),
+        path.resolve(path.dirname(absPath), `${id}.tsx`),
+        path.resolve(path.dirname(absPath), id, 'index.ts'),
+        path.resolve(path.dirname(absPath), id, 'index.tsx'),
+      ]) {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+          return loadTsFile(path.relative(import.meta.dirname, candidate), moduleCache, extraGlobals);
+        }
       }
     }
     return require(id);
@@ -58,6 +65,7 @@ function loadTsFile(relPath, moduleCache = {}, extraGlobals = {}) {
       Map,
       Array,
       Object,
+      RegExp,
       String,
       Number,
       Boolean,

@@ -21,6 +21,7 @@ import {
   renderDuplicateAlert,
   renderRecoveryNoticeAlert,
 } from './duplicate/DuplicateModalChrome';
+import { t } from '../i18n';
 
 interface DuplicateItemModalProps {
   isOpen: boolean;
@@ -133,7 +134,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
       setIsLoadingFolders(false);
       const failed = results.find((res) => !res.success);
       if (failed) {
-        setFolderLoadError(failed.error || 'Failed to load collection details.');
+        setFolderLoadError(failed.error || t('collections.duplicateItem.loadDetailsFailed'));
       }
     });
     return () => {
@@ -195,7 +196,10 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
       return { name: '', error: null as string | null, requiresNewCollectionName: false };
     }
 
-    const label = item.type === 'folder' ? 'Folder name' : 'Request name';
+    const label =
+      item.type === 'folder'
+        ? t('collections.duplicateItem.folderNameSubject')
+        : t('collections.duplicateItem.requestNameSubject');
     if (isCreatingCollection) {
       const trimmedColName = newCollectionName.trim();
       let previewName = item.name;
@@ -204,7 +208,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
       } catch (err: unknown) {
         return {
           name: item.name,
-          error: (err instanceof Error ? err.message : undefined) || 'Invalid name.',
+          error: (err instanceof Error ? err.message : undefined) || t('collections.duplicateItem.invalidName'),
           requiresNewCollectionName: false,
         };
       }
@@ -212,13 +216,13 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
       if (!trimmedColName) {
         return {
           name: previewName,
-          error: newCollectionName.length > 0 ? 'Collection name is required.' : null,
+          error: newCollectionName.length > 0 ? t('collections.duplicateItem.colNameRequired') : null,
           requiresNewCollectionName: true,
         };
       }
 
       try {
-        validateDuplicateName(trimmedColName, 'Collection name');
+        validateDuplicateName(trimmedColName, t('collections.duplicateCol.nameSubject'));
         duplicateItemSubtree(item, { sameCollection: false, targetParentDepth: 0 });
         return { name: previewName, error: null as string | null, requiresNewCollectionName: false };
       } catch (err: unknown) {
@@ -226,7 +230,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
           name: previewName,
           error:
             (err instanceof Error ? err.message : undefined) ||
-            'Invalid new collection or item configuration.',
+            t('collections.duplicateItem.invalidConfig'),
           requiresNewCollectionName: false,
         };
       }
@@ -242,7 +246,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
     } catch (err: unknown) {
       return {
         name: item.name,
-        error: (err instanceof Error ? err.message : undefined) || 'Invalid name.',
+        error: (err instanceof Error ? err.message : undefined) || t('collections.duplicateItem.invalidName'),
         requiresNewCollectionName: false,
       };
     }
@@ -251,7 +255,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
     if (parentDepth === null) {
       return {
         name: previewName,
-        error: 'Selected target folder no longer exists.',
+        error: t('collections.duplicateItem.targetFolderMissing'),
         requiresNewCollectionName: false,
       };
     }
@@ -263,7 +267,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
         name: previewName,
         error:
           (err instanceof Error ? err.message : undefined) ||
-          'Cannot duplicate item to this destination.',
+          t('collections.duplicateItem.cannotDuplicateHere'),
         requiresNewCollectionName: false,
       };
     }
@@ -323,15 +327,15 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
             intent.targetParentId ?? null,
             { operationId: intent.operationId },
           )
-        : { success: false, error: 'Recovery action unavailable.' };
+        : { success: false, error: t('collections.duplicate.recoveryUnavailable') };
     if (lifecycle.contextGenRef.current !== capturedContextGen) return;
     lifecycle.setResumingOpId(null);
     lifecycle.reconcileDuplicateOutcome({
       result: res,
       entityName: item.name,
-      deletedEntityLabel: 'copy',
-      fallbackError: 'Failed to duplicate item.',
-      detailsUnavailableTargetWord: 'target details',
+      deletedEntityLabel: t('collections.duplicateCol.deletedLabel'),
+      fallbackError: t('collections.duplicateItem.failed'),
+      detailsUnavailableTargetWord: t('collections.duplicate.targetDetailsWord'),
       isResume: true,
     });
   };
@@ -346,18 +350,18 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
     workspaceMode === 'cloud' && !isCreatingCollection && targetCollection?._syncStatus === 'pending';
   const sourceReadinessError =
     sourceNeedsMoveReconciliation || targetNeedsMoveReconciliation
-      ? 'Sync the workspace to confirm the previous move before duplicating.'
+      ? t('collections.duplicateItem.syncMoveFirst')
       : sourceHasPendingSync || targetHasPendingSync
-        ? 'Sync pending changes in both collections before duplicating.'
+        ? t('collections.duplicateItem.syncPendingFirst')
         : null;
 
   const handleConfirmDuplicate = async () => {
     if (!canEditSource) {
-      lifecycle.setErrorMsg('Cannot duplicate: source collection is read-only for your role.');
+      lifecycle.setErrorMsg(t('collections.duplicateItem.sourceReadOnly'));
       return;
     }
     if (!canEditTarget) {
-      lifecycle.setErrorMsg('Cannot duplicate: target collection is read-only for your role.');
+      lifecycle.setErrorMsg(t('collections.duplicateItem.targetReadOnly'));
       return;
     }
     if (lifecycle.isBusy || validationPreview.error) return;
@@ -366,12 +370,12 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
       return;
     }
     if (isSourcePartial || isTargetPartial || isLoadingFolders) {
-      lifecycle.setErrorMsg('Load collection details before duplicating.');
+      lifecycle.setErrorMsg(t('collections.duplicateItem.loadBeforeDup'));
       return;
     }
     if (!isCreatingCollection && !targetCollection) return;
     if (isCreatingCollection && !newCollectionName.trim()) {
-      lifecycle.setErrorMsg('Collection name is required.');
+      lifecycle.setErrorMsg(t('collections.duplicateItem.colNameRequired'));
       return;
     }
 
@@ -388,14 +392,14 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
     if (isCreatingCollection) {
       if (!createCollectionAsync) {
         lifecycle.setIsSubmitting(false);
-        lifecycle.setErrorMsg('Creating collections is unavailable.');
+        lifecycle.setErrorMsg(t('collections.duplicateItem.createColUnavailable'));
         return;
       }
       const created = await createCollectionAsync(newCollectionName.trim());
       if (lifecycle.contextGenRef.current !== capturedContextGen) return;
       if (!created.success || !created.collectionId) {
         lifecycle.setIsSubmitting(false);
-        lifecycle.setErrorMsg(created.error || 'Failed to create new collection.');
+        lifecycle.setErrorMsg(created.error || t('collections.duplicateItem.createColFailed'));
         return;
       }
       effectiveTargetCollectionId = created.collectionId;
@@ -419,9 +423,9 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
     lifecycle.reconcileDuplicateOutcome({
       result: res,
       entityName: item.name,
-      deletedEntityLabel: 'copy',
-      fallbackError: 'Failed to duplicate item.',
-      detailsUnavailableTargetWord: 'target details',
+      deletedEntityLabel: t('collections.duplicateCol.deletedLabel'),
+      fallbackError: t('collections.duplicateItem.failed'),
+      detailsUnavailableTargetWord: t('collections.duplicate.targetDetailsWord'),
       isResume: false,
     });
   };
@@ -435,10 +439,10 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
       'rounded-xl border border-line px-4 py-2 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition',
     dialogRef: lifecycle.dialogRef,
     titleId: 'duplicate-item-title',
-    title: isFolder ? 'Duplicate Folder' : 'Duplicate Request',
+    title: isFolder ? t('collections.duplicateItem.titleFolder') : t('collections.duplicateItem.titleRequest'),
     subtitle: isFolder
-      ? 'Copy folder and its contents to a collection or folder'
-      : 'Copy saved request to a collection or folder',
+      ? t('collections.duplicateItem.subtitleFolder')
+      : t('collections.duplicateItem.subtitleRequest'),
     isBusy: lifecycle.isBusy,
     onClose: lifecycle.handleClose,
     submitDisabled:
@@ -453,7 +457,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
       Boolean(validationPreview.error),
     isSubmitting: lifecycle.isSubmitting,
     reconcilePending: lifecycle.reconcilePending,
-    submitLabel: isFolder ? 'Duplicate Folder' : 'Duplicate Request',
+    submitLabel: isFolder ? t('collections.duplicateItem.titleFolder') : t('collections.duplicateItem.titleRequest'),
     onSubmit: handleConfirmDuplicate,
     children: (
       <>
@@ -465,7 +469,9 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
           clearPendingDuplicateIntent,
           onResumeIntent: handleResumeIntent,
           getTargetLabel: (intent) =>
-            intent.targetCollectionName || intent.targetCollectionId || 'Collection',
+            intent.targetCollectionName ||
+            intent.targetCollectionId ||
+            t('collections.duplicateItem.collectionFallback'),
         })}
 
         <div className="mt-4 rounded-xl border border-line bg-element/50 p-3 space-y-2">
@@ -480,12 +486,15 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
             </span>
             {isFolder && (
               <span className="text-[10px] text-tx-muted font-mono bg-element px-1.5 py-0.5 rounded border border-line">
-                {childCount} {childCount === 1 ? 'item' : 'items'}
+                {childCount}{' '}
+                {childCount === 1
+                  ? t('collections.duplicateItem.itemSingle')
+                  : t('collections.duplicateItem.itemPlural')}
               </span>
             )}
           </div>
           <div className="text-[11px] text-tx-muted truncate">
-            Result Name:{' '}
+            {t('collections.duplicateItem.resultNameLabel')}{' '}
             <span className="font-semibold text-tx-primary">{validationPreview.name}</span>
           </div>
         </div>
@@ -501,7 +510,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
                 }
                 className="block text-xs font-semibold text-tx-secondary"
               >
-                Target Collection
+                {t('collections.duplicateItem.targetCollectionLabel')}
               </label>
               {canCreateInScope && (
                 <button
@@ -519,7 +528,11 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-500 hover:text-sky-400 disabled:opacity-50"
                 >
                   <FolderPlus className="h-3 w-3" />
-                  <span>{isCreatingCollection ? 'Select Existing' : 'New Collection'}</span>
+                  <span>
+                    {isCreatingCollection
+                      ? t('collections.duplicateItem.selectExisting')
+                      : t('collections.duplicateItem.newCollection')}
+                  </span>
                 </button>
               )}
             </div>
@@ -532,7 +545,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
                   lifecycle.resetFeedbackState(true);
                   setNewCollectionName(e.target.value);
                 }}
-                placeholder="Enter new collection name..."
+                placeholder={t('collections.duplicateItem.newCollectionPlaceholder')}
                 disabled={lifecycle.isBusy}
                 className="w-full rounded-xl border border-line bg-card p-2.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
               />
@@ -557,8 +570,11 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
                   );
                   return (
                     <option key={col.id} value={col.id} disabled={!isTargetEditable}>
-                      {col.name} {col.id === sourceCollectionId ? '(Current Collection)' : ''}{' '}
-                      {!isTargetEditable ? '(Read-only)' : ''}
+                      {col.name}{' '}
+                      {col.id === sourceCollectionId
+                        ? t('collections.duplicateItem.currentCollectionTag')
+                        : ''}{' '}
+                      {!isTargetEditable ? t('collections.duplicateItem.readOnlyTag') : ''}
                     </option>
                   );
                 })}
@@ -572,7 +588,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
                 htmlFor="duplicate-target-folder"
                 className="block text-xs font-semibold text-tx-secondary"
               >
-                Target Folder
+                {t('collections.duplicateItem.targetFolderLabel')}
               </label>
               {folderLoadError && (
                 <button
@@ -582,19 +598,19 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-500 hover:text-sky-400"
                 >
                   <RefreshCw className="h-3 w-3" />
-                  <span>Retry</span>
+                  <span>{t('collections.duplicate.retryButton')}</span>
                 </button>
               )}
             </div>
 
             {isCreatingCollection ? (
               <div className="rounded-xl border border-line bg-card/60 p-2.5 text-xs text-tx-muted">
-                (Root of New Collection)
+                {t('collections.duplicateItem.rootOfNewCollection')}
               </div>
             ) : isLoadingFolders ? (
               <div className="flex items-center gap-2 rounded-xl border border-line bg-card p-2.5 text-xs text-tx-muted">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" />
-                <span>Loading folders...</span>
+                <span>{t('collections.duplicateItem.loadingFolders')}</span>
               </div>
             ) : (
               <select
@@ -607,14 +623,15 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
                 disabled={lifecycle.isBusy || Boolean(targetCollection?.isPartial)}
                 className="w-full rounded-xl border border-line bg-card p-2.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none cursor-pointer"
               >
-                <option value="">(Root of Collection / No Folder)</option>
+                <option value="">{t('collections.duplicateItem.rootOfCollectionOption')}</option>
                 {availableFolders.map((folder) => {
                   const isCurrent =
                     selectedCollectionId === sourceCollectionId &&
                     folder.id === currentParentFolderId;
                   return (
                     <option key={folder.id} value={folder.id}>
-                      {folder.name} {isCurrent ? '(Current Parent)' : ''}
+                      {folder.name}{' '}
+                      {isCurrent ? t('collections.duplicateItem.currentParentTag') : ''}
                     </option>
                   );
                 })}
@@ -628,7 +645,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
           {(!canEditSource || !canEditTarget) &&
             renderDuplicateAlert({
               tone: 'rose',
-              message: 'Write permission on both source and target collections is required.',
+              message: t('collections.duplicateItem.writePermBoth'),
               spacingClass: '',
             })}
 

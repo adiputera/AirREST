@@ -21,6 +21,8 @@ import {
 import { getRoleFromJwt, canModifyCollection, hasScopePermission } from '../lib/jwt';
 import { useCloudClient, useProductPolicy } from '../context';
 import { useBackHandler } from '../lib/backNavigation';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 interface MoveCollectionModalProps {
   isOpen: boolean;
@@ -126,8 +128,8 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
             type: 'offline_workspace',
           },
           label: ws.name,
-          subLabel: 'Offline Workspace (Local Storage)',
-          role: 'Local',
+          subLabel: t('collections.duplicate.offlineWorkspaceLocalStorage'),
+          role: t('collections.duplicate.localRoleBadge'),
         });
       }
 
@@ -138,7 +140,7 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
         if (signal?.aborted) return;
         hadFetchFailure = true;
         if (!firstFetchError) {
-          firstFetchError = err instanceof Error ? err.message : 'Failed to load destination workspaces';
+          firstFetchError = err instanceof Error ? err.message : t('collections.duplicate.loadDestinationsFailed');
         }
       };
 
@@ -168,10 +170,10 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
         ]);
 
         const teamProjects = await Promise.all(
-          teams.map(async (t) => {
+          teams.map(async (team) => {
             const projs = await (cloudClient?.fetchTeamProjects ?? fetchTeamProjects)(
               liveCloudConfig.apiUrl,
-              t.id,
+              team.id,
               liveCloudConfig.token,
               liveCloudConfig.refreshToken,
               signal,
@@ -179,7 +181,7 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
               captureFailure(err);
               return [] as Awaited<ReturnType<typeof fetchTeamProjects>>;
             });
-            return { team: t, projects: projs };
+            return { team, projects: projs };
           })
         );
 
@@ -190,12 +192,12 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
             options.push({
               scope: {
                 id: ws.id,
-                name: ws.name || 'Default Workspace',
+                name: ws.name || t('account.cloudAuth.defaultWorkspaceName'),
                 type: 'workspace',
               },
-              label: ws.name || 'Default Workspace',
-              subLabel: 'Private Cloud Workspace',
-              role: 'Owner',
+              label: ws.name || t('account.cloudAuth.defaultWorkspaceName'),
+              subLabel: t('collections.moveCol.privateCloudSubLabel'),
+              role: t('collections.duplicate.ownerRoleBadge'),
             });
           }
         }
@@ -238,7 +240,7 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
               options.push({
                 scope: targetProjectScope,
                 label: `${tp.team.name} / ${proj.name}`,
-                subLabel: `Team: ${tp.team.name}`,
+                subLabel: t('collections.duplicate.teamSubLabel', { team: tp.team.name }),
                 role: effectiveRole ? effectiveRole.toUpperCase() : undefined,
               });
             }
@@ -249,14 +251,14 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
       if (!isMountedRef.current || targetsLoadGenRef.current !== gen || signal?.aborted) return;
 
       if (hadFetchFailure) {
-        setTargetFetchError(firstFetchError || 'Failed to load destination workspaces');
+        setTargetFetchError(firstFetchError || t('collections.duplicate.loadDestinationsFailed'));
       }
       setTargetOptions(options);
       setSelectedTargetScope(options.length > 0 ? options[0].scope : null);
     } catch (err: any) {
       if (!isMountedRef.current || targetsLoadGenRef.current !== gen || signal?.aborted) return;
-      setTargetFetchError(err.message || 'Failed to load destination workspaces');
-      setErrorMsg(err.message || 'Failed to load destination workspaces');
+      setTargetFetchError(err.message || t('collections.duplicate.loadDestinationsFailed'));
+      setErrorMsg(err.message || t('collections.duplicate.loadDestinationsFailed'));
       setTargetOptions([]);
       setSelectedTargetScope(null);
     } finally {
@@ -329,7 +331,7 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
 
   const handleConfirmMove = async () => {
     if (!canMove) {
-      setErrorMsg('You do not have permission to move this collection (insufficient role in current scope).');
+      setErrorMsg(t('collections.moveCol.noPermission'));
       return;
     }
     if (!selectedTargetScope) return;
@@ -344,7 +346,7 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
     if (result.success) {
       onClose();
     } else {
-      setErrorMsg(result.error || 'Failed to move collection');
+      setErrorMsg(result.error || t('collections.moveCol.failed'));
     }
   };
 
@@ -352,22 +354,24 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
     if (workspaceMode === 'offline') {
       const currentOfflineWs = (offlineWorkspaces || []).find((w) => w.id === activeOfflineWorkspaceId);
       return {
-        title: currentOfflineWs ? currentOfflineWs.name : 'Offline Workspace',
-        subtitle: 'Stored locally in browser',
-        badge: 'Offline',
+        title: currentOfflineWs ? currentOfflineWs.name : t('account.scopeSwitcher.offlineWorkspace'),
+        subtitle: t('collections.moveCol.storedLocallySubLabel'),
+        badge: t('account.scopeSwitcher.offlineBadge'),
       };
     }
     if (activeScope?.type === 'project') {
       return {
         title: activeScope.name,
-        subtitle: `Team: ${activeScope.teamName || 'Team'}`,
-        badge: activeScope.role ? activeScope.role.toUpperCase() : 'Project',
+        subtitle: t('collections.duplicate.teamSubLabel', {
+          team: activeScope.teamName || t('account.scopeSwitcher.teamBadge'),
+        }),
+        badge: activeScope.role ? activeScope.role.toUpperCase() : t('collections.moveCol.projectBadgeFallback'),
       };
     }
     return {
-      title: activeScope?.name || 'Default Workspace',
-      subtitle: 'Cloud Private Workspace',
-      badge: 'Owner',
+      title: activeScope?.name || t('account.cloudAuth.defaultWorkspaceName'),
+      subtitle: t('collections.moveCol.cloudPrivateSubLabel'),
+      badge: t('collections.duplicate.ownerRoleBadge'),
     };
   };
 
@@ -393,9 +397,13 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
               <FolderInput className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-tx-primary">Move Collection</h3>
+              <h3 className="text-sm font-bold text-tx-primary">{t('collections.moveCol.title')}</h3>
               <p className="text-xs text-tx-muted mt-0.5">
-                Relocate <span className="font-semibold text-tx-primary">&ldquo;{collection.name}&rdquo;</span> to another workspace.
+                {tRich(
+                  'collections.moveCol.subtitle',
+                  { name: collection.name },
+                  { strong: (chunks) => <span className="font-semibold text-tx-primary">{chunks}</span> },
+                )}
               </p>
             </div>
           </div>
@@ -414,7 +422,7 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
             <Folder className="h-4 w-4 text-amber-500 dark:text-amber-400 shrink-0" />
             <div className="min-w-0">
               <div className="text-[11px] uppercase tracking-wider text-tx-muted font-semibold">
-                Current Location
+                {t('collections.moveCol.currentLocation')}
               </div>
               <div className="text-xs font-bold text-tx-primary truncate">{sourceInfo.title}</div>
               <div className="text-[11px] text-tx-muted truncate">{sourceInfo.subtitle}</div>
@@ -428,19 +436,19 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
         {/* Target selection */}
         <div className="mt-4">
           <label className="block text-xs font-semibold text-tx-secondary mb-2">
-            Select Destination Workspace
+            {t('collections.duplicate.selectDestination')}
           </label>
 
           {isLoadingTargets ? (
             <div className="flex items-center justify-center py-8 text-tx-muted gap-2">
               <Loader2 className="h-4 w-4 animate-spin text-sky-500 dark:text-sky-400" />
-              <span className="text-xs">Loading available workspaces...</span>
+              <span className="text-xs">{t('collections.moveCol.loadingWorkspaces')}</span>
             </div>
           ) : targetFetchError && targetOptions.length === 0 ? (
             <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-center">
               <AlertCircle className="h-6 w-6 text-rose-500 dark:text-rose-400 mx-auto" />
               <div className="text-xs font-bold text-rose-500 dark:text-rose-300 mt-2">
-                Failed to Load Destination Workspaces
+                {t('collections.moveCol.loadFailedTitle')}
               </div>
               <p className="text-[11px] text-tx-muted mt-1 leading-relaxed">
                 {targetFetchError}
@@ -450,17 +458,17 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
                 onClick={() => setRetryCounter((n) => n + 1)}
                 className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-[11px] font-semibold text-rose-500 dark:text-rose-300 hover:bg-rose-500/20 transition"
               >
-                Retry
+                {t('collections.duplicate.retryButton')}
               </button>
             </div>
           ) : targetOptions.length === 0 ? (
             <div className="rounded-xl border border-line bg-card/30 p-4 text-center">
               <AlertCircle className="h-6 w-6 text-tx-muted mx-auto" />
               <div className="text-xs font-bold text-tx-secondary mt-2">
-                No Other Workspaces Available
+                {t('collections.moveCol.noWorkspacesTitle')}
               </div>
               <p className="text-[11px] text-tx-muted mt-1 leading-relaxed">
-                Create another offline workspace or connect to a cloud account to move this collection.
+                {t('collections.moveCol.noWorkspacesDesc')}
               </p>
             </div>
           ) : (
@@ -524,7 +532,7 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
           <div className="mt-3.5 flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-500 dark:text-amber-300">
             <div className="flex items-center gap-2 min-w-0">
               <AlertCircle className="h-4 w-4 shrink-0" />
-              <span className="truncate">Some destination workspaces failed to load: {targetFetchError}</span>
+              <span className="truncate">{t('collections.moveCol.partialFailureWarning', { error: targetFetchError })}</span>
             </div>
             <button
               type="button"
@@ -532,7 +540,7 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
               onClick={() => setRetryCounter((n) => n + 1)}
               className="shrink-0 rounded-md border border-amber-500/30 px-2 py-0.5 text-[11px] font-semibold hover:bg-amber-500/20 disabled:opacity-40 disabled:pointer-events-none"
             >
-              Retry
+              {t('collections.duplicate.retryButton')}
             </button>
           </div>
         )}
@@ -541,7 +549,7 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
         {!canMove && (
           <div className="mt-3.5 flex items-center gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-500 dark:text-rose-400">
             <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>You have read-only access to this collection and cannot move it to another workspace.</span>
+            <span>{t('collections.moveCol.readOnlyBanner')}</span>
           </div>
         )}
 
@@ -560,7 +568,7 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
             disabled={isSubmitting}
             className="rounded-xl px-4 py-2 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition"
           >
-            Cancel
+            {t('common.actions.cancel')}
           </button>
           <button
             type="button"
@@ -571,11 +579,11 @@ export const MoveCollectionModal: React.FC<MoveCollectionModalProps> = ({
             {isSubmitting ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>Moving...</span>
+                <span>{t('collections.moveCol.moving')}</span>
               </>
             ) : (
               <>
-                <span>Move Collection</span>
+                <span>{t('collections.moveCol.moveButton')}</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </>
             )}

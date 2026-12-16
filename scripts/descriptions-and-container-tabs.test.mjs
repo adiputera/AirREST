@@ -315,10 +315,20 @@ test('UI contract: RequestEditor description leftmost, Sidebar chevron isolated,
   );
   assert.match(containerSrc, /setContainerActiveSection\(containerTab\.id, 'description'\)/);
   assert.match(containerSrc, /setContainerActiveSection\(containerTab\.id, 'requests'\)/);
+  const collectionsLocale = fs.readFileSync(
+    new URL('../packages/common/src/i18n/locales/en/collections.ts', import.meta.url),
+    'utf8',
+  );
+  const requestLocale = fs.readFileSync(
+    new URL('../packages/common/src/i18n/locales/en/request.ts', import.meta.url),
+    'utf8',
+  );
   assert.match(containerSrc, /\|\| 'description'/);
-  assert.match(containerSrc, /<span>Overview<\/span>/);
+  assert.match(containerSrc, /<span>\{t\('collections\.container\.tabOverview'\)\}<\/span>/);
+  assert.match(collectionsLocale, /'collections\.container\.tabOverview':\s*'Overview'/);
   assert.match(containerSrc, /<OverviewMetadataCard/);
-  assert.match(requestEditorSrc, /<span>Overview<\/span>/);
+  assert.match(requestEditorSrc, /<span>\{t\('request\.editor\.tabs\.overview'\)\}<\/span>/);
+  assert.match(requestLocale, /'request\.editor\.tabs\.overview':\s*'Overview'/);
   assert.match(requestEditorSrc, /<OverviewMetadataCard/);
 });
 

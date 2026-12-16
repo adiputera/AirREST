@@ -913,9 +913,14 @@ test('Saved Examples UI: SavedExampleViewer renders HTML strictly as CodeEditor 
   assert.match(appSrc, /if\s*\(\s*!selectedExample\s*\)\s*return;[\s\S]*?key === 'enter' \|\| key === 's'/);
   assert.match(tabBarSrc, /selectedExampleRef\.current[\s\S]*?closeExampleTab\(makeExampleTabId\(selectedExampleRef\.current\)\)/);
   assert.match(tabBarSrc, /activeVisualTabId/);
+  const responseLocaleSrc = fs.readFileSync(
+    path.join(ROOT, 'packages/common/src/i18n/locales/en/response.ts'),
+    'utf8',
+  );
   assert.match(viewerSrc, /resolveSnapshotDisplayHeaders/);
   assert.match(viewerSrc, /resolveSnapshotBody/);
-  assert.match(viewerSrc, /Headers \(\{snapshotHeaders\.length\}\)/);
+  assert.match(viewerSrc, /t\('response\.example\.sectionHeaders',\s*\{\s*count:\s*snapshotHeaders\.length\s*\}\)/);
+  assert.match(responseLocaleSrc, /'response\.example\.sectionHeaders':\s*'Headers \(\{count\}\)'/);
 
   // FolderItem chevron only on items with getItemExampleCount(item) > 0, child example row draggable={false}
   assert.match(folderItemSrc, /const exampleCount = getItemExampleCount\(item\)/);

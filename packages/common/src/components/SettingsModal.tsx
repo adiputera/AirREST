@@ -23,6 +23,8 @@ import { usePlatformAdapter } from '../context';
 import { useBackHandler } from '../lib/backNavigation';
 import { formatAppVersionBadge, getAppVersion } from '../lib/appVersion';
 import { MAX_REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from '../lib/fetcher';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 import type {
   AndroidUpdaterStatusSnapshot,
   DesktopUpdaterStatusSnapshot,
@@ -208,16 +210,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       followRedirects: defaultFollowRedirects,
       ignoreSslErrors: defaultIgnoreSsl,
     });
-    setDefaultsSavedNotice('Global request defaults saved locally.');
+    setDefaultsSavedNotice(t('settings.defaults.savedNotice'));
   };
 
   const pickPemFile = async (setter: (path: string) => void) => {
     if (!adapter?.pickFilePath) {
-      setCertError('Native file picker is available only in AirREST Desktop.');
+      setCertError(t('settings.certs.desktopFilePickerOnly'));
       return;
     }
     const picked = await adapter.pickFilePath({
-      filters: [{ name: 'PEM Certificates & Keys', extensions: ['pem', 'crt', 'cer', 'key'] }],
+      filters: [{ name: t('settings.certs.fileFilterName'), extensions: ['pem', 'crt', 'cer', 'key'] }],
     });
     if (picked) {
       setter(picked);
@@ -233,7 +235,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const trimmedHost = certHost.trim();
     const parsedPort = certPort.trim() ? Number(certPort.trim()) : undefined;
     if (parsedPort !== undefined && (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535)) {
-      setCertError('Port must be a valid integer between 1 and 65535.');
+      setCertError(t('settings.certs.invalidPort'));
       return;
     }
 
@@ -264,7 +266,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     });
 
     if (!res.success) {
-      setCertError(res.error || 'Could not add client certificate.');
+      setCertError(res.error || t('settings.certs.addError'));
       return;
     }
 
@@ -274,7 +276,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setKeyPath('');
     setCaCertPath('');
     setCertLabel('');
-    setCertSuccess('Client certificate rule added locally.');
+    setCertSuccess(t('settings.certs.addSuccess'));
   };
 
   const handleSaveProxy = async (e: React.FormEvent) => {
@@ -305,20 +307,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     );
 
     if (!res.success) {
-      setProxyError(res.error || 'Invalid proxy settings.');
+      setProxyError(res.error || t('settings.proxy.invalidError'));
       return;
     }
 
     setProxyPasswordInput('');
     setClearSavedPassword(false);
-    setProxySavedNotice('Proxy settings saved locally.');
+    setProxySavedNotice(t('settings.proxy.savedNotice'));
   };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Settings"
+      aria-label={t('settings.title')}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -330,11 +332,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <Settings className="h-4 w-4 text-sky-500 shrink-0" />
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-tx-primary">Settings</h2>
+              <h2 className="text-sm font-semibold text-tx-primary">{t('settings.title')}</h2>
               <p className="text-[11px] text-tx-muted truncate sm:whitespace-normal">
                 {isAndroidNative
-                  ? 'Local device request defaults and cookie settings (never synced to Cloud)'
-                  : 'Local device network, TLS certificates, and proxy settings (never synced to Cloud)'}
+                  ? t('settings.subtitle.android')
+                  : t('settings.subtitle.default')}
               </p>
             </div>
           </div>
@@ -348,14 +350,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }}
                 className="rounded-lg border border-line px-2.5 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer whitespace-nowrap"
               >
-                Manage Cookies
+                {t('settings.actions.manageCookies')}
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
               className="rounded-lg p-1.5 text-tx-muted hover:text-tx-primary hover:bg-hover transition cursor-pointer"
-              aria-label="Close Settings"
+              aria-label={t('settings.actions.close')}
             >
               <X className="h-4 w-4" />
             </button>
@@ -376,7 +378,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }`}
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
-                <span>Certificates (mTLS)</span>
+                <span>{t('settings.tabs.certificates')}</span>
                 {(clientCertificates?.length || 0) > 0 && (
                   <span className="rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-500">
                     {clientCertificates.length}
@@ -393,9 +395,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }`}
               >
                 <Network className="h-3.5 w-3.5" />
-                <span>Proxy</span>
+                <span>{t('settings.tabs.proxy')}</span>
                 {proxySettings?.enabled && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" title="Custom proxy active" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" title={t('settings.tabs.proxyActiveTitle')} />
                 )}
               </button>
             </>
@@ -410,11 +412,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <Sliders className="h-3.5 w-3.5" />
-            <span>Request Defaults</span>
+            <span>{t('settings.tabs.defaults')}</span>
             {(requestDefaults?.timeoutMs !== undefined ||
               requestDefaults?.followRedirects === false ||
               (supportsIgnoreSslErrors && requestDefaults?.ignoreSslErrors)) && (
-              <span className="h-1.5 w-1.5 rounded-full bg-sky-500" title="Custom request defaults active" />
+              <span className="h-1.5 w-1.5 rounded-full bg-sky-500" title={t('settings.tabs.defaultsActiveTitle')} />
             )}
           </button>
           {supportsUpdatesTab && (
@@ -428,12 +430,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }`}
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>Updates</span>
+              <span>{t('settings.tabs.updates')}</span>
               {(updaterSnapshot.phase === 'available' ||
                 updaterSnapshot.phase === 'downloading' ||
                 updaterSnapshot.phase === 'ready' ||
                 androidUpdaterSnapshot.phase === 'available') && (
-                <span className="h-1.5 w-1.5 rounded-full bg-sky-500" title="Update status" />
+                <span className="h-1.5 w-1.5 rounded-full bg-sky-500" title={t('settings.tabs.updatesStatusTitle')} />
               )}
             </button>
           )}
@@ -447,10 +449,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <GlobeLock className="h-4 w-4 text-sky-500 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-medium text-tx-primary">
-                    Local PEM Client Certificates & Custom CA
+                    {t('settings.certs.bannerTitle')}
                   </div>
                   <p className="text-[11px] text-tx-muted mt-0.5 leading-relaxed">
-                    Certificate paths stay local on your device and are never uploaded or synced to Cloud. Desktop supports unencrypted PKCS#8, PKCS#1 RSA, or SEC1 PEM keys and CA PEM chains. (.pfx/.p12 files must be converted to PEM.)
+                    {t('settings.certs.bannerBody')}
                   </p>
                 </div>
               </div>
@@ -458,18 +460,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {(!isDesktopNative || !supportsCerts) && (
                 <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
                   <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>
-                    Browser and Extension runtimes manage client TLS certificates through the OS or Browser certificate store and cannot attach programmatic client certificates. Switch to <strong>AirREST Desktop</strong> for domain-scoped mTLS.
-                  </span>
+                  <span>{tRich('settings.certs.browserNotice')}</span>
                 </div>
               )}
 
               {/* Existing Rules */}
               <div className="space-y-2">
-                <h3 className="text-xs font-semibold text-tx-secondary">Configured Domain Rules</h3>
+                <h3 className="text-xs font-semibold text-tx-secondary">{t('settings.certs.configuredTitle')}</h3>
                 {(clientCertificates || []).length === 0 ? (
                   <div className="rounded-xl border border-dashed border-line p-4 text-center text-xs text-tx-muted">
-                    No client certificates configured yet.
+                    {t('settings.certs.empty')}
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -484,7 +484,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             checked={rule.enabled}
                             onChange={(e) => void updateClientCertificate(rule.id, { enabled: e.target.checked })}
                             className="rounded border-line cursor-pointer"
-                            title="Enable or disable rule"
+                            title={t('settings.certs.toggleTitle')}
                           />
                           <FileKey2 className="h-4 w-4 text-sky-500 shrink-0" />
                           <div className="min-w-0">
@@ -506,7 +506,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="button"
                           onClick={() => void removeClientCertificate(rule.id)}
                           className="rounded-lg p-1.5 text-tx-muted hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
-                          title="Remove certificate rule"
+                          title={t('settings.certs.removeTitle')}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -518,25 +518,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* Add Certificate Form */}
               <form onSubmit={handleAddCert} className="space-y-3 rounded-xl border border-line bg-element/20 p-4">
-                <h3 className="text-xs font-semibold text-tx-primary">Add Client Certificate</h3>
+                <h3 className="text-xs font-semibold text-tx-primary">{t('settings.certs.addTitle')}</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div className="sm:col-span-2 space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Host Pattern</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('settings.certs.hostLabel')}</label>
                     <input
                       type="text"
                       value={certHost}
                       onChange={(e) => setCertHost(e.target.value)}
-                      placeholder="api.internal.example or *.mtls.local"
+                      placeholder={t('settings.certs.hostPlaceholder')}
                       className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Port (optional)</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('settings.certs.portLabel')}</label>
                     <input
                       type="text"
                       value={certPort}
                       onChange={(e) => setCertPort(e.target.value)}
-                      placeholder="443 or 8443"
+                      placeholder={t('settings.certs.portPlaceholder')}
                       className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
                     />
                   </div>
@@ -544,20 +544,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">CRT / PEM Certificate File</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('settings.certs.certFileLabel')}</label>
                     <div className="flex gap-1.5">
                       <input
                         type="text"
                         value={certPath}
                         onChange={(e) => setCertPath(e.target.value)}
-                        placeholder="/path/to/client.crt"
+                        placeholder={t('settings.certs.certFilePlaceholder')}
                         className="flex-1 min-w-0 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary font-mono focus:border-sky-500 focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => void pickPemFile(setCertPath)}
                         className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-secondary hover:bg-hover transition cursor-pointer shrink-0"
-                        title="Choose Certificate PEM file"
+                        title={t('settings.certs.certFileTitle')}
                       >
                         <FolderOpen className="h-3.5 w-3.5" />
                       </button>
@@ -565,20 +565,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Unencrypted PEM Private Key</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('settings.certs.keyFileLabel')}</label>
                     <div className="flex gap-1.5">
                       <input
                         type="text"
                         value={keyPath}
                         onChange={(e) => setKeyPath(e.target.value)}
-                        placeholder="/path/to/client.key"
+                        placeholder={t('settings.certs.keyFilePlaceholder')}
                         className="flex-1 min-w-0 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary font-mono focus:border-sky-500 focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => void pickPemFile(setKeyPath)}
                         className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-secondary hover:bg-hover transition cursor-pointer shrink-0"
-                        title="Choose Private Key PEM file"
+                        title={t('settings.certs.keyFileTitle')}
                       >
                         <FolderOpen className="h-3.5 w-3.5" />
                       </button>
@@ -588,32 +588,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Custom CA PEM (optional)</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('settings.certs.caFileLabel')}</label>
                     <div className="flex gap-1.5">
                       <input
                         type="text"
                         value={caCertPath}
                         onChange={(e) => setCaCertPath(e.target.value)}
-                        placeholder="/path/to/ca-bundle.pem"
+                        placeholder={t('settings.certs.caFilePlaceholder')}
                         className="flex-1 min-w-0 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary font-mono focus:border-sky-500 focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => void pickPemFile(setCaCertPath)}
                         className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-secondary hover:bg-hover transition cursor-pointer shrink-0"
-                        title="Choose CA PEM file"
+                        title={t('settings.certs.caFileTitle')}
                       >
                         <FolderOpen className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Label (optional)</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('settings.certs.labelLabel')}</label>
                     <input
                       type="text"
                       value={certLabel}
                       onChange={(e) => setCertLabel(e.target.value)}
-                      placeholder="Staging mTLS"
+                      placeholder={t('settings.certs.labelPlaceholder')}
                       className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
                     />
                   </div>
@@ -638,7 +638,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 px-3.5 py-1.5 text-xs font-medium text-white transition cursor-pointer disabled:opacity-50"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>{isValidatingCert ? 'Validating PEM...' : 'Add Certificate'}</span>
+                    <span>{isValidatingCert ? t('settings.certs.validating') : t('settings.certs.submit')}</span>
                   </button>
                 </div>
               </form>
@@ -650,9 +650,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex items-start gap-2 rounded-xl border border-line bg-element/40 p-3 text-xs text-tx-secondary">
                 <Info className="h-4 w-4 text-sky-500 shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-medium text-tx-primary">HTTP / HTTPS Proxy Configuration</div>
+                  <div className="font-medium text-tx-primary">{t('settings.proxy.bannerTitle')}</div>
                   <p className="text-[11px] text-tx-muted mt-0.5 leading-relaxed">
-                    Applies to Single Send, Functional, Chained, and Performance Runner requests on Desktop (Cloud Sync traffic remains isolated). Proxy passwords are stored securely in your OS Keyring.
+                    {t('settings.proxy.bannerBody')}
                   </p>
                 </div>
               </div>
@@ -660,16 +660,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {(!isDesktopNative || !supportsProxy) && (
                 <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
                   <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>
-                    Browser and Extension runtimes follow the operating system / browser proxy configuration automatically. Custom per-app proxy configuration requires <strong>AirREST Desktop</strong>.
-                  </span>
+                  <span>{tRich('settings.proxy.browserNotice')}</span>
                 </div>
               )}
 
               <label className="flex items-center justify-between rounded-xl border border-line bg-element/30 px-3.5 py-2.5 text-xs cursor-pointer">
                 <div>
-                  <div className="font-medium text-tx-primary">Enable custom HTTP/HTTPS proxy</div>
-                  <div className="text-[11px] text-tx-muted">Route non-bypassed API requests through your proxy server</div>
+                  <div className="font-medium text-tx-primary">{t('settings.proxy.enableTitle')}</div>
+                  <div className="text-[11px] text-tx-muted">{t('settings.proxy.enableSubtitle')}</div>
                 </div>
                 <input
                   type="checkbox"
@@ -682,28 +680,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className={`space-y-3 ${!proxyEnabled ? 'opacity-60' : ''}`}>
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Protocol</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('settings.proxy.protocolLabel')}</label>
                     <select
                       value={proxyProtocol}
                       onChange={(e) => setProxyProtocol(e.target.value as ProxyProtocol)}
                       className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
                     >
-                      <option value="http">HTTP</option>
-                      <option value="https">HTTPS</option>
+                      <option value="http">{t('settings.proxy.protocolHttp')}</option>
+                      <option value="https">{t('settings.proxy.protocolHttps')}</option>
                     </select>
                   </div>
                   <div className="sm:col-span-2 space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Proxy Host</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('settings.proxy.hostLabel')}</label>
                     <input
                       type="text"
                       value={proxyHost}
                       onChange={(e) => setProxyHost(e.target.value)}
-                      placeholder="127.0.0.1 or proxy.local"
+                      placeholder={t('settings.proxy.hostPlaceholder')}
                       className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary font-mono focus:border-sky-500 focus:outline-none"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Port</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('settings.proxy.portLabel')}</label>
                     <input
                       type="number"
                       min={1}
@@ -722,24 +720,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) => setProxyAuthEnabled(e.target.checked)}
                     className="rounded border-line cursor-pointer"
                   />
-                  <span>Proxy server requires Basic Authentication</span>
+                  <span>{t('settings.proxy.authLabel')}</span>
                 </label>
 
                 {proxyAuthEnabled && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-xl border border-line bg-element/20 p-3">
                     <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-tx-secondary">Username</label>
+                      <label className="text-[11px] font-medium text-tx-secondary">{t('settings.proxy.usernameLabel')}</label>
                       <input
                         type="text"
                         value={proxyUsername}
                         onChange={(e) => setProxyUsername(e.target.value)}
-                        placeholder="proxy-user"
+                        placeholder={t('settings.proxy.usernamePlaceholder')}
                         className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
                       />
                     </div>
                     <div className="space-y-1">
                       <div className="flex items-center justify-between">
-                        <label className="text-[11px] font-medium text-tx-secondary">Password</label>
+                        <label className="text-[11px] font-medium text-tx-secondary">{t('settings.proxy.passwordLabel')}</label>
                         {hasProxyPassword && !clearSavedPassword && (
                           <button
                             type="button"
@@ -749,7 +747,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             }}
                             className="text-[10px] text-rose-500 hover:underline cursor-pointer"
                           >
-                            Clear saved password
+                            {t('settings.proxy.clearPassword')}
                           </button>
                         )}
                       </div>
@@ -763,10 +761,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           }}
                           placeholder={
                             clearSavedPassword
-                              ? 'Will be cleared on save'
+                              ? t('settings.proxy.passwordPlaceholderCleared')
                               : hasProxyPassword
-                                ? '•••••••• (saved in OS keyring)'
-                                : 'Enter proxy password'
+                                ? t('settings.proxy.passwordPlaceholderSaved')
+                                : t('settings.proxy.passwordPlaceholderEmpty')
                           }
                           className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 pr-8 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
                         />
@@ -784,12 +782,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
 
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-tx-secondary">Bypass List (NO_PROXY)</label>
+                  <label className="text-[11px] font-medium text-tx-secondary">{t('settings.proxy.bypassLabel')}</label>
                   <textarea
                     rows={2}
                     value={proxyBypassText}
                     onChange={(e) => setProxyBypassText(e.target.value)}
-                    placeholder="localhost, 127.0.0.1, *.internal"
+                    placeholder={t('settings.proxy.bypassPlaceholder')}
                     className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs font-mono text-tx-primary focus:border-sky-500 focus:outline-none"
                   />
                 </div>
@@ -812,7 +810,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="submit"
                   className="rounded-lg bg-sky-600 hover:bg-sky-500 px-4 py-1.5 text-xs font-medium text-white transition cursor-pointer"
                 >
-                  Save Proxy Settings
+                  {t('settings.proxy.submit')}
                 </button>
               </div>
             </form>
@@ -824,10 +822,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <Info className="h-4 w-4 text-sky-500 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-medium text-tx-primary">
-                    Global Single-Request Defaults (Local Only)
+                    {t('settings.defaults.bannerTitle')}
                   </div>
                   <p className="text-[11px] text-tx-muted mt-0.5 leading-relaxed">
-                    Applied to Single Request runs when not overridden in a request&apos;s Settings tab (Per-Request &gt; Global Default &gt; Built-in Default). Functional, Chained, and Performance Runners still use their own Network Settings.
+                    {t('settings.defaults.bannerBody')}
                   </p>
                 </div>
               </div>
@@ -836,10 +834,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-0.5 max-w-md">
                     <label htmlFor="global-default-timeout" className="font-semibold text-tx-primary block">
-                      Default Request Timeout (ms)
+                      {t('settings.defaults.timeoutLabel')}
                     </label>
                     <p className="text-[11px] text-tx-muted">
-                      Leave blank for built-in default ({REQUEST_TIMEOUT_MS.toLocaleString()} ms). Set <code className="font-mono">0</code> for no timeout (infinite), up to <code className="font-mono">{MAX_REQUEST_TIMEOUT_MS.toLocaleString()}</code> ms.
+                      {tRich(
+                        'settings.defaults.timeoutHelp',
+                        {
+                          defaultTimeoutMs: REQUEST_TIMEOUT_MS.toLocaleString(),
+                          maxTimeoutMs: MAX_REQUEST_TIMEOUT_MS.toLocaleString(),
+                        },
+                        {
+                          code: (c) => <code className="font-mono">{c}</code>,
+                        },
+                      )}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -854,7 +861,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         setDefaultTimeoutInput(e.target.value);
                         setDefaultsSavedNotice(null);
                       }}
-                      placeholder={`Default (${REQUEST_TIMEOUT_MS})`}
+                      placeholder={t('settings.defaults.timeoutPlaceholder', {
+                        defaultTimeoutMs: REQUEST_TIMEOUT_MS,
+                      })}
                       className="w-36 rounded-lg border border-line bg-card px-2.5 py-1.5 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none"
                     />
                     {defaultTimeoutInput.trim() !== '' && (
@@ -866,7 +875,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }}
                         className="rounded-lg border border-line bg-card px-2 py-1 text-[11px] text-tx-muted hover:text-tx-primary hover:bg-hover transition cursor-pointer"
                       >
-                        Reset
+                        {t('settings.common.reset')}
                       </button>
                     )}
                   </div>
@@ -875,17 +884,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="border-t border-line pt-3.5 flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-0.5 max-w-md">
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-tx-primary">Follow Redirects by Default</span>
+                      <span className="font-semibold text-tx-primary">{t('settings.defaults.followRedirectsLabel')}</span>
                       {!supportsManualRedirects && (
                         <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                          Native app only
+                          {t('settings.common.nativeAppOnly')}
                         </span>
                       )}
                     </div>
                     <p className="text-[11px] text-tx-muted">
                       {supportsManualRedirects
-                        ? 'Default HTTP 3xx redirect behavior when a request does not specify an override.'
-                        : 'Native app only: Browser runtimes cannot inspect raw 3xx redirect responses.'}
+                        ? t('settings.defaults.followRedirectsHelpSupported')
+                        : t('settings.defaults.followRedirectsHelpUnsupported')}
                     </p>
                   </div>
                   <label className={`inline-flex items-center gap-2 ${!supportsManualRedirects ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
@@ -900,7 +909,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="h-4 w-4 rounded border-line bg-card text-sky-500 accent-sky-500"
                     />
                     <span className="text-tx-secondary font-medium">
-                      {defaultFollowRedirects ? 'On' : 'Off'}
+                      {defaultFollowRedirects ? t('settings.common.on') : t('settings.common.off')}
                     </span>
                   </label>
                 </div>
@@ -909,17 +918,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-0.5 max-w-md">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-tx-primary">Ignore SSL Certificate Errors Globally</span>
+                        <span className="font-semibold text-tx-primary">{t('settings.defaults.ignoreSslLabel')}</span>
                         {!supportsIgnoreSslErrors && (
                           <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                            Native app only
+                            {t('settings.common.nativeAppOnly')}
                           </span>
                         )}
                       </div>
                       <p className="text-[11px] text-tx-muted">
                         {supportsIgnoreSslErrors
-                          ? 'Bypass TLS certificate verification for all Single Requests on this machine (local only, never synced).'
-                          : 'Native app only: Browser runtimes enforce standard TLS certificate verification.'}
+                          ? t('settings.defaults.ignoreSslHelpSupported')
+                          : t('settings.defaults.ignoreSslHelpUnsupported')}
                       </p>
                     </div>
                     <label className={`inline-flex items-center gap-2 ${!supportsIgnoreSslErrors ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
@@ -934,7 +943,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         className="h-4 w-4 rounded border-line bg-card text-sky-500 accent-sky-500"
                       />
                       <span className="text-tx-secondary font-medium">
-                        {supportsIgnoreSslErrors && defaultIgnoreSsl ? 'Enabled' : 'Disabled'}
+                        {supportsIgnoreSslErrors && defaultIgnoreSsl
+                          ? t('settings.common.enabled')
+                          : t('settings.common.disabled')}
                       </span>
                     </label>
                   </div>
@@ -942,9 +953,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {supportsIgnoreSslErrors && defaultIgnoreSsl && (
                     <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-700 dark:text-amber-300">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                      <span>
-                        Security Warning: TLS certificate verification is disabled globally for all Single Requests on this device. Cloud Sync remains strictly verified.
-                      </span>
+                      <span>{t('settings.defaults.ignoreSslWarning')}</span>
                     </div>
                   )}
                 </div>
@@ -962,7 +971,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="submit"
                   className="rounded-lg bg-sky-600 hover:bg-sky-500 px-4 py-1.5 text-xs font-medium text-white transition cursor-pointer"
                 >
-                  Save Request Defaults
+                  {t('settings.defaults.submit')}
                 </button>
               </div>
             </form>

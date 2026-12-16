@@ -36,6 +36,8 @@ import {
   isApplePlatform,
   isCloseActiveTabShortcut,
 } from './tabBarShortcuts';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 interface ContextMenuPosition {
   x: number;
@@ -54,7 +56,9 @@ function resolveContainerTabMeta(
   const col = collections.find((c) => c.id === containerTab.collectionId);
   if (!col) {
     return {
-      name: containerTab.kind === 'folder' ? 'Folder' : 'Collection',
+      name: containerTab.kind === 'folder'
+        ? t('collections.container.fallbackFolder')
+        : t('collections.container.fallbackCollection'),
       savedDescription: '',
       exists: false,
     };
@@ -62,7 +66,7 @@ function resolveContainerTabMeta(
   if (containerTab.kind === 'folder' && containerTab.folderId) {
     const folder = findCollectionItemById(col.items, containerTab.folderId);
     if (!folder || folder.type !== 'folder') {
-      return { name: 'Folder', savedDescription: '', exists: false };
+      return { name: t('collections.container.fallbackFolder'), savedDescription: '', exists: false };
     }
     return {
       name: folder.name,
@@ -725,7 +729,7 @@ export const TabBar: React.FC = () => {
           ? updateItemDescription(containerTab.collectionId, containerTab.folderId, draft)
           : updateCollectionDescription(containerTab.collectionId, draft);
       if (!res.success) {
-        setUnsavedSaveError(res.error || 'Failed to save description.');
+        setUnsavedSaveError(res.error || t('tabBar.unsavedModal.saveDescriptionFailed'));
         return;
       }
       setUnsavedSaveError(null);
@@ -742,7 +746,7 @@ export const TabBar: React.FC = () => {
 
     if (savedInfo && canWriteScope && !isCollectionReadOnly) {
       const currentMethod = (tabToSave.method || 'GET').toUpperCase();
-      const currentName = (tabToSave.name || 'Untitled Request').trim().toLowerCase();
+      const currentName = (tabToSave.name || t('sidebar.defaults.untitledRequest')).trim().toLowerCase();
       const existingReqs = flattenCollectionRequests(savedInfo.collection.items || []);
       const hasCollisionWithAnother = existingReqs.some(
         (r) =>
@@ -755,7 +759,7 @@ export const TabBar: React.FC = () => {
       if (!hasCollisionWithAnother) {
         const result = saveRequestToCollection(savedInfo.collection.id, savedInfo.folderId, tabToSave, tabToSave.id);
         if (!result.success) {
-          setUnsavedSaveError(result.error || 'Failed to save request.');
+          setUnsavedSaveError(result.error || t('tabBar.unsavedModal.saveRequestFailed'));
           return;
         }
         setUnsavedSaveError(null);
@@ -775,7 +779,7 @@ export const TabBar: React.FC = () => {
   };
 
   const activeContextTabIndex = contextMenu?.tabId
-    ? visualTabs.findIndex((t) => t.id === contextMenu.tabId)
+    ? visualTabs.findIndex((tabEntry) => tabEntry.id === contextMenu.tabId)
     : -1;
   const contextExampleTab = contextMenu?.tabId && isExampleTabId(contextMenu.tabId)
     ? (openExampleTabs || []).find((ex) => ex.id === contextMenu.tabId)
@@ -814,12 +818,22 @@ export const TabBar: React.FC = () => {
             type="button"
             onClick={() => scrollTabsByPage(-1)}
             className="w-7 shrink-0 rounded px-0 py-1 text-center text-[10px] font-medium text-tx-muted hover:bg-hover hover:text-tx-primary sm:w-auto sm:px-1.5"
-            aria-label={`Show ${tabOverflow.left} more request tab${tabOverflow.left === 1 ? '' : 's'} to the left`}
-            title={`${tabOverflow.left} more tab${tabOverflow.left === 1 ? '' : 's'} to the left`}
+            aria-label={t('tabBar.overflow.leftAria', {
+              count: tabOverflow.left,
+              noun: tabOverflow.left === 1 ? t('tabBar.overflow.tabSingular') : t('tabBar.overflow.tabPlural'),
+            })}
+            title={t('tabBar.overflow.leftTitle', {
+              count: tabOverflow.left,
+              noun: tabOverflow.left === 1 ? t('tabBar.overflow.tabSingular') : t('tabBar.overflow.tabPlural'),
+            })}
           >
             <>
-              <span className="sm:hidden">‹ {getCompactTabOverflowLabel(tabOverflow.left)}</span>
-              <span className="hidden sm:inline">‹ … {tabOverflow.left} more</span>
+              <span className="sm:hidden">
+                {t('tabBar.overflow.leftCompact', { label: getCompactTabOverflowLabel(tabOverflow.left) })}
+              </span>
+              <span className="hidden sm:inline">
+                {t('tabBar.overflow.leftLabel', { count: tabOverflow.left })}
+              </span>
             </>
           </button>
         )}
@@ -828,7 +842,7 @@ export const TabBar: React.FC = () => {
           ref={tabViewportRef}
           onScroll={handleTabViewportScroll}
           tabIndex={hasTabs ? 0 : undefined}
-          aria-label="Open request tabs"
+          aria-label={t('tabBar.tabsListAria')}
           className={hasTabs ? 'min-w-0 overflow-x-auto scrollbar-none' : 'hidden'}
         >
           <div ref={tabTrackRef} className="flex w-max items-center gap-1.5">
@@ -869,10 +883,10 @@ export const TabBar: React.FC = () => {
                       }`}
                       title={
                         isChained
-                          ? 'Running chained run'
+                          ? t('tabBar.perf.runningChained')
                           : isFunctional
-                            ? 'Running functional collection run'
-                            : 'Running performance test'
+                            ? t('tabBar.perf.runningFunctional')
+                            : t('tabBar.perf.runningPerformance')
                       }
                     />
                   )}
@@ -884,16 +898,16 @@ export const TabBar: React.FC = () => {
                       className="shrink-0 rounded border border-amber-500/35 bg-amber-500/10 px-1 py-px text-[9px] font-semibold text-amber-600 dark:text-amber-300"
                       title={
                         perfTab.sessionOnlyReason ||
-                        'Temporary session-only imported report (closes without saving)'
+                        t('tabBar.perf.sessionDefaultTitle')
                       }
                     >
-                      Session
+                      {t('tabBar.perf.sessionBadge')}
                     </span>
                   )}
 
                   <button
                     type="button"
-                    aria-label={`Actions for ${perfTab.title}`}
+                    aria-label={t('tabBar.actionsForAria', { name: perfTab.title })}
                     className="rounded p-1 text-tx-muted hover:bg-hover md:hidden"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -913,7 +927,11 @@ export const TabBar: React.FC = () => {
                       handleRequestCloseTab(entry.id);
                     }}
                     className="ml-auto rounded p-0.5 text-tx-muted opacity-60 hover:bg-hover hover:text-tx-primary group-hover:opacity-100 transition"
-                    title={isActive ? `Close performance tab (${closeTabShortcutLabel})` : 'Close performance tab'}
+                    title={
+                      isActive
+                        ? t('tabBar.perf.closeShortcutTitle', { shortcut: closeTabShortcutLabel })
+                        : t('tabBar.perf.closeTitle')
+                    }
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -929,8 +947,8 @@ export const TabBar: React.FC = () => {
               const isFolder = cTab.kind === 'folder';
               const parentCol = collections.find((c) => c.id === cTab.collectionId);
               const tabTitle = isFolder && parentCol
-                ? `${meta.name} — Folder (${parentCol.name})`
-                : `${meta.name} — Collection`;
+                ? t('tabBar.container.folderTitle', { name: meta.name, collectionName: parentCol.name })
+                : t('tabBar.container.collectionTitle', { name: meta.name });
 
               return (
                 <div
@@ -960,13 +978,13 @@ export const TabBar: React.FC = () => {
                   {isDirty && (
                     <span
                       className="h-1.5 w-1.5 rounded-full bg-amber-400 shrink-0 shadow-sm shadow-amber-400/50"
-                      title="Unsaved description draft"
+                      title={t('tabBar.container.unsavedDraft')}
                     />
                   )}
 
                   <button
                     type="button"
-                    aria-label={`Actions for ${meta.name}`}
+                    aria-label={t('tabBar.actionsForAria', { name: meta.name })}
                     className="rounded p-1 text-tx-muted hover:bg-hover md:hidden"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -986,7 +1004,7 @@ export const TabBar: React.FC = () => {
                       handleRequestCloseTab(entry.id);
                     }}
                     className="ml-auto rounded p-0.5 text-tx-muted opacity-60 hover:bg-hover hover:text-tx-primary group-hover:opacity-100 transition"
-                    title={isActive ? `Close tab (${closeTabShortcutLabel})` : 'Close tab'}
+                    title={isActive ? t('tabBar.closeShortcutTitle', { shortcut: closeTabShortcutLabel }) : t('tabBar.closeTitle')}
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -1001,7 +1019,7 @@ export const TabBar: React.FC = () => {
               const item = col ? findCollectionItemById(col.items, exTab.itemId) : undefined;
               const fullEx = item?.examples?.find((e) => e.id === exTab.exampleId);
               const summary = item ? getDisplayExampleSummaries(item).find((s) => s.id === exTab.exampleId) : undefined;
-              const exampleName = fullEx?.name ?? summary?.name ?? 'Saved Example';
+              const exampleName = fullEx?.name ?? summary?.name ?? t('tabBar.example.defaultName');
               const codeNumber = fullEx?.code ?? summary?.code;
               const statusBadgeClass =
                 typeof codeNumber !== 'number'
@@ -1014,7 +1032,11 @@ export const TabBar: React.FC = () => {
                         ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
                         : 'bg-rose-500/15 text-rose-600 dark:text-rose-400';
               const tabTitle = item && col
-                ? `${exampleName} — ${item.name} (${col.name})`
+                ? t('tabBar.example.pathTitle', {
+                    exampleName,
+                    itemName: item.name,
+                    collectionName: col.name,
+                  })
                 : exampleName;
 
               return (
@@ -1051,7 +1073,7 @@ export const TabBar: React.FC = () => {
 
                   <button
                     type="button"
-                    aria-label={`Actions for ${exampleName}`}
+                    aria-label={t('tabBar.actionsForAria', { name: exampleName })}
                     className="rounded p-1 text-tx-muted hover:bg-hover md:hidden"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1071,7 +1093,11 @@ export const TabBar: React.FC = () => {
                       handleRequestCloseTab(entry.id);
                     }}
                     className="ml-auto rounded p-0.5 text-tx-muted opacity-60 hover:bg-hover hover:text-tx-primary group-hover:opacity-100 transition"
-                    title={isActive ? `Close example tab (${closeTabShortcutLabel})` : 'Close example tab'}
+                    title={
+                      isActive
+                        ? t('tabBar.example.closeShortcutTitle', { shortcut: closeTabShortcutLabel })
+                        : t('tabBar.example.closeTitle')
+                    }
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -1081,15 +1107,21 @@ export const TabBar: React.FC = () => {
 
             const tab = entry.tab;
             const isActive = tab.id === activeVisualTabId;
-            const displayName = tab.name || tab.url || 'Untitled Request';
+            const displayName = tab.name || tab.url || t('sidebar.defaults.untitledRequest');
             const isDirty = isRequestModified(tab, collections);
             const saved = findSavedRequestInCollections(collections, tab.id);
             const isDeleted = Boolean(tab.deletedFromCollection && !saved);
             const tabTitle = isDeleted
-              ? `${displayName} — Deleted from ${tab.deletedFromCollection}. Save to a collection to keep this request.`
+              ? t('tabBar.request.deletedTitle', {
+                  displayName,
+                  collectionName: tab.deletedFromCollection || '',
+                })
               : saved
-              ? `${displayName} (${saved.collection.name})`
-              : displayName;
+                ? t('tabBar.request.savedTitle', {
+                    displayName,
+                    collectionName: saved.collection.name,
+                  })
+                : displayName;
 
             return (
               <div
@@ -1112,24 +1144,24 @@ export const TabBar: React.FC = () => {
                 </span>
 
                 {isDeleted && (
-                  <span
-                    className="shrink-0 rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-300"
-                    title={tabTitle}
-                  >
-                    Deleted
-                  </span>
+                    <span
+                      className="shrink-0 rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-300"
+                      title={tabTitle}
+                    >
+                      {t('tabBar.request.deletedBadge')}
+                    </span>
                 )}
 
                 {isDirty && (
                   <span
                     className="h-1.5 w-1.5 rounded-full bg-amber-400 shrink-0 shadow-sm shadow-amber-400/50"
-                    title="Unsaved changes"
+                    title={t('tabBar.request.unsavedChanges')}
                   />
                 )}
 
                 <button
                   type="button"
-                  aria-label={`Actions for ${displayName}`}
+                  aria-label={t('tabBar.actionsForAria', { name: displayName })}
                   className="rounded p-1 text-tx-muted hover:bg-hover md:hidden"
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1149,7 +1181,7 @@ export const TabBar: React.FC = () => {
                     handleRequestCloseTab(tab.id);
                   }}
                   className="ml-auto rounded p-0.5 text-tx-muted opacity-60 hover:bg-hover hover:text-tx-primary group-hover:opacity-100 transition"
-                  title={isActive ? `Close tab (${closeTabShortcutLabel})` : 'Close tab'}
+                  title={isActive ? t('tabBar.closeShortcutTitle', { shortcut: closeTabShortcutLabel }) : t('tabBar.closeTitle')}
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -1165,12 +1197,22 @@ export const TabBar: React.FC = () => {
             type="button"
             onClick={() => scrollTabsByPage(1)}
             className="w-7 shrink-0 rounded px-0 py-1 text-center text-[10px] font-medium text-tx-muted hover:bg-hover hover:text-tx-primary sm:w-auto sm:px-1.5"
-            aria-label={`Show ${tabOverflow.right} more request tab${tabOverflow.right === 1 ? '' : 's'} to the right`}
-            title={`${tabOverflow.right} more tab${tabOverflow.right === 1 ? '' : 's'} to the right`}
+            aria-label={t('tabBar.overflow.rightAria', {
+              count: tabOverflow.right,
+              noun: tabOverflow.right === 1 ? t('tabBar.overflow.tabSingular') : t('tabBar.overflow.tabPlural'),
+            })}
+            title={t('tabBar.overflow.rightTitle', {
+              count: tabOverflow.right,
+              noun: tabOverflow.right === 1 ? t('tabBar.overflow.tabSingular') : t('tabBar.overflow.tabPlural'),
+            })}
           >
             <>
-              <span className="sm:hidden">{getCompactTabOverflowLabel(tabOverflow.right)} ›</span>
-              <span className="hidden sm:inline">… {tabOverflow.right} more ›</span>
+              <span className="sm:hidden">
+                {t('tabBar.overflow.rightCompact', { label: getCompactTabOverflowLabel(tabOverflow.right) })}
+              </span>
+              <span className="hidden sm:inline">
+                {t('tabBar.overflow.rightLabel', { count: tabOverflow.right })}
+              </span>
             </>
           </button>
         )}
@@ -1179,8 +1221,8 @@ export const TabBar: React.FC = () => {
           type="button"
           onClick={() => createTab()}
           className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-tx-muted hover:bg-hover hover:text-tx-primary transition"
-          title="Create New Request Tab"
-          aria-label="Create New Request Tab"
+          title={t('tabBar.newTabButton')}
+          aria-label={t('tabBar.newTabButton')}
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
@@ -1206,7 +1248,7 @@ export const TabBar: React.FC = () => {
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition text-left cursor-pointer"
               >
                 <X className="h-3.5 w-3.5 text-tx-muted" />
-                <span>Close Tab</span>
+                <span>{t('tabBar.contextMenu.closeTab')}</span>
               </button>
 
               <button
@@ -1220,7 +1262,7 @@ export const TabBar: React.FC = () => {
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition disabled:opacity-35 disabled:cursor-not-allowed text-left"
               >
                 <Layers className="h-3.5 w-3.5 text-tx-muted" />
-                <span>Close Other Tabs</span>
+                <span>{t('tabBar.contextMenu.closeOtherTabs')}</span>
               </button>
 
               <button
@@ -1234,7 +1276,7 @@ export const TabBar: React.FC = () => {
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition disabled:opacity-35 disabled:cursor-not-allowed text-left"
               >
                 <ArrowRight className="h-3.5 w-3.5 text-tx-muted" />
-                <span>Close Tabs to the Right</span>
+                <span>{t('tabBar.contextMenu.closeTabsToRight')}</span>
               </button>
 
               <button
@@ -1246,7 +1288,7 @@ export const TabBar: React.FC = () => {
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 transition text-left"
               >
                 <Trash2 className="h-3.5 w-3.5 text-rose-500 dark:text-rose-400/80" />
-                <span>Close All Tabs</span>
+                <span>{t('tabBar.contextMenu.closeAllTabs')}</span>
               </button>
 
               <div className="h-px bg-line my-1 mx-1" />
@@ -1262,7 +1304,7 @@ export const TabBar: React.FC = () => {
                     className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition text-left"
                   >
                     <ExternalLink className="h-3.5 w-3.5 text-tx-muted" />
-                    <span>Open Parent Request</span>
+                    <span>{t('tabBar.contextMenu.openParentRequest')}</span>
                   </button>
                 )
               ) : (
@@ -1275,7 +1317,7 @@ export const TabBar: React.FC = () => {
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition text-left"
                 >
                   <Copy className="h-3.5 w-3.5 text-tx-muted" />
-                  <span>Duplicate Tab</span>
+                  <span>{t('tabBar.contextMenu.duplicateTab')}</span>
                 </button>
               )}
 
@@ -1288,7 +1330,7 @@ export const TabBar: React.FC = () => {
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition text-left"
               >
                 <Plus className="h-3.5 w-3.5 text-tx-muted" />
-                <span>New Request Tab</span>
+                <span>{t('tabBar.contextMenu.newRequestTab')}</span>
               </button>
             </>
           ) : (
@@ -1302,7 +1344,7 @@ export const TabBar: React.FC = () => {
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition text-left"
               >
                 <Plus className="h-3.5 w-3.5 text-tx-muted" />
-                <span>New Request Tab</span>
+                <span>{t('tabBar.contextMenu.newRequestTab')}</span>
               </button>
 
               <button
@@ -1314,7 +1356,7 @@ export const TabBar: React.FC = () => {
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 transition text-left"
               >
                 <Trash2 className="h-3.5 w-3.5 text-rose-500 dark:text-rose-400/80" />
-                <span>Close All Tabs</span>
+                <span>{t('tabBar.contextMenu.closeAllTabs')}</span>
               </button>
             </>
           )}
@@ -1344,10 +1386,13 @@ export const TabBar: React.FC = () => {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <h3 className="text-base font-bold text-tx-primary">Unsaved Changes</h3>
+                    <h3 className="text-base font-bold text-tx-primary">{t('tabBar.unsavedModal.title')}</h3>
                     {closeBatchTotal > 1 && (
                       <span className="inline-flex items-center rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                        {Math.min(closeBatchTotal, Math.max(1, closeBatchTotal - closeBatchRemainingCount))} of {closeBatchTotal}
+                        {t('tabBar.unsavedModal.batchProgress', {
+                          current: Math.min(closeBatchTotal, Math.max(1, closeBatchTotal - closeBatchRemainingCount)),
+                          total: closeBatchTotal,
+                        })}
                       </span>
                     )}
                   </div>
@@ -1355,24 +1400,25 @@ export const TabBar: React.FC = () => {
                     type="button"
                     onClick={handleCancelClose}
                     className="rounded-lg p-1 text-tx-muted hover:bg-hover hover:text-tx-primary transition"
-                    title="Cancel"
+                    title={t('common.actions.cancel')}
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
 
                 <div className="mt-2 text-xs leading-relaxed text-tx-muted">
-                  Do you want to save the changes made to{' '}
-                  <span className="font-semibold text-tx-primary font-mono">
-                    "
-                    {unsavedConfirmTab.kind === 'container'
-                      ? unsavedConfirmTab.name
-                      : unsavedConfirmTab.tab.name || unsavedConfirmTab.tab.url || 'Untitled Request'}
-                    "
-                  </span>
-                  ?
+                  {tRich('tabBar.unsavedModal.prompt', {
+                    name:
+                      unsavedConfirmTab.kind === 'container'
+                        ? unsavedConfirmTab.name
+                        : unsavedConfirmTab.tab.name ||
+                          unsavedConfirmTab.tab.url ||
+                          t('sidebar.defaults.untitledRequest'),
+                  }, {
+                    strong: (chunks) => <span className="font-semibold text-tx-primary font-mono">{chunks}</span>,
+                  })}
                   <p className="mt-1 text-[11px] text-tx-muted">
-                    Your changes will be lost if you close this tab without saving.
+                    {t('tabBar.unsavedModal.lossWarning')}
                   </p>
                 </div>
 
@@ -1394,14 +1440,16 @@ export const TabBar: React.FC = () => {
                       <Layers className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                     )}
                     <span className="text-xs text-tx-primary truncate">
-                      {unsavedConfirmTab.containerTab.kind === 'folder' ? 'Folder Overview' : 'Collection Overview'}
+                      {unsavedConfirmTab.containerTab.kind === 'folder'
+                        ? t('tabBar.unsavedModal.folderOverview')
+                        : t('tabBar.unsavedModal.collectionOverview')}
                     </span>
                   </div>
                 ) : (
                   <div className="mt-3 flex items-center gap-2 rounded-xl border border-line bg-card/60 px-3 py-2">
                     <MethodBadge method={unsavedConfirmTab.tab.method} size="sm" />
                     <span className="font-mono text-xs text-tx-primary truncate">
-                      {unsavedConfirmTab.tab.url || 'No URL specified'}
+                      {unsavedConfirmTab.tab.url || t('tabBar.unsavedModal.noUrl')}
                     </span>
                   </div>
                 )}
@@ -1416,7 +1464,7 @@ export const TabBar: React.FC = () => {
                 onClick={handleCancelClose}
                 className="rounded-xl border border-line bg-card px-3.5 py-2 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
 
               {closeBatchRemainingCount > 0 && (
@@ -1424,9 +1472,9 @@ export const TabBar: React.FC = () => {
                   type="button"
                   onClick={handleConfirmDiscardAll}
                   className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/25 transition cursor-pointer"
-                  title={`Close all ${closeBatchRemainingCount + 1} remaining unsaved tabs without saving`}
+                  title={t('tabBar.unsavedModal.discardAllTitle', { count: closeBatchRemainingCount + 1 })}
                 >
-                  Discard All ({closeBatchRemainingCount + 1})
+                  {t('tabBar.unsavedModal.discardAll', { count: closeBatchRemainingCount + 1 })}
                 </button>
               )}
 
@@ -1434,19 +1482,19 @@ export const TabBar: React.FC = () => {
                 type="button"
                 onClick={handleConfirmDiscard}
                 className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition cursor-pointer"
-                title="Close tab without saving"
+                title={t('tabBar.unsavedModal.closeWithoutSavingTitle')}
               >
-                Close Tab
+                {t('tabBar.contextMenu.closeTab')}
               </button>
 
               <button
                 type="button"
                 onClick={handleConfirmSave}
                 className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-sky-500/20 hover:from-sky-400 hover:to-blue-500 active:scale-95 transition cursor-pointer"
-                title="Save changes and close tab"
+                title={t('tabBar.unsavedModal.saveTitle')}
               >
                 <Bookmark className="h-3.5 w-3.5" />
-                <span>Save</span>
+                <span>{t('tabBar.unsavedModal.save')}</span>
               </button>
             </div>
           </div>

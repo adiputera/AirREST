@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { t } from '../i18n';
 import { HardDrive, Loader2, LogOut, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useAuthProvider, useProductPolicy } from '../context';
 import { useStoreContext } from '../store/storeContext';
@@ -26,8 +27,8 @@ export const CloudLockOverlay: React.FC = () => {
   const allowsOffline = productPolicy.workspace.offline !== false;
   const reasonMessage = getCloudLockMessage(cloudLockState?.reason);
   const lastVerifiedLabel = lastOnlineVerifiedAt
-    ? formatDateTimeOrFallback(new Date(lastOnlineVerifiedAt).toISOString(), 'Unknown')
-    : 'Never verified in this session';
+    ? formatDateTimeOrFallback(new Date(lastOnlineVerifiedAt).toISOString(), t('account.cloudLock.unknown'))
+    : t('account.cloudLock.neverVerified');
 
   const handleVerify = async () => {
     setIsVerifying(true);
@@ -35,7 +36,7 @@ export const CloudLockOverlay: React.FC = () => {
     try {
       const result = await verifyCloudSessionOnline();
       if (!result.verified) {
-        setVerifyError(result.error || 'Could not verify your session.');
+        setVerifyError(result.error || t('account.cloudLock.verifySessionError'));
       }
     } finally {
       setIsVerifying(false);
@@ -75,7 +76,7 @@ export const CloudLockOverlay: React.FC = () => {
           </div>
           <div className="min-w-0 flex-1">
             <h1 id="cloud-lock-title" className="text-base font-bold text-tx-primary">
-              Cloud Workspace Locked
+              {t('account.cloudLock.title')}
             </h1>
             <p className="mt-1 text-xs leading-relaxed text-tx-secondary">
               {reasonMessage}
@@ -86,18 +87,18 @@ export const CloudLockOverlay: React.FC = () => {
         <div className="mt-4 space-y-1.5 rounded-xl border border-line bg-app/70 px-3.5 py-3 text-[11px] text-tx-muted">
           {cloudConfig.user?.email && (
             <div className="flex items-center justify-between gap-2">
-              <span>Account</span>
+              <span>{t('account.cloudLock.accountLabel')}</span>
               <span className="truncate font-mono text-tx-secondary">{cloudConfig.user.email}</span>
             </div>
           )}
           {cloudConfig.apiUrl && (
             <div className="flex items-center justify-between gap-2">
-              <span>Server</span>
+              <span>{t('account.cloudLock.serverLabel')}</span>
               <span className="truncate font-mono text-tx-secondary">{cloudConfig.apiUrl}</span>
             </div>
           )}
           <div className="flex items-center justify-between gap-2">
-            <span>Last verified</span>
+            <span>{t('account.cloudLock.lastVerifiedLabel')}</span>
             <span className="truncate text-tx-secondary">{lastVerifiedLabel}</span>
           </div>
         </div>
@@ -116,7 +117,7 @@ export const CloudLockOverlay: React.FC = () => {
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 py-2.5 text-xs font-semibold text-zinc-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isVerifying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            Verify Connection / Retry
+            {t('account.cloudLock.verifyConnectionRetry')}
           </button>
 
           {allowsOffline && (
@@ -127,7 +128,7 @@ export const CloudLockOverlay: React.FC = () => {
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-card px-4 py-2.5 text-xs font-semibold text-tx-primary transition hover:border-sky-500/40 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <HardDrive className="h-3.5 w-3.5 text-tx-secondary" />
-              Switch to Offline Workspace
+              {t('account.cloudLock.switchToOffline')}
             </button>
           )}
 
@@ -138,7 +139,7 @@ export const CloudLockOverlay: React.FC = () => {
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSigningOut ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />}
-            Sign Out &amp; Clear Cloud Cache
+            {t('account.cloudLock.signOutAndClearCache')}
           </button>
         </div>
       </div>

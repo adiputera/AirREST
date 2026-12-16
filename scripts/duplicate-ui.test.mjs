@@ -373,9 +373,16 @@ test('E01/E02 Sidebar source wires Duplicate Collection, Folder, and Request men
   assert.match(sidebarSrc, /<DuplicateItemModal[\s\S]*?returnFocusTo=\{itemToDuplicate\?\.trigger\}/);
 
   // All 3 levels expose Duplicate action and pass trigger ref for focus restoration
-  assert.match(sidebarSrc, /<span>Duplicate Collection<\/span>/);
-  assert.match(folderItemSrc, /<span>Duplicate Folder<\/span>/);
-  assert.match(folderItemSrc, /<span>Duplicate Request<\/span>/);
+  const workspaceLocale = fs.readFileSync(
+    path.join(ROOT, 'packages/common/src/i18n/locales/en/workspace.ts'),
+    'utf8',
+  );
+  assert.match(sidebarSrc, /<span>\{t\('sidebar\.menu\.duplicateCollection'\)\}<\/span>/);
+  assert.match(folderItemSrc, /<span>\{t\('sidebar\.menu\.duplicateFolder'\)\}<\/span>/);
+  assert.match(folderItemSrc, /<span>\{t\('sidebar\.menu\.duplicateRequest'\)\}<\/span>/);
+  assert.match(workspaceLocale, /'sidebar\.menu\.duplicateCollection':\s*'Duplicate Collection'/);
+  assert.match(workspaceLocale, /'sidebar\.menu\.duplicateFolder':\s*'Duplicate Folder'/);
+  assert.match(workspaceLocale, /'sidebar\.menu\.duplicateRequest':\s*'Duplicate Request'/);
   assert.match(folderItemSrc, /onRequestDuplicateItem\?\.\(item,\s*collectionId,\s*buttonRef\.current\)/);
 
   // Duplicate Collection is inside canEditCol block (hidden for reader), NOT gated by isMoveEnabled/canMoveScope
@@ -383,13 +390,13 @@ test('E01/E02 Sidebar source wires Duplicate Collection, Folder, and Request men
     /\{canEditCol && \(\s*<>([\s\S]*?)\{canMoveScope &&/,
   );
   assert.ok(colMenuMatch, 'Duplicate Collection must sit inside canEditCol block before canMoveScope');
-  assert.match(colMenuMatch[1], /<span>Duplicate Collection<\/span>/);
+  assert.match(colMenuMatch[1], /<span>\{t\('sidebar\.menu\.duplicateCollection'\)\}<\/span>/);
   assert.doesNotMatch(colMenuMatch[1], /isMoveEnabled/);
 
   // Folder & Request duplicate menus sit inside canEdit gates
-  const folderMenuMatch = folderItemSrc.match(/\{canEdit && \(\s*<>([\s\S]*?)<span>Duplicate Folder<\/span>/);
+  const folderMenuMatch = folderItemSrc.match(/\{canEdit && \(\s*<>([\s\S]*?)<span>\{t\('sidebar\.menu\.duplicateFolder'\)\}<\/span>/);
   assert.ok(folderMenuMatch, 'Duplicate Folder must be gated by canEdit');
-  const reqMenuMatch = folderItemSrc.match(/\{canEdit && \(\s*<>[\s\S]*?<span>Duplicate Request<\/span>/);
+  const reqMenuMatch = folderItemSrc.match(/\{canEdit && \(\s*<>[\s\S]*?<span>\{t\('sidebar\.menu\.duplicateRequest'\)\}<\/span>/);
   assert.ok(reqMenuMatch, 'Duplicate Request must be gated by canEdit');
 
   // Keyboard focus & mobile touch visibility on 3-dots trigger wrappers

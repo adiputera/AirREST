@@ -21,6 +21,8 @@ import {
   renderDuplicateAlert,
   renderRecoveryNoticeAlert,
 } from './duplicate/DuplicateModalChrome';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 interface DuplicateEnvironmentModalProps {
   isOpen: boolean;
@@ -103,7 +105,7 @@ export const DuplicateEnvironmentModal: React.FC<DuplicateEnvironmentModalProps>
     } catch (err: unknown) {
       return {
         name: '',
-        error: (err instanceof Error ? err.message : undefined) || 'Invalid environment name.',
+        error: (err instanceof Error ? err.message : undefined) || t('collections.duplicateEnv.invalidName'),
       };
     }
   }, [environment, isSameContainer]);
@@ -163,14 +165,14 @@ export const DuplicateEnvironmentModal: React.FC<DuplicateEnvironmentModalProps>
             intent.targetScope,
             { operationId: intent.operationId },
           )
-        : { success: false, error: 'Recovery action unavailable.' };
+        : { success: false, error: t('collections.duplicate.recoveryUnavailable') };
     if (lifecycle.contextGenRef.current !== capturedContextGen) return;
     lifecycle.setResumingOpId(null);
     lifecycle.reconcileDuplicateOutcome({
       result,
       entityName: environment.name,
-      deletedEntityLabel: 'environment',
-      fallbackError: 'Failed to duplicate environment',
+      deletedEntityLabel: t('collections.duplicateEnv.deletedLabel'),
+      fallbackError: t('collections.duplicateEnv.failed'),
       isResume: true,
       onCommitted: onDuplicated,
     });
@@ -178,7 +180,7 @@ export const DuplicateEnvironmentModal: React.FC<DuplicateEnvironmentModalProps>
 
   const handleConfirmDuplicate = async () => {
     if (!canWriteSource) {
-      lifecycle.setErrorMsg('You do not have write permission to duplicate this environment.');
+      lifecycle.setErrorMsg(t('collections.duplicateEnv.noWritePermSubmit'));
       return;
     }
     if (!selectedTargetScope || namePreview.error || lifecycle.isBusy) return;
@@ -198,8 +200,8 @@ export const DuplicateEnvironmentModal: React.FC<DuplicateEnvironmentModalProps>
     lifecycle.reconcileDuplicateOutcome({
       result,
       entityName: environment.name,
-      deletedEntityLabel: 'environment',
-      fallbackError: 'Failed to duplicate environment',
+      deletedEntityLabel: t('collections.duplicateEnv.deletedLabel'),
+      fallbackError: t('collections.duplicateEnv.failed'),
       isResume: false,
       onCommitted: onDuplicated,
     });
@@ -210,13 +212,20 @@ export const DuplicateEnvironmentModal: React.FC<DuplicateEnvironmentModalProps>
       'fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150 select-none',
     dialogRef: lifecycle.dialogRef,
     titleId: 'duplicate-environment-title',
-    title: 'Duplicate Environment',
-    subtitle: (
-      <>
-        Copy <span className="font-semibold text-tx-primary">&ldquo;{environment.name}&rdquo;</span>{' '}
-        ({variableCount} {variableCount === 1 ? 'variable' : 'variables'}) to a workspace or
-        project.
-      </>
+    title: t('collections.duplicateEnv.title'),
+    subtitle: tRich(
+      'collections.duplicateEnv.subtitle',
+      {
+        name: environment.name,
+        count: variableCount,
+        noun:
+          variableCount === 1
+            ? t('collections.duplicateEnv.variableSingular')
+            : t('collections.duplicateEnv.variablePlural'),
+      },
+      {
+        strong: (chunks) => <span className="font-semibold text-tx-primary">{chunks}</span>,
+      },
     ),
     isBusy: lifecycle.isBusy,
     onClose: lifecycle.handleClose,
@@ -228,7 +237,7 @@ export const DuplicateEnvironmentModal: React.FC<DuplicateEnvironmentModalProps>
       Boolean(namePreview.error),
     isSubmitting: lifecycle.isSubmitting,
     reconcilePending: lifecycle.reconcilePending,
-    submitLabel: 'Duplicate Environment',
+    submitLabel: t('collections.duplicateEnv.title'),
     onSubmit: handleConfirmDuplicate,
     children: (
       <>
@@ -239,12 +248,13 @@ export const DuplicateEnvironmentModal: React.FC<DuplicateEnvironmentModalProps>
           activeDuplicateOperationIds,
           clearPendingDuplicateIntent,
           onResumeIntent: handleResumeIntent,
-          getTargetLabel: (intent) => intent.targetScope?.name || 'Cloud workspace',
+          getTargetLabel: (intent) =>
+            intent.targetScope?.name || t('collections.duplicate.cloudWorkspaceFallback'),
         })}
 
         <div className="mt-4 rounded-xl border border-line bg-card p-3">
           <div className="text-[11px] uppercase tracking-wider text-tx-muted font-semibold">
-            Result Name Preview
+            {t('collections.duplicate.resultNamePreview')}
           </div>
           <div className="mt-1 flex items-center gap-2">
             <Layers className="h-4 w-4 text-sky-500 dark:text-sky-400 shrink-0" />
@@ -254,12 +264,12 @@ export const DuplicateEnvironmentModal: React.FC<DuplicateEnvironmentModalProps>
           </div>
           {selectedTargetScope && (
             <div className="text-[11px] text-tx-muted mt-1 truncate">
-              Destination:{' '}
+              {t('collections.duplicate.destinationLabel')}{' '}
               <span className="text-tx-secondary font-medium">{selectedTargetScope.name}</span>
             </div>
           )}
           <div className="text-[11px] text-tx-muted mt-1">
-            Current values will be reset to Initial values on the duplicated copy.
+            {t('collections.duplicateEnv.resetCurrentHint')}
           </div>
         </div>
 
@@ -269,8 +279,7 @@ export const DuplicateEnvironmentModal: React.FC<DuplicateEnvironmentModalProps>
           targetOptions,
           selectedTargetScope,
           isBusy: lifecycle.isBusy,
-          emptyDescription:
-            'You need write access on a destination workspace or project to duplicate this environment.',
+          emptyDescription: t('collections.duplicateEnv.emptyTargetsDesc'),
           onRetry: () => setReloadNonce((n) => n + 1),
           onSelectTarget: (scope) => {
             lifecycle.resetFeedbackState(true);
@@ -288,7 +297,7 @@ export const DuplicateEnvironmentModal: React.FC<DuplicateEnvironmentModalProps>
         {!canWriteSource &&
           renderDuplicateAlert({
             tone: 'rose',
-            message: 'Write access to this environment is required to duplicate it.',
+            message: t('collections.duplicateEnv.noWriteAccessBanner'),
           })}
 
         {namePreview.error &&

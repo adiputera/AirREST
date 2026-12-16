@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, Loader2, X } from 'lucide-react';
+import { t } from '@airrest/common/i18n';
 import { HubModal } from './HubModal';
 
 interface ConfirmModalProps {
@@ -21,8 +22,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onConfirm,
   title,
   message,
-  confirmText = 'Confirm',
-  cancelText = 'Cancel',
+  confirmText = t('common.actions.confirm'),
+  cancelText = t('common.actions.cancel'),
   variant = 'danger',
   isLoading = false,
   error = null,
@@ -88,7 +89,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           {isLoading ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>Processing...</span>
+              <span>{t('hub.common.processing')}</span>
             </>
           ) : (
             confirmText

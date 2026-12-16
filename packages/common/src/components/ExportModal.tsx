@@ -21,6 +21,8 @@ import { resolveEffectiveFolderAuth, resolveEffectiveRequestAuth } from '../lib/
 import { useApiStore } from '../store/useApiStore';
 import { usePlatformAdapter } from '../context';
 import { useBackHandler } from '../lib/backNavigation';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 export type ExportModalTarget =
   | { kind: 'collection'; collection: Collection }
@@ -245,7 +247,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
         mimeType: 'text/plain',
         filters: [],
         isHttpFormat: false,
-        error: err instanceof Error ? err.message : 'Failed to generate export preview.',
+        error: err instanceof Error ? err.message : t('export.errors.previewFailed'),
       };
     }
   }, [
@@ -265,16 +267,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
 
   const targetTitle =
     target.kind === 'collection'
-      ? `Export Collection: ${target.collection.name}`
+      ? t('export.titles.collection', { name: target.collection.name })
       : target.kind === 'folder'
-      ? `Export Folder: ${target.folder.name}`
+      ? t('export.titles.folder', { name: target.folder.name })
       : target.kind === 'request'
-      ? `Export Request: ${target.itemName || target.request.name}`
-      : `Export Environment: ${target.environment.name}`;
+      ? t('export.titles.request', { name: target.itemName || target.request.name })
+      : t('export.titles.environment', { name: target.environment.name });
 
   const previewText =
     generated.content.length > MAX_PREVIEW_CHARS
-      ? `${generated.content.slice(0, MAX_PREVIEW_CHARS)}\n\n... (preview truncated; Save File & Copy use the full output)`
+      ? `${generated.content.slice(0, MAX_PREVIEW_CHARS)}\n\n${t('export.previewTruncated')}`
       : generated.content;
 
   const hasCollectionVars =
@@ -289,7 +291,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
       setErrorMsg(null);
       setTimeout(() => setCopied(false), 1800);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Clipboard copy failed.');
+      setErrorMsg(err instanceof Error ? err.message : t('export.errors.clipboardFailed'));
     }
   };
 
@@ -307,7 +309,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
       );
       onClose();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to save export file.');
+      setErrorMsg(err instanceof Error ? err.message : t('export.errors.saveFailed'));
     } finally {
       setIsSaving(false);
     }
@@ -340,7 +342,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close export modal"
+            aria-label={t('export.closeAriaLabel')}
             className="rounded-lg p-1.5 text-tx-muted hover:bg-hover hover:text-tx-primary transition"
           >
             <X className="h-4 w-4" />
@@ -351,7 +353,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
         <div className="border-b border-line bg-panel/40 px-5 py-3 space-y-3">
           {target.kind === 'collection' && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-tx-secondary mr-1">Format:</span>
+              <span className="text-xs font-semibold text-tx-secondary mr-1">{t('export.formatLabel')}</span>
               <button
                 type="button"
                 onClick={() => setCollectionFormat('postman')}
@@ -361,7 +363,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
                     : 'border-line bg-panel text-tx-secondary hover:bg-hover'
                 }`}
               >
-                Postman v2.1 (.json)
+                {t('export.formatPostmanCollection')}
               </button>
               <button
                 type="button"
@@ -372,14 +374,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
                     : 'border-line bg-panel text-tx-secondary hover:bg-hover'
                 }`}
               >
-                HTTP File (.http / .rest)
+                {t('export.formatHttpFile')}
               </button>
             </div>
           )}
 
           {target.kind === 'environment' && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-tx-secondary mr-1">Format:</span>
+              <span className="text-xs font-semibold text-tx-secondary mr-1">{t('export.formatLabel')}</span>
               <button
                 type="button"
                 onClick={() => setEnvFormat('postman-env')}
@@ -389,7 +391,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
                     : 'border-line bg-panel text-tx-secondary hover:bg-hover'
                 }`}
               >
-                Postman Environment (.json)
+                {t('export.formatPostmanEnv')}
               </button>
               <button
                 type="button"
@@ -400,7 +402,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
                     : 'border-line bg-panel text-tx-secondary hover:bg-hover'
                 }`}
               >
-                HTTP Client Env (http-client.env.json)
+                {t('export.formatHttpEnv')}
               </button>
             </div>
           )}
@@ -410,7 +412,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
             (target.kind === 'collection' && collectionFormat === 'http')) && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
               <div className="flex items-center gap-1.5">
-                <span className="font-semibold text-tx-secondary">Extension:</span>
+                <span className="font-semibold text-tx-secondary">{t('export.extensionLabel')}</span>
                 {(['http', 'rest'] as const).map((ext) => (
                   <button
                     key={ext}
@@ -437,7 +439,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
                       disabled={target.kind === 'folder' && !hasCollectionVars}
                       className="rounded border-line-strong text-sky-500 focus:ring-sky-500"
                     />
-                    <span>Include @var variables</span>
+                    <span>{t('export.includeVariables')}</span>
                   </label>
                   <label className="inline-flex items-center gap-1.5 text-tx-secondary cursor-pointer select-none">
                     <input
@@ -446,7 +448,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
                       onChange={(e) => setIncludeFolders(e.target.checked)}
                       className="rounded border-line-strong text-sky-500 focus:ring-sky-500"
                     />
-                    <span>Folder headers</span>
+                    <span>{t('export.folderHeaders')}</span>
                   </label>
                 </>
               )}
@@ -458,7 +460,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
                   onChange={(e) => setIncludeDescriptions(e.target.checked)}
                   className="rounded border-line-strong text-sky-500 focus:ring-sky-500"
                 />
-                <span>Include descriptions</span>
+                <span>{t('export.includeDescriptions')}</span>
               </label>
             </div>
           )}
@@ -476,8 +478,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
                     className="rounded border-line-strong text-sky-500 focus:ring-sky-500"
                   />
                   <span>
-                    Include all {target.allEnvironments.length} workspace environments in{' '}
-                    <code className="font-mono text-[11px]">http-client.env.json</code>
+                    {tRich(
+                      'export.includeAllEnvs',
+                      { count: target.allEnvironments.length },
+                      { code: (content) => <code className="font-mono text-[11px]">{content}</code> },
+                    )}
                   </span>
                 </label>
               </div>
@@ -492,7 +497,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
                 className="rounded border-line-strong text-sky-500 focus:ring-sky-500"
               />
               <span>
-                Redact secrets (<code className="font-mono text-[11px]">&lt;REDACTED&gt;</code>)
+                {tRich('export.redactSecrets', undefined, {
+                  code: (content) => <code className="font-mono text-[11px]">{content}</code>,
+                })}
               </span>
             </label>
           </div>
@@ -505,9 +512,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
             <div className="flex items-start gap-2 rounded-lg border border-sky-500/20 bg-sky-500/5 px-3 py-2 text-[11px] text-sky-700 dark:text-sky-300">
               <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
               <span>
-                Security safeguard: only <strong>initial values</strong> are exported. Local{' '}
-                <code className="font-mono">current</code> secret values are never written to
-                exported files.
+                {tRich('export.securitySafeguard', undefined, {
+                  strong: (content) => <strong>{content}</strong>,
+                  code: (content) => <code className="font-mono">{content}</code>,
+                })}
               </span>
             </div>
           )}
@@ -516,10 +524,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
         {/* Preview */}
         <div className="flex-1 min-h-0 p-5 overflow-hidden flex flex-col gap-2">
           <div className="flex items-center justify-between text-[11px] text-tx-muted">
-            <span>Preview</span>
+            <span>{t('export.previewHeading')}</span>
             <span className="font-mono">
-              {generated.content.split('\n').length} lines ·{' '}
-              {(generated.content.length / 1024).toFixed(1)} KB
+              {t('export.previewStats', {
+                lines: generated.content.split('\n').length,
+                kb: (generated.content.length / 1024).toFixed(1),
+              })}
             </span>
           </div>
 
@@ -530,7 +540,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
           )}
 
           <pre className="flex-1 min-h-[200px] max-h-[42vh] overflow-auto rounded-lg border border-line bg-panel p-3.5 text-xs font-mono text-tx-primary whitespace-pre-wrap break-all select-all">
-            {previewText || '// Empty output'}
+            {previewText || t('export.emptyPreview')}
           </pre>
         </div>
 
@@ -541,7 +551,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
             onClick={onClose}
             className="rounded-lg border border-line bg-panel px-3.5 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
           >
-            Cancel
+            {t('common.actions.cancel')}
           </button>
           <button
             type="button"
@@ -552,12 +562,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
             {copied ? (
               <>
                 <Check className="h-3.5 w-3.5 text-emerald-500" />
-                <span>Copied</span>
+                <span>{t('auth.shared.copied')}</span>
               </>
             ) : (
               <>
                 <Copy className="h-3.5 w-3.5 text-sky-500" />
-                <span>Copy</span>
+                <span>{t('auth.shared.copy')}</span>
               </>
             )}
           </button>
@@ -568,7 +578,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ isOpen, onClose, targe
             className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-50 transition"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>{isSaving ? 'Saving...' : 'Save File'}</span>
+            <span>{isSaving ? t('export.saving') : t('export.saveFile')}</span>
           </button>
         </div>
       </div>

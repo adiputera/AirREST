@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Cloud, Server, LogOut, User as UserIcon, Menu, ChevronDown, Pencil, KeyRound, Home } from 'lucide-react';
+import { t } from '@airrest/common/i18n';
 import { useHubStore } from '../store/useHubStore';
 import { ALLOW_CUSTOM_API_URL, DEFAULT_API_URL, validateHubApiUrl } from '../lib/api';
 import { hubExtensions } from '../extensions/hubExtensions';
@@ -62,7 +63,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
       setApiUrl(validated);
       setIsServerModalOpen(false);
     } catch (err) {
-      setUrlError(err instanceof Error ? err.message : 'Invalid Server URL.');
+      setUrlError(err instanceof Error ? err.message : t('hub.navbar.invalidServerUrl'));
     }
   };
 
@@ -75,7 +76,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
             <button
               type="button"
               onClick={onOpenSidebar}
-              aria-label="Open navigation menu"
+              aria-label={t('hub.navbar.openNavAria')}
               className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 lg:hidden transition"
             >
               <Menu className="h-5 w-5" />
@@ -87,12 +88,12 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
           </div>
           <div>
             <div className="flex items-center gap-1.5 sm:gap-2">
-              <span className="text-sm sm:text-base font-bold tracking-tight text-zinc-100">AirREST Hub</span>
+              <span className="text-sm sm:text-base font-bold tracking-tight text-zinc-100">{t('common.errorBoundary.appHub')}</span>
               <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[9px] sm:text-[10px] font-semibold text-indigo-400">
-                Management
+                {t('hub.navbar.managementBadge')}
               </span>
             </div>
-            <p className="text-[11px] text-zinc-400 hidden sm:block">Team Collaboration &amp; Project Access Control</p>
+            <p className="text-[11px] text-zinc-400 hidden sm:block">{t('hub.navbar.subtitle')}</p>
           </div>
         </div>
 
@@ -103,11 +104,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
               type="button"
               onClick={onNavigateLanding}
               className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/90 px-2 sm:px-2.5 py-1.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white transition"
-              title="Back to Downloads / Home"
-              aria-label="Back to Downloads / Home"
+              title={t('hub.navbar.backToDownloads')}
+              aria-label={t('hub.navbar.backToDownloads')}
             >
               <Home className="h-3.5 w-3.5 text-sky-400 shrink-0" />
-              <span className="hidden sm:inline">Downloads</span>
+              <span className="hidden sm:inline">{t('hub.navbar.downloads')}</span>
             </button>
           )}
 
@@ -120,8 +121,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
                 setIsServerModalOpen(true);
               }}
               className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/90 px-2 sm:px-2.5 py-1.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white transition"
-              title="Configure Server Endpoint"
-              aria-label="Configure Server Endpoint"
+              title={t('hub.navbar.configureServer')}
+              aria-label={t('hub.navbar.configureServer')}
             >
               <Server className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
               <span className="hidden sm:inline font-mono text-[11px] max-w-[120px] md:max-w-[150px] truncate">{apiUrl}</span>
@@ -129,7 +130,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
           ) : (
             <div
               className="flex items-center gap-1.5 rounded-lg border border-zinc-800/80 bg-zinc-900/60 px-2 sm:px-2.5 py-1.5 text-xs text-zinc-400"
-              title={`Connected Server: ${DEFAULT_API_URL}`}
+              title={t('hub.navbar.connectedServerTitle', { url: DEFAULT_API_URL })}
             >
               <Server className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
               <span className="hidden sm:inline font-mono text-[11px] max-w-[120px] md:max-w-[150px] truncate">{DEFAULT_API_URL}</span>
@@ -144,7 +145,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
                 onClick={() => setIsUserMenuOpen((prev) => !prev)}
                 aria-expanded={isUserMenuOpen}
                 aria-haspopup="menu"
-                aria-label="User Menu"
+                aria-label={t('hub.navbar.userMenuAria')}
                 className="group flex items-center gap-1.5 sm:gap-2 rounded-xl border border-zinc-800/80 bg-zinc-900/70 p-1 pr-2 hover:border-zinc-700 hover:bg-zinc-900 transition focus:outline-none focus:ring-1 focus:ring-sky-500"
               >
                 <div className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-zinc-800 text-zinc-300 font-bold text-xs border border-zinc-700/60 shrink-0">
@@ -155,22 +156,22 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
                     <span className="max-w-[120px] truncate">{user.name}</span>
                     {user.role === 'superadmin' && (
                       <span className="rounded bg-amber-500/10 px-1 py-0.2 text-[9px] font-bold text-amber-400 border border-amber-500/20">
-                        Superadmin
+                        {t('hub.roles.superadmin')}
                       </span>
                     )}
                     {user.role === 'access_manager' && (
                       <span className="rounded bg-indigo-500/10 px-1 py-0.2 text-[9px] font-bold text-indigo-400 border border-indigo-500/20">
-                        Access Manager
+                        {t('hub.roles.accessManager')}
                       </span>
                     )}
                     {user.role === 'auditor' && (
                       <span className="rounded bg-emerald-500/10 px-1 py-0.2 text-[9px] font-bold text-emerald-400 border border-emerald-500/20">
-                        Auditor
+                        {t('hub.roles.auditor')}
                       </span>
                     )}
                     {user.role === 'admin' && (
                       <span className="rounded bg-sky-500/10 px-1 py-0.2 text-[9px] font-bold text-sky-400 border border-sky-500/20">
-                        Admin
+                        {t('hub.roles.admin')}
                       </span>
                     )}
                   </div>
@@ -186,7 +187,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
               {isUserMenuOpen && (
                 <div
                   role="menu"
-                  aria-label="User Menu Options"
+                  aria-label={t('hub.navbar.userMenuOptionsAria')}
                   className="absolute right-0 top-full mt-2 w-64 rounded-2xl border border-zinc-800 bg-zinc-950/95 backdrop-blur-xl p-2 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-100"
                 >
                   {/* Profile Summary Header */}
@@ -211,7 +212,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
                               : 'border-zinc-700 bg-zinc-800 text-zinc-300'
                           }`}
                         >
-                          {user.role === 'access_manager' ? 'Access Manager' : user.role}
+                          {user.role === 'access_manager' ? t('hub.roles.accessManager') : user.role}
                         </span>
                       </div>
                     </div>
@@ -229,8 +230,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
                         <Pencil className="h-3.5 w-3.5" />
                       </div>
                       <div className="flex-1">
-                        <div className="font-medium text-zinc-100">Edit Profile</div>
-                        <div className="text-[10px] text-zinc-400">Update display name</div>
+                        <div className="font-medium text-zinc-100">{t('account.userMenu.editProfile')}</div>
+                        <div className="text-[10px] text-zinc-400">{t('account.userMenu.editProfileSubtitle')}</div>
                       </div>
                     </button>
 
@@ -244,8 +245,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
                         <KeyRound className="h-3.5 w-3.5" />
                       </div>
                       <div className="flex-1">
-                        <div className="font-medium text-zinc-100">Change Password</div>
-                        <div className="text-[10px] text-zinc-400">Update account password</div>
+                        <div className="font-medium text-zinc-100">{t('account.userMenu.changePassword')}</div>
+                        <div className="text-[10px] text-zinc-400">{t('hub.navbar.changePasswordSubtitle')}</div>
                       </div>
                     </button>
 
@@ -262,8 +263,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
                         <LogOut className="h-3.5 w-3.5" />
                       </div>
                       <div className="flex-1">
-                        <div className="font-medium text-rose-300">Sign Out</div>
-                        <div className="text-[10px] text-rose-400/70">End current Hub session</div>
+                        <div className="font-medium text-rose-300">{t('account.userMenu.signOut')}</div>
+                        <div className="text-[10px] text-rose-400/70">{t('hub.navbar.signOutSubtitle')}</div>
                       </div>
                     </button>
                   </div>
@@ -290,14 +291,14 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
         >
           <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
-            <h3 className="text-base font-bold text-zinc-100 mb-1">Server Configuration</h3>
+            <h3 className="text-base font-bold text-zinc-100 mb-1">{t('hub.navbar.serverModalTitle')}</h3>
             <p className="text-xs text-zinc-400 mb-4">
-              Specify the API server endpoint that Hub connects to. Changing servers signs you out.
+              {t('hub.navbar.serverModalDesc')}
             </p>
 
             <form onSubmit={handleSaveUrl} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">API Base URL</label>
+                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">{t('hub.navbar.apiBaseUrl')}</label>
                 <input
                   type="url"
                   required
@@ -320,13 +321,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
                   onClick={() => setIsServerModalOpen(false)}
                   className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-white transition"
                 >
-                  Cancel
+                  {t('common.actions.cancel')}
                 </button>
                 <button
                   type="submit"
                   className="rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md"
                 >
-                  Save URL
+                  {t('hub.navbar.saveUrl')}
                 </button>
               </div>
             </form>

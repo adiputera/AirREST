@@ -1,11 +1,38 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 
 const require = createRequire(import.meta.url);
+
+function loadI18nModules() {
+  const i18nDir = path.resolve(new URL('../packages/common/src/i18n', import.meta.url).pathname);
+  const cache = new Map();
+  const load = (absPath) => {
+    if (cache.has(absPath)) return cache.get(absPath);
+    const source = fs.readFileSync(absPath, 'utf8');
+    const compiled = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
+    }).outputText;
+    const mod = { exports: {} };
+    cache.set(absPath, mod.exports);
+    const resolveLocal = (spec) => {
+      const base = path.resolve(path.dirname(absPath), spec);
+      return [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')].find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+    };
+    vm.runInNewContext(compiled, {
+      exports: mod.exports,
+      module: mod,
+      require: (id) => (id === 'react' ? require('react') : load(resolveLocal(id))),
+      Object, Set, Array, RegExp, String,
+    }, { filename: absPath });
+    return mod.exports;
+  };
+  return { i18n: load(path.join(i18nDir, 'index.ts')), rich: load(path.join(i18nDir, 'rich.tsx')) };
+}
 
 function loadModule(relativePath, mockModules = {}, extraGlobals = {}) {
   const filePath = new URL(relativePath, import.meta.url);
@@ -550,11 +577,14 @@ test('PayloadNodeRow renders gray commented styling and propagates parentDisable
     useEffect: () => {},
   };
   const lucideMock = new Proxy({}, { get: (_, name) => name });
+  const { i18n: i18nMod, rich: i18nRichMod } = loadI18nModules();
 
   const { PayloadTypeBadge } = transpileUi('../packages/common/src/components/payload/PayloadTypeBadge.tsx', {
     react: { ...reactMock, default: reactMock },
     'react/jsx-runtime': { jsx, jsxs: jsx },
     'lucide-react': lucideMock,
+    '../../i18n': i18nMod,
+    '../../i18n/rich': i18nRichMod,
   });
 
   const { DateConfigPopover } = transpileUi('../packages/common/src/components/payload/DateConfigPopover.tsx', {
@@ -562,6 +592,8 @@ test('PayloadNodeRow renders gray commented styling and propagates parentDisable
     'react/jsx-runtime': { jsx, jsxs: jsx },
     'lucide-react': lucideMock,
     '../../lib/payloadCompiler': compiler,
+    '../../i18n': i18nMod,
+    '../../i18n/rich': i18nRichMod,
   });
 
   const { PayloadNodeRow } = transpileUi('../packages/common/src/components/payload/PayloadNodeRow.tsx', {
@@ -571,6 +603,8 @@ test('PayloadNodeRow renders gray commented styling and propagates parentDisable
     './PayloadTypeBadge': { PayloadTypeBadge },
     './DateConfigPopover': { DateConfigPopover },
     '../../lib/payloadCompiler': compiler,
+    '../../i18n': i18nMod,
+    '../../i18n/rich': i18nRichMod,
     '../VariableInput': {
       VariableInput: (props) =>
         jsx('input', {

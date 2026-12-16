@@ -110,8 +110,13 @@ test('TabBar routes all close actions through unsaved-change confirmation queuei
   assert.match(source, /advanceCloseQueue\(\);/);
   assert.match(source, /clearPendingCloseQueue\(\);/);
   assert.match(source, /key=\{unsavedConfirmTab\.id\}/);
+  const workspaceLocale = fs.readFileSync(
+    new URL('../packages/common/src/i18n/locales/en/workspace.ts', import.meta.url),
+    'utf8',
+  );
   assert.match(source, /handleConfirmDiscardAll/);
-  assert.match(source, /Discard All \(\{closeBatchRemainingCount \+ 1\}\)/);
+  assert.match(source, /t\('tabBar\.unsavedModal\.discardAll',\s*\{\s*count:\s*closeBatchRemainingCount \+ 1\s*\}\)/);
+  assert.match(workspaceLocale, /'tabBar\.unsavedModal\.discardAll':\s*'Discard All \(\{count\}\)'/);
 });
 
 test('collectRemainingTabIdsToDiscard returns deduplicated live tab IDs without touching unrelated tabs', () => {

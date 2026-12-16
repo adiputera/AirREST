@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { t } from '../../i18n';
 import { sanitizeIntegerInput } from '../../lib/loadProfileMath';
 
 export interface NumericIntegerInputProps {
@@ -27,7 +28,7 @@ export const NumericIntegerInput: React.FC<NumericIntegerInputProps> = ({
   required = false,
   emptyFallback,
   blurFallback,
-  fieldLabel = 'Value',
+  fieldLabel = t('runner.numericInput.defaultFieldLabel'),
   unitLabel,
   onCommit,
   onErrorChange,
@@ -50,18 +51,18 @@ export const NumericIntegerInput: React.FC<NumericIntegerInputProps> = ({
     if (!required) return null;
     const trimmed = rawText.trim();
     if (trimmed === '') {
-      return `${fieldLabel} is required.`;
+      return t('runner.numericInput.required', { fieldLabel });
     }
     const parsed = Number(trimmed);
     if (!Number.isFinite(parsed) || parsed < min) {
       return unitLabel
-        ? `Minimum ${fieldLabel.toLowerCase()} is ${min} ${unitLabel}.`
-        : `${fieldLabel} must be at least ${min}.`;
+        ? t('runner.numericInput.minWithUnit', { fieldLabel: fieldLabel.toLowerCase(), min, unitLabel })
+        : t('runner.numericInput.min', { fieldLabel, min });
     }
     if (parsed > max) {
       return unitLabel
-        ? `Maximum ${fieldLabel.toLowerCase()} is ${max} ${unitLabel}.`
-        : `${fieldLabel} cannot exceed ${max.toLocaleString()}.`;
+        ? t('runner.numericInput.maxWithUnit', { fieldLabel: fieldLabel.toLowerCase(), max, unitLabel })
+        : t('runner.numericInput.max', { fieldLabel, max: max.toLocaleString() });
     }
     return null;
   };

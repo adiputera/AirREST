@@ -22,6 +22,8 @@ import {
 import { useApiStore } from '../store/useApiStore';
 import { useStoreContext } from '../store/storeContext';
 import { VariableInput } from './VariableInput';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 export interface JwtConfigPanelProps {
   auth: AuthConfig;
@@ -30,20 +32,20 @@ export interface JwtConfigPanelProps {
   readOnly?: boolean;
 }
 
-const ALGORITHM_LABELS: Record<JwtAlgorithm, string> = {
-  HS256: 'HS256 — HMAC SHA-256',
-  HS384: 'HS384 — HMAC SHA-384',
-  HS512: 'HS512 — HMAC SHA-512',
-  RS256: 'RS256 — RSA PKCS#1 v1.5 SHA-256',
-  RS384: 'RS384 — RSA PKCS#1 v1.5 SHA-384',
-  RS512: 'RS512 — RSA PKCS#1 v1.5 SHA-512',
-  ES256: 'ES256 — ECDSA P-256 SHA-256',
-  ES384: 'ES384 — ECDSA P-384 SHA-384',
-  ES512: 'ES512 — ECDSA P-521 SHA-512',
-  PS256: 'PS256 — RSA-PSS SHA-256',
-  PS384: 'PS384 — RSA-PSS SHA-384',
-  PS512: 'PS512 — RSA-PSS SHA-512',
-  EdDSA: 'EdDSA — Ed25519 Curve',
+const ALGORITHM_LABEL_KEYS: Record<JwtAlgorithm, 'auth.jwt.algHS256' | 'auth.jwt.algHS384' | 'auth.jwt.algHS512' | 'auth.jwt.algRS256' | 'auth.jwt.algRS384' | 'auth.jwt.algRS512' | 'auth.jwt.algES256' | 'auth.jwt.algES384' | 'auth.jwt.algES512' | 'auth.jwt.algPS256' | 'auth.jwt.algPS384' | 'auth.jwt.algPS512' | 'auth.jwt.algEdDSA'> = {
+  HS256: 'auth.jwt.algHS256',
+  HS384: 'auth.jwt.algHS384',
+  HS512: 'auth.jwt.algHS512',
+  RS256: 'auth.jwt.algRS256',
+  RS384: 'auth.jwt.algRS384',
+  RS512: 'auth.jwt.algRS512',
+  ES256: 'auth.jwt.algES256',
+  ES384: 'auth.jwt.algES384',
+  ES512: 'auth.jwt.algES512',
+  PS256: 'auth.jwt.algPS256',
+  PS384: 'auth.jwt.algPS384',
+  PS512: 'auth.jwt.algPS512',
+  EdDSA: 'auth.jwt.algEdDSA',
 };
 
 function inspectJsonObjectInput(raw: string | undefined): {
@@ -55,19 +57,19 @@ function inspectJsonObjectInput(raw: string | undefined): {
   try {
     const parsed = JSON.parse(trimmed);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { status: 'invalid', message: 'Must be a JSON object ({...}).' };
+      return { status: 'invalid', message: t('auth.jwt.jsonObjectError') };
     }
     return { status: 'valid' };
   } catch (err) {
     if (/\{\{[^{}]+\}\}/.test(trimmed)) {
       return {
         status: 'templated',
-        message: 'Contains {{variables}} — validated after variable interpolation on send.',
+        message: t('auth.jwt.templatedJsonHint'),
       };
     }
     return {
       status: 'invalid',
-      message: err instanceof Error ? err.message : 'Invalid JSON syntax.',
+      message: err instanceof Error ? err.message : t('auth.jwt.invalidJsonSyntax'),
     };
   }
 }
@@ -152,7 +154,7 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
       setPreviewToken(token);
     } catch (err) {
       setPreviewToken(null);
-      setPreviewError(err instanceof Error ? err.message : 'Failed to sign JWT preview.');
+      setPreviewError(err instanceof Error ? err.message : t('auth.jwt.previewSignFailed'));
     } finally {
       setIsGeneratingPreview(false);
     }
@@ -173,7 +175,7 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
     <div className={`space-y-3 pt-2 border-t border-line ${readOnly ? 'pointer-events-none opacity-75' : ''}`}>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Algorithm</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.algorithmLabel')}</label>
           <select
             value={algorithm}
             onChange={(e) => updateJwt({ algorithm: e.target.value as JwtAlgorithm })}
@@ -181,7 +183,7 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
           >
             {JWT_ALGORITHMS.map((alg) => (
               <option key={alg} value={alg}>
-                {ALGORITHM_LABELS[alg]}
+                {t(ALGORITHM_LABEL_KEYS[alg])}
               </option>
             ))}
           </select>
@@ -189,14 +191,14 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
 
         {isHmac ? (
           <div className="space-y-1.5">
-            <label className="text-[11px] font-medium text-tx-secondary">Secret</label>
+            <label className="text-[11px] font-medium text-tx-secondary">{t('auth.jwt.secretLabel')}</label>
             <VariableInput
               key={`${maskResetKey}:jwt:secret`}
               type="password"
               maskResetKey={maskResetKey}
               value={jwt.secret || ''}
               onChange={(secret) => updateJwt({ secret })}
-              placeholder="{{jwt_secret}} or raw signing secret"
+              placeholder={t('auth.jwt.secretPlaceholder')}
               showPreview={true}
             />
             <label className="inline-flex items-center gap-1.5 text-[11px] text-tx-muted cursor-pointer select-none">
@@ -206,7 +208,7 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
                 onChange={(e) => updateJwt({ isSecretBase64Encoded: e.target.checked })}
                 className="rounded border-line text-sky-500 focus:ring-sky-500"
               />
-              <span>Secret is Base64 encoded</span>
+              <span>{t('auth.jwt.secretBase64Label')}</span>
             </label>
           </div>
         ) : (
@@ -214,16 +216,16 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <label className="text-[11px] font-medium text-tx-secondary">
-                  Private Key (PEM — PKCS#8 / PKCS#1 / SEC1 / Encrypted)
+                  {t('auth.jwt.privateKeyLabel')}
                 </label>
                 <button
                   type="button"
                   onClick={() => setShowPrivateKey((v) => !v)}
                   className="inline-flex items-center gap-1 text-[11px] text-tx-muted hover:text-tx-primary cursor-pointer"
-                  title={showPrivateKey ? 'Mask private key' : 'Reveal private key'}
+                  title={showPrivateKey ? t('auth.jwt.maskPrivateKeyTitle') : t('auth.jwt.revealPrivateKeyTitle')}
                 >
                   {showPrivateKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                  <span>{showPrivateKey ? 'Hide' : 'Show'}</span>
+                  <span>{showPrivateKey ? t('auth.shared.hide') : t('auth.shared.show')}</span>
                 </button>
               </div>
               {showPrivateKey ? (
@@ -241,7 +243,7 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
                   maskResetKey={maskResetKey}
                   value={jwt.privateKey || ''}
                   onChange={(privateKey) => updateJwt({ privateKey })}
-                  placeholder="Paste PEM private key or {{jwt_private_key}}"
+                  placeholder={t('auth.jwt.pastePrivateKeyPlaceholder')}
                   showPreview={true}
                 />
               )}
@@ -249,7 +251,7 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
 
             <div className="space-y-1">
               <label className="text-[11px] font-medium text-tx-secondary">
-                Private Key Passphrase (Optional, for Encrypted PEM)
+                {t('auth.jwt.passphraseLabel')}
               </label>
               <VariableInput
                 key={`${maskResetKey}:jwt:private-key-passphrase`}
@@ -257,7 +259,7 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
                 maskResetKey={maskResetKey}
                 value={jwt.privateKeyPassphrase || ''}
                 onChange={(privateKeyPassphrase) => updateJwt({ privateKeyPassphrase })}
-                placeholder="Passphrase if PEM is encrypted ({{jwt_key_passphrase}})"
+                placeholder={t('auth.jwt.passphrasePlaceholder')}
                 showPreview={true}
               />
             </div>
@@ -267,7 +269,7 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
 
       <div className="space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-[11px] font-medium text-tx-secondary">Payload (JSON)</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.jwt.payloadJsonLabel')}</label>
           {payloadCheck.status === 'invalid' && (
             <span className="inline-flex items-center gap-1 text-[11px] text-rose-500">
               <AlertCircle className="h-3 w-3" />
@@ -291,7 +293,9 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
         <p className="flex items-center gap-1.5 text-[11px] text-tx-muted leading-snug">
           <ShieldAlert className="h-3.5 w-3.5 text-amber-500 shrink-0" />
           <span>
-            Tip: use variables like <code className="font-mono text-sky-500">{'{{jwt_secret}}'}</code> so raw secrets stay in Environment Current Value.
+            {tRich('auth.jwt.secretTip', undefined, {
+              code: (content) => <code className="font-mono text-sky-500">{content}</code>,
+            })}
           </span>
         </p>
 
@@ -302,7 +306,7 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
           className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 transition cursor-pointer disabled:opacity-50"
         >
           <KeyRound className="h-3 w-3" />
-          <span>{isGeneratingPreview ? 'Signing...' : 'Generate Preview JWT'}</span>
+          <span>{isGeneratingPreview ? t('auth.jwt.signingPreview') : t('auth.jwt.generatePreviewButton')}</span>
         </button>
       </div>
 
@@ -316,7 +320,7 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
         <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-              Preview Signed JWT ({algorithm})
+              {t('auth.jwt.previewSignedHeading', { algorithm })}
             </span>
             <button
               type="button"
@@ -324,7 +328,7 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
               className="inline-flex items-center gap-1 rounded border border-line bg-card px-2 py-0.5 text-[11px] text-tx-secondary hover:text-tx-primary cursor-pointer"
             >
               {copiedPreview ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-              <span>{copiedPreview ? 'Copied' : 'Copy'}</span>
+              <span>{copiedPreview ? t('auth.shared.copied') : t('auth.shared.copy')}</span>
             </button>
           </div>
           <p className="break-all font-mono text-[11px] text-tx-primary select-all">{previewToken}</p>
@@ -339,14 +343,14 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
         >
           {showAdvanced ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
           <Sliders className="h-3 w-3 text-tx-muted" />
-          <span>Advanced Configuration</span>
+          <span>{t('auth.shared.advancedConfig')}</span>
         </button>
 
         {showAdvanced && (
           <div className="mt-2.5 space-y-3 rounded-lg border border-line bg-card/40 p-3">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Add JWT token to</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.jwt.addTokenToLabel')}</label>
                 <select
                   value={addTokenTo}
                   onChange={(e) =>
@@ -354,15 +358,15 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
                   }
                   className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
                 >
-                  <option value="header">Request Header</option>
-                  <option value="query">Request URL (Query)</option>
+                  <option value="header">{t('auth.shared.requestHeader')}</option>
+                  <option value="query">{t('auth.shared.requestUrlQuery')}</option>
                 </select>
               </div>
 
               {addTokenTo === 'header' ? (
                 <>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Header Name</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('auth.jwt.headerNameLabel')}</label>
                     <VariableInput
                       value={jwt.headerName ?? 'Authorization'}
                       onChange={(headerName) => updateJwt({ headerName })}
@@ -371,17 +375,17 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Header Prefix</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('auth.jwt.headerPrefixLabel')}</label>
                     <VariableInput
                       value={jwt.headerPrefix !== undefined ? jwt.headerPrefix : 'Bearer'}
                       onChange={(headerPrefix) => updateJwt({ headerPrefix })}
-                      placeholder="Bearer (empty for none)"
+                      placeholder={t('auth.jwt.headerPrefixPlaceholder')}
                     />
                   </div>
                 </>
               ) : (
                 <div className="space-y-1 sm:col-span-2">
-                  <label className="text-[11px] font-medium text-tx-secondary">Query Param Key</label>
+                  <label className="text-[11px] font-medium text-tx-secondary">{t('auth.jwt.queryParamKeyLabel')}</label>
                   <VariableInput
                     value={jwt.queryParamKey ?? 'token'}
                     onChange={(queryParamKey) => updateJwt({ queryParamKey })}
@@ -399,7 +403,11 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
                   onChange={(e) => updateJwt({ autoIat: e.target.checked })}
                   className="rounded border-line text-sky-500 focus:ring-sky-500"
                 />
-                <span>Auto-fill <code className="font-mono">iat</code> if missing</span>
+                <span>
+                  {tRich('auth.jwt.autoIatLabel', undefined, {
+                    code: (content) => <code className="font-mono">{content}</code>,
+                  })}
+                </span>
               </label>
 
               <label className="inline-flex items-center gap-1.5 text-[11px] text-tx-secondary cursor-pointer select-none">
@@ -409,12 +417,18 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
                   onChange={(e) => updateJwt({ autoJti: e.target.checked })}
                   className="rounded border-line text-sky-500 focus:ring-sky-500"
                 />
-                <span>Auto-fill <code className="font-mono">jti</code> UUID if missing</span>
+                <span>
+                  {tRich('auth.jwt.autoJtiLabel', undefined, {
+                    code: (content) => <code className="font-mono">{content}</code>,
+                  })}
+                </span>
               </label>
 
               <div className="space-y-1">
                 <label className="text-[11px] font-medium text-tx-secondary">
-                  Auto <code className="font-mono">exp</code> TTL (seconds)
+                  {tRich('auth.jwt.autoExpTtlLabel', undefined, {
+                    code: (content) => <code className="font-mono">{content}</code>,
+                  })}
                 </label>
                 <input
                   type="number"
@@ -432,7 +446,7 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
                       updateJwt({ expiresInSeconds: Math.trunc(parsed) });
                     }
                   }}
-                  placeholder="Optional (e.g. 3600)"
+                  placeholder={t('auth.jwt.autoExpPlaceholder')}
                   className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
                 />
               </div>
@@ -441,7 +455,10 @@ export const JwtConfigPanel: React.FC<JwtConfigPanelProps> = ({
             <div className="space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-[11px] font-medium text-tx-secondary">
-                  Custom JWT Header (JSON — <code className="font-mono">kid</code>, <code className="font-mono">typ</code>, etc.)
+                  {tRich('auth.jwt.customHeadersLabel', undefined, {
+                    kid: (content) => <code className="font-mono">{content}</code>,
+                    typ: (content) => <code className="font-mono">{content}</code>,
+                  })}
                 </label>
                 {headerCheck.status === 'invalid' && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-rose-500">

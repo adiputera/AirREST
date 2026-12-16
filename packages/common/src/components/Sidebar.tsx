@@ -77,6 +77,8 @@ import {
 import { FolderItem } from './sidebar/FolderItem';
 import { ChainsPanel } from './sidebar/ChainsPanel';
 import { HistoryPanel } from './sidebar/HistoryPanel';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 export { calculateOpenUpward, type DraggedItemState };
 
 export const DEFAULT_SIDEBAR_WIDTH = 288;
@@ -150,14 +152,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
   const isCloudPolicyReady = workspaceMode !== 'cloud' || featurePolicyStatus === 'ready';
   const policyUnavailableReason =
     featurePolicyStatus === 'loading'
-      ? 'Checking feature policy with server...'
-      : 'Locked: unable to verify feature policy with server';
+      ? t('sidebar.policy.checking')
+      : t('sidebar.policy.unavailable');
   const isMoveEnabled = workspaceMode !== 'cloud' || (isCloudPolicyReady && featurePolicy?.flags['collection.move'] === true);
   const isDeleteEnabled = workspaceMode !== 'cloud' || (isCloudPolicyReady && featurePolicy?.flags['collection.delete'] === true);
   const isExportEnabled = workspaceMode !== 'cloud' || (isCloudPolicyReady && featurePolicy?.flags['collection.export'] === true);
-  const moveDisabledReason = isCloudPolicyReady ? 'Move Collection is disabled by Hub policy' : policyUnavailableReason;
-  const deleteDisabledReason = isCloudPolicyReady ? 'Delete Collection is disabled by Hub policy' : policyUnavailableReason;
-  const exportDisabledReason = isCloudPolicyReady ? 'Export Collection is disabled by Hub policy' : policyUnavailableReason;
+  const moveDisabledReason = isCloudPolicyReady ? t('sidebar.policy.moveDisabled') : policyUnavailableReason;
+  const deleteDisabledReason = isCloudPolicyReady ? t('sidebar.policy.deleteDisabled') : policyUnavailableReason;
+  const exportDisabledReason = isCloudPolicyReady ? t('sidebar.policy.exportDisabled') : policyUnavailableReason;
   const isProjectReadOnly = workspaceMode === 'cloud' && cloudConfig.activeScope?.type === 'project' && !canWriteScope;
   const isProjectScope = workspaceMode === 'cloud' && cloudConfig.activeScope?.type === 'project';
   const isProjectAdmin = hasScopePermission(cloudConfig.activeScope, '*', workspaceMode, cloudConfig.user?.role);
@@ -204,7 +206,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
   }, [chainScopeKey, refreshSavedChains]);
 
   const handleCreateNewChain = async (rawName: string) => {
-    const name = rawName.trim() || 'Untitled Chain';
+    const name = rawName.trim() || t('sidebar.defaults.untitledChain');
     const now = Date.now();
     const newChain: SavedChain = {
       id: `chain_${now}_${Math.random().toString(36).slice(2, 8)}`,
@@ -233,7 +235,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
     const filename = `${slug}.airrest-chain.json`;
     if (runtimeAdapter?.saveFile) {
       await runtimeAdapter.saveFile(filename, content, {
-        filters: [{ name: 'AirREST Chain JSON', extensions: ['json'] }],
+        filters: [{ name: t('sidebar.defaults.chainFileFilter'), extensions: ['json'] }],
         mimeType: 'application/json',
       });
       return;
@@ -264,7 +266,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
     if (runtimeAdapter?.capabilities?.supportsNativeFileSystem && runtimeAdapter.openFile) {
       try {
         const picked = await runtimeAdapter.openFile({
-          filters: [{ name: 'AirREST Chain JSON', extensions: ['json'] }],
+          filters: [{ name: t('sidebar.defaults.chainFileFilter'), extensions: ['json'] }],
         });
         if (picked?.content) {
           await handleImportChainContent(picked.content);
@@ -691,8 +693,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
         if (!policy?.flags['collection.export']) {
           setCollectionActionError(
             policy
-              ? 'Collection export is disabled by Hub policy.'
-              : 'Collection export is locked because feature policy could not be verified with the server.'
+              ? t('sidebar.policy.exportCollectionDisabled')
+              : t('sidebar.policy.exportCollectionUnverified')
           );
           return;
         }
@@ -703,13 +705,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
           const detailResult = await loadCollectionDetails(exportTarget.id);
           if (!detailResult.success || !detailResult.collection) {
             setCollectionActionError(
-              detailResult.error || 'Cannot export collection: failed to load full collection details.'
+              detailResult.error || t('sidebar.errors.exportColDetailsFailed')
             );
             return;
           }
           exportTarget = detailResult.collection;
         } else {
-          setCollectionActionError('Cannot export a partially loaded collection.');
+          setCollectionActionError(t('sidebar.errors.exportColPartial'));
           return;
         }
       }
@@ -717,7 +719,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
         const hydrated = await hydrateCollectionExamples(exportTarget.id, { includeBody: true });
         if (!hydrated.success || !hydrated.collection) {
           setCollectionActionError(
-            hydrated.error || 'Cannot export collection: failed to load saved examples.'
+            hydrated.error || t('sidebar.errors.exportColExamplesFailed')
           );
           return;
         }
@@ -727,7 +729,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
     } catch (err) {
       console.error('Failed to export collection', err);
       setCollectionActionError(
-        err instanceof Error ? err.message : 'Failed to export collection.'
+        err instanceof Error ? err.message : t('sidebar.errors.exportColFailed')
       );
     }
   };
@@ -739,8 +741,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
         if (!policy?.flags['collection.export']) {
           setCollectionActionError(
             policy
-              ? 'Collection export is disabled by Hub policy.'
-              : 'Collection export is locked because feature policy could not be verified with the server.'
+              ? t('sidebar.policy.exportCollectionDisabled')
+              : t('sidebar.policy.exportCollectionUnverified')
           );
           return;
         }
@@ -752,13 +754,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
           const detailResult = await loadCollectionDetails(exportCol.id);
           if (!detailResult.success || !detailResult.collection) {
             setCollectionActionError(
-              detailResult.error || 'Cannot export item: failed to load full collection details.'
+              detailResult.error || t('sidebar.errors.exportItemDetailsFailed')
             );
             return;
           }
           exportCol = detailResult.collection;
         } else {
-          setCollectionActionError('Cannot export from a partially loaded collection.');
+          setCollectionActionError(t('sidebar.errors.exportItemPartial'));
           return;
         }
       }
@@ -781,7 +783,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
     } catch (err) {
       console.error('Failed to prepare item export', err);
       setCollectionActionError(
-        err instanceof Error ? err.message : 'Failed to export item.'
+        err instanceof Error ? err.message : t('sidebar.errors.exportItemFailed')
       );
     }
   };
@@ -798,7 +800,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
         const detailResult = await loadCollectionDetails(targetCol.id);
         if (!detailResult.success || !detailResult.collection) {
           setCollectionActionError(
-            detailResult.error || 'Failed to load collection details for Collection Runner.'
+            detailResult.error || t('sidebar.errors.runnerDetailsFailed')
           );
           return;
         }
@@ -806,14 +808,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
       }
       const config = buildCollectionPerformanceLaunchConfig(targetCol, runtimeAdapter?.platformId, runnerMode);
       if (config.items.length === 0) {
-        setCollectionActionError('This collection has no requests to test.');
+        setCollectionActionError(t('sidebar.errors.collectionNoRequests'));
         return;
       }
       openPerformanceTestTab(config);
       onClose?.();
     } catch (err) {
       setCollectionActionError(
-        err instanceof Error ? err.message : 'Failed to open collection runner.'
+        err instanceof Error ? err.message : t('sidebar.errors.openColRunnerFailed')
       );
     }
   };
@@ -845,14 +847,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
         folderInheritedAuth
       );
       if (config.items.length === 0) {
-        setCollectionActionError('This folder has no requests to test.');
+        setCollectionActionError(t('sidebar.errors.folderNoRequests'));
         return;
       }
       openPerformanceTestTab(config);
       onClose?.();
     } catch (err) {
       setCollectionActionError(
-        err instanceof Error ? err.message : 'Failed to open folder runner.'
+        err instanceof Error ? err.message : t('sidebar.errors.openFolderRunnerFailed')
       );
     }
   };
@@ -880,7 +882,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
           {onClose && (
             <button
               type="button"
-              aria-label="Close collections panel"
+              aria-label={t('header.sidebar.closeAria')}
               onClick={onClose}
               className="rounded-lg p-1.5 text-tx-muted hover:text-tx-primary hover:bg-hover transition shrink-0"
             >
@@ -901,17 +903,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                 window.dispatchEvent(new CustomEvent('airrest:open-settings'));
               }
             }}
-            aria-label="Open Settings"
+            aria-label={t('header.settings.openAria')}
             className={`relative flex items-center justify-center gap-1.5 rounded-lg border border-line bg-card/90 px-2.5 py-1.5 text-xs font-medium text-tx-secondary hover:text-tx-primary hover:bg-hover transition shrink-0 cursor-pointer ${
               isOfflineOnly ? 'w-full' : ''
             }`}
           >
             <Settings className="h-3.5 w-3.5 text-tx-muted shrink-0" />
-            <span>Settings</span>
+            <span>{t('sidebar.header.settings')}</span>
             {isGlobalSslBypassed && (
               <span
                 className="h-2 w-2 rounded-full bg-amber-500 shrink-0"
-                title="Global SSL bypass active"
+                title={t('sidebar.header.sslBypassTitle')}
               />
             )}
           </button>
@@ -933,7 +935,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
           <button
             type="button"
             onClick={() => setSidebarTab('collections')}
-            title={`Collections (${collections.length})`}
+            title={t('sidebar.tabs.collectionsTitle', { count: collections.length })}
             className={`flex flex-auto min-w-0 items-center justify-center gap-0.5 @[260px]:gap-1 rounded-lg px-1.5 @[260px]:px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition ${
               sidebarTab === 'collections'
                 ? 'bg-card text-tx-primary shadow-xs'
@@ -941,7 +943,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
             }`}
           >
             <Layers className="hidden @[296px]:inline-block h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">Collections</span>
+            <span className="truncate">{t('sidebar.tabs.collections')}</span>
             <span className="rounded-full bg-element px-1 text-[10px] tabular-nums text-tx-secondary shrink-0">
               {collections.length}
             </span>
@@ -950,7 +952,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
           <button
             type="button"
             onClick={() => setSidebarTab('chains')}
-            title={`Chains (${(savedChains || []).length})`}
+            title={t('sidebar.tabs.chainsTitle', { count: (savedChains || []).length })}
             className={`flex flex-auto min-w-0 items-center justify-center gap-0.5 @[260px]:gap-1 rounded-lg px-1.5 @[260px]:px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition ${
               sidebarTab === 'chains'
                 ? 'bg-card text-violet-600 dark:text-violet-300 shadow-xs'
@@ -958,7 +960,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
             }`}
           >
             <Link2 className="hidden @[296px]:inline-block h-3.5 w-3.5 shrink-0 text-violet-500" />
-            <span className="truncate">Chains</span>
+            <span className="truncate">{t('sidebar.tabs.chains')}</span>
             <span className="rounded-full bg-element px-1 text-[10px] tabular-nums text-tx-secondary shrink-0">
               {(savedChains || []).length}
             </span>
@@ -967,7 +969,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
           <button
             type="button"
             onClick={() => setSidebarTab('history')}
-            title={`History (${history.length})`}
+            title={t('sidebar.tabs.historyTitle', { count: history.length })}
             className={`flex flex-auto min-w-0 items-center justify-center gap-0.5 @[260px]:gap-1 rounded-lg px-1.5 @[260px]:px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition ${
               sidebarTab === 'history'
                 ? 'bg-card text-tx-primary shadow-xs'
@@ -975,7 +977,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
             }`}
           >
             <Clock className="hidden @[296px]:inline-block h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">History</span>
+            <span className="truncate">{t('sidebar.tabs.history')}</span>
             <span className="rounded-full bg-element px-1 text-[10px] tabular-nums text-tx-secondary shrink-0">
               {history.length}
             </span>
@@ -998,10 +1000,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
             }}
             placeholder={
               sidebarTab === 'collections'
-                ? 'Search collections or requests...'
+                ? t('sidebar.search.collectionsPlaceholder')
                 : sidebarTab === 'chains'
-                  ? 'Search saved chains...'
-                  : 'Filter history...'
+                  ? t('sidebar.search.chainsPlaceholder')
+                  : t('sidebar.search.historyPlaceholder')
             }
             className="w-full rounded-lg border border-line bg-card/90 py-1.5 pl-8 pr-7 text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none"
           />
@@ -1010,8 +1012,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
               type="button"
               onClick={() => setSearchQuery('')}
               className="absolute right-2 text-tx-muted hover:text-tx-primary transition p-0.5 rounded"
-              title="Clear search"
-              aria-label="Clear search"
+              title={t('sidebar.search.clear')}
+              aria-label={t('sidebar.search.clear')}
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -1023,7 +1025,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
             {isProjectReadOnly ? (
               <div className="flex items-center justify-center gap-1.5 rounded-lg border border-line bg-card/50 py-1.5 px-2 text-[11px] text-tx-muted select-none">
                 <Lock className="h-3 w-3 text-tx-muted shrink-0" />
-                <span>Project Scope (Read-only)</span>
+                <span>{t('sidebar.scope.readOnlyBadge')}</span>
               </div>
             ) : (
               <>
@@ -1042,7 +1044,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                           setIsCreatingCol(false);
                         }
                       }}
-                      placeholder="Collection name (Enter)"
+                      placeholder={t('sidebar.inputs.collectionPlaceholder')}
                       autoFocus
                       className="flex-1 rounded-md border border-sky-500/50 bg-card px-2 py-1 text-xs text-tx-primary placeholder-tx-faint focus:outline-none"
                     />
@@ -1057,7 +1059,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                       }}
                       className="rounded-md bg-sky-500/20 px-2 py-1 text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/30"
                     >
-                      Add
+                      {t('sidebar.actions.addCollection')}
                     </button>
                     <button
                       type="button"
@@ -1074,7 +1076,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                     className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-line py-1 text-[11px] text-tx-muted hover:border-line-strong hover:text-tx-primary transition"
                   >
                     <FolderPlus className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-                    <span>New Collection</span>
+                    <span>{t('sidebar.actions.newCollection')}</span>
                   </button>
                 )}
 
@@ -1082,10 +1084,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                   type="button"
                   onClick={() => setIsImportOpen(true)}
                   className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-line py-1 text-[11px] text-tx-muted hover:border-line-strong hover:text-tx-primary transition"
-                  title="Import Postman Collection or Environment"
+                  title={t('header.import.title')}
                 >
                   <Upload className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
-                  <span>Import</span>
+                  <span>{t('header.import.label')}</span>
                 </button>
               </>
             )}
@@ -1126,14 +1128,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                       setIsCreatingChain(false);
                     }
                   }}
-                  placeholder="Chain name..."
+                  placeholder={t('sidebar.inputs.chainPlaceholder')}
                   className="w-full rounded-lg border border-violet-500 bg-card px-2 py-1 text-xs text-tx-primary focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => void handleCreateNewChain(newChainTitle)}
                   className="rounded-lg bg-violet-600 p-1 text-white hover:bg-violet-500"
-                  title="Create chain"
+                  title={t('sidebar.actions.createChain')}
                 >
                   <Check className="h-3.5 w-3.5" />
                 </button>
@@ -1144,7 +1146,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                     setIsCreatingChain(false);
                   }}
                   className="rounded-lg p-1 text-tx-muted hover:bg-hover hover:text-tx-primary"
-                  title="Cancel"
+                  title={t('common.actions.cancel')}
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -1157,7 +1159,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                   className="flex items-center justify-center gap-1 rounded-lg border border-violet-500/35 bg-violet-500/10 py-1 text-[11px] font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 transition"
                 >
                   <Plus className="h-3 w-3" />
-                  <span>New Chain</span>
+                  <span>{t('sidebar.actions.newChain')}</span>
                 </button>
                 <button
                   type="button"
@@ -1165,7 +1167,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                   className="flex items-center justify-center gap-1 rounded-lg border border-dashed border-line py-1 text-[11px] text-tx-muted hover:border-line-strong hover:text-tx-primary transition"
                 >
                   <Upload className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
-                  <span>Import JSON</span>
+                  <span>{t('sidebar.actions.importJson')}</span>
                 </button>
               </div>
             )}
@@ -1190,9 +1192,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-card text-tx-muted border border-line">
                   <FolderPlus className="h-5 w-5" />
                 </div>
-                <h3 className="mt-3 text-xs font-semibold text-tx-secondary">No Collections Yet</h3>
+                <h3 className="mt-3 text-xs font-semibold text-tx-secondary">{t('sidebar.collections.emptyTitle')}</h3>
                 <p className="mt-1 text-[11px] text-tx-muted leading-relaxed">
-                  Create a new collection or import your Postman collection or environment to organize your API requests.
+                  {t('sidebar.collections.emptySubtitle')}
                 </p>
                 <button
                   type="button"
@@ -1200,15 +1202,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                   className="mt-3 flex items-center gap-1.5 rounded-lg border border-line-strong bg-card px-3 py-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:bg-hover hover:border-emerald-500/30 transition shadow-xs"
                 >
                   <Upload className="h-3 w-3" />
-                  <span>Import</span>
+                  <span>{t('header.import.label')}</span>
                 </button>
               </div>
             ) : filteredCollections.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
                 <Search className="h-6 w-6 text-tx-faint" />
-                <h4 className="mt-2 text-xs font-semibold text-tx-secondary">No Matching Results</h4>
+                <h4 className="mt-2 text-xs font-semibold text-tx-secondary">{t('sidebar.collections.noMatchTitle')}</h4>
                 <p className="mt-1 text-[11px] text-tx-muted">
-                  No collection or request matched &ldquo;{searchQuery}&rdquo;.
+                  {t('sidebar.collections.noMatchSubtitle', { query: searchQuery })}
                 </p>
                 {searchQuery && (
                   <button
@@ -1216,7 +1218,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                     onClick={() => setSearchQuery('')}
                     className="mt-2 text-[11px] text-sky-500 dark:text-sky-400 hover:underline"
                   >
-                    Clear search
+                    {t('sidebar.search.clear')}
                   </button>
                 )}
               </div>
@@ -1249,7 +1251,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                             type="button"
                             onClick={() => handleConfirmRenameCol(col.id)}
                             className="p-1 text-emerald-500 dark:text-emerald-400 hover:text-emerald-600 dark:hover:text-emerald-300 transition"
-                            title="Save name"
+                            title={t('sidebar.actions.saveName')}
                           >
                             <Check className="h-3.5 w-3.5" />
                           </button>
@@ -1257,7 +1259,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                             type="button"
                             onClick={() => setEditingColId(null)}
                             className="p-1 text-tx-muted hover:text-tx-primary transition"
-                            title="Cancel"
+                            title={t('common.actions.cancel')}
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -1287,8 +1289,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                 e.stopPropagation();
                                 toggleCollectionCollapse(col);
                               }}
-                              aria-label={isCollapsed ? `Expand ${col.name}` : `Collapse ${col.name}`}
-                              title={isCollapsed ? 'Expand collection' : 'Collapse collection'}
+                              aria-label={
+                                isCollapsed
+                                  ? t('sidebar.collections.expandAria', { name: col.name })
+                                  : t('sidebar.collections.collapseAria', { name: col.name })
+                              }
+                              title={isCollapsed ? t('sidebar.collections.expandTitle') : t('sidebar.collections.collapseTitle')}
                               className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-tx-muted hover:bg-element hover:text-tx-primary transition cursor-pointer"
                             >
                               {isCollapsed ? (
@@ -1304,7 +1310,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                             )}
                             <span
                               className="text-xs font-bold text-tx-primary truncate"
-                              title={canEditCol ? `${col.name} (Double-click to rename)` : col.name}
+                              title={canEditCol ? t('sidebar.collections.doubleClickRename', { name: col.name }) : col.name}
                               onDoubleClick={(e) => {
                                 e.stopPropagation();
                                 if (!canEditCol) return;
@@ -1315,7 +1321,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                               {col.name}
                             </span>
                             {!canEditCol && (
-                              <span title="Read-only collection">
+                              <span title={t('sidebar.collections.readOnlyTitle')}>
                                 <Lock className="h-3 w-3 text-tx-muted shrink-0" />
                               </span>
                             )}
@@ -1328,8 +1334,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                 }}
                                 disabled={syncStatus === 'syncing'}
                                 className="inline-flex shrink-0 items-center text-amber-500 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-300 disabled:cursor-wait disabled:opacity-60"
-                                title="Details incomplete. Click to retry sync."
-                                aria-label={`Retry loading details for ${col.name}`}
+                                title={t('sidebar.collections.partialTitle')}
+                                aria-label={t('sidebar.collections.partialAria', { name: col.name })}
                               >
                                 <AlertTriangle className="h-3.5 w-3.5" />
                               </button>
@@ -1343,8 +1349,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                 }}
                                 disabled={syncStatus === 'syncing'}
                                 className="inline-flex shrink-0 items-center text-amber-500 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-300 disabled:cursor-wait disabled:opacity-60"
-                                title="Sync pending: this collection is not yet uploaded to the cloud. Click to retry sync."
-                                aria-label={`Retry uploading ${col.name}`}
+                                title={t('sidebar.collections.pendingSyncTitle')}
+                                aria-label={t('sidebar.collections.pendingSyncAria', { name: col.name })}
                               >
                                 <Upload className="h-3.5 w-3.5 animate-pulse" />
                               </button>
@@ -1375,7 +1381,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                   }
                                 }}
                                 className="rounded p-1 text-tx-muted hover:text-sky-500 dark:hover:text-sky-400 hover:bg-hover transition"
-                                title="Collection options"
+                                title={t('sidebar.collections.optionsTitle')}
                               >
                                 <MoreVertical className="h-3.5 w-3.5" />
                               </button>
@@ -1408,19 +1414,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                           className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 dark:hover:text-sky-400 transition"
                                         >
                                           <Pencil className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                                          <span>Rename Collection</span>
+                                          <span>{t('sidebar.menu.renameCollection')}</span>
                                         </button>
                                         <button
                                           type="button"
                                           onClick={() => {
                                             setActiveAddMenuColId(null);
                                             setCollapsedCollections((prev) => ({ ...prev, [col.id]: false }));
-                                            createRequestInCollection(col.id, null, 'New Request');
+                                            createRequestInCollection(col.id, null, t('sidebar.defaults.newRequest'));
                                           }}
                                           className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 dark:hover:text-sky-400 transition"
                                         >
                                           <FileCode className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                                          <span>New Request</span>
+                                          <span>{t('sidebar.menu.newRequest')}</span>
                                         </button>
                                         <button
                                           type="button"
@@ -1433,7 +1439,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                           className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-amber-500 dark:hover:text-amber-400 transition"
                                         >
                                           <FolderPlus className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
-                                          <span>New Folder</span>
+                                          <span>{t('sidebar.menu.newFolder')}</span>
                                         </button>
                                         <button
                                           type="button"
@@ -1448,7 +1454,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                           className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 dark:hover:text-sky-400 transition"
                                         >
                                           <Copy className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                                          <span>Duplicate Collection</span>
+                                          <span>{t('sidebar.menu.duplicateCollection')}</span>
                                         </button>
                                         {canMoveScope && (
                                           <button
@@ -1463,7 +1469,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                             className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-amber-500 dark:hover:text-amber-400 transition disabled:cursor-not-allowed disabled:opacity-45"
                                           >
                                             <FolderInput className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
-                                            <span>Move Collection</span>
+                                            <span>{t('sidebar.menu.moveCollection')}</span>
                                           </button>
                                         )}
                                         {canManageCollectionPermission && (
@@ -1476,7 +1482,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                             className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 dark:hover:text-sky-400 transition"
                                           >
                                             <Shield className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                                            <span>Permission</span>
+                                            <span>{t('sidebar.menu.permission')}</span>
                                           </button>
                                         )}
                                       </>
@@ -1490,7 +1496,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-emerald-500 dark:hover:text-emerald-400 transition"
                                     >
                                       <Play className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />
-                                      <span>Run Collection</span>
+                                      <span>{t('sidebar.menu.runCollection')}</span>
                                     </button>
                                     <button
                                       type="button"
@@ -1501,7 +1507,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-violet-500 dark:hover:text-violet-400 transition"
                                     >
                                       <Link2 className="h-3.5 w-3.5 text-violet-500 dark:text-violet-400" />
-                                      <span>Chained Run</span>
+                                      <span>{t('sidebar.menu.chainedRun')}</span>
                                     </button>
                                     <button
                                       type="button"
@@ -1512,7 +1518,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-amber-500 dark:hover:text-amber-400 transition"
                                     >
                                       <Flame className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
-                                      <span>Performance Test</span>
+                                      <span>{t('sidebar.menu.performanceTest')}</span>
                                     </button>
                                     <button
                                       type="button"
@@ -1526,7 +1532,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 dark:hover:text-sky-400 transition disabled:cursor-not-allowed disabled:opacity-45"
                                     >
                                       <Download className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                                      <span>Export Collection</span>
+                                      <span>{t('sidebar.menu.exportCollection')}</span>
                                     </button>
                                     <div className="my-1 border-t border-line" />
                                     <button
@@ -1538,7 +1544,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
                                     >
                                       <ChevronsUpDown className="h-3.5 w-3.5 text-tx-muted" />
-                                      <span>Expand All</span>
+                                      <span>{t('sidebar.menu.expandAll')}</span>
                                     </button>
                                     <button
                                       type="button"
@@ -1549,7 +1555,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
                                     >
                                       <ChevronsDownUp className="h-3.5 w-3.5 text-tx-muted" />
-                                      <span>Collapse All</span>
+                                      <span>{t('sidebar.menu.collapseAll')}</span>
                                     </button>
                                     {canEditCol && canDeleteScope && (
                                       <>
@@ -1567,7 +1573,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                           className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-rose-500 dark:text-rose-400 hover:bg-rose-500/10 transition disabled:cursor-not-allowed disabled:opacity-45"
                                         >
                                           <Trash2 className="h-3.5 w-3.5 text-rose-400" />
-                                          <span>Delete Collection</span>
+                                          <span>{t('sidebar.menu.deleteCollection')}</span>
                                         </button>
                                       </>
                                     )}
@@ -1595,7 +1601,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                 onChange={(e) => setNewFolderName(e.target.value)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') {
-                                    const trimmed = newFolderName.trim() || 'New Folder';
+                                    const trimmed = newFolderName.trim() || t('sidebar.defaults.newFolder');
                                     createFolder(col.id, null, trimmed);
                                     setCreatingFolderInCol(null);
                                     setNewFolderName('');
@@ -1603,20 +1609,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                                     setCreatingFolderInCol(null);
                                   }
                                 }}
-                                placeholder="Folder name (Enter)"
+                                placeholder={t('sidebar.inputs.folderPlaceholder')}
                                 className="w-full rounded bg-card border border-sky-500/50 px-2 py-0.5 text-xs text-tx-primary placeholder-tx-faint focus:outline-none"
                               />
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const trimmed = newFolderName.trim() || 'New Folder';
+                                  const trimmed = newFolderName.trim() || t('sidebar.defaults.newFolder');
                                   createFolder(col.id, null, trimmed);
                                   setCreatingFolderInCol(null);
                                   setNewFolderName('');
                                 }}
                                 className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/30"
                               >
-                                Add
+                                {t('sidebar.actions.addCollection')}
                               </button>
                               <button
                                 type="button"
@@ -1629,7 +1635,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
                           )}
 
                           {(col.items || []).length === 0 && creatingFolderInCol !== col.id ? (
-                            <div className="px-2 py-1 text-[11px] text-tx-muted italic">Empty collection</div>
+                            <div className="px-2 py-1 text-[11px] text-tx-muted italic">
+                              {t('sidebar.collections.emptyCollection')}
+                            </div>
                           ) : (
                             (col.items || []).map((item) => (
                               <FolderItem
@@ -1755,21 +1763,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
               setCollectionToDelete(null);
               setCollectionActionError(null);
             } else {
-              setCollectionActionError(result.error || 'Failed to delete collection.');
+              setCollectionActionError(result.error || t('sidebar.errors.deleteCollectionFailed'));
             }
           }).finally(() => {
             setIsDeletingCollection(false);
           });
         }}
-        title="Delete Collection"
+        title={t('sidebar.confirm.deleteCollectionTitle')}
         message={
           <span>
-            Are you sure you want to delete collection{' '}
-            <strong className="text-tx-primary">"{collectionToDelete?.name}"</strong>? This will permanently remove the collection and all its requests.
+            {tRich('sidebar.confirm.deleteCollectionMessage', { name: collectionToDelete?.name || '' }, {
+              strong: (chunks) => <strong className="text-tx-primary">{chunks}</strong>,
+            })}
             {collectionActionError && <span className="mt-2 block text-rose-500 dark:text-rose-300">{collectionActionError}</span>}
           </span>
         }
-        confirmText="Delete Collection"
+        confirmText={t('sidebar.confirm.deleteCollectionTitle')}
         variant="danger"
         isLoading={isDeletingCollection}
       />
@@ -1783,14 +1792,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
             setChainToDelete(null);
           }
         }}
-        title="Delete Saved Chain"
+        title={t('sidebar.confirm.deleteChainTitle')}
         message={
           <span>
-            Are you sure you want to delete saved chain{' '}
-            <strong className="text-tx-primary">"{chainToDelete?.name}"</strong>? This only removes the chain workflow and will not delete any source requests in your collections.
+            {tRich('sidebar.confirm.deleteChainMessage', { name: chainToDelete?.name || '' }, {
+              strong: (chunks) => <strong className="text-tx-primary">{chunks}</strong>,
+            })}
           </span>
         }
-        confirmText="Delete Chain"
+        confirmText={t('sidebar.confirm.deleteChainConfirm')}
         variant="danger"
       />
 
@@ -1801,9 +1811,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
           clearHistory();
           setShowClearHistoryConfirm(false);
         }}
-        title="Clear Request History"
-        message="Are you sure you want to clear your entire request history? This action cannot be undone."
-        confirmText="Clear All History"
+        title={t('sidebar.confirm.clearHistoryTitle')}
+        message={t('sidebar.confirm.clearHistoryMessage')}
+        confirmText={t('sidebar.confirm.clearHistoryConfirm')}
         variant="danger"
       />
 
@@ -1816,15 +1826,29 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
             setItemToDelete(null);
           }
         }}
-        title={itemToDelete?.type === 'folder' ? 'Delete Folder' : 'Remove Request'}
+        title={
+          itemToDelete?.type === 'folder'
+            ? t('sidebar.confirm.deleteFolderTitle')
+            : t('sidebar.confirm.removeRequestTitle')
+        }
         message={
           <span>
-            Are you sure you want to {itemToDelete?.type === 'folder' ? 'delete folder' : 'remove request'}{' '}
-            <strong className="text-tx-primary">"{itemToDelete?.name}"</strong>
-            {itemToDelete?.type === 'folder' ? ' and all its contents?' : ' from this collection?'}
+            {tRich(
+              itemToDelete?.type === 'folder'
+                ? 'sidebar.confirm.deleteFolderMessage'
+                : 'sidebar.confirm.removeRequestMessage',
+              { name: itemToDelete?.name || '' },
+              {
+                strong: (chunks) => <strong className="text-tx-primary">{chunks}</strong>,
+              }
+            )}
           </span>
         }
-        confirmText={itemToDelete?.type === 'folder' ? 'Delete Folder' : 'Remove Request'}
+        confirmText={
+          itemToDelete?.type === 'folder'
+            ? t('sidebar.confirm.deleteFolderTitle')
+            : t('sidebar.confirm.removeRequestTitle')
+        }
         variant="danger"
       />
 
@@ -1896,13 +1920,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
             setCollectionActionError(res.error);
           }
         }}
-        title="Delete Saved Example"
+        title={t('sidebar.confirm.deleteExampleTitle')}
         message={
           exampleToDelete
-            ? `Are you sure you want to delete saved example "${exampleToDelete.name}"?`
+            ? t('sidebar.confirm.deleteExampleMessage', { name: exampleToDelete.name })
             : ''
         }
-        confirmText="Delete"
+        confirmText={t('sidebar.confirm.deleteButton')}
       />
 
       {!isOfflineOnly && (
@@ -1930,8 +1954,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, onOpenSettings }) => 
           aria-valuenow={sidebarWidth}
           aria-valuemin={MIN_SIDEBAR_WIDTH}
           aria-valuemax={MAX_SIDEBAR_WIDTH}
-          aria-label="Resize collection sidebar width"
-          title="Drag left/right to resize sidebar (Double-click to reset)"
+          aria-label={t('sidebar.resize.ariaLabel')}
+          title={t('sidebar.resize.title')}
           onMouseDown={(e) => {
             e.preventDefault();
             handleStartSidebarResize(e.clientX);

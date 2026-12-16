@@ -7,6 +7,7 @@ import { changeUserPassword } from '../lib/cloudApi';
 import { useBackHandler } from '../lib/backNavigation';
 import { useCloudClient } from '../context';
 import { useStoreContext } from '../store/storeContext';
+import { t } from '../i18n';
 
 interface ChangePasswordModalProps {
   isOpen: boolean;
@@ -68,27 +69,27 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
 
     // Validation
     if (!currentPassword) {
-      setErrorMsg('Please enter your current password.');
+      setErrorMsg(t('account.changePassword.currentRequired'));
       return;
     }
 
     if (newPassword.length < 8) {
-      setErrorMsg('New password must be at least 8 characters long.');
+      setErrorMsg(t('account.changePassword.minLengthError'));
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setErrorMsg('New password and confirmation do not match.');
+      setErrorMsg(t('account.changePassword.mismatchError'));
       return;
     }
 
     if (currentPassword === newPassword) {
-      setErrorMsg('New password must be different from current password.');
+      setErrorMsg(t('account.changePassword.samePasswordError'));
       return;
     }
 
     if (!isCloudSessionActive(cloudConfig)) {
-      setErrorMsg('Not authenticated. Please sign in again.');
+      setErrorMsg(t('account.auth.notAuthenticatedError'));
       return;
     }
 
@@ -119,9 +120,9 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
       setConfirmPassword('');
       onClose();
     } catch (err: any) {
-      const msg = err.message || 'Failed to update password. Please try again.';
+      const msg = err.message || t('account.changePassword.updateFailed');
       if (msg.toLowerCase().includes('current password') || msg.toLowerCase().includes('invalid_current_password')) {
-        setErrorMsg('The current password you entered is incorrect.');
+        setErrorMsg(t('account.changePassword.incorrectCurrent'));
       } else {
         setErrorMsg(msg);
       }
@@ -150,7 +151,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
           onClick={onClose}
           disabled={isLoading}
           className="absolute right-4 top-4 rounded-lg p-1.5 text-tx-muted hover:bg-hover hover:text-tx-primary transition disabled:opacity-50"
-          title="Close"
+          title={t('account.cloudAuth.closeAriaLabel')}
         >
           <X className="h-4 w-4" />
         </button>
@@ -161,8 +162,8 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
             <KeyRound className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="text-base font-semibold text-tx-primary">Change Password</h3>
-            <p className="text-xs text-tx-muted">Changing your password signs out other devices.</p>
+            <h3 className="text-base font-semibold text-tx-primary">{t('account.changePassword.title')}</h3>
+            <p className="text-xs text-tx-muted">{t('account.changePassword.subtitle')}</p>
           </div>
         </div>
 
@@ -179,7 +180,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
           {/* Current Password */}
           <div>
             <label className="block text-xs font-medium text-tx-secondary mb-1.5">
-              Current Password
+              {t('account.changePassword.currentLabel')}
             </label>
             <div className="relative">
               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-tx-muted">
@@ -189,7 +190,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
                 type={showCurrent ? 'text' : 'password'}
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
-                placeholder="Enter current password"
+                placeholder={t('account.changePassword.currentPlaceholder')}
                 disabled={isLoading}
                 className="w-full rounded-xl border border-line bg-element pl-9 pr-10 py-2.5 text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition disabled:opacity-50"
                 required
@@ -208,7 +209,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
           {/* New Password */}
           <div>
             <label className="block text-xs font-medium text-tx-secondary mb-1.5">
-              New Password
+              {t('account.changePassword.newLabel')}
             </label>
             <div className="relative">
               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-tx-muted">
@@ -218,7 +219,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
                 type={showNew ? 'text' : 'password'}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Minimum 8 characters"
+                placeholder={t('account.cloudAuth.passwordPlaceholder')}
                 minLength={8}
                 disabled={isLoading}
                 className="w-full rounded-xl border border-line bg-element pl-9 pr-10 py-2.5 text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition disabled:opacity-50"
@@ -233,13 +234,13 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
                 {showNew ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
               </button>
             </div>
-            <p className="mt-1 text-[11px] text-tx-faint">Must be at least 8 characters long</p>
+            <p className="mt-1 text-[11px] text-tx-faint">{t('account.changePassword.minLengthHint')}</p>
           </div>
 
           {/* Confirm New Password */}
           <div>
             <label className="block text-xs font-medium text-tx-secondary mb-1.5">
-              Confirm New Password
+              {t('account.changePassword.confirmLabel')}
             </label>
             <div className="relative">
               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-tx-muted">
@@ -249,7 +250,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
                 type={showConfirm ? 'text' : 'password'}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter new password"
+                placeholder={t('account.changePassword.confirmPlaceholder')}
                 minLength={8}
                 disabled={isLoading}
                 className="w-full rounded-xl border border-line bg-element pl-9 pr-10 py-2.5 text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition disabled:opacity-50"
@@ -265,7 +266,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
               </button>
             </div>
             {confirmPassword && newPassword !== confirmPassword && (
-              <p className="mt-1 text-[11px] text-rose-400">Passwords do not match</p>
+              <p className="mt-1 text-[11px] text-rose-400">{t('account.changePassword.passwordsDoNotMatch')}</p>
             )}
           </div>
 
@@ -277,7 +278,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
               disabled={isLoading}
               className="rounded-xl border border-line bg-card px-3.5 py-2 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition disabled:opacity-50"
             >
-              Cancel
+              {t('common.actions.cancel')}
             </button>
             <button
               type="submit"
@@ -287,10 +288,10 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
               {isLoading ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>Updating...</span>
+                  <span>{t('account.changePassword.updating')}</span>
                 </>
               ) : (
-                <span>Update Password</span>
+                <span>{t('account.changePassword.updateButton')}</span>
               )}
             </button>
           </div>

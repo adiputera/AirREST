@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, Flame, History, Link2, Play, Save } from 'lucide-react';
+import { t } from '../../i18n';
 import type {
   ChainedRunReport,
   ChainedRunScopeMode,
@@ -378,7 +379,7 @@ export const PerformanceTabView: React.FC = () => {
       if (scopeGenerationRef.current !== capturedGen) return;
       setCloudErrorByKind((prev) => ({
         ...prev,
-        [kind]: err instanceof Error ? err.message : 'Failed to load cloud reports.',
+        [kind]: err instanceof Error ? err.message : t('runner.tab.loadCloudReportsFailed'),
       }));
     } finally {
       if (scopeGenerationRef.current === capturedGen) {
@@ -399,7 +400,7 @@ export const PerformanceTabView: React.FC = () => {
       if (scopeGenerationRef.current !== capturedGen) return;
       setCloudErrorByKind((prev) => ({
         ...prev,
-        chained: err instanceof Error ? err.message : 'Failed to load cloud chain reports.',
+        chained: err instanceof Error ? err.message : t('runner.tab.loadCloudChainReportsFailed'),
       }));
     } finally {
       if (scopeGenerationRef.current === capturedGen) {
@@ -567,7 +568,9 @@ export const PerformanceTabView: React.FC = () => {
       const step = chainSteps[i];
       if (!step.enabled) continue;
       const liveName =
-        resolveLiveChainStepRequest(step, collections, openTabs).liveName || step.fallbackName || `Step ${i + 1}`;
+        resolveLiveChainStepRequest(step, collections, openTabs).liveName ||
+        step.fallbackName ||
+        t('runner.tab.stepNumber', { stepNum: i + 1 });
       for (const ext of step.extractors || []) {
         if (!ext.enabled) continue;
         const varName = ext.targetVar?.trim();
@@ -575,7 +578,7 @@ export const PerformanceTabView: React.FC = () => {
         byName.set(varName, {
           name: varName,
           source: 'extractor',
-          sourceLabel: `Step ${i + 1} · ${liveName}`,
+          sourceLabel: t('runner.tab.stepSourceLabel', { stepNum: i + 1, name: liveName }),
           isSecret: Boolean(ext.isSecret || isSensitiveVariableName(varName)),
         });
       }
@@ -588,7 +591,7 @@ export const PerformanceTabView: React.FC = () => {
       byName.set(varName, {
         name: varName,
         source: 'data_file',
-        sourceLabel: 'Data File',
+        sourceLabel: t('runner.tab.varSourceDataFile'),
         isSecret: isSensitiveVariableName(varName),
       });
     }
@@ -601,7 +604,7 @@ export const PerformanceTabView: React.FC = () => {
       byName.set(varName, {
         name: varName,
         source: 'chain_initial',
-        sourceLabel: 'Chain Initial',
+        sourceLabel: t('runner.tab.varSourceChainInitial'),
         isSecret: isSensitiveVariableName(varName),
       });
     }
@@ -614,7 +617,9 @@ export const PerformanceTabView: React.FC = () => {
       byName.set(varName, {
         name: varName,
         source: 'environment',
-        sourceLabel: activeEnvironment?.name ? `Env: ${activeEnvironment.name}` : 'Active Env',
+        sourceLabel: activeEnvironment?.name
+          ? t('runner.tab.varSourceNamedEnv', { name: activeEnvironment.name })
+          : t('runner.tab.varSourceActiveEnv'),
         isSecret: isSensitiveVariableName(varName),
       });
     }
@@ -712,7 +717,7 @@ export const PerformanceTabView: React.FC = () => {
       dataRows: dataRowsInMemory,
     });
     if (!preflight.ok) {
-      setTabStartError(preflight.error || 'Pre-flight check failed.', capturedTabId);
+      setTabStartError(preflight.error || t('runner.tab.preflightFailed'), capturedTabId);
       return;
     }
 
@@ -781,7 +786,7 @@ export const PerformanceTabView: React.FC = () => {
     });
 
     if (!res.started || !res.runId) {
-      setTabStartError(res.error || 'Could not start performance test.', capturedTabId);
+      setTabStartError(res.error || t('runner.tab.startPerfFailed'), capturedTabId);
       return;
     }
 
@@ -826,7 +831,7 @@ export const PerformanceTabView: React.FC = () => {
       dataRows: dataRowsInMemory,
     });
     if (!preflight.ok) {
-      setTabStartError(preflight.error || 'Pre-flight check failed.', capturedTabId);
+      setTabStartError(preflight.error || t('runner.tab.preflightFailed'), capturedTabId);
       return;
     }
 
@@ -910,7 +915,7 @@ export const PerformanceTabView: React.FC = () => {
     });
 
     if (!res.started || !res.runId) {
-      setTabStartError(res.error || 'Could not start functional collection run.', capturedTabId);
+      setTabStartError(res.error || t('runner.tab.startFuncFailed'), capturedTabId);
       return;
     }
 
@@ -950,7 +955,7 @@ export const PerformanceTabView: React.FC = () => {
       dataRows: dataRowsInMemory,
     });
     if (!preflight.ok) {
-      setTabStartError(preflight.error || 'Pre-flight check failed.', capturedTabId);
+      setTabStartError(preflight.error || t('runner.tab.preflightFailed'), capturedTabId);
       return;
     }
 
@@ -1030,7 +1035,7 @@ export const PerformanceTabView: React.FC = () => {
     });
 
     if (!res.started || !res.runId) {
-      setTabStartError(res.error || 'Could not start chained run.', capturedTabId);
+      setTabStartError(res.error || t('runner.tab.startChainFailed'), capturedTabId);
       return;
     }
 
@@ -1047,7 +1052,9 @@ export const PerformanceTabView: React.FC = () => {
 
   const handleSaveChainToLibrary = async (explicitName?: string) => {
     const existingSaved = tab.chainId ? (savedChains || []).find((c) => c.id === tab.chainId) : undefined;
-    const finalName = (explicitName || existingSaved?.name || tab.title.replace(/\s+—\s+(Chain|Functional|Runner|Performance)$/i, '')).trim() || 'Untitled Chain';
+    const finalName =
+      (explicitName || existingSaved?.name || tab.title.replace(/\s+—\s+(Chain|Functional|Runner|Performance)$/i, '')).trim() ||
+      t('runner.tab.untitledChain');
     const now = Date.now();
     const chainPayload: SavedChain = {
       id: existingSaved?.id || `chain_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -1067,7 +1074,7 @@ export const PerformanceTabView: React.FC = () => {
     });
     setIsSavingAsChain(false);
     setSaveAsChainName('');
-    setChainSaveFeedback(`Saved "${saved.name}"`);
+    setChainSaveFeedback(t('runner.tab.savedChainToast', { name: saved.name }));
     setTimeout(() => setChainSaveFeedback(null), 2500);
   };
 
@@ -1153,7 +1160,7 @@ export const PerformanceTabView: React.FC = () => {
 
     if (adapter?.saveFile) {
       await adapter.saveFile(filename, content, {
-        filters: [{ name: 'AirREST Report Bundle', extensions: ['json'] }],
+        filters: [{ name: t('runner.tab.filterReportBundle'), extensions: ['json'] }],
         mimeType: 'application/json',
       });
       return;
@@ -1191,7 +1198,7 @@ export const PerformanceTabView: React.FC = () => {
     if (adapter?.capabilities?.supportsNativeFileSystem && adapter.openFile) {
       try {
         const picked = await adapter.openFile({
-          filters: [{ name: 'AirREST Performance JSON', extensions: ['json'] }],
+          filters: [{ name: t('runner.tab.filterPerfJson'), extensions: ['json'] }],
         });
         if (!picked) return null;
         return parseImportedPerformanceReport(picked.content);
@@ -1297,7 +1304,7 @@ export const PerformanceTabView: React.FC = () => {
       if (scopeGenerationRef.current !== capturedGen) return;
       setCloudErrorByKind((prev) => ({
         ...prev,
-        [kind]: err instanceof Error ? err.message : 'Failed to load cloud report.',
+        [kind]: err instanceof Error ? err.message : t('runner.tab.loadCloudReportFailed'),
       }));
     } finally {
       if (scopeGenerationRef.current === capturedGen) {
@@ -1322,7 +1329,7 @@ export const PerformanceTabView: React.FC = () => {
       isSessionOnlyImported: Boolean(tab.isSessionOnlyImported),
     });
     if (!check.allowed) {
-      setSyncErrorByKind((prev) => ({ ...prev, [kind]: check.reason || 'Sync is not allowed.' }));
+      setSyncErrorByKind((prev) => ({ ...prev, [kind]: check.reason || t('runner.tab.syncNotAllowed') }));
       return;
     }
 
@@ -1383,7 +1390,7 @@ export const PerformanceTabView: React.FC = () => {
       if (scopeGenerationRef.current !== capturedGen) return;
       setSyncErrorByKind((prev) => ({
         ...prev,
-        [kind]: err instanceof Error ? err.message : 'Failed to sync report to cloud.',
+        [kind]: err instanceof Error ? err.message : t('runner.tab.syncFailed'),
       }));
     } finally {
       if (scopeGenerationRef.current === capturedGen) {
@@ -1436,7 +1443,12 @@ export const PerformanceTabView: React.FC = () => {
       });
       return;
     }
-    const kindLabel = kind === 'performance' ? 'Performance' : kind === 'functional' ? 'Functional' : 'Chained';
+    const kindLabel =
+      kind === 'performance'
+        ? t('runner.tab.kindPerformance')
+        : kind === 'functional'
+          ? t('runner.tab.kindFunctional')
+          : t('runner.tab.kindChained');
     setPendingCloudDelete({
       item,
       kindLabel,
@@ -1449,9 +1461,9 @@ export const PerformanceTabView: React.FC = () => {
     if (!pendingCloudDelete || !isCloudSession || !cloudConfig?.apiUrl) return;
     const { item } = pendingCloudDelete;
     const kind = (item.cloudMeta?.report_kind ||
-      (pendingCloudDelete.kindLabel === 'Performance'
+      (pendingCloudDelete.kindLabel === t('runner.tab.kindPerformance')
         ? 'performance'
-        : pendingCloudDelete.kindLabel === 'Functional'
+        : pendingCloudDelete.kindLabel === t('runner.tab.kindFunctional')
           ? 'functional'
           : 'chained')) as CloudReportKind;
     const cloudId = item.cloudReportId;
@@ -1490,7 +1502,7 @@ export const PerformanceTabView: React.FC = () => {
           ? {
               ...prev,
               isDeleting: false,
-              error: err instanceof Error ? err.message : 'Failed to delete cloud report.',
+              error: err instanceof Error ? err.message : t('runner.tab.deleteCloudFailed'),
             }
           : null
       );
@@ -1501,9 +1513,9 @@ export const PerformanceTabView: React.FC = () => {
     if (!pendingCloudDelete) return;
     const { item } = pendingCloudDelete;
     const kind = (item.cloudMeta?.report_kind ||
-      (pendingCloudDelete.kindLabel === 'Performance'
+      (pendingCloudDelete.kindLabel === t('runner.tab.kindPerformance')
         ? 'performance'
-        : pendingCloudDelete.kindLabel === 'Functional'
+        : pendingCloudDelete.kindLabel === t('runner.tab.kindFunctional')
           ? 'functional'
           : 'chained')) as CloudReportKind;
     await removeLocalReportCopy(kind, item.clientReportId, scopeKey);
@@ -1583,7 +1595,7 @@ export const PerformanceTabView: React.FC = () => {
       return;
     }
     if (file.size > MAX_IMPORT_FILE_BYTES) {
-      resolver({ error: 'Selected baseline report file exceeds maximum allowed limit of 16 MB.' });
+      resolver({ error: t('runner.tab.baselineFileTooLarge') });
       return;
     }
     try {
@@ -1660,7 +1672,7 @@ export const PerformanceTabView: React.FC = () => {
               'html',
               'chained',
               exportChainedReportHtml(r),
-              'HTML Report',
+              t('runner.tab.filterHtmlReport'),
               'text/html'
             )
           }
@@ -1670,7 +1682,7 @@ export const PerformanceTabView: React.FC = () => {
               'json',
               'chained',
               exportChainedReportJson(r),
-              'JSON Report',
+              t('runner.tab.filterJsonReport'),
               'application/json'
             )
           }
@@ -1680,7 +1692,7 @@ export const PerformanceTabView: React.FC = () => {
               'xml',
               'chained-junit',
               exportChainedReportJunitXml(r),
-              'JUnit XML Report',
+              t('runner.tab.filterJunitReport'),
               'application/xml'
             )
           }
@@ -1690,7 +1702,7 @@ export const PerformanceTabView: React.FC = () => {
               'md',
               'chained',
               exportChainedReportMarkdown(r),
-              'Markdown Report',
+              t('runner.tab.filterMarkdownReport'),
               'text/markdown'
             )
           }
@@ -1769,7 +1781,7 @@ export const PerformanceTabView: React.FC = () => {
               'html',
               'functional',
               exportFunctionalReportHtml(r),
-              'HTML Report',
+              t('runner.tab.filterHtmlReport'),
               'text/html'
             )
           }
@@ -1779,7 +1791,7 @@ export const PerformanceTabView: React.FC = () => {
               'json',
               'functional',
               exportFunctionalReportJson(r),
-              'JSON Report',
+              t('runner.tab.filterJsonReport'),
               'application/json'
             )
           }
@@ -1789,7 +1801,7 @@ export const PerformanceTabView: React.FC = () => {
               'xml',
               'junit',
               exportFunctionalReportJunitXml(r),
-              'JUnit XML Report',
+              t('runner.tab.filterJunitReport'),
               'application/xml'
             )
           }
@@ -1799,7 +1811,7 @@ export const PerformanceTabView: React.FC = () => {
               'md',
               'functional',
               exportFunctionalReportMarkdown(r),
-              'Markdown Report',
+              t('runner.tab.filterMarkdownReport'),
               'text/markdown'
             )
           }
@@ -1878,7 +1890,7 @@ export const PerformanceTabView: React.FC = () => {
               'html',
               baseline ? 'compare' : '',
               exportPerformanceReportHtml(r, baseline),
-              'HTML Report',
+              t('runner.tab.filterHtmlReport'),
               'text/html'
             )
           }
@@ -1888,7 +1900,7 @@ export const PerformanceTabView: React.FC = () => {
               'json',
               '',
               exportPerformanceReportJson(r),
-              'JSON Report',
+              t('runner.tab.filterJsonReport'),
               'application/json'
             )
           }
@@ -1898,7 +1910,7 @@ export const PerformanceTabView: React.FC = () => {
               'csv',
               'endpoints',
               exportPerformanceEndpointsCsv(r),
-              'CSV Summary',
+              t('runner.tab.filterCsvSummary'),
               'text/csv'
             )
           }
@@ -1908,7 +1920,7 @@ export const PerformanceTabView: React.FC = () => {
               'csv',
               'timeseries',
               exportPerformanceTimeSeriesCsv(r),
-              'CSV Time-Series',
+              t('runner.tab.filterCsvTimeSeries'),
               'text/csv'
             )
           }
@@ -1918,7 +1930,7 @@ export const PerformanceTabView: React.FC = () => {
               'md',
               baseline ? 'compare' : '',
               exportPerformanceReportMarkdown(r, baseline),
-              'Markdown Report',
+              t('runner.tab.filterMarkdownReport'),
               'text/markdown'
             )
           }
@@ -2012,7 +2024,7 @@ export const PerformanceTabView: React.FC = () => {
               <h2 className="truncate text-sm font-bold text-tx-primary">{tab.title}</h2>
               {isSavedChainTab ? (
                 <span className="rounded-md bg-violet-500/15 px-2 py-0.5 text-[11px] font-semibold text-violet-600 dark:text-violet-300">
-                  Saved Chain
+                  {t('runner.tab.savedChainBadge')}
                 </span>
               ) : (
                 <div className="flex rounded-lg border border-line bg-element p-0.5 text-[11px]">
@@ -2026,7 +2038,7 @@ export const PerformanceTabView: React.FC = () => {
                         : 'text-tx-muted hover:text-tx-primary'
                     }`}
                   >
-                    Functional
+                    {t('runner.tab.kindFunctional')}
                   </button>
                   <button
                     type="button"
@@ -2038,7 +2050,7 @@ export const PerformanceTabView: React.FC = () => {
                         : 'text-tx-muted hover:text-tx-primary'
                     }`}
                   >
-                    Chained
+                    {t('runner.tab.kindChained')}
                   </button>
                   <button
                     type="button"
@@ -2050,19 +2062,22 @@ export const PerformanceTabView: React.FC = () => {
                         : 'text-tx-muted hover:text-tx-primary'
                     }`}
                   >
-                    Performance
+                    {t('runner.tab.kindPerformance')}
                   </button>
                 </div>
               )}
             </div>
             <p className="text-[11px] text-tx-muted">
               {isChainedMode
-                ? 'Chained API Workflow • Declarative Response Extractors, Per-Step Overrides & Variable Trace'
+                ? t('runner.tab.subtitleChained')
                 : isFunctionalMode
-                  ? 'Sequential Collection Runner • Scripts & pm.test() Assertions'
+                  ? t('runner.tab.subtitleFunctional')
                   : platformId === 'desktop'
-                    ? 'Desktop Runner • Up to 10,000 VUs'
-                    : `${platformId === 'android' ? 'Mobile' : 'Browser'} Runner • Max ${limits.maxVUs} VUs`}
+                    ? t('runner.tab.subtitleDesktop')
+                    : t('runner.tab.subtitleOther', {
+                        runtime: platformId === 'android' ? t('runner.tab.runtimeMobile') : t('runner.tab.runtimeBrowser'),
+                        maxVUs: limits.maxVUs,
+                      })}
             </p>
           </div>
         </div>
@@ -2084,7 +2099,7 @@ export const PerformanceTabView: React.FC = () => {
                         setIsSavingAsChain(false);
                       }
                     }}
-                    placeholder="Chain name..."
+                    placeholder={t('runner.tab.chainNamePlaceholder')}
                     className="h-8 w-40 rounded-lg border border-violet-500 bg-card px-2 text-xs text-tx-primary focus:outline-none"
                   />
                   <button
@@ -2094,7 +2109,7 @@ export const PerformanceTabView: React.FC = () => {
                     className="inline-flex h-8 items-center gap-1 rounded-lg bg-violet-600 px-2.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-40"
                   >
                     <Check className="h-3.5 w-3.5" />
-                    <span>Save</span>
+                    <span>{t('runner.tab.saveButton')}</span>
                   </button>
                 </div>
               ) : (
@@ -2111,7 +2126,7 @@ export const PerformanceTabView: React.FC = () => {
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-violet-500/35 bg-violet-500/10 px-3 text-xs font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 transition"
                 >
                   <Save className="h-3.5 w-3.5" />
-                  <span>{tab.chainId ? (tab.chainDirty ? 'Save Chain*' : 'Save Chain') : 'Save as Chain'}</span>
+                  <span>{tab.chainId ? (tab.chainDirty ? t('runner.tab.saveChainDirty') : t('runner.tab.saveChain')) : t('runner.tab.saveAsChain')}</span>
                 </button>
               )}
               {chainSaveFeedback && (
@@ -2137,8 +2152,8 @@ export const PerformanceTabView: React.FC = () => {
                 <History className="h-3.5 w-3.5 text-violet-500" />
                 <span>
                   {loadingCloudReportId && mergedChainHistoryItems[0]?.cloudReportId === loadingCloudReportId
-                    ? 'Loading Report...'
-                    : `Last Report (${mergedChainHistoryItems.length})`}
+                    ? t('runner.tab.loadingReport')
+                    : t('runner.tab.lastReportCount', { count: mergedChainHistoryItems.length })}
                 </span>
               </button>
             )
@@ -2157,8 +2172,8 @@ export const PerformanceTabView: React.FC = () => {
                 <History className="h-3.5 w-3.5 text-emerald-500" />
                 <span>
                   {loadingCloudReportId && mergedFuncHistoryItems[0]?.cloudReportId === loadingCloudReportId
-                    ? 'Loading Report...'
-                    : `Last Report (${mergedFuncHistoryItems.length})`}
+                    ? t('runner.tab.loadingReport')
+                    : t('runner.tab.lastReportCount', { count: mergedFuncHistoryItems.length })}
                 </span>
               </button>
             )
@@ -2177,8 +2192,8 @@ export const PerformanceTabView: React.FC = () => {
                 <History className="h-3.5 w-3.5 text-sky-500" />
                 <span>
                   {loadingCloudReportId && mergedPerfHistoryItems[0]?.cloudReportId === loadingCloudReportId
-                    ? 'Loading Report...'
-                    : `Last Report (${mergedPerfHistoryItems.length})`}
+                    ? t('runner.tab.loadingReport')
+                    : t('runner.tab.lastReportCount', { count: mergedPerfHistoryItems.length })}
                 </span>
               </button>
             )
@@ -2203,27 +2218,27 @@ export const PerformanceTabView: React.FC = () => {
             }`}
             title={
               isAnotherRunActive
-                ? 'Another runner execution is currently active'
+                ? t('runner.tab.anotherRunActiveTitle')
                 : activeConfigValidationError
                   ? activeConfigValidationError
                   : isChainedMode
-                    ? 'Run Chained Workflow'
+                    ? t('runner.tab.runChainedTitle')
                     : isFunctionalMode
-                      ? 'Start Functional Collection Run'
+                      ? t('runner.tab.runFunctionalTitle')
                       : performanceSubMode === 'stress'
-                        ? 'Start Stress Test'
-                        : 'Start Performance / Load Test'
+                        ? t('runner.tab.runStressTitle')
+                        : t('runner.tab.runLoadTitle')
             }
           >
             <Play className="h-3.5 w-3.5 fill-current" />
             <span>
               {isChainedMode
-                ? 'Run Chain'
+                ? t('runner.tab.runChainLabel')
                 : isFunctionalMode
-                  ? 'Run Collection'
+                  ? t('runner.tab.runCollectionLabel')
                   : performanceSubMode === 'stress'
-                    ? 'Run Stress Test'
-                    : 'Run'}
+                    ? t('runner.tab.runStressLabel')
+                    : t('runner.tab.runDefaultLabel')}
             </span>
           </button>
         </div>
@@ -2245,7 +2260,7 @@ export const PerformanceTabView: React.FC = () => {
 
       {isAnotherRunActive && (
         <div className="mx-4 mt-3 flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300 shrink-0">
-          <span>Another runner execution is currently active. Stop it before starting a new run.</span>
+          <span>{t('runner.tab.anotherRunActiveBanner')}</span>
           <button
             type="button"
             onClick={() => {
@@ -2255,7 +2270,7 @@ export const PerformanceTabView: React.FC = () => {
             }}
             className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-500"
           >
-            Stop Active Run
+            {t('runner.tab.stopActiveRun')}
           </button>
         </div>
       )}
@@ -2349,7 +2364,7 @@ export const PerformanceTabView: React.FC = () => {
           ) : (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-card px-3.5 py-2">
-                <div className="text-xs font-semibold text-tx-primary">Test Mode</div>
+                <div className="text-xs font-semibold text-tx-primary">{t('runner.tab.testModeLabel')}</div>
                 <div className="flex rounded-lg border border-line bg-element p-0.5 text-[11px]">
                   <button
                     type="button"
@@ -2366,7 +2381,7 @@ export const PerformanceTabView: React.FC = () => {
                         : 'text-tx-muted hover:text-tx-primary'
                     }`}
                   >
-                    Load Test
+                    {t('runner.tab.loadTestMode')}
                   </button>
                   <button
                     type="button"
@@ -2383,7 +2398,7 @@ export const PerformanceTabView: React.FC = () => {
                         : 'text-tx-muted hover:text-tx-primary'
                     }`}
                   >
-                    Stress Test
+                    {t('runner.tab.stressTestMode')}
                   </button>
                 </div>
               </div>
@@ -2431,7 +2446,7 @@ export const PerformanceTabView: React.FC = () => {
               adapter?.capabilities?.supportsNativeFileSystem && adapter.openFile
                 ? () =>
                     adapter.openFile({
-                      filters: [{ name: 'CSV or JSON Data File', extensions: ['csv', 'json'] }],
+                      filters: [{ name: t('runner.tab.filterDataFile'), extensions: ['csv', 'json'] }],
                     })
                 : undefined
             }

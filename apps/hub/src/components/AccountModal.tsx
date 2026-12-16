@@ -12,6 +12,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
+import { t } from '@airrest/common/i18n';
 import { apiChangePassword, apiUpdateProfile } from '../lib/api';
 import { useHubStore } from '../store/useHubStore';
 import { SystemRole } from '../types';
@@ -110,15 +111,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
     const trimmed = name.trim();
     if (!trimmed) {
-      setProfileError('Display name is required.');
+      setProfileError(t('account.editProfile.displayNameRequired'));
       return;
     }
     if (Array.from(trimmed).length > 100) {
-      setProfileError('Display name must be 100 characters or fewer.');
+      setProfileError(t('hub.account.displayNameMaxLength'));
       return;
     }
     if (!token) {
-      setProfileError('Not authenticated. Please sign in again.');
+      setProfileError(t('account.auth.notAuthenticatedError'));
       return;
     }
 
@@ -134,7 +135,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       updateUser(updated);
       onClose();
     } catch (err: any) {
-      setProfileError(err?.message || 'Failed to update profile.');
+      setProfileError(err?.message || t('account.editProfile.updateFailed'));
     } finally {
       setIsSavingProfile(false);
     }
@@ -146,27 +147,27 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setPasswordSuccess(null);
 
     if (!currentPassword) {
-      setPasswordError('Please enter your current password.');
+      setPasswordError(t('account.changePassword.currentRequired'));
       return;
     }
     if (newPassword.length < 8) {
-      setPasswordError('New password must be at least 8 characters long.');
+      setPasswordError(t('account.changePassword.minLengthError'));
       return;
     }
     if (new TextEncoder().encode(newPassword).length > 72) {
-      setPasswordError('New password must be 72 bytes or fewer.');
+      setPasswordError(t('hub.account.passwordMaxBytesError'));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPasswordError('New password and confirmation do not match.');
+      setPasswordError(t('account.changePassword.mismatchError'));
       return;
     }
     if (currentPassword === newPassword) {
-      setPasswordError('New password must be different from current password.');
+      setPasswordError(t('account.changePassword.samePasswordError'));
       return;
     }
     if (!token) {
-      setPasswordError('Not authenticated. Please sign in again.');
+      setPasswordError(t('account.auth.notAuthenticatedError'));
       return;
     }
 
@@ -186,11 +187,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setShowCurrentPassword(false);
       setShowNewPassword(false);
       setShowConfirmPassword(false);
-      setPasswordSuccess('Password updated. All other active sessions have been signed out.');
+      setPasswordSuccess(t('hub.account.passwordUpdatedSuccess'));
     } catch (err: any) {
-      const msg = err?.message || 'Failed to update password.';
+      const msg = err?.message || t('hub.account.passwordUpdateFailed');
       if (err?.code === 'INVALID_CURRENT_PASSWORD' || msg.toLowerCase().includes('current password')) {
-        setPasswordError('The current password you entered is incorrect.');
+        setPasswordError(t('account.changePassword.incorrectCurrent'));
       } else {
         setPasswordError(msg);
       }
@@ -209,7 +210,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       data-modal="true"
       role="dialog"
       aria-modal="true"
-      aria-label="Account Settings"
+      aria-label={t('hub.account.settingsTitle')}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
     >
       <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 shadow-2xl">
@@ -217,13 +218,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
             <UserIcon className="h-5 w-5 text-sky-400" />
-            <span>Account Settings</span>
+            <span>{t('hub.account.settingsTitle')}</span>
           </h3>
           <button
             type="button"
             onClick={onClose}
             disabled={isBusy}
-            aria-label="Close Account Settings"
+            aria-label={t('hub.account.closeAria')}
             className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white transition disabled:opacity-50"
           >
             <X className="h-4 w-4" />
@@ -258,7 +259,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             }`}
           >
             <Pencil className="h-3.5 w-3.5 text-sky-400" />
-            <span>Profile</span>
+            <span>{t('hub.account.profileTab')}</span>
           </button>
           <button
             type="button"
@@ -271,7 +272,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             }`}
           >
             <KeyRound className="h-3.5 w-3.5 text-amber-400" />
-            <span>Password</span>
+            <span>{t('hub.account.passwordTab')}</span>
           </button>
         </div>
 
@@ -286,7 +287,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             <form onSubmit={handleSaveProfile} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Email Address</label>
+                <label className="block text-xs font-semibold text-zinc-300 mb-1">{t('account.cloudAuth.emailLabel')}</label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
                   <input
@@ -297,11 +298,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   />
                   <Lock className="absolute right-3 top-2.5 h-3.5 w-3.5 text-zinc-600" />
                 </div>
-                <p className="mt-1 text-[11px] text-zinc-500">Email address cannot be changed.</p>
+                <p className="mt-1 text-[11px] text-zinc-500">{t('account.editProfile.emailImmutable')}</p>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Display Name</label>
+                <label className="block text-xs font-semibold text-zinc-300 mb-1">{t('account.editProfile.displayNameLabel')}</label>
                 <input
                   type="text"
                   required
@@ -309,7 +310,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   disabled={isSavingProfile}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Enter display name"
+                  placeholder={t('account.editProfile.displayNamePlaceholder')}
                   className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-sky-500 focus:outline-none disabled:opacity-50"
                 />
               </div>
@@ -321,7 +322,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   disabled={isBusy}
                   className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-white transition disabled:opacity-50"
                 >
-                  Cancel
+                  {t('common.actions.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -331,10 +332,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   {isSavingProfile ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Saving...</span>
+                      <span>{t('account.actions.saving')}</span>
                     </>
                   ) : (
-                    <span>Save Changes</span>
+                    <span>{t('account.actions.saveChanges')}</span>
                   )}
                 </button>
               </div>
@@ -360,7 +361,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             <form onSubmit={handleChangePassword} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Current Password</label>
+                <label className="block text-xs font-semibold text-zinc-300 mb-1">{t('account.changePassword.currentLabel')}</label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
                   <input
@@ -369,15 +370,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     disabled={isChangingPassword}
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="Enter current password"
+                    placeholder={t('account.changePassword.currentPlaceholder')}
                     className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-9 pr-10 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500 focus:outline-none disabled:opacity-50"
                   />
                   <button
                     type="button"
                     onClick={() => setShowCurrentPassword(!showCurrentPassword)}
                     className="absolute right-3 top-2.5 text-zinc-500 hover:text-zinc-300 transition"
-                    title={showCurrentPassword ? 'Hide current password' : 'Show current password'}
-                    aria-label={showCurrentPassword ? 'Hide current password' : 'Show current password'}
+                    title={showCurrentPassword ? t('hub.account.hideCurrentPassword') : t('hub.account.showCurrentPassword')}
+                    aria-label={showCurrentPassword ? t('hub.account.hideCurrentPassword') : t('hub.account.showCurrentPassword')}
                   >
                     {showCurrentPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -385,7 +386,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">New Password</label>
+                <label className="block text-xs font-semibold text-zinc-300 mb-1">{t('account.changePassword.newLabel')}</label>
                 <div className="relative">
                   <KeyRound className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
                   <input
@@ -396,26 +397,26 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     disabled={isChangingPassword}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Minimum 8 characters"
+                    placeholder={t('account.cloudAuth.passwordPlaceholder')}
                     className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-9 pr-10 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500 focus:outline-none disabled:opacity-50"
                   />
                   <button
                     type="button"
                     onClick={() => setShowNewPassword(!showNewPassword)}
                     className="absolute right-3 top-2.5 text-zinc-500 hover:text-zinc-300 transition"
-                    title={showNewPassword ? 'Hide new password' : 'Show new password'}
-                    aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                    title={showNewPassword ? t('hub.account.hideNewPassword') : t('hub.account.showNewPassword')}
+                    aria-label={showNewPassword ? t('hub.account.hideNewPassword') : t('hub.account.showNewPassword')}
                   >
                     {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
                 <p className="text-[11px] text-zinc-500 mt-1">
-                  8–72 characters. Changing your password signs out other devices.
+                  {t('hub.account.passwordHint')}
                 </p>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Confirm New Password</label>
+                <label className="block text-xs font-semibold text-zinc-300 mb-1">{t('account.changePassword.confirmLabel')}</label>
                 <div className="relative">
                   <KeyRound className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
                   <input
@@ -426,15 +427,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     disabled={isChangingPassword}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Confirm new password"
+                    placeholder={t('hub.account.confirmPlaceholder')}
                     className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-9 pr-10 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500 focus:outline-none disabled:opacity-50"
                   />
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                     className="absolute right-3 top-2.5 text-zinc-500 hover:text-zinc-300 transition"
-                    title={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    title={showConfirmPassword ? t('hub.account.hideConfirmPassword') : t('hub.account.showConfirmPassword')}
+                    aria-label={showConfirmPassword ? t('hub.account.hideConfirmPassword') : t('hub.account.showConfirmPassword')}
                   >
                     {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -448,7 +449,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   disabled={isBusy}
                   className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-white transition disabled:opacity-50"
                 >
-                  {passwordSuccess ? 'Done' : 'Cancel'}
+                  {passwordSuccess ? t('hub.account.doneButton') : t('common.actions.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -463,10 +464,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   {isChangingPassword ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Updating...</span>
+                      <span>{t('account.changePassword.updating')}</span>
                     </>
                   ) : (
-                    <span>Update Password</span>
+                    <span>{t('account.changePassword.updateButton')}</span>
                   )}
                 </button>
               </div>

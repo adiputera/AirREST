@@ -380,8 +380,8 @@ test('getRequestShortcutLabels renders Ctrl+ shortcuts on Ubuntu/Windows and Com
     'utf8',
   );
   assert.match(requestEditorSrc, /getRequestShortcutLabels\(\)/);
-  assert.match(requestEditorSrc, /\{shortcutLabels\.send\}/);
+  assert.match(requestEditorSrc, /shortcutLabels\.send/);
   assert.equal(requestEditorSrc.includes('>⌘+Enter</kbd>'), false);
   assert.match(emptyStudioSrc, /getRequestShortcutLabels\(\)/);
-  assert.match(emptyStudioSrc, /\{shortcutLabels\.paste\}/);
+  assert.match(emptyStudioSrc, /shortcutLabels\.paste/);
 });

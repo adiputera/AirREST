@@ -469,9 +469,25 @@ test('UserMenu and ScopeSwitcher sign-out callbacks remove vault credentials and
     };
     const iconStub = new Proxy({}, { get: (_target, prop) => String(prop) });
     const confirmModal = () => null;
+    const i18nMod = load(path.join(root, 'i18n/index.ts'));
+    const richMod = (() => {
+      const richPath = path.join(root, 'i18n/rich.tsx');
+      const richCompiled = ts.transpileModule(fs.readFileSync(richPath, 'utf8'), {
+        fileName: richPath,
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
+      }).outputText;
+      const exports = {};
+      vm.runInNewContext(richCompiled, {
+        exports,
+        require: (id) => (id === 'react' ? react : i18nMod),
+      }, { filename: richPath });
+      return exports;
+    })();
     const modules = {
       react,
       'lucide-react': iconStub,
+      '../i18n': i18nMod,
+      '../i18n/rich': richMod,
       '../lib/backNavigation': { useBackHandler: () => {} },
       '../store/useApiStore': { useApiStore: selectorStore },
       '../store/storeContext': { useStoreContext: () => runtime.store },

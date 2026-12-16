@@ -13,6 +13,7 @@ import {
 import { ActiveScope, PendingDuplicateIntent } from '../../types/api';
 import { DuplicateRecoveryNotice } from './useDuplicateModalLifecycle';
 import { TargetOption } from './useDuplicateTargetScopes';
+import { t } from '../../i18n';
 
 interface RenderDuplicateAlertOptions {
   tone: 'amber' | 'rose';
@@ -90,10 +91,10 @@ export function renderPendingRecoverySection({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
           <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span>Pending Duplicate Needs Recovery</span>
+          <span>{t('collections.duplicate.pendingSectionTitle')}</span>
         </div>
         <span className="text-[10px] font-medium text-amber-700/80 dark:text-amber-300/80">
-          Uncertain
+          {t('collections.duplicate.uncertainBadge')}
         </span>
       </div>
       <div className="space-y-2">
@@ -108,11 +109,10 @@ export function renderPendingRecoverySection({
             >
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-tx-primary truncate">
-                  Target: {getTargetLabel(intent)}
+                  {t('collections.duplicate.targetPrefix', { target: getTargetLabel(intent) })}
                 </div>
                 <div className="text-[10px] text-tx-muted truncate">
-                  {intent.lastError ||
-                    'Previous attempt lost response; resume safely with original ID.'}
+                  {intent.lastError || t('collections.duplicate.lostResponseHint')}
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -125,7 +125,7 @@ export function renderPendingRecoverySection({
                   }}
                   className="rounded-lg px-2 py-1 text-[11px] font-medium text-tx-muted hover:bg-hover hover:text-tx-primary disabled:opacity-50 transition"
                 >
-                  Dismiss
+                  {t('common.actions.dismiss')}
                 </button>
                 <button
                   type="button"
@@ -136,12 +136,12 @@ export function renderPendingRecoverySection({
                   {isResuming ? (
                     <>
                       <Loader2 className="h-3 w-3 animate-spin" />
-                      <span>Resuming...</span>
+                      <span>{t('collections.duplicate.resuming')}</span>
                     </>
                   ) : (
                     <>
                       <RefreshCw className="h-3 w-3" />
-                      <span>Resume Pending Duplicate</span>
+                      <span>{t('collections.duplicate.resumePendingButton')}</span>
                     </>
                   )}
                 </button>
@@ -151,7 +151,7 @@ export function renderPendingRecoverySection({
         })}
       </div>
       <p className="text-[10px] text-amber-700/90 dark:text-amber-300/90">
-        Use Resume above to reconcile the unfinished duplicate, or select a destination below to create a separate new copy.
+        {t('collections.duplicate.resumeHint')}
       </p>
     </div>
   );
@@ -183,7 +183,7 @@ export function renderTargetScopePicker({
     <div className="mt-4">
       <div className="flex items-center justify-between mb-2">
         <label className="block text-xs font-semibold text-tx-secondary">
-          Select Destination Workspace
+          {t('collections.duplicate.selectDestination')}
         </label>
         {discoveryError && (
           <button
@@ -193,7 +193,7 @@ export function renderTargetScopePicker({
             className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-500 hover:text-sky-400"
           >
             <RefreshCw className="h-3 w-3" />
-            <span>Retry</span>
+            <span>{t('collections.duplicate.retryButton')}</span>
           </button>
         )}
       </div>
@@ -201,13 +201,15 @@ export function renderTargetScopePicker({
       {isLoadingTargets ? (
         <div className="flex items-center justify-center py-8 text-tx-muted gap-2">
           <Loader2 className="h-4 w-4 animate-spin text-sky-500 dark:text-sky-400" />
-          <span className="text-xs">Loading available destinations...</span>
+          <span className="text-xs">{t('collections.duplicate.loadingDestinations')}</span>
         </div>
       ) : targetOptions.length === 0 ? (
         <div className="rounded-xl border border-line bg-card/30 p-4 text-center">
           <AlertCircle className="h-6 w-6 text-tx-muted mx-auto" />
           <div className="text-xs font-bold text-tx-secondary mt-2">
-            {discoveryError ? 'Failed to Load Destinations' : 'No Eligible Destinations Available'}
+            {discoveryError
+              ? t('collections.duplicate.loadDestinationsFailedTitle')
+              : t('collections.duplicate.noEligibleDestinationsTitle')}
           </div>
           <p className="text-[11px] text-tx-muted mt-1 leading-relaxed">
             {discoveryError || emptyDescription}
@@ -341,7 +343,7 @@ export function renderDuplicateModalShell({
             type="button"
             onClick={onClose}
             disabled={isBusy}
-            aria-label="Close modal"
+            aria-label={t('collections.duplicate.closeAriaLabel')}
             className="rounded-lg p-1 text-tx-muted hover:text-tx-primary hover:bg-hover disabled:opacity-40 transition"
           >
             <X className="h-4 w-4" />
@@ -357,7 +359,7 @@ export function renderDuplicateModalShell({
             disabled={isBusy}
             className={cancelButtonClassName}
           >
-            Cancel
+            {t('common.actions.cancel')}
           </button>
           <button
             type="button"
@@ -368,12 +370,12 @@ export function renderDuplicateModalShell({
             {isSubmitting ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>Duplicating...</span>
+                <span>{t('collections.duplicate.duplicating')}</span>
               </>
             ) : (
               <>
                 <Copy className="h-3.5 w-3.5" />
-                <span>{reconcilePending ? 'Retry Duplicate' : submitLabel}</span>
+                <span>{reconcilePending ? t('collections.duplicate.retryDuplicate') : submitLabel}</span>
               </>
             )}
           </button>

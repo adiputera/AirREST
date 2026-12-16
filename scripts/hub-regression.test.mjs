@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
@@ -15,6 +16,46 @@ function deferred() {
   let resolve, reject;
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
+}
+
+const i18nRoot = path.resolve(new URL('../packages/common/src/i18n', import.meta.url).pathname);
+const i18nCache = new Map();
+
+function loadI18nModule(relPath, reactLib) {
+  const cacheKey = `${relPath}::${reactLib ? 'custom' : 'default'}`;
+  if (i18nCache.has(cacheKey)) return i18nCache.get(cacheKey);
+  const absPath = path.resolve(i18nRoot, relPath);
+  const source = fs.readFileSync(absPath, 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.React,
+      esModuleInterop: true,
+    },
+  }).outputText;
+  const moduleObj = { exports: {} };
+  i18nCache.set(cacheKey, moduleObj.exports);
+  const resolveLocal = (specifier) => {
+    const base = path.resolve(path.dirname(absPath), specifier);
+    for (const candidate of [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')]) {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        return path.relative(i18nRoot, candidate);
+      }
+    }
+    throw new Error(`Unable to resolve i18n module ${specifier} from ${relPath}`);
+  };
+  vm.runInNewContext(compiled, {
+    exports: moduleObj.exports,
+    module: moduleObj,
+    console,
+    require: (id) => {
+      if (id === 'react') return reactLib || require('react');
+      if (id.startsWith('.')) return loadI18nModule(resolveLocal(id), reactLib);
+      return require(id);
+    },
+  }, { filename: absPath });
+  return moduleObj.exports;
 }
 
 // Use the same TypeScript/VM approach as security-client.test.mjs. No server or credentials required.
@@ -32,14 +73,16 @@ function load(file, overrides = {}, globals = {}) {
       : (id === '../lib/userDirectory' || id === './lib/userDirectory') ? load('apps/hub/src/lib/userDirectory.ts', {}, globals)
       : (id === '../extensions/hubExtensions' || id === './extensions/hubExtensions') ? load('apps/hub/src/extensions/hubExtensions.ts', {}, globals)
       : (id === '../lib/routes' || id === './lib/routes') ? load('apps/hub/src/lib/routes.ts', {}, globals)
-      : id === '@airrest/common/cloud' ? load('packages/common/src/lib/cloudApi.ts', {}, globals)
-        : id === '@airrest/common/jwt' ? load('packages/common/src/lib/jwt.ts', {}, globals)
-        : id === '@airrest/common/session-lease' ? load('packages/common/src/workspace/sessionLease.ts', {}, globals)
-        : id === '@airrest/common/date' ? load('packages/common/src/lib/dateFormat.ts', {}, globals)
-          : id === '@airrest/common/configuration' ? load('packages/common/src/distributionConfig.ts', {
-          './productPolicy': load('packages/common/src/productPolicy.ts', {}, globals),
-        }, globals)
-          : require(id),
+      : id === '@airrest/common/i18n' ? loadI18nModule('index.ts', overrides.react)
+        : id === '@airrest/common/i18n/rich' ? loadI18nModule('rich.tsx', overrides.react)
+          : id === '@airrest/common/cloud' ? load('packages/common/src/lib/cloudApi.ts', {}, globals)
+            : id === '@airrest/common/jwt' ? load('packages/common/src/lib/jwt.ts', {}, globals)
+            : id === '@airrest/common/session-lease' ? load('packages/common/src/workspace/sessionLease.ts', {}, globals)
+            : id === '@airrest/common/date' ? load('packages/common/src/lib/dateFormat.ts', {}, globals)
+              : id === '@airrest/common/configuration' ? load('packages/common/src/distributionConfig.ts', {
+              './productPolicy': load('packages/common/src/productPolicy.ts', {}, globals),
+            }, globals)
+              : require(id),
     ...globals,
   }, { filename: file });
   return exports;
@@ -1429,10 +1472,15 @@ test('Superadmin user directory supports status filtering, deactivation copy, an
   assert.equal(requestsSeen[1].url, 'https://hub.example.com/api/v1/admin/users/u-1/reactivate');
 
   const usersViewSrc = read('apps/hub/src/pages/UsersView.tsx');
-  assert.match(usersViewSrc, /Active Users/);
-  assert.match(usersViewSrc, /Inactive Users/);
-  assert.match(usersViewSrc, /Reactivate/);
-  assert.match(usersViewSrc, /Deactivate User/);
+  const hubI18nSrc = read('packages/common/src/i18n/locales/en/hub.ts');
+  assert.match(usersViewSrc, /hub\.users\.tabActive/);
+  assert.match(usersViewSrc, /hub\.users\.tabInactive/);
+  assert.match(usersViewSrc, /hub\.users\.reactivateButton/);
+  assert.match(usersViewSrc, /hub\.users\.deactivateConfirmButton/);
+  assert.match(hubI18nSrc, /Active Users/);
+  assert.match(hubI18nSrc, /Inactive Users/);
+  assert.match(hubI18nSrc, /Reactivate/);
+  assert.match(hubI18nSrc, /Deactivate User/);
 });
 
 test('TeamsView and ProjectsView render Created and Last modified audit banner metadata with inactive badge', () => {

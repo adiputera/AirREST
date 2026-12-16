@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { AlertTriangle, Flame, Info, ShieldAlert } from 'lucide-react';
+import { t } from '../../i18n';
 import type { PerformanceNetworkOptions, StressTestConfig } from '../../types/api';
 import {
   formatDurationShort,
@@ -110,21 +111,21 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-tx-primary">Set up your stress test</h3>
+        <h3 className="text-sm font-semibold text-tx-primary">{t('runner.stress.title')}</h3>
         <p className="mt-0.5 text-xs text-tx-muted">
-          Ramp virtual users in controlled steps to detect latency degradation, saturation, and breaking points.
+          {t('runner.stress.subtitle')}
         </p>
       </div>
 
       {/* Platform / Engine Ceiling Guardrail Banner */}
-      <PlatformGuardrailBanner platformId={platformId} limits={limits} goalLabel="high-load stress testing" />
+      <PlatformGuardrailBanner platformId={platformId} limits={limits} goalLabel={t('runner.stress.goalLabel')} />
 
       {platformId === 'desktop' && (
         <div className="flex items-start gap-2.5 rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-xs text-sky-700 dark:text-sky-300">
           <Info className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <span className="font-semibold">Desktop Limit (Max 10,000 VUs):</span>{' '}
-            Desktop single-machine stress ceiling is 10,000 VUs (bounded by OS file descriptors &amp; ephemeral ports). If your API sustains Max VUs without errors, the report still analyzes latency degradation and throughput saturation.
+            <span className="font-semibold">{t('runner.stress.desktopLimitLabel')}</span>{' '}
+            {t('runner.stress.desktopLimitBody')}
           </div>
         </div>
       )}
@@ -133,13 +134,14 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-tx-primary">
             <Flame className="h-4 w-4 text-rose-500" />
-            <span>Stress Test Step-Up Plan</span>
+            <span>{t('runner.stress.planTitle')}</span>
           </div>
           {compiled && (
             <span className="rounded-full border border-line bg-element px-2.5 py-0.5 font-mono text-[11px] text-tx-secondary">
-              {compiled.stepPlan.length} step{compiled.stepPlan.length === 1 ? '' : 's'} ·{' '}
+              {compiled.stepPlan.length}{' '}
+              {compiled.stepPlan.length === 1 ? t('runner.stress.stepSingular') : t('runner.stress.stepPlural')} ·{' '}
               {formatDurationShort(compiled.totalDurationSec)}
-              {compiled.recoveryStepIndex !== null ? ' (incl. recovery)' : ''}
+              {compiled.recoveryStepIndex !== null ? t('runner.stress.inclRecoverySuffix') : ''}
             </span>
           )}
         </div>
@@ -147,26 +149,26 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
         {/* Core Step-Up Parameters */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="space-y-1">
-            <label className="block text-[11px] font-medium text-tx-secondary">Start VUs</label>
+            <label className="block text-[11px] font-medium text-tx-secondary">{t('runner.stress.startVusLabel')}</label>
             <NumericIntegerInput
               value={config.startVus}
               min={1}
               max={limits.maxVUs}
               required
-              fieldLabel="Start VUs"
+              fieldLabel={t('runner.stress.startVusLabel')}
               onCommit={(startVus) => update({ startVus })}
               className="h-8 w-full rounded-lg border border-line-strong bg-element px-2.5 font-mono text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
             />
           </div>
 
           <div className="space-y-1">
-            <label className="block text-[11px] font-medium text-tx-secondary">Step +VUs</label>
+            <label className="block text-[11px] font-medium text-tx-secondary">{t('runner.stress.stepVusLabel')}</label>
             <NumericIntegerInput
               value={config.stepVus}
               min={1}
               max={limits.maxVUs}
               required
-              fieldLabel="Step +VUs"
+              fieldLabel={t('runner.stress.stepVusLabel')}
               onCommit={(stepVus) => update({ stepVus })}
               className="h-8 w-full rounded-lg border border-line-strong bg-element px-2.5 font-mono text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
             />
@@ -174,15 +176,15 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
 
           <div className="space-y-1">
             <label className="block text-[11px] font-medium text-tx-secondary">
-              Hold / Step (s)
+              {t('runner.stress.holdPerStepHeader')}
             </label>
             <NumericIntegerInput
               value={config.holdSec}
               min={MIN_STAIRCASE_STEP_SECONDS}
               max={600}
               required
-              fieldLabel="Hold per step"
-              unitLabel="secs"
+              fieldLabel={t('runner.stress.holdPerStepFieldLabel')}
+              unitLabel={t('runner.stress.unitSecs')}
               onCommit={(holdSec) => update({ holdSec })}
               className="h-8 w-full rounded-lg border border-line-strong bg-element px-2.5 font-mono text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
             />
@@ -190,14 +192,16 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
 
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-1">
-              <label className="block text-[11px] font-medium text-tx-secondary">Max VUs</label>
+              <label className="block text-[11px] font-medium text-tx-secondary">{t('runner.stress.maxVusLabel')}</label>
               <button
                 type="button"
                 onClick={() => update({ maxVus: limits.maxVUs })}
                 className="rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/20 transition cursor-pointer"
-                title={`Set Max VUs to platform ceiling (${limits.maxVUs.toLocaleString()})`}
+                title={t('runner.stress.maxCeilingTitle', { max: limits.maxVUs.toLocaleString() })}
               >
-                Max {limits.maxVUs >= 1000 ? `${limits.maxVUs / 1000}k` : limits.maxVUs}
+                {t('runner.stress.maxShortButton', {
+                  label: limits.maxVUs >= 1000 ? `${limits.maxVUs / 1000}k` : String(limits.maxVUs),
+                })}
               </button>
             </div>
             <NumericIntegerInput
@@ -205,7 +209,7 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
               min={1}
               max={limits.maxVUs}
               required
-              fieldLabel="Max VUs"
+              fieldLabel={t('runner.stress.maxVusLabel')}
               onCommit={(maxVus) => update({ maxVus })}
               className="h-8 w-full rounded-lg border border-line-strong bg-element px-2.5 font-mono text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
             />
@@ -225,7 +229,7 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
                 onClick={() => update({ stepVus: validation.suggestedMinStepVus! })}
                 className="rounded border border-rose-500/40 bg-rose-500/20 px-2 py-0.5 text-[11px] font-semibold hover:bg-rose-500/30 transition cursor-pointer"
               >
-                Use Step +{validation.suggestedMinStepVus}
+                {t('runner.stress.useSuggestedStep', { step: validation.suggestedMinStepVus })}
               </button>
             )}
           </div>
@@ -296,7 +300,10 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
                 textAnchor="end"
                 className="fill-tx-muted font-mono text-[10px]"
               >
-                {formatDurationShort(svgPreview.totalSec)} (max {MAX_STRESS_STEPS} steps)
+                {t('runner.stress.svgMaxSteps', {
+                  duration: formatDurationShort(svgPreview.totalSec),
+                  maxSteps: MAX_STRESS_STEPS,
+                })}
               </text>
             </svg>
           </div>
@@ -305,14 +312,14 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
         {/* Think Time & Optional Recovery Phase */}
         <div className="flex flex-wrap items-end justify-between gap-4 border-t border-line pt-3">
           <div className="w-44 space-y-1">
-            <label className="block text-[11px] font-medium text-tx-muted">Think time / delay (ms)</label>
+            <label className="block text-[11px] font-medium text-tx-muted">{t('runner.stress.thinkTimeLabel')}</label>
             <NumericIntegerInput
               value={config.thinkTimeMs}
               min={0}
               max={60000}
               emptyFallback={0}
               blurFallback={0}
-              fieldLabel="Think time"
+              fieldLabel={t('runner.stress.thinkTimeFieldLabel')}
               onCommit={(thinkTimeMs) => update({ thinkTimeMs })}
               className="h-8 w-full rounded-lg border border-line-strong bg-element px-2.5 font-mono text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
             />
@@ -326,22 +333,22 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
                 onChange={(e) => update({ includeRecoveryPhase: e.target.checked })}
                 className="h-4 w-4 accent-emerald-500"
               />
-              <span>Include cool-down recovery phase (at {config.startVus} VUs)</span>
+              <span>{t('runner.stress.includeRecoveryLabel', { startVus: config.startVus })}</span>
             </label>
             {config.includeRecoveryPhase && (
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-tx-muted">for</span>
+                <span className="text-[11px] text-tx-muted">{t('runner.stress.recoveryFor')}</span>
                 <NumericIntegerInput
                   value={config.recoverySec}
                   min={MIN_STAIRCASE_STEP_SECONDS}
                   max={300}
                   required
-                  fieldLabel="Recovery duration"
-                  unitLabel="secs"
+                  fieldLabel={t('runner.stress.recoveryFieldLabel')}
+                  unitLabel={t('runner.stress.unitSecs')}
                   onCommit={(recoverySec) => update({ recoverySec })}
                   className="h-7 w-16 rounded-md border border-line-strong bg-element px-2 font-mono text-xs text-tx-primary focus:border-emerald-500 focus:outline-none"
                 />
-                <span className="text-[11px] text-tx-muted">s</span>
+                <span className="text-[11px] text-tx-muted">{t('runner.thresholds.secondsShort')}</span>
               </div>
             )}
           </div>
@@ -353,26 +360,26 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-tx-primary">
             <ShieldAlert className="h-4 w-4 text-amber-500" />
-            <span>Breaking Point Criteria (Rolling Window Auto-Stop)</span>
+            <span>{t('runner.stress.breakingPointTitle')}</span>
           </div>
           <div className="flex items-center gap-1.5 text-[11px] text-tx-muted">
-            <span>Sustained for</span>
+            <span>{t('runner.stress.sustainedFor')}</span>
             <NumericIntegerInput
               value={config.sustainedWindowSec}
               min={MIN_STRESS_SUSTAINED_WINDOW_SEC}
               max={MAX_STRESS_SUSTAINED_WINDOW_SEC}
               required
-              fieldLabel="Sustained window"
-              unitLabel="secs"
+              fieldLabel={t('runner.stress.sustainedWindowFieldLabel')}
+              unitLabel={t('runner.stress.unitSecs')}
               onCommit={(sustainedWindowSec) => update({ sustainedWindowSec })}
               className="h-7 w-14 rounded-md border border-line-strong bg-element px-2 font-mono text-xs text-tx-primary focus:border-amber-500 focus:outline-none"
             />
-            <span>s</span>
+            <span>{t('runner.thresholds.secondsShort')}</span>
           </div>
         </div>
 
         <p className="text-[11px] text-tx-muted">
-          Evaluates recent {config.sustainedWindowSec}s buckets (not cumulative averages) so the runner stops promptly once the endpoint collapses.
+          {t('runner.stress.breakingPointHelp', { sec: config.sustainedWindowSec })}
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -384,7 +391,7 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
                 onChange={(e) => update({ stopOnErrorEnabled: e.target.checked })}
                 className="h-4 w-4 accent-rose-500"
               />
-              <span className="font-medium text-tx-primary">Stop if Error Rate &gt;=</span>
+              <span className="font-medium text-tx-primary">{t('runner.stress.stopIfErrorRate')}</span>
             </div>
             <div className="flex items-center gap-1">
               <NumericIntegerInput
@@ -393,7 +400,7 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
                 max={100}
                 required
                 disabled={!config.stopOnErrorEnabled}
-                fieldLabel="Error rate threshold"
+                fieldLabel={t('runner.stress.errorRateFieldLabel')}
                 onCommit={(errorThresholdPct) => update({ errorThresholdPct })}
                 className="h-7 w-16 rounded-md border border-line-strong bg-element px-2 font-mono text-xs text-tx-primary disabled:opacity-50 focus:border-rose-500 focus:outline-none"
               />
@@ -409,7 +416,7 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
                 onChange={(e) => update({ stopOnLatencyEnabled: e.target.checked })}
                 className="h-4 w-4 accent-amber-500"
               />
-              <span className="font-medium text-tx-primary">Stop if P95 Latency &gt;=</span>
+              <span className="font-medium text-tx-primary">{t('runner.stress.stopIfP95Latency')}</span>
             </div>
             <div className="flex items-center gap-1">
               <NumericIntegerInput
@@ -418,11 +425,11 @@ export const StressTestConfigPanel: React.FC<StressTestConfigPanelProps> = ({
                 max={300000}
                 required
                 disabled={!config.stopOnLatencyEnabled}
-                fieldLabel="P95 latency threshold"
+                fieldLabel={t('runner.stress.p95FieldLabel')}
                 onCommit={(p95ThresholdMs) => update({ p95ThresholdMs })}
                 className="h-7 w-20 rounded-md border border-line-strong bg-element px-2 font-mono text-xs text-tx-primary disabled:opacity-50 focus:border-amber-500 focus:outline-none"
               />
-              <span className="text-[11px] text-tx-muted">ms</span>
+              <span className="text-[11px] text-tx-muted">{t('runner.stress.unitMs')}</span>
             </div>
           </label>
         </div>

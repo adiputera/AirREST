@@ -4,6 +4,7 @@ import { isCloudSessionActive } from '../../workspace/cloudSession';
 import { fetchUserWorkspaces, fetchUserTeams, fetchTeamProjects } from '../../lib/cloudApi';
 import { getRoleFromJwt, hasScopePermission, ROLE_RANK } from '../../lib/jwt';
 import { CloudClient } from '../../lib/cloudApi';
+import { t } from '../../i18n';
 
 export interface TargetOption {
   scope: ActiveScope;
@@ -80,8 +81,10 @@ export function useDuplicateTargetScopes({
                 type: 'offline_workspace',
               },
               label: ws.name,
-              subLabel: isCurrent ? 'Current Offline Workspace' : 'Offline Workspace (Local Storage)',
-              role: 'Local',
+              subLabel: isCurrent
+                ? t('collections.duplicate.currentOfflineWorkspace')
+                : t('collections.duplicate.offlineWorkspaceLocalStorage'),
+              role: t('collections.duplicate.localRoleBadge'),
               isCurrent,
             });
           }
@@ -118,19 +121,19 @@ export function useDuplicateTargetScopes({
           if (teamsResult.status === 'rejected') partialFailures++;
 
           const teamProjects = await Promise.all(
-            teams.map(async (t) => {
+            teams.map(async (team) => {
               try {
                 const projs = await (cloudClient?.fetchTeamProjects ?? fetchTeamProjects)(
                   cloudConfig.apiUrl,
-                  t.id,
+                  team.id,
                   cloudConfig.token,
                   cloudConfig.refreshToken,
                   controller.signal,
                 );
-                return { team: t, projects: projs };
+                return { team, projects: projs };
               } catch {
                 partialFailures++;
-                return { team: t, projects: [] };
+                return { team, projects: [] };
               }
             }),
           );
@@ -146,12 +149,14 @@ export function useDuplicateTargetScopes({
               options.push({
                 scope: {
                   id: ws.id,
-                  name: ws.name || 'Default Workspace',
+                  name: ws.name || t('account.cloudAuth.defaultWorkspaceName'),
                   type: 'workspace',
                 },
-                label: ws.name || 'Default Workspace',
-                subLabel: isCurrent ? 'Current Personal Cloud Workspace' : 'Personal Cloud Workspace',
-                role: 'Owner',
+                label: ws.name || t('account.cloudAuth.defaultWorkspaceName'),
+                subLabel: isCurrent
+                  ? t('collections.duplicate.currentPersonalCloudWorkspace')
+                  : t('collections.duplicate.personalCloudWorkspace'),
+                role: t('collections.duplicate.ownerRoleBadge'),
                 isCurrent,
               });
             }
@@ -195,7 +200,9 @@ export function useDuplicateTargetScopes({
                   permissions: proj.permissions,
                 },
                 label: `${tp.team.name} / ${proj.name}`,
-                subLabel: isCurrent ? `Current Project · Team: ${tp.team.name}` : `Team: ${tp.team.name}`,
+                subLabel: isCurrent
+                  ? t('collections.duplicate.currentProjectTeam', { team: tp.team.name })
+                  : t('collections.duplicate.teamSubLabel', { team: tp.team.name }),
                 role: effectiveRole ? effectiveRole.toUpperCase() : undefined,
                 isCurrent,
               });
@@ -203,9 +210,7 @@ export function useDuplicateTargetScopes({
           }
 
           if (partialFailures > 0) {
-            setDiscoveryError(
-              'Some cloud destinations failed to load. You can retry or pick from the loaded targets.',
-            );
+            setDiscoveryError(t('collections.duplicate.partialDestinationsWarning'));
           }
         }
 
@@ -216,7 +221,7 @@ export function useDuplicateTargetScopes({
       } catch (err: unknown) {
         if (!isMounted || controller.signal.aborted) return;
         const message = err instanceof Error ? err.message : undefined;
-        setDiscoveryError(message || 'Failed to load destination workspaces');
+        setDiscoveryError(message || t('collections.duplicate.loadDestinationsFailed'));
       } finally {
         if (isMounted) setIsLoadingTargets(false);
       }
@@ -294,7 +299,11 @@ export function computeMinRoleClampNotice(
   const sourceMinRole = (sourceMinRoleInput || 'reader').toLowerCase();
   const targetRole = (selectedTargetScope.role || 'reader').toLowerCase();
   if ((ROLE_RANK[targetRole] || 1) < (ROLE_RANK[sourceMinRole] || 1)) {
-    return `Your role in "${selectedTargetScope.name}" is ${targetRole}. The copy's minimum role will be lowered from ${sourceMinRole} to ${targetRole} so you can access it.`;
+    return t('collections.duplicate.roleClampNotice', {
+      name: selectedTargetScope.name,
+      targetRole,
+      sourceRole: sourceMinRole,
+    });
   }
   return null;
 }

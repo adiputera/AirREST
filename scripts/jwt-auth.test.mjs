@@ -455,8 +455,13 @@ test('UI contract: AuthConfigFields displays Beta badge notice for JWT Bearer al
     new URL('../packages/common/src/components/AuthConfigFields.tsx', import.meta.url),
     'utf8'
   );
+  const authLocale = fs.readFileSync(
+    new URL('../packages/common/src/i18n/locales/en/auth.ts', import.meta.url),
+    'utf8'
+  );
   assert.match(src, /activeType === 'jwt'/);
-  assert.match(src, /JWT Bearer signing is currently in beta/);
+  assert.match(src, /t\('auth\.fields\.betaJwt'\)/);
+  assert.match(authLocale, /'auth\.fields\.betaJwt':\s*\n?\s*'JWT Bearer signing is currently in beta/);
   assert.match(src, /JwtConfigPanel/);
 });
 

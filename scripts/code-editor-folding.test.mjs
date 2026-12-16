@@ -49,8 +49,14 @@ test('PayloadBuilder integrates CodeEditor with line numbers and folding', () =>
   assert.ok(content.includes('onRedo={onRedo}'), 'PayloadBuilder forwards redo to CodeEditor');
 
   // 3. Must render Collapse All and Expand All toolbar buttons
-  assert.ok(content.includes("Collapse All"), 'PayloadBuilder has Collapse All button');
-  assert.ok(content.includes("Expand All"), 'PayloadBuilder has Expand All button');
+  const requestLocale = fs.readFileSync(
+    path.resolve(__dirname, '../packages/common/src/i18n/locales/en/request.ts'),
+    'utf-8'
+  );
+  assert.ok(content.includes("t('request.payload.builder.collapseAll')"), 'PayloadBuilder uses collapseAll locale key');
+  assert.ok(content.includes("t('request.payload.builder.expandAll')"), 'PayloadBuilder uses expandAll locale key');
+  assert.ok(requestLocale.includes("'request.payload.builder.collapseAll': 'Collapse All'"), 'Request locale defines Collapse All');
+  assert.ok(requestLocale.includes("'request.payload.builder.expandAll': 'Expand All'"), 'Request locale defines Expand All');
   assert.ok(content.includes("foldAll()"), 'PayloadBuilder calls foldAll');
   assert.ok(content.includes("unfoldAll()"), 'PayloadBuilder calls unfoldAll');
 });
@@ -84,8 +90,14 @@ test('ResponseViewer integrates CodeEditor for body response inspection with fol
   assert.ok(content.includes("readOnly={true}"), 'ResponseViewer renders CodeEditor as readOnly');
 
   // 3. Must render Collapse All and Expand All buttons
-  assert.ok(content.includes("Collapse All"), 'ResponseViewer has Collapse All button');
-  assert.ok(content.includes("Expand All"), 'ResponseViewer has Expand All button');
+  const responseLocale = fs.readFileSync(
+    path.resolve(__dirname, '../packages/common/src/i18n/locales/en/response.ts'),
+    'utf-8'
+  );
+  assert.ok(content.includes("t('response.fold.collapseAll')"), 'ResponseViewer uses collapseAll locale key');
+  assert.ok(content.includes("t('response.fold.expandAll')"), 'ResponseViewer uses expandAll locale key');
+  assert.ok(responseLocale.includes("'response.fold.collapseAll': 'Collapse All'"), 'Response locale defines Collapse All');
+  assert.ok(responseLocale.includes("'response.fold.expandAll': 'Expand All'"), 'Response locale defines Expand All');
   assert.ok(content.includes("responseEditorRef.current?.foldAll()"), 'ResponseViewer triggers foldAll on editor ref');
   assert.ok(content.includes("responseEditorRef.current?.unfoldAll()"), 'ResponseViewer triggers unfoldAll on editor ref');
 });

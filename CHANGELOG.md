@@ -7,14 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [1.22.0] - 2026-12-15
+## [1.22.0] - 2026-12-16
 
 ### Added
 - **Inline Desktop Update Actions in Settings (Desktop)**: Added live update controls directly inside the **Settings → Updates** tab so users no longer need to close the Settings dialog to act on an update. When an update is available (with **Automatic Updates** disabled), downloading, viewing the changelog, deferring (**Later**), or skipping the version (**Skip this version**) can be triggered right in the modal; active downloads show a live progress bar; ready updates provide **Restart Now** and **View changelog** actions; and download or restart errors expose inline retry and release-page actions synchronized with the floating update banner.
 - **Android Updates Tab in Settings (Android)**: Added an **Updates** tab to **Settings** on Android with a manual **Check for Updates** control and, when a newer release is available, inline **Download APK** and **Release page** buttons synchronized with the Android update banner.
 
 ### Changed
-- **UI Copy Simplification (Extension, Desktop & Android)**: Simplified the in-flight response loading message to `"Dispatching request..."` and replaced internal runtime/library terminology across request settings, global settings, and runner views with user-facing wording (including `"Native app only"` badges for redirect inspection and TLS bypass).
+- **UI Copy Simplification & Centralized Copy Catalog (Extension, Desktop, Android & Hub)**: Simplified the in-flight response loading message to `"Dispatching request..."`, replaced internal runtime/library/single-browser terminology across request settings, global settings, cookie manager, authentication/Digest CORS notices, and runner/report views with clear browser-neutral and user-facing wording (including `"Native app only"` labels for redirect inspection and TLS bypass), and expanded the centralized type-safe copy catalog across settings, update notifications, studio navigation, mode selection, sidebar/tab/collection/description views, request/payload editors, response/example/console inspectors, account/workspace management, authentication panels, import/export flows, environment/collection CRUD and conflict recovery, functional/chained/performance runner setup and report views, and Admin Hub portal views (sign-in, teams, projects, users, feature policy, audit logs, and account settings) to simplify future wording updates and localization.
 
 ## [1.21.2] - 2026-12-14
 

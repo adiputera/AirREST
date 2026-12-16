@@ -26,6 +26,8 @@ import type {
   PerformanceRunReport,
   PerformanceTimeBucket,
 } from '../../types/api';
+import { t } from '../../i18n';
+import { tRich } from '../../i18n/rich';
 import { computePeakRpsMetrics } from '../../lib/perfMetrics';
 import { formatDateTimeOrFallback } from '../../lib/dateFormat';
 import {
@@ -81,13 +83,21 @@ const CHART_PAD = { left: 48, right: 112, top: 20, bottom: 28 };
 const PLOT_W = CHART_W - CHART_PAD.left - CHART_PAD.right;
 const PLOT_H = CHART_H - CHART_PAD.top - CHART_PAD.bottom;
 
-const LATENCY_OPTIONS: Array<{ value: PerformanceLatencyMetric; label: string }> = [
-  { value: 'avg', label: 'Avg. response' },
-  { value: 'p90', label: 'P90 response' },
-  { value: 'p95', label: 'P95 response' },
-  { value: 'p99', label: 'P99 response' },
-  { value: 'max', label: 'Max response' },
-  { value: 'min', label: 'Min response' },
+type LatencyLabelKey =
+  | 'runner.reports.perf.latencyAvg'
+  | 'runner.reports.perf.latencyP90'
+  | 'runner.reports.perf.latencyP95'
+  | 'runner.reports.perf.latencyP99'
+  | 'runner.reports.perf.latencyMax'
+  | 'runner.reports.perf.latencyMin';
+
+const LATENCY_OPTIONS: Array<{ value: PerformanceLatencyMetric; labelKey: LatencyLabelKey }> = [
+  { value: 'avg', labelKey: 'runner.reports.perf.latencyAvg' },
+  { value: 'p90', labelKey: 'runner.reports.perf.latencyP90' },
+  { value: 'p95', labelKey: 'runner.reports.perf.latencyP95' },
+  { value: 'p99', labelKey: 'runner.reports.perf.latencyP99' },
+  { value: 'max', labelKey: 'runner.reports.perf.latencyMax' },
+  { value: 'min', labelKey: 'runner.reports.perf.latencyMin' },
 ];
 
 function readBucketLatency(
@@ -232,7 +242,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
         setBaselineReport(loaded);
         setCompareMenuOpen(false);
       } else {
-        setCompareError('Failed to load cloud baseline report.');
+        setCompareError(t('runner.reports.perf.loadCloudBaselineFailed'));
       }
     } catch (err) {
       setCompareError(err instanceof Error ? err.message : String(err));
@@ -243,10 +253,10 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
 
   const engineLabel =
     report.engineMode === 'rust_native'
-      ? 'Desktop Runner'
+      ? t('runner.reports.perf.engineDesktop')
       : report.engineMode === 'hybrid_pool'
-        ? 'Desktop Runner (with Scripts)'
-        : 'Standard Runner';
+        ? t('runner.reports.perf.engineDesktopScripts')
+        : t('runner.reports.perf.engineStandard');
 
   const chartPoints = useMemo(() => {
     if (comparison) {
@@ -358,8 +368,17 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
           ? 'border-amber-500/30 bg-amber-500/15 text-amber-600 dark:text-amber-300'
           : 'border-rose-500/30 bg-rose-500/15 text-rose-600 dark:text-rose-300';
 
-  const statusText = report.autoAborted ? 'Stopped (Auto-aborted)' : report.status;
-  const activeLatencyLabel = LATENCY_OPTIONS.find((o) => o.value === latencyMetric)?.label || 'Avg. response';
+  const statusText = report.autoAborted
+    ? t('runner.reports.perf.statusAutoAborted')
+    : report.status === 'running'
+      ? t('runner.reports.status.running')
+      : report.status === 'completed'
+        ? t('runner.reports.status.completed')
+        : report.status === 'stopped'
+          ? t('runner.reports.status.stopped')
+          : t('runner.reports.status.failed');
+  const activeLatencyOpt = LATENCY_OPTIONS.find((o) => o.value === latencyMetric);
+  const activeLatencyLabel = activeLatencyOpt ? t(activeLatencyOpt.labelKey) : t('runner.reports.perf.latencyAvg');
 
   const kpiItems: Array<{
     label: string;
@@ -371,61 +390,61 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
     deltaUnit?: string;
   }> = [
     {
-      label: 'Total requests sent',
+      label: t('runner.reports.perf.kpiTotalRequests'),
       value: report.summary.totalRequests.toLocaleString(),
       tone: 'text-tx-primary',
       delta: comparison?.kpis.totalRequests,
       deltaDecimals: 0,
     },
     {
-      label: 'Requests/second',
+      label: t('runner.reports.perf.kpiRps'),
       value: report.summary.requestsPerSec.toFixed(2),
       tone: 'text-amber-500',
       delta: comparison?.kpis.requestsPerSec,
       deltaDecimals: 2,
     },
     {
-      label: 'Max Req/s',
+      label: t('runner.reports.perf.kpiMaxRps'),
       value: peakMetrics.overallMaxRps.toLocaleString(),
       tone: 'text-amber-500',
-      subcaption: peakTimeLabel ? `at ${peakTimeLabel}` : undefined,
+      subcaption: peakTimeLabel ? t('runner.reports.perf.kpiPeakAt', { time: peakTimeLabel }) : undefined,
       delta: comparison?.kpis.maxRequestsPerSec,
       deltaDecimals: 0,
     },
     {
-      label: 'Avg. response time',
-      value: `${report.summary.avgMs} ms`,
+      label: t('runner.reports.perf.kpiAvgResponseTime'),
+      value: t('runner.reports.functional.msValue', { ms: report.summary.avgMs }),
       tone: 'text-sky-500',
       delta: comparison?.kpis.avgMs,
       deltaDecimals: 0,
       deltaUnit: 'ms',
     },
     {
-      label: 'P90',
-      value: `${report.summary.p90Ms} ms`,
+      label: t('runner.reports.perf.kpiP90'),
+      value: t('runner.reports.functional.msValue', { ms: report.summary.p90Ms }),
       tone: 'text-tx-primary',
       delta: comparison?.kpis.p90Ms,
       deltaDecimals: 0,
       deltaUnit: 'ms',
     },
     {
-      label: 'P95',
-      value: `${report.summary.p95Ms} ms`,
+      label: t('runner.reports.perf.kpiP95'),
+      value: t('runner.reports.functional.msValue', { ms: report.summary.p95Ms }),
       tone: 'text-tx-primary',
       delta: comparison?.kpis.p95Ms,
       deltaDecimals: 0,
       deltaUnit: 'ms',
     },
     {
-      label: 'P99',
-      value: `${report.summary.p99Ms} ms`,
+      label: t('runner.reports.perf.kpiP99'),
+      value: t('runner.reports.functional.msValue', { ms: report.summary.p99Ms }),
       tone: 'text-tx-primary',
       delta: comparison?.kpis.p99Ms,
       deltaDecimals: 0,
       deltaUnit: 'ms',
     },
     {
-      label: 'Error rate',
+      label: t('runner.reports.perf.kpiErrorRate'),
       value: `${report.summary.errorRatePct.toFixed(2)} %`,
       tone:
         report.summary.errorRatePct > 0
@@ -435,7 +454,9 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
             : 'text-emerald-500',
       subcaption:
         (report.summary.warningCount ?? 0) > 0
-          ? `${(report.summary.warningCount ?? 0).toLocaleString()} redirect warn`
+          ? t('runner.reports.perf.kpiRedirectWarnings', {
+              count: (report.summary.warningCount ?? 0).toLocaleString(),
+            })
           : undefined,
       delta: comparison?.kpis.errorRatePct,
       deltaDecimals: 2,
@@ -455,7 +476,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
     }
     if (res.report) {
       if (res.report.id === report.id) {
-        setCompareError('Selected JSON file matches the currently open report.');
+        setCompareError(t('runner.reports.perf.baselineSameReport'));
         return;
       }
       setBaselineReport(res.report);
@@ -486,7 +507,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                 ) : (
                   <ShieldAlert className="h-3.5 w-3.5" />
                 )}
-                <span>SLA {report.slaResult.status.toUpperCase()}</span>
+                <span>{t('runner.reports.perf.slaBadge', { status: report.slaResult.status.toUpperCase() })}</span>
               </span>
             )}
             <span className="rounded-md border border-line bg-card px-2 py-0.5 text-[11px] font-medium text-tx-muted">
@@ -497,27 +518,30 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                 className="rounded-md border border-violet-500/35 bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-600 dark:text-violet-300"
                 title={
                   report.importedFilename
-                    ? `Imported from ${report.importedFilename}`
-                    : 'Imported report'
+                    ? t('runner.reports.common.importedFrom', { filename: report.importedFilename })
+                    : t('runner.reports.common.importedReportTitle')
                 }
               >
-                Imported
+                {t('runner.reports.cloud.originImported')}
               </span>
             )}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-tx-muted">
-            <span>{report.configSnapshot.loadProfile.virtualUsers.toLocaleString()} VUs</span>
+            <span>{t('runner.reports.perf.vusCount', { count: report.configSnapshot.loadProfile.virtualUsers.toLocaleString() })}</span>
             <span>•</span>
             <span className="capitalize">{report.configSnapshot.loadProfile.profile.replace('_', ' ')}</span>
             <span>•</span>
-            <span>{(report.durationMs / 1000).toFixed(1)}s elapsed</span>
+            <span>{t('runner.reports.perf.elapsedSec', { sec: (report.durationMs / 1000).toFixed(1) })}</span>
             <span>•</span>
             <span>{formatDateTimeOrFallback(report.startedAt, '')}</span>
             {report.configSnapshot.dataFile && (
               <>
                 <span>•</span>
                 <span className="font-mono text-[11px] text-sky-500">
-                  Data: {report.configSnapshot.dataFile.filename} ({report.configSnapshot.dataFile.rowCount.toLocaleString()} rows)
+                  {t('runner.reports.perf.dataFileMeta', {
+                    filename: report.configSnapshot.dataFile.filename,
+                    rows: report.configSnapshot.dataFile.rowCount.toLocaleString(),
+                  })}
                 </span>
               </>
             )}
@@ -532,7 +556,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
               className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white hover:bg-rose-500 transition shadow-sm"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
-              <span>Stop Test</span>
+              <span>{t('runner.reports.perf.stopTest')}</span>
             </button>
           ) : (
             <>
@@ -543,14 +567,14 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-500 to-blue-600 px-3 text-xs font-semibold text-white hover:from-sky-400 hover:to-blue-500 disabled:opacity-45 disabled:cursor-not-allowed transition shadow-sm"
                 title={
                   isSessionOnlyImported
-                    ? 'Attach this report to a collection to enable running again'
+                    ? t('runner.reports.functional.attachToRunAgainTitle')
                     : isAnotherRunActive
-                      ? 'Another performance test is currently running'
-                      : 'Re-run with the same configuration'
+                      ? t('runner.reports.perf.anotherTestRunningTitle')
+                      : t('runner.reports.perf.rerunSameConfigTitle')
                 }
               >
                 <Play className="h-3.5 w-3.5 fill-current" />
-                <span>Run Again</span>
+                <span>{t('runner.reports.common.runAgain')}</span>
               </button>
 
               <button
@@ -559,13 +583,13 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                 onClick={onBackToSetup}
                 title={
                   isSessionOnlyImported
-                    ? 'Attach this report to a collection to edit test configuration'
+                    ? t('runner.reports.perf.attachToConfigureTitle')
                     : undefined
                 }
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary disabled:opacity-45 disabled:cursor-not-allowed transition"
               >
                 <Settings className="h-3.5 w-3.5" />
-                <span>Configure</span>
+                <span>{t('runner.reports.common.configure')}</span>
               </button>
 
               {/* Compare Dropdown */}
@@ -584,7 +608,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                   }`}
                 >
                   <GitCompareArrows className="h-3.5 w-3.5" />
-                  <span>{activeBaseline ? 'Comparing' : 'Compare'}</span>
+                  <span>{activeBaseline ? t('runner.reports.perf.comparing') : t('runner.reports.perf.compare')}</span>
                   <ChevronDown className="h-3 w-3 opacity-70" />
                 </button>
 
@@ -593,7 +617,9 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                     <div className="fixed inset-0 z-40" onClick={() => setCompareMenuOpen(false)} />
                     <div className="absolute right-0 top-full mt-1 z-50 w-80 rounded-xl border border-line bg-surface p-2 shadow-2xl space-y-2">
                       <div className="flex items-center justify-between gap-2 px-1">
-                        <span className="text-xs font-semibold text-tx-primary">Select Baseline Run</span>
+                        <span className="text-xs font-semibold text-tx-primary">
+                          {t('runner.reports.perf.selectBaselineTitle')}
+                        </span>
                         {activeBaseline && (
                           <button
                             type="button"
@@ -603,7 +629,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                             }}
                             className="text-[11px] font-medium text-rose-500 hover:underline"
                           >
-                            Clear compare
+                            {t('runner.reports.perf.clearCompare')}
                           </button>
                         )}
                       </div>
@@ -615,7 +641,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                           className="flex w-full items-center gap-2 rounded-lg border border-dashed border-line bg-element/40 px-2.5 py-2 text-xs font-medium text-sky-600 dark:text-sky-300 hover:bg-hover transition"
                         >
                           <Upload className="h-3.5 w-3.5" />
-                          <span>Load JSON Baseline File...</span>
+                          <span>{t('runner.reports.perf.loadJsonBaseline')}</span>
                         </button>
                       )}
 
@@ -626,20 +652,21 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                           onChange={(e) => setCompareShowAllWorkspace(e.target.checked)}
                           className="h-3.5 w-3.5 accent-sky-500"
                         />
-                        <span>Show all workspace runs</span>
+                        <span>{t('runner.reports.perf.showAllWorkspaceRuns')}</span>
                       </label>
 
                       <div className="max-h-56 overflow-y-auto space-y-1">
                         {compareHistoryItems.length === 0 ? (
                           <div className="px-2 py-3 text-center text-[11px] text-tx-muted">
-                            No other runs match this filter.
+                            {t('runner.reports.perf.noMatchingCompareRuns')}
                           </div>
                         ) : (
                           compareHistoryItems.map((cand) => {
-                            const vuCount =
+                            const vuCount = Number(
                               cand.localReport?.configSnapshot.loadProfile.virtualUsers ??
-                              cand.cloudMeta?.summary_json?.virtualUsers ??
-                              0;
+                                cand.cloudMeta?.summary_json?.virtualUsers ??
+                                0
+                            );
                             const rpsVal =
                               cand.localReport?.summary.requestsPerSec ??
                               cand.cloudMeta?.summary_json?.requestsPerSec ??
@@ -666,8 +693,12 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                                 </div>
                                 <div className="text-[10px] text-tx-muted">
                                   {isLoadingThis
-                                    ? 'Loading cloud baseline...'
-                                    : `${formatDateTimeOrFallback(cand.startedAt, '')} • ${vuCount} VUs • ${Number(rpsVal).toFixed(1)}/s`}
+                                    ? t('runner.reports.perf.loadingCloudBaseline')
+                                    : t('runner.reports.perf.compareCandidateMeta', {
+                                        startedAt: formatDateTimeOrFallback(cand.startedAt, ''),
+                                        vus: vuCount,
+                                        rps: Number(rpsVal).toFixed(1),
+                                      })}
                                 </div>
                               </button>
                             );
@@ -701,10 +732,12 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                   setExportMenuOpen(false);
                 }}
                 onClose={() => setHistoryMenuOpen(false)}
-                buttonLabel={`Runs (${cloudSync ? cloudSync.historyItems.length : recentReports.length})`}
+                buttonLabel={t('runner.reports.common.runsCount', {
+                  count: cloudSync ? cloudSync.historyItems.length : recentReports.length,
+                })}
                 backdropZClass="z-40"
                 menuZClass="z-50"
-                dropdownTitle="Performance Runs"
+                dropdownTitle={t('runner.reports.perf.historyTitle')}
                 accentBgClass="bg-sky-500/15 text-tx-primary"
                 cloudSync={cloudSync}
                 recentReports={recentReports}
@@ -713,15 +746,20 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                 onDeleteHistoryReport={onDeleteHistoryReport}
                 onImportReportFile={onImportReportFile}
                 renderCloudSubtitle={(item) => {
-                  const totalReq =
+                  const totalReq = Number(
                     item.localReport?.summary.totalRequests ??
-                    item.cloudMeta?.summary_json?.totalRequests ??
-                    0;
+                      item.cloudMeta?.summary_json?.totalRequests ??
+                      0
+                  );
                   const errPct =
                     item.localReport?.summary.errorRatePct ??
                     item.cloudMeta?.summary_json?.errorRatePct ??
                     0;
-                  return `${formatDateTimeOrFallback(item.startedAt, '')} • ${totalReq} reqs • ${Number(errPct).toFixed(1)}% err`;
+                  return t('runner.reports.perf.historySubtitle', {
+                    startedAt: formatDateTimeOrFallback(item.startedAt, ''),
+                    reqs: totalReq,
+                    err: Number(errPct).toFixed(1),
+                  });
                 }}
                 renderLocalRowBody={(item) => (
                   <>
@@ -729,13 +767,16 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                       <span className="truncate">{item.title}</span>
                       {item.imported && (
                         <span className="shrink-0 rounded border border-violet-500/30 bg-violet-500/10 px-1 py-px text-[9px] font-semibold text-violet-600 dark:text-violet-300">
-                          Imported
+                          {t('runner.reports.cloud.originImported')}
                         </span>
                       )}
                     </div>
                     <div className="text-[10px] text-tx-muted">
-                      {formatDateTimeOrFallback(item.startedAt, '')} • {item.summary.totalRequests} reqs •{' '}
-                      {item.summary.errorRatePct.toFixed(1)}% err
+                      {t('runner.reports.perf.historySubtitle', {
+                        startedAt: formatDateTimeOrFallback(item.startedAt, ''),
+                        reqs: item.summary.totalRequests,
+                        err: item.summary.errorRatePct.toFixed(1),
+                      })}
                     </div>
                   </>
                 )}
@@ -756,14 +797,22 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                 menuZClass="z-50"
                 onShareReport={onShareReport ? () => onShareReport(report) : undefined}
                 onExportHtml={() => onExportHtml(report, activeBaseline)}
-                htmlLabel={`HTML Report${activeBaseline ? ' (+ Compare)' : ''}`}
+                htmlLabel={
+                  activeBaseline
+                    ? t('runner.reports.perf.htmlWithCompare')
+                    : t('runner.reports.menus.htmlReportDefault')
+                }
                 onExportJson={() => onExportJson(report)}
-                jsonLabel="JSON Report Data"
+                jsonLabel={t('runner.reports.perf.jsonReportData')}
                 jsonIcon="download"
                 onExportMarkdown={
                   onExportMarkdown ? () => onExportMarkdown(report, activeBaseline) : undefined
                 }
-                markdownLabel={`Markdown (.md)${activeBaseline ? ' (+ Compare)' : ''}`}
+                markdownLabel={
+                  activeBaseline
+                    ? t('runner.reports.perf.markdownWithCompare')
+                    : t('runner.reports.menus.markdownDefault')
+                }
                 onCopyMarkdown={
                   onCopyMarkdown ? () => onCopyMarkdown(report, activeBaseline) : undefined
                 }
@@ -778,7 +827,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
                     >
                       <FileSpreadsheet className="h-3.5 w-3.5 text-amber-500" />
-                      <span>CSV — Endpoint Summary</span>
+                      <span>{t('runner.reports.perf.csvEndpointSummary')}</span>
                     </button>
                     <button
                       type="button"
@@ -789,7 +838,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
                     >
                       <FileSpreadsheet className="h-3.5 w-3.5 text-violet-500" />
-                      <span>CSV — Time-Series (1s)</span>
+                      <span>{t('runner.reports.perf.csvTimeSeries')}</span>
                     </button>
                   </>
                 }
@@ -829,7 +878,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
         <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <div className="font-semibold">Test Auto-Aborted Due to SLA Breach</div>
+            <div className="font-semibold">{t('runner.reports.perf.autoAbortedTitle')}</div>
             {report.slaResult?.autoAbortedReason && <div className="mt-0.5">{report.slaResult.autoAbortedReason}</div>}
           </div>
         </div>
@@ -840,7 +889,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
         <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <div className="font-semibold">Performance Run Failed</div>
+            <div className="font-semibold">{t('runner.reports.perf.runFailedTitle')}</div>
             <div className="mt-0.5">{report.failureReason}</div>
           </div>
         </div>
@@ -866,12 +915,14 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-tx-primary">
             <div className="flex items-center gap-1.5">
               <KeyRound className="h-3.5 w-3.5 text-amber-500" />
-              <span>Pre-run Setup Steps (Executed 1x before load)</span>
+              <span>{t('runner.reports.perf.setupStepsHeading')}</span>
             </div>
             {report.setupRefreshStats && report.setupRefreshStats.attempts > 0 && (
               <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-600 dark:text-amber-300">
-                Live refreshed {report.setupRefreshStats.successes}×
-                {report.setupRefreshStats.failures > 0 ? ` (${report.setupRefreshStats.failures} failed)` : ''}
+                {t('runner.reports.perf.liveRefreshed', { successes: report.setupRefreshStats.successes })}
+                {report.setupRefreshStats.failures > 0
+                  ? t('runner.reports.perf.liveRefreshedFailures', { failures: report.setupRefreshStats.failures })
+                  : ''}
               </span>
             )}
           </div>
@@ -889,11 +940,14 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                 <MethodBadge method={step.method} size="sm" />
                 <span className="font-medium">{step.name}</span>
                 <span className="font-mono text-[11px] opacity-85">
-                  {step.status > 0 ? `HTTP ${step.status}` : 'Error'} • {step.timeMs} ms
+                  {step.status > 0
+                    ? t('runner.reports.chained.attemptHttp', { status: step.status })
+                    : t('runner.reports.perf.setupStatusError')}{' '}
+                  • {t('runner.reports.functional.msValue', { ms: step.timeMs })}
                 </span>
                 {step.updatedVariables.length > 0 && (
                   <span className="rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px]">
-                    vars: {step.updatedVariables.join(', ')}
+                    {t('runner.reports.perf.setupVars', { vars: step.updatedVariables.join(', ') })}
                   </span>
                 )}
               </div>
@@ -913,7 +967,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
               : 'border-transparent text-tx-muted hover:text-tx-primary'
           }`}
         >
-          Summary
+          {t('runner.reports.perf.tabSummary')}
         </button>
         <button
           type="button"
@@ -924,7 +978,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
               : 'border-transparent text-tx-muted hover:text-tx-primary'
           }`}
         >
-          <span>Errors</span>
+          <span>{t('runner.reports.perf.tabErrors')}</span>
           <span
             className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
               report.summary.errorCount > 0
@@ -945,10 +999,17 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
               <div className="flex flex-wrap items-center gap-2 text-tx-primary">
                 <GitCompareArrows className="h-4 w-4 text-sky-500" />
                 <span>
-                  Comparing with baseline: <strong>{activeBaseline.title}</strong>
+                  {tRich(
+                    'runner.reports.perf.comparingBanner',
+                    { title: activeBaseline.title },
+                    { title: (content) => <strong>{content}</strong> }
+                  )}
                 </span>
                 <span className="text-tx-muted">
-                  ({formatDateTimeOrFallback(activeBaseline.startedAt, '')} • {activeBaseline.configSnapshot.loadProfile.virtualUsers} VUs)
+                  {t('runner.reports.perf.comparingMeta', {
+                    startedAt: formatDateTimeOrFallback(activeBaseline.startedAt, ''),
+                    vus: activeBaseline.configSnapshot.loadProfile.virtualUsers,
+                  })}
                 </span>
               </div>
               <button
@@ -957,7 +1018,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                 className="inline-flex items-center gap-1 rounded-md border border-line bg-card px-2 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover"
               >
                 <X className="h-3 w-3" />
-                <span>Clear</span>
+                <span>{t('runner.reports.perf.clearBaseline')}</span>
               </button>
             </div>
           )}
@@ -973,11 +1034,16 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                     <ShieldAlert className="h-4 w-4 text-rose-500" />
                   )}
                   <span>
-                    SLA Thresholds ({report.slaResult.passedCount}/{report.slaResult.totalCount} Passed
-                    {(report.slaResult.inconclusiveCount ?? 0) > 0
-                      ? `, ${report.slaResult.inconclusiveCount} Not Evaluated`
-                      : ''}
-                    )
+                    {t('runner.reports.perf.slaThresholdsSummary', {
+                      passed: report.slaResult.passedCount,
+                      total: report.slaResult.totalCount,
+                      inconclusive:
+                        (report.slaResult.inconclusiveCount ?? 0) > 0
+                          ? t('runner.reports.perf.slaInconclusiveSuffix', {
+                              count: report.slaResult.inconclusiveCount ?? 0,
+                            })
+                          : '',
+                    })}
                   </span>
                 </div>
                 <span
@@ -1019,16 +1085,20 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                     <div className="shrink-0 text-right font-mono text-[11px]">
                       {r.notEvaluated ? (
                         <>
-                          <div className="font-semibold text-amber-600 dark:text-amber-300">Not evaluated</div>
-                          <div className="text-[10px] text-tx-muted">0 samples</div>
+                          <div className="font-semibold text-amber-600 dark:text-amber-300">
+                            {t('runner.reports.perf.slaNotEvaluated')}
+                          </div>
+                          <div className="text-[10px] text-tx-muted">{t('runner.reports.perf.slaZeroSamples')}</div>
                         </>
                       ) : (
                         <>
                           <div className={r.passed ? 'font-semibold text-emerald-500' : 'font-bold text-rose-500'}>
-                            actual: {r.actual}
+                            {t('runner.reports.perf.slaActual', { value: r.actual })}
                           </div>
                           {r.triggeredAbort && (
-                            <div className="text-[10px] font-semibold text-rose-500">Auto-aborted</div>
+                            <div className="text-[10px] font-semibold text-rose-500">
+                              {t('runner.reports.perf.slaAutoAborted')}
+                            </div>
                           )}
                         </>
                       )}
@@ -1045,7 +1115,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-tx-primary">
                   <Flame className="h-4 w-4 text-rose-500" />
-                  <span>Stress Test Analysis</span>
+                  <span>{t('runner.reports.perf.stressAnalysisTitle')}</span>
                   <span
                     className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${
                       stressAnalysis.outcome === 'breaking_point'
@@ -1056,15 +1126,21 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                     }`}
                   >
                     {stressAnalysis.outcome === 'breaking_point'
-                      ? 'Breaking Point Reached'
+                      ? t('runner.reports.perf.stressOutcomeBreaking')
                       : stressAnalysis.outcome === 'saturation_detected'
-                        ? 'Saturation Detected'
-                        : 'No Breaking Point Reached'}
+                        ? t('runner.reports.perf.stressOutcomeSaturation')
+                        : t('runner.reports.perf.stressOutcomeHealthy')}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-tx-secondary">
-                  <span>Max Sustainable: {stressAnalysis.maxSustainableVus.toLocaleString()} VUs</span>
-                  <span>• Peak: {stressAnalysis.peakRps} req/s</span>
+                  <span>
+                    {t('runner.reports.perf.stressMaxSustainable', {
+                      vus: stressAnalysis.maxSustainableVus.toLocaleString(),
+                    })}
+                  </span>
+                  <span>
+                    {t('runner.reports.perf.stressPeakRps', { rps: stressAnalysis.peakRps })}
+                  </span>
                 </div>
               </div>
 
@@ -1081,7 +1157,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                         : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
                   }`}
                 >
-                  <span className="font-semibold">Recovery Phase: </span>
+                  <span className="font-semibold">{t('runner.reports.perf.stressRecoveryPhaseLabel')}</span>
                   {stressAnalysis.recoveryNote}
                 </div>
               )}
@@ -1098,7 +1174,11 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                     ) : (
                       <ChevronRight className="h-3.5 w-3.5" />
                     )}
-                    <span>Per-VU Step Breakdown ({stressAnalysis.steps.length} steps)</span>
+                    <span>
+                      {t('runner.reports.perf.stressStepBreakdownTitle', {
+                        count: stressAnalysis.steps.length,
+                      })}
+                    </span>
                   </button>
 
                   {stressStepsExpanded && (
@@ -1106,15 +1186,15 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                       <table className="w-full text-left text-[11px]">
                         <thead className="border-b border-line bg-element text-tx-muted">
                           <tr>
-                            <th className="px-2.5 py-1.5">Step</th>
-                            <th className="px-2.5 py-1.5">Phase</th>
-                            <th className="px-2.5 py-1.5 text-right">VUs</th>
-                            <th className="px-2.5 py-1.5 text-right">Req/s</th>
-                            <th className="px-2.5 py-1.5 text-right">Error %</th>
-                            <th className="px-2.5 py-1.5 text-right">Avg</th>
-                            <th className="px-2.5 py-1.5 text-right">P95</th>
-                            <th className="px-2.5 py-1.5 text-right">P99</th>
-                            <th className="px-2.5 py-1.5">Status</th>
+                            <th className="px-2.5 py-1.5">{t('runner.reports.perf.colStep')}</th>
+                            <th className="px-2.5 py-1.5">{t('runner.reports.perf.colPhase')}</th>
+                            <th className="px-2.5 py-1.5 text-right">{t('runner.reports.perf.colVUs')}</th>
+                            <th className="px-2.5 py-1.5 text-right">{t('runner.reports.perf.colReqPerSec')}</th>
+                            <th className="px-2.5 py-1.5 text-right">{t('runner.reports.perf.colErrorPct')}</th>
+                            <th className="px-2.5 py-1.5 text-right">{t('runner.reports.perf.colAvg')}</th>
+                            <th className="px-2.5 py-1.5 text-right">{t('runner.reports.perf.colP95')}</th>
+                            <th className="px-2.5 py-1.5 text-right">{t('runner.reports.perf.colP99')}</th>
+                            <th className="px-2.5 py-1.5">{t('runner.reports.perf.colStatus')}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-line font-mono">
@@ -1180,7 +1260,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-tx-primary">
                 <Activity className="h-4 w-4 text-sky-500" />
-                <span>Throughput, Latency &amp; Error Rate</span>
+                <span>{t('runner.reports.perf.chartTitle')}</span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <select
@@ -1188,7 +1268,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                   onChange={(e) => setRequestFilterId(e.target.value)}
                   className="h-8 rounded-lg border border-line bg-element px-2.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
                 >
-                  <option value="all">Filter by requests (All)</option>
+                  <option value="all">{t('runner.reports.perf.filterRequestsAll')}</option>
                   {report.endpoints.map((ep) => (
                     <option key={ep.requestId} value={ep.requestId}>
                       {ep.method} {ep.name}
@@ -1203,7 +1283,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                 >
                   {LATENCY_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
-                      {opt.label}
+                      {t(opt.labelKey)}
                     </option>
                   ))}
                 </select>
@@ -1213,7 +1293,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
             <div className="relative">
               {chartPoints.length === 0 ? (
                 <div className="flex h-[240px] items-center justify-center text-xs text-tx-muted">
-                  {isRunning ? 'Collecting first second of traffic metrics...' : 'No time-series data recorded.'}
+                  {isRunning ? t('runner.reports.perf.chartCollecting') : t('runner.reports.perf.chartNoData')}
                 </div>
               ) : (
                 <svg
@@ -1350,18 +1430,27 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                   <span className="font-semibold">
                     {hoveredPoint.timeLabel} ({hoveredPoint.elapsedLabel})
                   </span>
-                  <span>VUs: {hoveredPoint.virtualUsers}</span>
+                  <span>{t('runner.reports.perf.hoverVUs', { vus: hoveredPoint.virtualUsers })}</span>
                   <span className="text-amber-500">
-                    Req/s: {hoveredPoint.rps}
-                    {activeBaseline && hoveredPoint.hasBase ? ` (base ${hoveredPoint.baseRps})` : ''}
+                    {t('runner.reports.perf.hoverRps', { rps: hoveredPoint.rps })}
+                    {activeBaseline && hoveredPoint.hasBase
+                      ? t('runner.reports.perf.hoverBaseRps', { rps: hoveredPoint.baseRps })
+                      : ''}
                   </span>
                   <span className="text-sky-500">
-                    {activeLatencyLabel}: {hoveredPoint.latencyMs} ms
-                    {activeBaseline && hoveredPoint.hasBase ? ` (base ${hoveredPoint.baseLatencyMs} ms)` : ''}
+                    {t('runner.reports.perf.hoverLatency', {
+                      label: activeLatencyLabel,
+                      ms: hoveredPoint.latencyMs,
+                    })}
+                    {activeBaseline && hoveredPoint.hasBase
+                      ? t('runner.reports.perf.hoverBaseLatency', { ms: hoveredPoint.baseLatencyMs })
+                      : ''}
                   </span>
                   <span className="text-rose-500">
-                    Error: {hoveredPoint.errorRatePct.toFixed(2)}%
-                    {activeBaseline && hoveredPoint.hasBase ? ` (base ${hoveredPoint.baseErrorRatePct.toFixed(2)}%)` : ''}
+                    {t('runner.reports.perf.hoverError', { pct: hoveredPoint.errorRatePct.toFixed(2) })}
+                    {activeBaseline && hoveredPoint.hasBase
+                      ? t('runner.reports.perf.hoverBaseError', { pct: hoveredPoint.baseErrorRatePct.toFixed(2) })
+                      : ''}
                   </span>
                 </div>
               )}
@@ -1370,7 +1459,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
             <div className="mt-2.5 flex flex-wrap items-center justify-end gap-4 text-[11px] text-tx-muted">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-0.5 w-3 bg-amber-500" />
-                <span>Requests/second</span>
+                <span>{t('runner.reports.perf.kpiRps')}</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-0.5 w-3 bg-sky-500" />
@@ -1378,16 +1467,16 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-0.5 w-3 bg-rose-500" />
-                <span>Error rate</span>
+                <span>{t('runner.reports.perf.legendErrorRate')}</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-0.5 w-3 bg-tx-faint" />
-                <span>Virtual users</span>
+                <span>{t('runner.reports.perf.legendVirtualUsers')}</span>
               </span>
               {activeBaseline && (
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-3 border-t-2 border-dashed border-tx-muted" />
-                  <span>Baseline (dashed)</span>
+                  <span>{t('runner.reports.perf.legendBaseline')}</span>
                 </span>
               )}
             </div>
@@ -1396,24 +1485,24 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
           {/* Endpoint Breakdown Table */}
           <div className="rounded-xl border border-line bg-card overflow-hidden">
             <div className="border-b border-line px-4 py-2.5 text-xs font-semibold text-tx-primary">
-              Performance details for total duration
+              {t('runner.reports.perf.tableTitle')}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-line bg-element/50 text-tx-muted">
                     <th className="px-3 py-2 text-left font-medium">#</th>
-                    <th className="px-3 py-2 text-left font-medium">Request</th>
-                    <th className="px-3 py-2 text-right font-medium">Total requests</th>
-                    <th className="px-3 py-2 text-right font-medium">Requests/s</th>
-                    <th className="px-3 py-2 text-right font-medium">Max Req/s</th>
-                    <th className="px-3 py-2 text-right font-medium">Error %</th>
-                    <th className="px-3 py-2 text-right font-medium">Resp. time (Avg. ms)</th>
-                    <th className="px-3 py-2 text-right font-medium">Min (ms)</th>
-                    <th className="px-3 py-2 text-right font-medium">Max (ms)</th>
-                    <th className="px-3 py-2 text-right font-medium">90th (ms)</th>
-                    <th className="px-3 py-2 text-right font-medium">95th (ms)</th>
-                    <th className="px-3 py-2 text-right font-medium">99th (ms)</th>
+                    <th className="px-3 py-2 text-left font-medium">{t('runner.reports.perf.colRequest')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t('runner.reports.perf.colTotalRequests')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t('runner.reports.perf.colRequestsPerSec')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t('runner.reports.perf.colMaxReqPerSec')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t('runner.reports.perf.colErrorPct')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t('runner.reports.perf.colAvgRespTime')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t('runner.reports.perf.colMinMs')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t('runner.reports.perf.colMaxMs')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t('runner.reports.perf.col90thMs')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t('runner.reports.perf.col95thMs')}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t('runner.reports.perf.col99thMs')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1438,12 +1527,12 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                               </span>
                               {row.matchStatus === 'new' && (
                                 <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-500">
-                                  New
+                                  {t('runner.reports.perf.badgeNew')}
                                 </span>
                               )}
                               {row.matchStatus === 'removed' && (
                                 <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-500">
-                                  Removed
+                                  {t('runner.reports.perf.badgeRemoved')}
                                 </span>
                               )}
                             </div>
@@ -1582,7 +1671,7 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
         <div className="space-y-4">
           {report.errorGroups.length === 0 ? (
             <div className="rounded-xl border border-line bg-card p-8 text-center text-xs text-tx-muted">
-              No errors recorded during this run.
+              {t('runner.reports.perf.noErrorsRecorded')}
             </div>
           ) : (
             <>
@@ -1598,14 +1687,16 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                         {grp.count.toLocaleString()}
                       </span>
                     </div>
-                    <div className="mt-1 text-[11px] text-tx-muted">Category: {grp.category}</div>
+                    <div className="mt-1 text-[11px] text-tx-muted">
+                      {t('runner.reports.perf.errorCategory', { category: grp.category })}
+                    </div>
                   </div>
                 ))}
               </div>
 
               <div className="rounded-xl border border-line bg-card p-3.5 space-y-2.5">
                 <div className="text-xs font-semibold text-tx-primary">
-                  Captured Error Samples (showing up to {report.errorSamples.length})
+                  {t('runner.reports.perf.errorSamplesTitle', { count: report.errorSamples.length })}
                 </div>
                 {report.errorSamples.map((sample) => (
                   <div
@@ -1619,7 +1710,10 @@ export const PerformanceReportView: React.FC<PerformanceReportViewProps> = ({
                         <span className="truncate font-mono text-[11px] text-tx-muted">{sample.url}</span>
                       </div>
                       <span className="font-mono text-[11px] text-rose-500">
-                        {sample.status > 0 ? `HTTP ${sample.status}` : sample.statusText} • {sample.timeMs} ms
+                        {sample.status > 0
+                          ? t('runner.reports.chained.attemptHttp', { status: sample.status })
+                          : sample.statusText}{' '}
+                        • {t('runner.reports.functional.msValue', { ms: sample.timeMs })}
                       </span>
                     </div>
                     <div className="text-[11px] text-rose-600 dark:text-rose-300">{sample.message}</div>

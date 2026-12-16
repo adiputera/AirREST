@@ -3,6 +3,7 @@ import { AlertCircle, ChevronDown, ChevronRight, Eye, EyeOff, KeyRound, Sliders 
 import type { AsapAlgorithm, AsapConfig, AuthConfig } from '../types/api';
 import { ASAP_ALGORITHMS } from '../lib/asapAuth';
 import { VariableInput } from './VariableInput';
+import { t } from '../i18n';
 
 export interface AsapConfigPanelProps {
   auth: AuthConfig;
@@ -34,12 +35,12 @@ export const AsapConfigPanel: React.FC<AsapConfigPanelProps> = ({
     try {
       const parsed = JSON.parse(trimmed);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        return 'Extra claims must be a JSON object ({...}).';
+        return t('auth.asap.claimsObjectError');
       }
       return null;
     } catch {
       if (/\{\{[^{}]+\}\}/.test(trimmed)) return null;
-      return 'Invalid JSON syntax in extra claims.';
+      return t('auth.asap.invalidClaimsJson');
     }
   }, [asap.claims]);
 
@@ -59,7 +60,7 @@ export const AsapConfigPanel: React.FC<AsapConfigPanelProps> = ({
         <div className="space-y-1">
           <label className="flex items-center gap-1.5 text-[11px] font-medium text-tx-secondary">
             <KeyRound className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-            <span>Algorithm</span>
+            <span>{t('auth.shared.algorithmLabel')}</span>
           </label>
           <select
             value={algorithm}
@@ -76,7 +77,7 @@ export const AsapConfigPanel: React.FC<AsapConfigPanelProps> = ({
         </div>
 
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Key ID (kid)</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.asap.kidLabel')}</label>
           <VariableInput
             value={asap.kid || ''}
             onChange={(kid) => updateAsap({ kid })}
@@ -87,20 +88,20 @@ export const AsapConfigPanel: React.FC<AsapConfigPanelProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Issuer (iss)</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.asap.issuerLabel')}</label>
           <VariableInput
             value={asap.issuer || ''}
             onChange={(issuer) => updateAsap({ issuer })}
-            placeholder="your-service-issuer"
+            placeholder={t('auth.asap.issuerPlaceholder')}
           />
         </div>
 
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Audience (aud)</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.asap.audienceLabel')}</label>
           <VariableInput
             value={asap.audience || ''}
             onChange={(audience) => updateAsap({ audience })}
-            placeholder="target-resource-server"
+            placeholder={t('auth.asap.audiencePlaceholder')}
           />
         </div>
       </div>
@@ -108,7 +109,7 @@ export const AsapConfigPanel: React.FC<AsapConfigPanelProps> = ({
       <div className="space-y-1">
         <div className="flex items-center justify-between">
           <label className="text-[11px] font-medium text-tx-secondary">
-            Private Key (PEM — PKCS#8 / PKCS#1 / SEC1 / Encrypted PEM)
+            {t('auth.asap.privateKeyLabel')}
           </label>
           <button
             type="button"
@@ -116,7 +117,7 @@ export const AsapConfigPanel: React.FC<AsapConfigPanelProps> = ({
             className="inline-flex items-center gap-1 text-[11px] text-tx-muted hover:text-tx-primary cursor-pointer"
           >
             {showPrivateKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-            <span>{showPrivateKey ? 'Hide' : 'Show'}</span>
+            <span>{showPrivateKey ? t('auth.shared.hide') : t('auth.shared.show')}</span>
           </button>
         </div>
         {showPrivateKey ? (
@@ -135,7 +136,7 @@ export const AsapConfigPanel: React.FC<AsapConfigPanelProps> = ({
             maskResetKey={maskResetKey}
             value={asap.privateKey || ''}
             onChange={(privateKey) => updateAsap({ privateKey })}
-            placeholder="Paste PEM private key or {{asap_private_key}}"
+            placeholder={t('auth.asap.pastePrivateKeyPlaceholder')}
             showPreview={true}
           />
         )}
@@ -149,22 +150,22 @@ export const AsapConfigPanel: React.FC<AsapConfigPanelProps> = ({
         >
           {showAdvanced ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
           <Sliders className="h-3 w-3 text-tx-muted" />
-          <span>Advanced Configuration</span>
+          <span>{t('auth.shared.advancedConfig')}</span>
         </button>
 
         {showAdvanced && (
           <div className="mt-2.5 space-y-3 rounded-lg border border-line bg-card/40 p-3">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Subject (sub, optional)</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.asap.subjectLabel')}</label>
                 <VariableInput
                   value={asap.subject || ''}
                   onChange={(subject) => updateAsap({ subject })}
-                  placeholder="Optional subject claim"
+                  placeholder={t('auth.asap.subjectPlaceholder')}
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Expiry (seconds, max 3600)</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.asap.expiryLabel')}</label>
                 <input
                   type="number"
                   min={1}
@@ -180,14 +181,14 @@ export const AsapConfigPanel: React.FC<AsapConfigPanelProps> = ({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Private Key Passphrase</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.asap.passphraseLabel')}</label>
                 <VariableInput
                   key={`${maskResetKey}:asap:passphrase`}
                   type="password"
                   maskResetKey={maskResetKey}
                   value={asap.privateKeyPassphrase || ''}
                   onChange={(privateKeyPassphrase) => updateAsap({ privateKeyPassphrase })}
-                  placeholder="Optional (for encrypted PEM)"
+                  placeholder={t('auth.asap.passphrasePlaceholder')}
                   showPreview={true}
                 />
               </div>
@@ -195,7 +196,7 @@ export const AsapConfigPanel: React.FC<AsapConfigPanelProps> = ({
 
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-[11px] font-medium text-tx-secondary">Additional Claims (JSON)</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.asap.additionalClaimsLabel')}</label>
                 {claimsError && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-rose-500">
                     <AlertCircle className="h-3 w-3" />

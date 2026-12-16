@@ -40,6 +40,8 @@ import {
   sortUsers,
 } from '../lib/userDirectory';
 import { formatDateTimeOrFallback } from '@airrest/common/date';
+import { t } from '@airrest/common/i18n';
+import { tRich } from '@airrest/common/i18n/rich';
 import { renderHubModal } from '../components/HubModal';
 import { toErrorMessage } from '../lib/hubHelpers';
 
@@ -126,7 +128,7 @@ export const UsersView: React.FC = () => {
       setUsers(data);
     } catch (err: unknown) {
       if (seq !== usersLoadSeqRef.current) return;
-      setLoadError(toErrorMessage(err, 'Failed to list users'));
+      setLoadError(toErrorMessage(err, t('hub.users.loadFailed')));
     } finally {
       if (seq === usersLoadSeqRef.current) {
         setIsLoading(false);
@@ -177,7 +179,7 @@ export const UsersView: React.FC = () => {
       handleCloseProvision();
       loadUsers();
     } catch (err: unknown) {
-      setErrorMsg(toErrorMessage(err, 'Provisioning failed'));
+      setErrorMsg(toErrorMessage(err, t('hub.users.provisionFailed')));
     } finally {
       setIsProvisioning(false);
     }
@@ -221,7 +223,7 @@ export const UsersView: React.FC = () => {
     if (!token || !editingUser) return;
     const trimmed = editName.trim();
     if (!trimmed) {
-      setEditErrorMsg('Display name is required');
+      setEditErrorMsg(t('hub.users.displayNameRequired'));
       return;
     }
     setIsUpdatingUser(true);
@@ -234,7 +236,7 @@ export const UsersView: React.FC = () => {
       }
       handleCloseEditUser();
     } catch (err: unknown) {
-      setEditErrorMsg(toErrorMessage(err, 'Failed to update user'));
+      setEditErrorMsg(toErrorMessage(err, t('hub.users.updateFailed')));
     } finally {
       setIsUpdatingUser(false);
     }
@@ -252,7 +254,7 @@ export const UsersView: React.FC = () => {
         useHubStore.getState().logout();
         return;
       }
-      setResetSuccessMsg(`Password for ${editingUser.email} has been updated. All of their sessions are signed out.`);
+      setResetSuccessMsg(t('hub.users.resetPasswordSuccess', { email: editingUser.email }));
       setResetPassword('');
       if (resetTimerRef.current !== null) {
         clearTimeout(resetTimerRef.current);
@@ -261,7 +263,7 @@ export const UsersView: React.FC = () => {
         handleCloseEditUser();
       }, 1500);
     } catch (err: unknown) {
-      setResetErrorMsg(toErrorMessage(err, 'Failed to reset password'));
+      setResetErrorMsg(toErrorMessage(err, t('hub.users.resetPasswordFailed')));
     } finally {
       setIsResetting(false);
     }
@@ -277,7 +279,7 @@ export const UsersView: React.FC = () => {
       setUsers((prev) => prev.map((u) => (u.id === editingUser.id ? { ...u, ...updated } : u)));
       handleCloseEditUser();
     } catch (err: unknown) {
-      setRoleErrorMsg(toErrorMessage(err, 'Failed to update user role'));
+      setRoleErrorMsg(toErrorMessage(err, t('hub.users.updateRoleFailed')));
     } finally {
       setIsUpdatingRole(false);
     }
@@ -302,7 +304,7 @@ export const UsersView: React.FC = () => {
       handleCloseDeleteUser();
       loadUsers();
     } catch (err: unknown) {
-      setDeleteErrorMsg(toErrorMessage(err, 'Failed to deactivate user'));
+      setDeleteErrorMsg(toErrorMessage(err, t('hub.users.deactivateFailed')));
     } finally {
       setIsDeletingUser(false);
     }
@@ -316,7 +318,7 @@ export const UsersView: React.FC = () => {
       await apiReactivateUser(apiUrl, token, target.id, refreshToken || undefined);
       loadUsers();
     } catch (err: unknown) {
-      setReactivateErrorMsg(toErrorMessage(err, 'Failed to reactivate user'));
+      setReactivateErrorMsg(toErrorMessage(err, t('hub.users.reactivateFailed')));
     } finally {
       setReactivatingUserId(null);
     }
@@ -459,7 +461,7 @@ export const UsersView: React.FC = () => {
   if (!canReadUsers) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-zinc-400">
-        Access Denied: Administrator privileges required.
+        {t('hub.users.accessDenied')}
       </div>
     );
   }
@@ -476,21 +478,21 @@ export const UsersView: React.FC = () => {
             <div>
               <h1 className="text-lg font-bold text-zinc-100">
                 {canManageSystemSettings
-                  ? 'Superadmin System Console'
+                  ? t('hub.users.titleSuperadmin')
                   : canManageAllUsers
-                  ? 'User & Access Management Console'
+                  ? t('hub.users.titleUam')
                   : isAuditorReadOnly
-                  ? 'Compliance User Directory'
-                  : 'User Administration Console'}
+                  ? t('hub.users.titleAuditor')
+                  : t('hub.users.titleAdmin')}
               </h1>
               <p className="text-xs text-zinc-400 mt-0.5">
                 {canManageSystemSettings
-                  ? 'System-wide user administration, account provisioning, and global role management.'
+                  ? t('hub.users.subtitleSuperadmin')
                   : canManageAllUsers
-                  ? 'Full user & access management across all non-superadmin and non-auditor users, teams, and projects.'
+                  ? t('hub.users.subtitleUam')
                   : isAuditorReadOnly
-                  ? 'Read-only system user directory and global feature controls for security & compliance auditing.'
-                  : 'Provision standard user accounts and view users across your teams. Profile edits and password resets are managed by an Access Manager or Superadmin.'}
+                  ? t('hub.users.subtitleAuditor')
+                  : t('hub.users.subtitleAdmin')}
               </p>
             </div>
           </div>
@@ -501,7 +503,7 @@ export const UsersView: React.FC = () => {
               className="flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition shadow-md shadow-amber-500/20 shrink-0 self-start sm:self-auto"
             >
               <Plus className="h-4 w-4" />
-              <span>Provision New User</span>
+              <span>{t('hub.users.provisionButton')}</span>
             </button>
           )}
         </div>
@@ -526,7 +528,7 @@ export const UsersView: React.FC = () => {
                     : 'border-transparent text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                <span>Active Users</span>
+                <span>{t('hub.users.tabActive')}</span>
                 <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-300">
                   {activeUsers.length}
                 </span>
@@ -548,7 +550,7 @@ export const UsersView: React.FC = () => {
                     : 'border-transparent text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                <span>Inactive Users</span>
+                <span>{t('hub.users.tabInactive')}</span>
                 <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400">
                   {inactiveUsers.length}
                 </span>
@@ -564,7 +566,11 @@ export const UsersView: React.FC = () => {
                 <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
                 <input
                   type="text"
-                  placeholder={userDirectoryTab === 'active' ? 'Search active users...' : 'Search inactive users...'}
+                  placeholder={
+                    userDirectoryTab === 'active'
+                      ? t('hub.users.searchActivePlaceholder')
+                      : t('hub.users.searchInactivePlaceholder')
+                  }
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);
@@ -584,7 +590,7 @@ export const UsersView: React.FC = () => {
                 }`}
               >
                 <Filter className="h-3.5 w-3.5" />
-                <span>Filters</span>
+                <span>{t('hub.users.filtersButton')}</span>
                 {activeFilterCount > 0 && (
                   <span className="rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-bold text-zinc-950">
                     {activeFilterCount}
@@ -594,7 +600,7 @@ export const UsersView: React.FC = () => {
 
               <div className="flex items-center gap-2">
                 <label htmlFor="user-directory-sort" className="text-[11px] font-medium text-zinc-400 whitespace-nowrap">
-                  Sort:
+                  {t('hub.users.sortLabel')}
                 </label>
                 <select
                   id="user-directory-sort"
@@ -602,25 +608,25 @@ export const UsersView: React.FC = () => {
                   onChange={(e) => handleSortSelectChange(e.target.value)}
                   className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
                 >
-                  <option value="created_at:desc">Newest created</option>
-                  <option value="created_at:asc">Oldest created</option>
-                  <option value="name:asc">Name (A–Z)</option>
-                  <option value="name:desc">Name (Z–A)</option>
-                  <option value="email:asc">Email (A–Z)</option>
-                  <option value="email:desc">Email (Z–A)</option>
-                  <option value="role:desc">Role (Highest first)</option>
-                  <option value="role:asc">Role (Lowest first)</option>
+                  <option value="created_at:desc">{t('hub.users.sortNewest')}</option>
+                  <option value="created_at:asc">{t('hub.users.sortOldest')}</option>
+                  <option value="name:asc">{t('hub.users.sortNameAsc')}</option>
+                  <option value="name:desc">{t('hub.users.sortNameDesc')}</option>
+                  <option value="email:asc">{t('hub.users.sortEmailAsc')}</option>
+                  <option value="email:desc">{t('hub.users.sortEmailDesc')}</option>
+                  <option value="role:desc">{t('hub.users.sortRoleDesc')}</option>
+                  <option value="role:asc">{t('hub.users.sortRoleAsc')}</option>
                   {userDirectoryTab === 'active' ? (
                     <>
-                      <option value="last_login_at:desc">Most recent login</option>
-                      <option value="last_login_at:asc">Oldest / never logged in</option>
-                      <option value="last_token_refresh_at:desc">Most recent token refresh</option>
-                      <option value="last_token_refresh_at:asc">Oldest / never refreshed</option>
+                      <option value="last_login_at:desc">{t('hub.users.sortLastLoginDesc')}</option>
+                      <option value="last_login_at:asc">{t('hub.users.sortLastLoginAsc')}</option>
+                      <option value="last_token_refresh_at:desc">{t('hub.users.sortLastRefreshDesc')}</option>
+                      <option value="last_token_refresh_at:asc">{t('hub.users.sortLastRefreshAsc')}</option>
                     </>
                   ) : (
                     <>
-                      <option value="deleted_at:desc">Recently deactivated</option>
-                      <option value="deleted_at:asc">Oldest deactivated</option>
+                      <option value="deleted_at:desc">{t('hub.users.sortDeactivatedDesc')}</option>
+                      <option value="deleted_at:asc">{t('hub.users.sortDeactivatedAsc')}</option>
                     </>
                   )}
                 </select>
@@ -628,16 +634,17 @@ export const UsersView: React.FC = () => {
             </div>
 
             <div className="text-xs text-zinc-400 whitespace-nowrap">
-              {activeFilterCount > 0 || search.trim() ? (
-                <>
-                  Matching: <strong className="text-zinc-200">{filtered.length}</strong> / {scopedUsers.length}
-                </>
-              ) : (
-                <>
-                  {userDirectoryTab === 'active' ? 'Active' : 'Inactive'} Users:{' '}
-                  <strong className="text-zinc-200">{scopedUsers.length}</strong>
-                </>
-              )}
+              {activeFilterCount > 0 || search.trim()
+                ? tRich(
+                    'hub.users.matchingCount',
+                    { matched: filtered.length, total: scopedUsers.length },
+                    { count: (content) => <strong className="text-zinc-200">{content}</strong> }
+                  )
+                : tRich(
+                    userDirectoryTab === 'active' ? 'hub.users.activeCount' : 'hub.users.inactiveCount',
+                    { total: scopedUsers.length },
+                    { count: (content) => <strong className="text-zinc-200">{content}</strong> }
+                  )}
             </div>
           </div>
 
@@ -646,8 +653,8 @@ export const UsersView: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
                   <Filter className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Advanced Filters</span>
-                  <span className="text-[11px] font-normal text-zinc-400">(match all conditions)</span>
+                  <span>{t('hub.users.advancedFilters')}</span>
+                  <span className="text-[11px] font-normal text-zinc-400">{t('hub.users.matchAllHint')}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -656,7 +663,7 @@ export const UsersView: React.FC = () => {
                     className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:bg-zinc-700 transition"
                   >
                     <Plus className="h-3 w-3" />
-                    <span>Add rule</span>
+                    <span>{t('hub.users.addRule')}</span>
                   </button>
                   {(filterRules.length > 0 || search.trim() !== '') && (
                     <button
@@ -664,7 +671,7 @@ export const UsersView: React.FC = () => {
                       onClick={handleClearAllFilters}
                       className="rounded-lg px-2 py-1 text-[11px] font-semibold text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 transition"
                     >
-                      Clear all
+                      {t('hub.memberPicker.clearAll')}
                     </button>
                   )}
                 </div>
@@ -672,61 +679,65 @@ export const UsersView: React.FC = () => {
 
               {filterRules.length === 0 ? (
                 <p className="text-[11px] text-zinc-500">
-                  No filter rules added. Click &ldquo;Add rule&rdquo; to filter by role, name, or email.
+                  {t('hub.users.noRulesHint')}
                 </p>
               ) : (
                 <div className="space-y-2">
                   {filterRules.map((rule) => (
                     <div key={rule.id} className="flex flex-col sm:flex-row sm:items-center gap-2">
                       <select
-                        aria-label="Filter field"
+                        aria-label={t('hub.users.filterFieldAria')}
                         value={rule.field}
                         onChange={(e) => handleFilterFieldChange(rule.id, e.target.value as UserFilterField)}
                         className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none sm:w-32"
                       >
-                        <option value="role">Role</option>
-                        <option value="name">Name</option>
-                        <option value="email">Email</option>
+                        <option value="role">{t('hub.users.fieldRole')}</option>
+                        <option value="name">{t('hub.users.fieldName')}</option>
+                        <option value="email">{t('hub.users.fieldEmail')}</option>
                       </select>
 
                       <select
-                        aria-label="Filter operator"
+                        aria-label={t('hub.users.filterOperatorAria')}
                         value={rule.operator}
                         onChange={(e) => handleFilterOperatorChange(rule.id, e.target.value as UserRoleOperator | UserTextOperator)}
                         className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none sm:w-36"
                       >
                         {rule.field === 'role' ? (
                           <>
-                            <option value="eq">Equals</option>
-                            <option value="neq">Not equals</option>
+                            <option value="eq">{t('hub.users.opEquals')}</option>
+                            <option value="neq">{t('hub.users.opNotEquals')}</option>
                           </>
                         ) : (
                           <>
-                            <option value="contains">Contains</option>
-                            <option value="eq">Equals</option>
-                            <option value="starts_with">Starts with</option>
+                            <option value="contains">{t('hub.users.opContains')}</option>
+                            <option value="eq">{t('hub.users.opEquals')}</option>
+                            <option value="starts_with">{t('hub.users.opStartsWith')}</option>
                           </>
                         )}
                       </select>
 
                       {rule.field === 'role' ? (
                         <select
-                          aria-label="Filter role value"
+                          aria-label={t('hub.users.filterRoleAria')}
                           value={rule.value}
                           onChange={(e) => handleFilterValueChange(rule.id, e.target.value)}
                           className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
                         >
-                          <option value="user">User</option>
-                          <option value="admin">Admin</option>
-                          <option value="auditor">Auditor</option>
-                          <option value="access_manager">Access Manager</option>
-                          <option value="superadmin">Superadmin</option>
+                          <option value="user">{t('hub.roles.user')}</option>
+                          <option value="admin">{t('hub.roles.admin')}</option>
+                          <option value="auditor">{t('hub.roles.auditor')}</option>
+                          <option value="access_manager">{t('hub.roles.accessManager')}</option>
+                          <option value="superadmin">{t('hub.roles.superadmin')}</option>
                         </select>
                       ) : (
                         <input
                           type="text"
-                          aria-label="Filter text value"
-                          placeholder={rule.field === 'email' ? 'e.g. @example.com' : 'e.g. Alice'}
+                          aria-label={t('hub.users.filterTextAria')}
+                          placeholder={
+                            rule.field === 'email'
+                              ? t('hub.users.emailFilterPlaceholder')
+                              : t('hub.users.nameFilterPlaceholder')
+                          }
                           value={rule.value}
                           onChange={(e) => handleFilterValueChange(rule.id, e.target.value)}
                           className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
@@ -736,9 +747,9 @@ export const UsersView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleRemoveFilterRule(rule.id)}
-                        aria-label="Remove filter rule"
+                        aria-label={t('hub.users.removeRuleAria')}
                         className="self-end sm:self-auto rounded-lg border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-rose-400 transition"
-                        title="Remove rule"
+                        title={t('hub.users.removeRuleTitle')}
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -768,7 +779,7 @@ export const UsersView: React.FC = () => {
                       onClick={() => handleToggleColumnSort('name')}
                       className="inline-flex items-center gap-1 uppercase hover:text-zinc-200 transition"
                     >
-                      <span>User</span>
+                      <span>{t('hub.users.colUser')}</span>
                       {renderSortIcon('name')}
                     </button>
                   </th>
@@ -778,7 +789,7 @@ export const UsersView: React.FC = () => {
                       onClick={() => handleToggleColumnSort('email')}
                       className="inline-flex items-center gap-1 uppercase hover:text-zinc-200 transition"
                     >
-                      <span>Email Address</span>
+                      <span>{t('hub.users.colEmail')}</span>
                       {renderSortIcon('email')}
                     </button>
                   </th>
@@ -788,7 +799,7 @@ export const UsersView: React.FC = () => {
                       onClick={() => handleToggleColumnSort('role')}
                       className="inline-flex items-center gap-1 uppercase hover:text-zinc-200 transition"
                     >
-                      <span>{userDirectoryTab === 'active' ? 'System Role' : 'Last Role'}</span>
+                      <span>{userDirectoryTab === 'active' ? t('hub.users.colSystemRole') : t('hub.users.colLastRole')}</span>
                       {renderSortIcon('role')}
                     </button>
                   </th>
@@ -800,7 +811,7 @@ export const UsersView: React.FC = () => {
                           onClick={() => handleToggleColumnSort('last_login_at')}
                           className="inline-flex items-center gap-1 uppercase hover:text-zinc-200 transition"
                         >
-                          <span>Last Login</span>
+                          <span>{t('hub.users.colLastLogin')}</span>
                           {renderSortIcon('last_login_at')}
                         </button>
                       </th>
@@ -810,7 +821,7 @@ export const UsersView: React.FC = () => {
                           onClick={() => handleToggleColumnSort('last_token_refresh_at')}
                           className="inline-flex items-center gap-1 uppercase hover:text-zinc-200 transition"
                         >
-                          <span>Last Token Refresh</span>
+                          <span>{t('hub.users.colLastRefresh')}</span>
                           {renderSortIcon('last_token_refresh_at')}
                         </button>
                       </th>
@@ -823,14 +834,14 @@ export const UsersView: React.FC = () => {
                           onClick={() => handleToggleColumnSort('deleted_at')}
                           className="inline-flex items-center gap-1 uppercase hover:text-zinc-200 transition"
                         >
-                          <span>Deactivated At</span>
+                          <span>{t('hub.users.colDeactivatedAt')}</span>
                           {renderSortIcon('deleted_at')}
                         </button>
                       </th>
-                      <th className="px-4 py-3">Deactivated By</th>
+                      <th className="px-4 py-3">{t('hub.users.colDeactivatedBy')}</th>
                     </>
                   )}
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="px-4 py-3 text-right">{t('hub.users.colActions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/60 text-zinc-200">
@@ -838,7 +849,7 @@ export const UsersView: React.FC = () => {
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-zinc-500">
                       <Loader2 className="h-4 w-4 animate-spin inline mr-2 text-amber-400" />
-                      Loading registered users...
+                      {t('hub.users.loading')}
                     </td>
                   </tr>
                 ) : loadError ? (
@@ -853,7 +864,9 @@ export const UsersView: React.FC = () => {
                 ) : paginated.items.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-zinc-500">
-                      {userDirectoryTab === 'active' ? 'No matching active users found.' : 'No inactive users found.'}
+                      {userDirectoryTab === 'active'
+                        ? t('hub.users.emptyActive')
+                        : t('hub.users.emptyInactive')}
                     </td>
                   </tr>
                 ) : (
@@ -883,7 +896,7 @@ export const UsersView: React.FC = () => {
                               : 'bg-zinc-800 text-zinc-300'
                           }`}
                         >
-                          {u.role === 'access_manager' ? 'access manager' : u.role}
+                          {u.role === 'access_manager' ? t('hub.users.roleAccessManagerLower') : u.role}
                         </span>
                       </td>
                       {userDirectoryTab === 'active' ? (
@@ -918,16 +931,16 @@ export const UsersView: React.FC = () => {
                               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white hover:border-sky-500/40 transition disabled:opacity-40 disabled:cursor-not-allowed"
                               title={
                                 canManageRow
-                                  ? 'Edit user profile, password, or role'
+                                  ? t('hub.users.editTitleAllowed')
                                   : u.role === 'superadmin'
-                                  ? 'Only Superadmin can modify Superadmin accounts'
+                                  ? t('hub.users.editTitleSuperadminOnly')
                                   : u.role === 'auditor'
-                                  ? 'Only Superadmin can modify Auditor accounts'
-                                  : 'Access Manager or Superadmin required to modify user accounts'
+                                  ? t('hub.users.editTitleAuditorOnly')
+                                  : t('hub.users.editTitleManagerRequired')
                               }
                             >
                               <Pencil className="h-3.5 w-3.5 text-sky-400" />
-                              <span>Edit</span>
+                              <span>{t('hub.users.editButton')}</span>
                             </button>
 
                             {isSelf || !canManageRow ? (
@@ -936,25 +949,25 @@ export const UsersView: React.FC = () => {
                                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800/40 bg-zinc-900/30 px-2.5 py-1 text-xs font-semibold text-zinc-600 cursor-not-allowed"
                                 title={
                                   isSelf
-                                    ? 'You cannot deactivate your own account'
+                                    ? t('hub.users.deactivateTitleSelf')
                                     : u.role === 'superadmin'
-                                    ? 'Only Superadmin can deactivate Superadmin accounts'
+                                    ? t('hub.users.deactivateTitleSuperadminOnly')
                                     : u.role === 'auditor'
-                                    ? 'Only Superadmin can deactivate Auditor accounts'
-                                    : 'Access Manager or Superadmin required to deactivate user accounts'
+                                    ? t('hub.users.deactivateTitleAuditorOnly')
+                                    : t('hub.users.deactivateTitleManagerRequired')
                                 }
                               >
                                 <UserX className="h-3.5 w-3.5" />
-                                <span>Deactivate</span>
+                                <span>{t('hub.users.deactivateButton')}</span>
                               </button>
                             ) : (
                               <button
                                 onClick={() => handleOpenDeleteUser(u)}
                                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/40 hover:text-rose-300 transition"
-                                title="Deactivate user account"
+                                title={t('hub.users.deactivateTitleAllowed')}
                               >
                                 <UserX className="h-3.5 w-3.5" />
-                                <span>Deactivate</span>
+                                <span>{t('hub.users.deactivateButton')}</span>
                               </button>
                             )}
                           </div>
@@ -967,12 +980,12 @@ export const UsersView: React.FC = () => {
                               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-emerald-400 hover:bg-emerald-500/10 hover:border-emerald-500/40 hover:text-emerald-300 transition disabled:opacity-40 disabled:cursor-not-allowed"
                               title={
                                 canManageRow
-                                  ? 'Reactivate user account'
+                                  ? t('hub.users.reactivateTitleAllowed')
                                   : u.role === 'superadmin'
-                                  ? 'Only Superadmin can reactivate Superadmin accounts'
+                                  ? t('hub.users.reactivateTitleSuperadminOnly')
                                   : u.role === 'auditor'
-                                  ? 'Only Superadmin can reactivate Auditor accounts'
-                                  : 'Access Manager or Superadmin required to reactivate user accounts'
+                                  ? t('hub.users.reactivateTitleAuditorOnly')
+                                  : t('hub.users.reactivateTitleManagerRequired')
                               }
                             >
                               {reactivatingUserId === u.id ? (
@@ -980,7 +993,7 @@ export const UsersView: React.FC = () => {
                               ) : (
                                 <RotateCcw className="h-3.5 w-3.5" />
                               )}
-                              <span>Reactivate</span>
+                              <span>{t('hub.users.reactivateButton')}</span>
                             </button>
                           </div>
                         )}
@@ -999,7 +1012,7 @@ export const UsersView: React.FC = () => {
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2">
                   <label htmlFor="user-directory-page-size" className="text-[11px] text-zinc-400">
-                    Rows per page:
+                    {t('hub.users.rowsPerPage')}
                   </label>
                   <select
                     id="user-directory-page-size"
@@ -1020,8 +1033,12 @@ export const UsersView: React.FC = () => {
 
                 <span className="text-[11px] text-zinc-400">
                   {paginated.totalItems === 0
-                    ? 'Showing 0 users'
-                    : `Showing ${paginated.startIndex}–${paginated.endIndex} of ${paginated.totalItems}`}
+                    ? t('hub.users.showingZero')
+                    : t('hub.users.showingRange', {
+                        start: paginated.startIndex,
+                        end: paginated.endIndex,
+                        total: paginated.totalItems,
+                      })}
                 </span>
               </div>
 
@@ -1030,11 +1047,11 @@ export const UsersView: React.FC = () => {
                   type="button"
                   disabled={paginated.page <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  aria-label="Previous page"
+                  aria-label={t('hub.users.prevAria')}
                   className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
-                  <span>Prev</span>
+                  <span>{t('hub.users.prevButton')}</span>
                 </button>
 
                 {buildPageNumbers(paginated.page, paginated.totalPages).map((entry, idx) =>
@@ -1062,10 +1079,10 @@ export const UsersView: React.FC = () => {
                   type="button"
                   disabled={paginated.page >= paginated.totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(paginated.totalPages, p + 1))}
-                  aria-label="Next page"
+                  aria-label={t('hub.users.nextAria')}
                   className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  <span>Next</span>
+                  <span>{t('hub.users.nextButton')}</span>
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -1079,7 +1096,7 @@ export const UsersView: React.FC = () => {
         isOpen: isProvisionOpen,
         onClose: handleCloseProvision,
         disableBackdropClose: isProvisioning,
-        title: 'Provision User Account',
+        title: t('hub.users.provisionModalTitle'),
         icon: <UserCheck className="h-5 w-5 text-amber-400" />,
         children: (
           <>
@@ -1091,11 +1108,13 @@ export const UsersView: React.FC = () => {
 
             <form onSubmit={handleProvision} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Display Name</label>
+                <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                  {t('account.editProfile.displayNameLabel')}
+                </label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. System Engineer"
+                  placeholder={t('hub.users.provisionNamePlaceholder')}
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
@@ -1103,11 +1122,13 @@ export const UsersView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Email Address</label>
+                <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                  {t('account.cloudAuth.emailLabel')}
+                </label>
                 <input
                   type="email"
                   required
-                  placeholder="user@example.com"
+                  placeholder={t('account.cloudAuth.emailPlaceholder')}
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
                   className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
@@ -1115,13 +1136,15 @@ export const UsersView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Password</label>
+                <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                  {t('account.cloudAuth.passwordLabel')}
+                </label>
                 <div className="relative">
                   <input
                     type={showNewPassword ? 'text' : 'password'}
                     required
                     minLength={8}
-                    placeholder="Minimum 8 characters"
+                    placeholder={t('account.cloudAuth.passwordPlaceholder')}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-3 pr-10 py-2 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
@@ -1130,8 +1153,8 @@ export const UsersView: React.FC = () => {
                     type="button"
                     onClick={() => setShowNewPassword(!showNewPassword)}
                     className="absolute right-3 top-2.5 text-zinc-500 hover:text-zinc-300 transition"
-                    title={showNewPassword ? 'Hide password' : 'Show password'}
-                    aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                    title={showNewPassword ? t('account.cloudAuth.hidePassword') : t('account.cloudAuth.showPassword')}
+                    aria-label={showNewPassword ? t('account.cloudAuth.hidePassword') : t('account.cloudAuth.showPassword')}
                   >
                     {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -1139,22 +1162,24 @@ export const UsersView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">System Role</label>
+                <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                  {t('hub.users.colSystemRole')}
+                </label>
                 <select
                   value={canManageAllUsers ? newRole : 'user'}
                   disabled={!canManageAllUsers}
                   onChange={(e) => setNewRole(e.target.value as SystemRole)}
                   className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  <option value="user">User (Standard account)</option>
+                  <option value="user">{t('hub.users.roleOptionUser')}</option>
                   {canManageAllUsers && (
                     <>
-                      <option value="admin">Admin (Team &amp; user provisioning)</option>
-                      <option value="access_manager">Access Manager (Full user, team &amp; project access management)</option>
+                      <option value="admin">{t('hub.users.roleOptionAdmin')}</option>
+                      <option value="access_manager">{t('hub.users.roleOptionAccessManager')}</option>
                       {canManageSuperadminAccounts && (
                         <>
-                          <option value="auditor">Auditor (Read-only security audit logs &amp; directories)</option>
-                          <option value="superadmin">Superadmin (Full platform control)</option>
+                          <option value="auditor">{t('hub.users.roleOptionAuditor')}</option>
+                          <option value="superadmin">{t('hub.users.roleOptionSuperadmin')}</option>
                         </>
                       )}
                     </>
@@ -1162,7 +1187,7 @@ export const UsersView: React.FC = () => {
                 </select>
                 {!canManageAllUsers && (
                   <p className="mt-1 text-[11px] text-zinc-500">
-                    Admins can only provision standard User accounts.
+                    {t('hub.users.adminProvisionHint')}
                   </p>
                 )}
               </div>
@@ -1173,14 +1198,14 @@ export const UsersView: React.FC = () => {
                   onClick={handleCloseProvision}
                   className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
                 >
-                  Cancel
+                  {t('common.actions.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={isProvisioning}
                   className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition shadow-md disabled:opacity-50"
                 >
-                  {isProvisioning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Provision Account'}
+                  {isProvisioning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('hub.users.provisionSubmit')}
                 </button>
               </div>
             </form>
@@ -1197,7 +1222,7 @@ export const UsersView: React.FC = () => {
           onClose: handleCloseEditUser,
           disableBackdropClose: isEditingBusy,
           disableCloseButton: isEditingBusy,
-          title: 'Edit User',
+          title: t('hub.users.editModalTitle'),
           icon: <Pencil className="h-5 w-5 text-sky-400" />,
           children: (
             <>
@@ -1221,7 +1246,9 @@ export const UsersView: React.FC = () => {
                       : 'bg-zinc-800 text-zinc-300'
                   }`}
                 >
-                  {editingUser.role === 'access_manager' ? 'access manager' : editingUser.role}
+                  {editingUser.role === 'access_manager'
+                    ? t('hub.users.roleAccessManagerLower')
+                    : editingUser.role}
                 </span>
               </div>
 
@@ -1238,7 +1265,7 @@ export const UsersView: React.FC = () => {
                   }`}
                 >
                   <Pencil className="h-3.5 w-3.5 text-sky-400" />
-                  <span>Profile</span>
+                  <span>{t('hub.account.profileTab')}</span>
                 </button>
                 <button
                   type="button"
@@ -1251,7 +1278,7 @@ export const UsersView: React.FC = () => {
                   }`}
                 >
                   <KeyRound className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Password</span>
+                  <span>{t('hub.account.passwordTab')}</span>
                 </button>
                 {canChangeThisUsersRole && (
                   <button
@@ -1265,7 +1292,7 @@ export const UsersView: React.FC = () => {
                     }`}
                   >
                     <Shield className="h-3.5 w-3.5 text-indigo-400" />
-                    <span>Role</span>
+                    <span>{t('hub.users.roleTab')}</span>
                   </button>
                 )}
               </div>
@@ -1280,24 +1307,28 @@ export const UsersView: React.FC = () => {
 
                   <form onSubmit={handleUpdateUser} className="space-y-4">
                     <div>
-                      <label className="block text-xs font-semibold text-zinc-300 mb-1">Email Address</label>
+                      <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                        {t('account.cloudAuth.emailLabel')}
+                      </label>
                       <input
                         type="email"
                         value={editingUser.email}
                         disabled
                         className="w-full rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2 text-xs text-zinc-500 cursor-not-allowed"
                       />
-                      <p className="mt-1 text-[11px] text-zinc-500">Email address cannot be changed.</p>
+                      <p className="mt-1 text-[11px] text-zinc-500">{t('account.editProfile.emailImmutable')}</p>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-zinc-300 mb-1">Display Name</label>
+                      <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                        {t('account.editProfile.displayNameLabel')}
+                      </label>
                       <input
                         type="text"
                         required
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
-                        placeholder="e.g. John Doe"
+                        placeholder={t('hub.users.editNamePlaceholder')}
                         className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-sky-500 focus:outline-none"
                       />
                     </div>
@@ -1309,7 +1340,7 @@ export const UsersView: React.FC = () => {
                         disabled={isEditingBusy}
                         className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 disabled:opacity-50"
                       >
-                        Cancel
+                        {t('common.actions.cancel')}
                       </button>
                       <button
                         type="submit"
@@ -1319,10 +1350,10 @@ export const UsersView: React.FC = () => {
                         {isUpdatingUser ? (
                           <>
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            <span>Saving...</span>
+                            <span>{t('account.actions.saving')}</span>
                           </>
                         ) : (
-                          <span>Save Changes</span>
+                          <span>{t('account.actions.saveChanges')}</span>
                         )}
                       </button>
                     </div>
@@ -1349,14 +1380,14 @@ export const UsersView: React.FC = () => {
                   <form onSubmit={handleResetPassword} className="space-y-4">
                     <div>
                       <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                        New Password
+                        {t('account.changePassword.newLabel')}
                       </label>
                       <div className="relative">
                         <input
                           type={showResetPassword ? 'text' : 'password'}
                           required
                           minLength={8}
-                          placeholder="Minimum 8 characters"
+                          placeholder={t('account.cloudAuth.passwordPlaceholder')}
                           value={resetPassword}
                           onChange={(e) => setResetPassword(e.target.value)}
                           className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-3 pr-10 py-2 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
@@ -1365,14 +1396,14 @@ export const UsersView: React.FC = () => {
                           type="button"
                           onClick={() => setShowResetPassword(!showResetPassword)}
                           className="absolute right-3 top-2.5 text-zinc-500 hover:text-zinc-300 transition"
-                          title={showResetPassword ? 'Hide password' : 'Show password'}
-                          aria-label={showResetPassword ? 'Hide password' : 'Show password'}
+                          title={showResetPassword ? t('account.cloudAuth.hidePassword') : t('account.cloudAuth.showPassword')}
+                          aria-label={showResetPassword ? t('account.cloudAuth.hidePassword') : t('account.cloudAuth.showPassword')}
                         >
                           {showResetPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
                       <p className="text-[11px] text-zinc-500 mt-1.5">
-                        Updating the password immediately signs out all active sessions for this user.
+                        {t('hub.users.adminPasswordResetHint')}
                       </p>
                     </div>
 
@@ -1383,14 +1414,14 @@ export const UsersView: React.FC = () => {
                         disabled={isEditingBusy}
                         className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 disabled:opacity-50"
                       >
-                        Cancel
+                        {t('common.actions.cancel')}
                       </button>
                       <button
                         type="submit"
                         disabled={isResetting || resetPassword.length < 8}
                         className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition shadow-md shadow-amber-500/20 disabled:opacity-50"
                       >
-                        {isResetting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Update Password'}
+                        {isResetting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('account.changePassword.updateButton')}
                       </button>
                     </div>
                   </form>
@@ -1407,24 +1438,26 @@ export const UsersView: React.FC = () => {
 
                   <form onSubmit={handleUpdateUserRole} className="space-y-4">
                     <div>
-                      <label className="block text-xs font-semibold text-zinc-300 mb-1">System Role</label>
+                      <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                        {t('hub.users.colSystemRole')}
+                      </label>
                       <select
                         value={targetRole}
                         onChange={(e) => setTargetRole(e.target.value as SystemRole)}
                         className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-indigo-500 focus:outline-none"
                       >
-                        <option value="user">User (Standard account)</option>
-                        <option value="admin">Admin (Team &amp; user provisioning)</option>
-                        <option value="access_manager">Access Manager (Full user, team &amp; project access management)</option>
+                        <option value="user">{t('hub.users.roleOptionUser')}</option>
+                        <option value="admin">{t('hub.users.roleOptionAdmin')}</option>
+                        <option value="access_manager">{t('hub.users.roleOptionAccessManager')}</option>
                         {canManageSuperadminAccounts && (
                           <>
-                            <option value="auditor">Auditor (Read-only security audit logs &amp; directories)</option>
-                            <option value="superadmin">Superadmin (Full platform control)</option>
+                            <option value="auditor">{t('hub.users.roleOptionAuditor')}</option>
+                            <option value="superadmin">{t('hub.users.roleOptionSuperadmin')}</option>
                           </>
                         )}
                       </select>
                       <p className="mt-1.5 text-[11px] text-zinc-500">
-                        Changing a user&apos;s system role immediately revokes their active sessions across Extension, Desktop, and Hub.
+                        {t('hub.users.roleChangeSessionHint')}
                       </p>
                     </div>
 
@@ -1435,14 +1468,14 @@ export const UsersView: React.FC = () => {
                         disabled={isEditingBusy}
                         className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 disabled:opacity-50"
                       >
-                        Cancel
+                        {t('common.actions.cancel')}
                       </button>
                       <button
                         type="submit"
                         disabled={isUpdatingRole || targetRole === editingUser.role}
                         className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition shadow-md disabled:opacity-50"
                       >
-                        {isUpdatingRole ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Role'}
+                        {isUpdatingRole ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('hub.users.saveRoleButton')}
                       </button>
                     </div>
                   </form>
@@ -1459,7 +1492,7 @@ export const UsersView: React.FC = () => {
         onClose: handleCloseDeleteUser,
         disableBackdropClose: isDeletingUser,
         disableCloseButton: isDeletingUser,
-        title: 'Deactivate User Account',
+        title: t('hub.users.deactivateModalTitle'),
         icon: (
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/10 text-rose-400 border border-rose-500/20">
             <AlertTriangle className="h-4 w-4" />
@@ -1474,19 +1507,22 @@ export const UsersView: React.FC = () => {
             )}
 
             <p className="text-xs text-zinc-300 leading-relaxed mb-4">
-              Are you sure you want to deactivate user{' '}
-              <strong className="text-white font-semibold">{userToDelete.name}</strong> ({userToDelete.email})?
+              {tRich(
+                'hub.users.deactivatePrompt',
+                { name: userToDelete.name, email: userToDelete.email },
+                { name: (content) => <strong className="text-white font-semibold">{content}</strong> }
+              )}
             </p>
 
             <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3 text-[11px] text-zinc-400 space-y-1.5 mb-5">
               <div className="font-semibold text-rose-300 flex items-center gap-1.5">
                 <AlertCircle className="h-3.5 w-3.5" />
-                <span>What happens on deactivation:</span>
+                <span>{t('hub.users.deactivateConsequencesHeading')}</span>
               </div>
               <ul className="list-disc pl-4 space-y-0.5 text-zinc-400">
-                <li>Active sessions in the AirREST Extension, Desktop, and Hub will be immediately revoked.</li>
-                <li>Team and project memberships will be removed and must be re-assigned if reactivated.</li>
-                <li>Personal workspaces and historical audit trail entries (shown as inactive) are preserved, and you can reactivate this account later.</li>
+                <li>{t('hub.users.deactivateBulletSessions')}</li>
+                <li>{t('hub.users.deactivateBulletMemberships')}</li>
+                <li>{t('hub.users.deactivateBulletPreserved')}</li>
               </ul>
             </div>
 
@@ -1497,7 +1533,7 @@ export const UsersView: React.FC = () => {
                 onClick={handleCloseDeleteUser}
                 className="rounded-lg px-3 py-1.5 text-xs font-semibold text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 transition"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
               <button
                 type="button"
@@ -1508,12 +1544,12 @@ export const UsersView: React.FC = () => {
                 {isDeletingUser ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Deactivating...</span>
+                    <span>{t('hub.users.deactivating')}</span>
                   </>
                 ) : (
                   <>
                     <UserX className="h-3.5 w-3.5" />
-                    <span>Deactivate User</span>
+                    <span>{t('hub.users.deactivateConfirmButton')}</span>
                   </>
                 )}
               </button>

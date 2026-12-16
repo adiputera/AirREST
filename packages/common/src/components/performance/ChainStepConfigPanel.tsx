@@ -12,6 +12,8 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { t } from '../../i18n';
+import { tRich } from '../../i18n/rich';
 import type {
   AuthConfig,
   BodyType,
@@ -56,25 +58,53 @@ interface ChainStepConfigPanelProps {
   onValidationChange?: (error: string | null) => void;
 }
 
-const EXTRACTOR_SOURCES: Array<{ value: ChainExtractorSource; label: string; placeholder: string }> = [
-  { value: 'body_json', label: 'JSON Path', placeholder: 'e.g. data.access_token or items[0].id' },
-  { value: 'header', label: 'Response Header', placeholder: 'e.g. x-request-id or set-cookie' },
-  { value: 'status', label: 'HTTP Status', placeholder: '(auto: status code)' },
-  { value: 'regex', label: 'Regex', placeholder: 'e.g. "token":"([^"]+)"' },
+type ExtractorSourceLabelKey =
+  | 'runner.chainConfig.sourceBodyJsonLabel'
+  | 'runner.chainConfig.sourceHeaderLabel'
+  | 'runner.chainConfig.sourceStatusLabel'
+  | 'runner.chainConfig.sourceRegexLabel';
+type ExtractorSourcePlaceholderKey =
+  | 'runner.chainConfig.sourceBodyJsonPlaceholder'
+  | 'runner.chainConfig.sourceHeaderPlaceholder'
+  | 'runner.chainConfig.sourceStatusPlaceholder'
+  | 'runner.chainConfig.sourceRegexPlaceholder';
+
+const EXTRACTOR_SOURCES: Array<{
+  value: ChainExtractorSource;
+  labelKey: ExtractorSourceLabelKey;
+  placeholderKey: ExtractorSourcePlaceholderKey;
+}> = [
+  { value: 'body_json', labelKey: 'runner.chainConfig.sourceBodyJsonLabel', placeholderKey: 'runner.chainConfig.sourceBodyJsonPlaceholder' },
+  { value: 'header', labelKey: 'runner.chainConfig.sourceHeaderLabel', placeholderKey: 'runner.chainConfig.sourceHeaderPlaceholder' },
+  { value: 'status', labelKey: 'runner.chainConfig.sourceStatusLabel', placeholderKey: 'runner.chainConfig.sourceStatusPlaceholder' },
+  { value: 'regex', labelKey: 'runner.chainConfig.sourceRegexLabel', placeholderKey: 'runner.chainConfig.sourceRegexPlaceholder' },
 ];
 
-const CONDITION_OPERATORS: Array<{ value: ChainConditionOperator; label: string; needsValue: boolean }> = [
-  { value: 'equals', label: '== equals', needsValue: true },
-  { value: 'not_equals', label: '!= not equals', needsValue: true },
-  { value: 'contains', label: 'contains', needsValue: true },
-  { value: 'not_contains', label: 'not contains', needsValue: true },
-  { value: 'exists', label: 'exists (non-empty)', needsValue: false },
-  { value: 'not_exists', label: 'not exists / empty', needsValue: false },
-  { value: 'gt', label: '> greater than', needsValue: true },
-  { value: 'gte', label: '>= at least', needsValue: true },
-  { value: 'lt', label: '< less than', needsValue: true },
-  { value: 'lte', label: '<= at most', needsValue: true },
-  { value: 'matches_regex', label: 'matches regex', needsValue: true },
+type ConditionOperatorLabelKey =
+  | 'runner.chainConfig.opEquals'
+  | 'runner.chainConfig.opNotEquals'
+  | 'runner.chainConfig.opContains'
+  | 'runner.chainConfig.opNotContains'
+  | 'runner.chainConfig.opExists'
+  | 'runner.chainConfig.opNotExists'
+  | 'runner.chainConfig.opGt'
+  | 'runner.chainConfig.opGte'
+  | 'runner.chainConfig.opLt'
+  | 'runner.chainConfig.opLte'
+  | 'runner.chainConfig.opMatchesRegex';
+
+const CONDITION_OPERATORS: Array<{ value: ChainConditionOperator; labelKey: ConditionOperatorLabelKey; needsValue: boolean }> = [
+  { value: 'equals', labelKey: 'runner.chainConfig.opEquals', needsValue: true },
+  { value: 'not_equals', labelKey: 'runner.chainConfig.opNotEquals', needsValue: true },
+  { value: 'contains', labelKey: 'runner.chainConfig.opContains', needsValue: true },
+  { value: 'not_contains', labelKey: 'runner.chainConfig.opNotContains', needsValue: true },
+  { value: 'exists', labelKey: 'runner.chainConfig.opExists', needsValue: false },
+  { value: 'not_exists', labelKey: 'runner.chainConfig.opNotExists', needsValue: false },
+  { value: 'gt', labelKey: 'runner.chainConfig.opGt', needsValue: true },
+  { value: 'gte', labelKey: 'runner.chainConfig.opGte', needsValue: true },
+  { value: 'lt', labelKey: 'runner.chainConfig.opLt', needsValue: true },
+  { value: 'lte', labelKey: 'runner.chainConfig.opLte', needsValue: true },
+  { value: 'matches_regex', labelKey: 'runner.chainConfig.opMatchesRegex', needsValue: true },
 ];
 
 function createDefaultConditionConfig(): ChainStepConditionConfig {
@@ -169,7 +199,7 @@ const ConditionInfoButton: React.FC = () => {
             setHovered(false);
           }
         }}
-        aria-label="How step conditions and variables work"
+        aria-label={t('runner.chainConfig.condInfoAriaLabel')}
         aria-expanded={isOpen}
         className="inline-flex h-4 w-4 items-center justify-center rounded-full text-tx-muted hover:bg-indigo-500/15 hover:text-indigo-600 dark:hover:text-indigo-300 focus:outline-none focus:ring-1 focus:ring-indigo-500/50 transition"
       >
@@ -183,50 +213,60 @@ const ConditionInfoButton: React.FC = () => {
         >
           <div className="space-y-2 rounded-lg border border-line-strong bg-surface p-3 text-[11px] leading-relaxed text-tx-secondary shadow-xl">
             <div className="font-semibold text-tx-primary">
-              How Step Conditions &amp; Variables Work
+              {t('runner.chainConfig.condInfoTitle')}
             </div>
             <p className="text-tx-muted">
-              Rules are evaluated <strong className="text-tx-primary">before</strong> this step runs to decide
-              whether to execute it, skip it, or stop the chain cleanly.
+              {tRich('runner.chainConfig.condInfoIntro', undefined, {
+                strongBefore: (text) => <strong className="text-tx-primary">{text}</strong>,
+              })}
             </p>
 
             <div className="space-y-1">
               <div className="text-[10px] font-semibold uppercase tracking-wide text-tx-muted">
-                Variable Sources (Priority Order)
+                {t('runner.chainConfig.condInfoPriorityHeading')}
               </div>
               <ol className="list-decimal space-y-0.5 pl-4 text-[11px]">
                 <li>
-                  <span className="font-semibold text-violet-600 dark:text-violet-300">Response Extractors</span>{' '}
-                  from earlier steps in this chain
+                  {tRich('runner.chainConfig.condInfoSource1', undefined, {
+                    label: (text) => <span className="font-semibold text-violet-600 dark:text-violet-300">{text}</span>,
+                  })}
                 </li>
                 <li>
-                  <span className="font-semibold text-tx-primary">Pre/Post JS Scripts</span> (
-                  <code className="font-mono text-[10px]">pm.variables.set</code> /{' '}
-                  <code className="font-mono text-[10px]">pm.environment.set</code>)
+                  {tRich('runner.chainConfig.condInfoSource2', undefined, {
+                    label: (text) => <span className="font-semibold text-tx-primary">{text}</span>,
+                    code1: (text) => <code className="font-mono text-[10px]">{text}</code>,
+                    code2: (text) => <code className="font-mono text-[10px]">{text}</code>,
+                  })}
                 </li>
                 <li>
-                  <span className="font-semibold text-sky-600 dark:text-sky-300">Data File</span> columns (CSV / JSON)
+                  {tRich('runner.chainConfig.condInfoSource3', undefined, {
+                    label: (text) => <span className="font-semibold text-sky-600 dark:text-sky-300">{text}</span>,
+                  })}
                 </li>
                 <li>
-                  <span className="font-semibold text-amber-600 dark:text-amber-300">Chain Initial Variables</span>
+                  {tRich('runner.chainConfig.condInfoSource4', undefined, {
+                    label: (text) => <span className="font-semibold text-amber-600 dark:text-amber-300">{text}</span>,
+                  })}
                 </li>
                 <li>
-                  <span className="font-semibold text-emerald-600 dark:text-emerald-300">Active Environment</span>{' '}
-                  variables
+                  {tRich('runner.chainConfig.condInfoSource5', undefined, {
+                    label: (text) => <span className="font-semibold text-emerald-600 dark:text-emerald-300">{text}</span>,
+                  })}
                 </li>
               </ol>
             </div>
 
             <div className="rounded-md border border-line bg-element/70 p-2 font-mono text-[10px] text-tx-secondary space-y-0.5">
-              <div className="font-sans text-[10px] font-semibold text-tx-primary">Example:</div>
-              <div>Step 1 Extractor: data.status &rarr; orderStatus</div>
-              <div>Step 2 Rule: Run if orderStatus == UNPAID</div>
+              <div className="font-sans text-[10px] font-semibold text-tx-primary">{t('runner.chainConfig.condInfoExampleTitle')}</div>
+              <div>{t('runner.chainConfig.condInfoExample1')}</div>
+              <div>{t('runner.chainConfig.condInfoExample2')}</div>
             </div>
 
             <p className="text-[10px] text-tx-muted">
-              Tip: Pick an available variable from the dropdown or type any custom script variable name.
-              The <strong className="text-tx-primary">Expected Value</strong> field also supports{' '}
-              <code className="font-mono">{'{{otherVar}}'}</code>.
+              {tRich('runner.chainConfig.condInfoTip', undefined, {
+                expected: (text) => <strong className="text-tx-primary">{text}</strong>,
+                otherVar: (text) => <code className="font-mono">{text}</code>,
+              })}
             </p>
           </div>
         </div>
@@ -318,7 +358,7 @@ const ConditionVariableCombobox: React.FC<ConditionVariableComboboxProps> = ({
               handleSelect(filteredOptions[highlightedIndex].name);
             }
           }}
-          placeholder={options.length > 0 ? 'Pick or type variable' : 'variable (e.g. orderStatus)'}
+          placeholder={options.length > 0 ? t('runner.chainConfig.varPickPlaceholder') : t('runner.chainConfig.varCustomPlaceholder')}
           className="h-full min-w-0 flex-1 bg-transparent px-2 font-mono text-[11px] text-tx-primary focus:outline-none"
         />
         <button
@@ -337,8 +377,11 @@ const ConditionVariableCombobox: React.FC<ConditionVariableComboboxProps> = ({
           }}
           title={
             options.length > 0
-              ? `Choose from ${options.length} available variable${options.length === 1 ? '' : 's'}`
-              : 'Show available variables'
+              ? t('runner.chainConfig.varChooseCountTitle', {
+                  count: options.length,
+                  noun: options.length === 1 ? t('runner.chainConfig.varSingular') : t('runner.chainConfig.varPlural'),
+                })
+              : t('runner.chainConfig.varShowAvailableTitle')
           }
           className="flex h-full items-center px-1 text-tx-muted hover:text-tx-primary transition"
         >
@@ -379,22 +422,23 @@ const ConditionVariableCombobox: React.FC<ConditionVariableComboboxProps> = ({
             </ul>
           ) : (
             <div className="px-2.5 py-2 text-[11px] text-tx-muted">
-              {options.length === 0 ? (
-                <>
-                  No variables detected for this step yet. Add a{' '}
-                  <strong className="text-tx-primary">Response Extractor</strong> on an earlier step, set{' '}
-                  <strong className="text-tx-primary">Chain Initial Variables</strong>, or type a custom variable name.
-                </>
-              ) : (
-                <>
-                  No match for <code className="font-mono text-tx-primary">{value.trim()}</code>. Keep typing to use a
-                  custom variable (e.g. from <code className="font-mono">pm.variables.set</code>).
-                </>
-              )}
+              {options.length === 0
+                ? tRich('runner.chainConfig.varNoneDetected', undefined, {
+                    ext: (text) => <strong className="text-tx-primary">{text}</strong>,
+                    init: (text) => <strong className="text-tx-primary">{text}</strong>,
+                  })
+                : tRich(
+                    'runner.chainConfig.varNoMatch',
+                    { query: value.trim() },
+                    {
+                      q: (text) => <code className="font-mono text-tx-primary">{text}</code>,
+                      pmCode: (text) => <code className="font-mono">{text}</code>,
+                    },
+                  )}
             </div>
           )}
           <div className="border-t border-line bg-element/60 px-2.5 py-1 text-[10px] text-tx-muted">
-            Also accepts custom variables set by Pre/Post JS scripts.
+            {t('runner.chainConfig.varCustomFooter')}
           </div>
         </div>
       )}
@@ -587,7 +631,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
             <div className="min-w-0">
               <div className="text-[10px] font-semibold uppercase tracking-wide text-violet-600 dark:text-violet-300">
-                Selected Step Configuration
+                {t('runner.chainConfig.selectedStepHeading')}
               </div>
               <h3 className="truncate text-sm font-bold text-tx-primary">
                 {selectedStepLiveName || selectedStep.fallbackName}
@@ -599,7 +643,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
               className="inline-flex h-7 items-center gap-1 rounded-lg border border-violet-500/35 bg-violet-500/10 px-2.5 text-[11px] font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 transition"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Add Extractor</span>
+              <span>{t('runner.jsonPath.addExtractor')}</span>
             </button>
           </div>
 
@@ -608,17 +652,21 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
             <div className="flex items-center justify-between text-xs">
               <span className="flex items-center gap-1.5 font-semibold text-tx-primary">
                 <Sparkles className="h-3.5 w-3.5 text-violet-500" />
-                <span>Response Extractors ({selectedStep.extractors?.length || 0})</span>
+                <span>{t('runner.chainConfig.extractorsHeading', { count: selectedStep.extractors?.length || 0 })}</span>
               </span>
               <span className="text-[10px] text-tx-muted">
-                Extracted values are available as <code className="font-mono">{'{{var}}'}</code> in downstream steps
+                {tRich('runner.chainConfig.extractorsDownstreamHint', undefined, {
+                  varCode: (text) => <code className="font-mono">{text}</code>,
+                })}
               </span>
             </div>
 
             {!selectedStep.extractors?.length ? (
               <div className="rounded-lg border border-dashed border-line-strong bg-element/40 px-3 py-2.5 text-[11px] text-tx-muted">
-                No extractors yet. Click <strong>+ Add Extractor</strong> (or run the step and use the{' '}
-                <strong>One-Click JSON Path Picker</strong> in the response view).
+                {tRich('runner.chainConfig.extractorsEmpty', undefined, {
+                  addBold: (text) => <strong>{text}</strong>,
+                  pickerBold: (text) => <strong>{text}</strong>,
+                })}
               </div>
             ) : (
               <div className="space-y-2">
@@ -637,7 +685,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             checked={ext.enabled}
                             onChange={(e) => handleUpdateExtractor(ext.id, { enabled: e.target.checked })}
                             className="h-3.5 w-3.5 shrink-0 accent-violet-500"
-                            title="Enable extractor"
+                            title={t('runner.chainConfig.enableExtractorTitle')}
                           />
                           <select
                             value={ext.source}
@@ -650,7 +698,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                           >
                             {EXTRACTOR_SOURCES.map((s) => (
                               <option key={s.value} value={s.value}>
-                                {s.label}
+                                {t(s.labelKey)}
                               </option>
                             ))}
                           </select>
@@ -662,7 +710,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             disabled={ext.source === 'status'}
                             value={ext.source === 'status' ? 'http.status' : ext.expression}
                             onChange={(e) => handleUpdateExtractor(ext.id, { expression: e.target.value })}
-                            placeholder={srcMeta.placeholder}
+                            placeholder={t(srcMeta.placeholderKey)}
                             className="h-7 w-full rounded-md border border-line-strong bg-card px-2 font-mono text-[11px] text-tx-primary disabled:opacity-60 focus:border-violet-500 focus:outline-none"
                           />
                         </div>
@@ -680,7 +728,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                                   ...(isSensitiveVariableName(nextVar) ? { isSecret: true } : {}),
                                 });
                               }}
-                              placeholder="token"
+                              placeholder={t('runner.chainConfig.tokenPlaceholder')}
                               className="min-w-0 flex-1 bg-transparent px-0.5 font-mono text-[11px] text-tx-primary focus:outline-none"
                             />
                             <span className="font-mono text-[10px] text-tx-faint">{'}}'}</span>
@@ -689,7 +737,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             type="button"
                             onClick={() => handleDeleteExtractor(ext.id)}
                             className="rounded p-1 text-tx-muted hover:bg-hover hover:text-rose-500"
-                            title="Delete extractor"
+                            title={t('runner.chainConfig.deleteExtractorTitle')}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -704,7 +752,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             onChange={(e) => handleUpdateExtractor(ext.id, { required: e.target.checked })}
                             className="h-3.5 w-3.5 accent-violet-500"
                           />
-                          <span>Required (fail if missing)</span>
+                          <span>{t('runner.chainConfig.requiredFailIfMissing')}</span>
                         </label>
                         <label className="inline-flex items-center gap-1 cursor-pointer">
                           <input
@@ -714,7 +762,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             className="h-3.5 w-3.5 accent-violet-500"
                           />
                           <Lock className="h-3 w-3 text-amber-500" />
-                          <span>Secret (mask in logs/export)</span>
+                          <span>{t('runner.chainConfig.secretMaskLogs')}</span>
                         </label>
                         <label className="inline-flex items-center gap-1 cursor-pointer">
                           <input
@@ -725,7 +773,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             }
                             className="h-3.5 w-3.5 accent-violet-500"
                           />
-                          <span>Save to Active Env</span>
+                          <span>{t('runner.chainConfig.saveToActiveEnv')}</span>
                         </label>
                       </div>
                     </div>
@@ -738,7 +786,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
           {/* Step Validation & Error Handling */}
           <div className="grid grid-cols-1 gap-2.5 border-t border-line pt-3 sm:grid-cols-3 text-xs">
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-tx-muted">Expected HTTP Status</label>
+              <label className="mb-1 block text-[11px] font-medium text-tx-muted">{t('runner.chainConfig.expectedHttpStatusLabel')}</label>
               <input
                 type="text"
                 value={selectedStep.expectedStatus || ''}
@@ -748,13 +796,13 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                     expectedStatus: e.target.value || undefined,
                   }))
                 }
-                placeholder="e.g. 200 or 2xx"
+                placeholder={t('runner.chainConfig.expectedHttpStatusPlaceholder')}
                 className="h-8 w-full rounded-lg border border-line-strong bg-element px-2 font-mono text-xs text-tx-primary focus:border-violet-500 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-tx-muted">On Step Error</label>
+              <label className="mb-1 block text-[11px] font-medium text-tx-muted">{t('runner.chainConfig.onStepErrorLabel')}</label>
               <select
                 value={selectedStep.onError || 'stop'}
                 onChange={(e) =>
@@ -765,13 +813,13 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                 }
                 className="h-8 w-full rounded-lg border border-line-strong bg-element px-2 text-xs text-tx-primary focus:border-violet-500 focus:outline-none"
               >
-                <option value="stop">Stop chain (fail-fast)</option>
-                <option value="continue">Continue to next step</option>
+                <option value="stop">{t('runner.chainConfig.onErrorStop')}</option>
+                <option value="continue">{t('runner.chainConfig.onErrorContinue')}</option>
               </select>
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-tx-muted">Delay after step (ms)</label>
+              <label className="mb-1 block text-[11px] font-medium text-tx-muted">{t('runner.chainConfig.delayAfterStepLabel')}</label>
               <NumericIntegerInput
                 key={`${selectedStep.stepId}-delayAfterMs`}
                 value={selectedStep.delayAfterMs ?? 0}
@@ -799,10 +847,10 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
             >
               <span className="flex items-center gap-1.5">
                 <SlidersHorizontal className="h-3.5 w-3.5 text-amber-500" />
-                <span>Per-Step Input Overrides</span>
+                <span>{t('runner.chainConfig.overridesHeading')}</span>
                 {hasOverrides && (
                   <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                    Active
+                    {t('runner.chainConfig.activeBadge')}
                   </span>
                 )}
               </span>
@@ -812,7 +860,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
             {overrideOpen && (
               <div className="space-y-3 border-t border-line p-3 text-xs">
                 <div className="flex items-center justify-between gap-2 text-[11px] text-tx-muted">
-                  <span>Overrides apply only to this chain step; the original collection request is untouched.</span>
+                  <span>{t('runner.chainConfig.overridesHelp')}</span>
                   {hasOverrides && (
                     <button
                       type="button"
@@ -821,28 +869,28 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                       }
                       className="shrink-0 text-rose-500 hover:underline"
                     >
-                      Clear all
+                      {t('runner.chainConfig.clearAll')}
                     </button>
                   )}
                 </div>
 
                 {/* URL Override */}
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-tx-muted">URL Override</label>
+                  <label className="mb-1 block text-[11px] font-medium text-tx-muted">{t('runner.chainConfig.urlOverrideLabel')}</label>
                   <input
                     type="text"
                     value={selectedStep.override?.url || ''}
                     onChange={(e) =>
                       updateStepOverride({ url: e.target.value.trim() ? e.target.value : undefined })
                     }
-                    placeholder="Leave empty to inherit request URL (supports {{vars}})"
+                    placeholder={t('runner.chainConfig.urlOverridePlaceholder')}
                     className="h-8 w-full rounded-md border border-line-strong bg-card px-2 font-mono text-[11px] text-tx-primary focus:border-violet-500 focus:outline-none"
                   />
                 </div>
 
                 {/* Auth Override */}
                 <div className="space-y-1.5">
-                  <label className="block text-[11px] font-medium text-tx-muted">Auth Override</label>
+                  <label className="block text-[11px] font-medium text-tx-muted">{t('runner.chainConfig.authOverrideLabel')}</label>
                   <select
                     value={selectedStep.override?.auth ? selectedStep.override.auth.type : '__inherit__'}
                     onChange={(e) => {
@@ -855,11 +903,11 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                     }}
                     className="h-8 w-full rounded-md border border-line-strong bg-card px-2 text-xs text-tx-primary focus:border-violet-500 focus:outline-none"
                   >
-                    <option value="__inherit__">Inherit from source request</option>
-                    <option value="none">No Auth</option>
-                    <option value="bearer">Bearer Token</option>
-                    <option value="apikey">API Key</option>
-                    <option value="basic">Basic Auth</option>
+                    <option value="__inherit__">{t('runner.chainConfig.inheritSourceRequest')}</option>
+                    <option value="none">{t('runner.chainConfig.authNone')}</option>
+                    <option value="bearer">{t('runner.chainConfig.authBearer')}</option>
+                    <option value="apikey">{t('runner.chainConfig.authApiKey')}</option>
+                    <option value="basic">{t('runner.chainConfig.authBasic')}</option>
                   </select>
 
                   {selectedStep.override?.auth?.type === 'bearer' && (
@@ -871,7 +919,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                           auth: { ...selectedStep.override!.auth!, bearerToken: e.target.value },
                         })
                       }
-                      placeholder="e.g. {{token}}"
+                      placeholder={t('runner.chainConfig.bearerPlaceholder')}
                       className="h-8 w-full rounded-md border border-line-strong bg-card px-2 font-mono text-[11px] text-tx-primary focus:border-violet-500 focus:outline-none"
                     />
                   )}
@@ -889,7 +937,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             },
                           })
                         }
-                        placeholder="Header/Query Key (e.g. X-API-Key)"
+                        placeholder={t('runner.chainConfig.apiKeyNamePlaceholder')}
                         className="h-8 rounded-md border border-line-strong bg-card px-2 font-mono text-[11px] text-tx-primary"
                       />
                       <input
@@ -904,7 +952,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             },
                           })
                         }
-                        placeholder="Value (e.g. {{apiKey}})"
+                        placeholder={t('runner.chainConfig.apiKeyValuePlaceholder')}
                         className="h-8 rounded-md border border-line-strong bg-card px-2 font-mono text-[11px] text-tx-primary"
                       />
                     </div>
@@ -919,7 +967,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             auth: { ...selectedStep.override!.auth!, basicUsername: e.target.value },
                           })
                         }
-                        placeholder="Username"
+                        placeholder={t('runner.chainConfig.usernamePlaceholder')}
                         className="h-8 rounded-md border border-line-strong bg-card px-2 font-mono text-[11px] text-tx-primary"
                       />
                       <input
@@ -930,7 +978,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             auth: { ...selectedStep.override!.auth!, basicPassword: e.target.value },
                           })
                         }
-                        placeholder="Password"
+                        placeholder={t('runner.chainConfig.passwordPlaceholder')}
                         className="h-8 rounded-md border border-line-strong bg-card px-2 font-mono text-[11px] text-tx-primary"
                       />
                     </div>
@@ -940,13 +988,13 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                 {/* Headers Override */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-tx-muted">Header Overrides</span>
+                    <span className="text-[11px] font-medium text-tx-muted">{t('runner.chainConfig.headerOverridesLabel')}</span>
                     <button
                       type="button"
                       onClick={() => addOverrideKv('headers')}
                       className="inline-flex items-center gap-0.5 text-[11px] font-medium text-violet-600 dark:text-violet-300 hover:underline"
                     >
-                      <Plus className="h-3 w-3" /> Add header
+                      <Plus className="h-3 w-3" /> {t('runner.chainConfig.addHeader')}
                     </button>
                   </div>
                   {(selectedStep.override?.headers || []).map((row) => (
@@ -961,14 +1009,14 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                         type="text"
                         value={row.key}
                         onChange={(e) => updateOverrideKv('headers', row.id, { key: e.target.value })}
-                        placeholder="Header name"
+                        placeholder={t('runner.chainConfig.headerNamePlaceholder')}
                         className="h-7 w-1/3 rounded border border-line-strong bg-card px-2 font-mono text-[11px]"
                       />
                       <input
                         type="text"
                         value={row.value}
                         onChange={(e) => updateOverrideKv('headers', row.id, { value: e.target.value })}
-                        placeholder="Value (e.g. Bearer {{token}})"
+                        placeholder={t('runner.chainConfig.headerValuePlaceholder')}
                         className="h-7 flex-1 rounded border border-line-strong bg-card px-2 font-mono text-[11px]"
                       />
                       <button
@@ -985,13 +1033,13 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                 {/* Query Params Override */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-tx-muted">Query Param Overrides</span>
+                    <span className="text-[11px] font-medium text-tx-muted">{t('runner.chainConfig.queryParamOverridesLabel')}</span>
                     <button
                       type="button"
                       onClick={() => addOverrideKv('params')}
                       className="inline-flex items-center gap-0.5 text-[11px] font-medium text-violet-600 dark:text-violet-300 hover:underline"
                     >
-                      <Plus className="h-3 w-3" /> Add param
+                      <Plus className="h-3 w-3" /> {t('runner.chainConfig.addParam')}
                     </button>
                   </div>
                   {(selectedStep.override?.params || []).map((row) => (
@@ -1006,14 +1054,14 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                         type="text"
                         value={row.key}
                         onChange={(e) => updateOverrideKv('params', row.id, { key: e.target.value })}
-                        placeholder="Param key"
+                        placeholder={t('runner.chainConfig.paramKeyPlaceholder')}
                         className="h-7 w-1/3 rounded border border-line-strong bg-card px-2 font-mono text-[11px]"
                       />
                       <input
                         type="text"
                         value={row.value}
                         onChange={(e) => updateOverrideKv('params', row.id, { value: e.target.value })}
-                        placeholder="Value (e.g. {{orderId}})"
+                        placeholder={t('runner.chainConfig.paramValuePlaceholder')}
                         className="h-7 flex-1 rounded border border-line-strong bg-card px-2 font-mono text-[11px]"
                       />
                       <button
@@ -1030,7 +1078,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                 {/* Body Content Override */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-tx-muted">Body Override</span>
+                    <span className="text-[11px] font-medium text-tx-muted">{t('runner.chainConfig.bodyOverrideLabel')}</span>
                     <select
                       value={selectedStep.override?.bodyType || '__inherit__'}
                       onChange={(e) => {
@@ -1046,11 +1094,11 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                       }}
                       className="h-7 rounded border border-line-strong bg-card px-2 text-[11px]"
                     >
-                      <option value="__inherit__">Inherit from source request</option>
-                      <option value="json">JSON</option>
-                      <option value="raw">Raw Text</option>
-                      <option value="xml">XML</option>
-                      <option value="none">None</option>
+                      <option value="__inherit__">{t('runner.chainConfig.inheritSourceRequest')}</option>
+                      <option value="json">{t('runner.chainConfig.bodyJson')}</option>
+                      <option value="raw">{t('runner.chainConfig.bodyRaw')}</option>
+                      <option value="xml">{t('runner.chainConfig.bodyXml')}</option>
+                      <option value="none">{t('runner.chainConfig.bodyNone')}</option>
                     </select>
                   </div>
                   {selectedStep.override?.bodyType && selectedStep.override.bodyType !== 'none' && (
@@ -1076,10 +1124,10 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
             >
               <span className="flex items-center gap-1.5">
                 <GitBranch className="h-3.5 w-3.5 text-indigo-500" />
-                <span>Conditional Execution (Run If / Skip If)</span>
+                <span>{t('runner.chainConfig.condExecutionHeading')}</span>
                 {hasActiveStepCondition(selectedStep.condition) && (
                   <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
-                    {stepCondition.mode === 'skip_if' ? 'Skip If' : 'Run If'}
+                    {stepCondition.mode === 'skip_if' ? t('runner.chainPipeline.conditionSkipIf') : t('runner.chainPipeline.conditionRunIf')}
                   </span>
                 )}
               </span>
@@ -1094,7 +1142,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                       htmlFor={`chain-step-cond-enable-${selectedStep.stepId}`}
                       className="font-medium text-tx-primary cursor-pointer"
                     >
-                      Enable step condition
+                      {t('runner.chainConfig.enableStepCondition')}
                     </label>
                     <ConditionInfoButton />
                   </div>
@@ -1121,7 +1169,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <div>
-                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">Condition Mode</label>
+                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">{t('runner.chainConfig.conditionModeLabel')}</label>
                     <select
                       value={stepCondition.mode}
                       onChange={(e) =>
@@ -1129,12 +1177,12 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                       }
                       className="h-7 w-full rounded border border-line-strong bg-card px-2 text-[11px]"
                     >
-                      <option value="run_if">Run step if</option>
-                      <option value="skip_if">Skip step if</option>
+                      <option value="run_if">{t('runner.chainConfig.modeRunIf')}</option>
+                      <option value="skip_if">{t('runner.chainConfig.modeSkipIf')}</option>
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">Match Rules</label>
+                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">{t('runner.chainConfig.matchRulesLabel')}</label>
                     <select
                       value={stepCondition.combinator}
                       onChange={(e) =>
@@ -1142,12 +1190,12 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                       }
                       className="h-7 w-full rounded border border-line-strong bg-card px-2 text-[11px]"
                     >
-                      <option value="all">ALL rules (AND)</option>
-                      <option value="any">ANY rule (OR)</option>
+                      <option value="all">{t('runner.chainConfig.combinatorAll')}</option>
+                      <option value="any">{t('runner.chainConfig.combinatorAny')}</option>
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">When Not Run</label>
+                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">{t('runner.chainConfig.whenNotRunLabel')}</label>
                     <select
                       value={stepCondition.onNotRun}
                       onChange={(e) =>
@@ -1157,8 +1205,8 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                       }
                       className="h-7 w-full rounded border border-line-strong bg-card px-2 text-[11px]"
                     >
-                      <option value="skip_continue">Skip step &amp; continue</option>
-                      <option value="stop_cleanly">Stop chain cleanly (Early Exit)</option>
+                      <option value="skip_continue">{t('runner.chainConfig.actionSkipContinue')}</option>
+                      <option value="stop_cleanly">{t('runner.chainConfig.actionStopCleanly')}</option>
                     </select>
                   </div>
                 </div>
@@ -1166,11 +1214,16 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-medium text-tx-muted">Rules</span>
+                      <span className="text-[11px] font-medium text-tx-muted">{t('runner.chainConfig.rulesLabel')}</span>
                       {availableConditionVariables.length > 0 && (
                         <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium text-indigo-600 dark:text-indigo-300">
-                          {availableConditionVariables.length} var
-                          {availableConditionVariables.length === 1 ? '' : 's'} available
+                          {t('runner.chainConfig.varsAvailableCount', {
+                            count: availableConditionVariables.length,
+                            noun:
+                              availableConditionVariables.length === 1
+                                ? t('runner.chainConfig.varShortSingular')
+                                : t('runner.chainConfig.varShortPlural'),
+                          })}
                         </span>
                       )}
                     </div>
@@ -1179,7 +1232,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                       onClick={addConditionRule}
                       className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 hover:underline"
                     >
-                      <Plus className="h-3 w-3" /> Add Rule
+                      <Plus className="h-3 w-3" /> {t('runner.chainConfig.addRuleShort')}
                     </button>
                   </div>
 
@@ -1205,7 +1258,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                         >
                           {CONDITION_OPERATORS.map((o) => (
                             <option key={o.value} value={o.value}>
-                              {o.label}
+                              {t(o.labelKey)}
                             </option>
                           ))}
                         </select>
@@ -1217,17 +1270,17 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                               onChange={(e) =>
                                 updateConditionRule(rule.id, { expectedValue: e.target.value })
                               }
-                              placeholder="value or {{var}}"
+                              placeholder={t('runner.chainConfig.expectedValuePlaceholder')}
                               className="h-7 min-w-0 flex-1 rounded border border-line-strong bg-card px-2 font-mono text-[11px]"
                             />
                           ) : (
-                            <span className="flex-1 text-[10px] italic text-tx-faint px-1">no value needed</span>
+                            <span className="flex-1 text-[10px] italic text-tx-faint px-1">{t('runner.chainConfig.noValueNeeded')}</span>
                           )}
                           <button
                             type="button"
                             onClick={() => removeConditionRule(rule.id)}
                             className="rounded p-1 text-tx-muted hover:text-rose-500"
-                            title="Remove rule"
+                            title={t('runner.chainConfig.removeRuleTitle')}
                           >
                             <Trash2 className="h-3 w-3" />
                           </button>
@@ -1249,10 +1302,12 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
             >
               <span className="flex items-center gap-1.5">
                 <RefreshCw className="h-3.5 w-3.5 text-amber-500" />
-                <span>Retry &amp; Async Polling</span>
+                <span>{t('runner.chainConfig.retryHeading')}</span>
                 {hasActiveStepRetry(selectedStep.retry) && (
                   <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                    {stepRetry.mode === 'poll_until' ? 'Poll' : 'Retry'} {stepRetry.maxAttempts}x
+                    {stepRetry.mode === 'poll_until'
+                      ? t('runner.chainPipeline.pollBadge', { attempts: stepRetry.maxAttempts })
+                      : t('runner.chainPipeline.retryBadge', { attempts: stepRetry.maxAttempts })}
                   </span>
                 )}
               </span>
@@ -1263,9 +1318,9 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
               <div className="space-y-3 border-t border-line p-3 text-xs">
                 <label className="flex items-center justify-between gap-2 cursor-pointer">
                   <div>
-                    <div className="font-medium text-tx-primary">Enable retry / polling for this step</div>
+                    <div className="font-medium text-tx-primary">{t('runner.chainConfig.enableRetryLabel')}</div>
                     <div className="text-[10px] text-tx-muted">
-                      Pre-request script refreshes per attempt; Post-response script &amp; pm.test() run on final attempt.
+                      {t('runner.chainConfig.enableRetryHelp')}
                     </div>
                   </div>
                   <input
@@ -1278,7 +1333,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">Mode</label>
+                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">{t('runner.chainConfig.retryModeLabel')}</label>
                     <select
                       value={stepRetry.mode}
                       onChange={(e) =>
@@ -1286,13 +1341,13 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                       }
                       className="h-7 w-full rounded border border-line-strong bg-card px-2 text-[11px]"
                     >
-                      <option value="on_error">Retry on Error / Status Mismatch</option>
-                      <option value="poll_until">Poll Until Response Matches</option>
+                      <option value="on_error">{t('runner.chainConfig.retryModeOnError')}</option>
+                      <option value="poll_until">{t('runner.chainConfig.retryModePollUntil')}</option>
                     </select>
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">Backoff Strategy</label>
+                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">{t('runner.chainConfig.backoffLabel')}</label>
                     <select
                       value={stepRetry.backoff}
                       onChange={(e) =>
@@ -1300,15 +1355,15 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                       }
                       className="h-7 w-full rounded border border-line-strong bg-card px-2 text-[11px]"
                     >
-                      <option value="fixed">Fixed Interval</option>
-                      <option value="exponential">Exponential Backoff (2x)</option>
+                      <option value="fixed">{t('runner.chainConfig.backoffFixed')}</option>
+                      <option value="exponential">{t('runner.chainConfig.backoffExponential')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <div>
-                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">Max Attempts</label>
+                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">{t('runner.chainConfig.maxAttemptsLabel')}</label>
                     <NumericIntegerInput
                       key={`${selectedStep.stepId}-maxAttempts`}
                       value={stepRetry.maxAttempts}
@@ -1320,7 +1375,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">Interval (ms)</label>
+                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">{t('runner.chainConfig.intervalMsLabel')}</label>
                     <NumericIntegerInput
                       key={`${selectedStep.stepId}-intervalMs`}
                       value={stepRetry.intervalMs}
@@ -1334,7 +1389,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                   </div>
                   {stepRetry.backoff === 'exponential' && (
                     <div>
-                      <label className="mb-1 block text-[10px] font-medium text-tx-muted">Max Cap (ms)</label>
+                      <label className="mb-1 block text-[10px] font-medium text-tx-muted">{t('runner.chainConfig.maxCapMsLabel')}</label>
                       <NumericIntegerInput
                         key={`${selectedStep.stepId}-maxIntervalMs`}
                         value={stepRetry.maxIntervalMs ?? 30_000}
@@ -1348,7 +1403,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                     </div>
                   )}
                   <div>
-                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">Max Wait (sec)</label>
+                    <label className="mb-1 block text-[10px] font-medium text-tx-muted">{t('runner.chainConfig.maxWaitSecLabel')}</label>
                     <NumericIntegerInput
                       key={`${selectedStep.stepId}-maxDurationSec`}
                       value={stepRetry.maxDurationSec ?? 0}
@@ -1357,7 +1412,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                       emptyFallback={0}
                       blurFallback={0}
                       onCommit={(v) => updateStepRetry({ maxDurationSec: v > 0 ? v : undefined })}
-                      placeholder="0 = none"
+                      placeholder={t('runner.chainConfig.maxWaitPlaceholder')}
                       className="h-7 w-full rounded border border-line-strong bg-card px-2 font-mono text-[11px]"
                     />
                   </div>
@@ -1374,7 +1429,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                     <div className="space-y-2.5 border-t border-line pt-2.5">
                       <div className="space-y-1">
                         <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                          Poll Until Response Matches
+                          {t('runner.chainConfig.retryModePollUntil')}
                         </div>
                         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-12">
                           <select
@@ -1386,7 +1441,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                           >
                             {EXTRACTOR_SOURCES.map((s) => (
                               <option key={s.value} value={s.value}>
-                                {s.label}
+                                {t(s.labelKey)}
                               </option>
                             ))}
                           </select>
@@ -1395,7 +1450,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             disabled={pollRule.source === 'status'}
                             value={pollRule.source === 'status' ? 'http.status' : pollRule.expression}
                             onChange={(e) => updatePollUntil({ expression: e.target.value })}
-                            placeholder="e.g. data.status"
+                            placeholder={t('runner.chainConfig.pollExprPlaceholder')}
                             className="h-7 rounded border border-line-strong bg-card px-2 font-mono text-[11px] disabled:opacity-60 sm:col-span-3"
                           />
                           <select
@@ -1407,7 +1462,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                           >
                             {CONDITION_OPERATORS.map((o) => (
                               <option key={o.value} value={o.value}>
-                                {o.label}
+                                {t(o.labelKey)}
                               </option>
                             ))}
                           </select>
@@ -1416,7 +1471,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             disabled={!pollOpMeta.needsValue}
                             value={pollRule.expectedValue ?? ''}
                             onChange={(e) => updatePollUntil({ expectedValue: e.target.value })}
-                            placeholder="e.g. COMPLETED"
+                            placeholder={t('runner.chainConfig.pollExpectedPlaceholder')}
                             className="h-7 rounded border border-line-strong bg-card px-2 font-mono text-[11px] disabled:opacity-50 sm:col-span-3"
                           />
                         </div>
@@ -1430,7 +1485,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             onChange={(e) => updateFailIf({ enabled: e.target.checked })}
                             className="h-3.5 w-3.5 accent-rose-500"
                           />
-                          <span>Stop &amp; Fail Early If</span>
+                          <span>{t('runner.chainConfig.stopFailEarlyIf')}</span>
                         </label>
                         {failRule.enabled && (
                           <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-12">
@@ -1443,7 +1498,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             >
                               {EXTRACTOR_SOURCES.map((s) => (
                                 <option key={s.value} value={s.value}>
-                                  {s.label}
+                                  {t(s.labelKey)}
                                 </option>
                               ))}
                             </select>
@@ -1452,7 +1507,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                               disabled={failRule.source === 'status'}
                               value={failRule.source === 'status' ? 'http.status' : failRule.expression}
                               onChange={(e) => updateFailIf({ expression: e.target.value })}
-                              placeholder="e.g. data.status"
+                              placeholder={t('runner.chainConfig.pollExprPlaceholder')}
                               className="h-7 rounded border border-line-strong bg-card px-2 font-mono text-[11px] disabled:opacity-60 sm:col-span-3"
                             />
                             <select
@@ -1464,7 +1519,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                             >
                               {CONDITION_OPERATORS.map((o) => (
                                 <option key={o.value} value={o.value}>
-                                  {o.label}
+                                  {t(o.labelKey)}
                                 </option>
                               ))}
                             </select>
@@ -1473,7 +1528,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                               disabled={!failOpMeta.needsValue}
                               value={failRule.expectedValue ?? ''}
                               onChange={(e) => updateFailIf({ expectedValue: e.target.value })}
-                              placeholder="e.g. FAILED"
+                              placeholder={t('runner.chainConfig.failIfExpectedPlaceholder')}
                               className="h-7 rounded border border-line-strong bg-card px-2 font-mono text-[11px] disabled:opacity-50 sm:col-span-3"
                             />
                           </div>
@@ -1488,7 +1543,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
         </div>
       ) : (
         <div className="rounded-xl border border-dashed border-line bg-card/50 p-4 text-center text-xs text-tx-muted">
-          Select a step on the left to configure its Response Extractors, Validation, and Overrides.
+          {t('runner.chainConfig.selectStepPrompt')}
         </div>
       )}
 
@@ -1499,7 +1554,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
           onClick={() => setSettingsOpen((p) => !p)}
           className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-semibold text-tx-primary hover:bg-hover rounded-xl transition"
         >
-          <span>Chain Initial Variables &amp; Run Options</span>
+          <span>{t('runner.chainConfig.globalSettingsHeading')}</span>
           {settingsOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
         </button>
 
@@ -1509,9 +1564,9 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="font-semibold text-tx-primary">Chain Initial Variables</div>
+                  <div className="font-semibold text-tx-primary">{t('runner.chainConfig.initialVarsTitle')}</div>
                   <div className="text-[10px] text-tx-muted">
-                    Scoped only to this chain (overrides Active Environment defaults).
+                    {t('runner.chainConfig.initialVarsHelp')}
                   </div>
                 </div>
                 <button
@@ -1519,7 +1574,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                   onClick={addInitialVar}
                   className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-violet-600 dark:text-violet-300 hover:underline"
                 >
-                  <Plus className="h-3 w-3" /> Add Variable
+                  <Plus className="h-3 w-3" /> {t('runner.chainConfig.addVariable')}
                 </button>
               </div>
               {initialVars.map((v) => (
@@ -1534,14 +1589,14 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                     type="text"
                     value={v.key}
                     onChange={(e) => updateInitialVar(v.id, { key: e.target.value })}
-                    placeholder="key"
+                    placeholder={t('runner.chainConfig.keyPlaceholder')}
                     className="h-7 w-1/3 rounded border border-line-strong bg-element px-2 font-mono text-[11px]"
                   />
                   <input
                     type={isSensitiveVariableName(v.key) ? 'password' : 'text'}
                     value={v.value}
                     onChange={(e) => updateInitialVar(v.id, { value: e.target.value })}
-                    placeholder="initial value"
+                    placeholder={t('runner.chainConfig.initialValuePlaceholder')}
                     className="h-7 flex-1 rounded border border-line-strong bg-element px-2 font-mono text-[11px]"
                   />
                   <button
@@ -1559,10 +1614,10 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
             <div className="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 flex items-center justify-between text-[11px] font-medium text-tx-muted">
-                  <span>Iterations</span>
+                  <span>{t('runner.functional.iterationsLabel')}</span>
                   {dataFile && (
                     <span className="rounded bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-600 dark:text-violet-300">
-                      Dataset: {dataFile.rowCount} rows
+                      {t('runner.functional.datasetRowsBadge', { rowCount: dataFile.rowCount })}
                     </span>
                   )}
                 </label>
@@ -1571,8 +1626,8 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                   min={1}
                   max={10000}
                   required
-                  fieldLabel="Iterations"
-                  placeholder="1 - 10,000"
+                  fieldLabel={t('runner.functional.iterationsLabel')}
+                  placeholder={t('runner.functional.iterationsPlaceholder')}
                   onCommit={(iterations) =>
                     onChangeConfig({
                       ...config,
@@ -1591,7 +1646,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
 
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-tx-muted">
-                  Global delay between steps (ms)
+                  {t('runner.chainConfig.globalDelayLabel')}
                 </label>
                 <NumericIntegerInput
                   value={config.delayMs}
@@ -1614,9 +1669,9 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
             <div className="space-y-2.5 border-t border-line pt-3">
               <label className="flex items-start justify-between gap-3 cursor-pointer">
                 <div>
-                  <div className="font-semibold text-tx-primary">Persist responses for session</div>
+                  <div className="font-semibold text-tx-primary">{t('runner.chainConfig.persistResponsesTitle')}</div>
                   <div className="text-[11px] text-tx-muted">
-                    Keep request &amp; response bodies in RAM for inspection &amp; One-Click JSON Path Picking (never saved to disk).
+                    {t('runner.chainConfig.persistResponsesHelp')}
                   </div>
                 </div>
                 <input
@@ -1629,9 +1684,9 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
 
               <label className="flex items-start justify-between gap-3 cursor-pointer">
                 <div>
-                  <div className="font-semibold text-tx-primary">Fail on HTTP 4xx/5xx</div>
+                  <div className="font-semibold text-tx-primary">{t('runner.functional.failOnHttpErrorLabel')}</div>
                   <div className="text-[11px] text-tx-muted">
-                    Treat HTTP 4xx/5xx as failed steps when no explicit Expected HTTP Status is set (recommended for fail-fast chains).
+                    {t('runner.chainConfig.failOnHttpHelp')}
                   </div>
                 </div>
                 <input
@@ -1644,11 +1699,11 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
 
               <label className="flex items-start justify-between gap-3 cursor-pointer">
                 <div>
-                  <div className="font-semibold text-tx-primary">Save extracted variables to Active Environment</div>
+                  <div className="font-semibold text-tx-primary">{t('runner.chainConfig.saveExtractedTitle')}</div>
                   <div className="text-[11px] text-tx-muted">
                     {activeEnvironmentName
-                      ? `Commit extracted & script variables to "${activeEnvironmentName}" currentValue on completion (skipped if stopped manually).`
-                      : 'Select an Active Environment first to persist extracted variables.'}
+                      ? t('runner.chainConfig.saveExtractedHelpActive', { envName: activeEnvironmentName })
+                      : t('runner.chainConfig.saveExtractedHelpEmpty')}
                   </div>
                 </div>
                 <input
@@ -1669,14 +1724,14 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
               >
                 <span className="flex items-center gap-1.5">
                   <Settings2 className="h-3.5 w-3.5 text-tx-muted" />
-                  <span>Advanced Network Settings</span>
+                  <span>{t('runner.network.title')}</span>
                 </span>
                 {advancedOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
               </button>
               {advancedOpen && (
                 <div className="mt-2 space-y-2.5 pl-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-tx-secondary">Request timeout (ms)</span>
+                    <span className="text-tx-secondary">{t('runner.network.timeoutLabel')}</span>
                     <NumericIntegerInput
                       value={config.requestTimeoutMs}
                       min={500}
@@ -1692,7 +1747,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                     />
                   </div>
                   <label className="flex items-center justify-between gap-3 cursor-pointer">
-                    <span className="text-tx-secondary">Follow HTTP redirects</span>
+                    <span className="text-tx-secondary">{t('runner.network.followRedirectsLabel')}</span>
                     <input
                       type="checkbox"
                       checked={config.followRedirects}
@@ -1705,7 +1760,7 @@ export const ChainStepConfigPanel: React.FC<ChainStepConfigPanelProps> = ({
                       limits.supportsIgnoreSslErrors ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'
                     }`}
                   >
-                    <span className="text-tx-secondary">Ignore SSL certificate errors</span>
+                    <span className="text-tx-secondary">{t('runner.network.ignoreSslLabel')}</span>
                     <input
                       type="checkbox"
                       disabled={!limits.supportsIgnoreSslErrors}

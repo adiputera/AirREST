@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, KeyRound, Sliders } from 'lucide-react';
 import type { AuthConfig, HawkAlgorithm, HawkConfig } from '../types/api';
 import { VariableInput } from './VariableInput';
+import { t } from '../i18n';
 
 export interface HawkConfigPanelProps {
   auth: AuthConfig;
@@ -46,38 +47,38 @@ export const HawkConfigPanel: React.FC<HawkConfigPanelProps> = ({
         <div className="space-y-1">
           <label className="flex items-center gap-1.5 text-[11px] font-medium text-tx-secondary">
             <KeyRound className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-            <span>Hawk Auth ID</span>
+            <span>{t('auth.hawk.authIdLabel')}</span>
           </label>
           <VariableInput
             value={hawk.authId || ''}
             onChange={(authId) => updateHawk({ authId })}
-            placeholder="{{hawk_id}} or dh37fgj492je"
+            placeholder={t('auth.hawk.authIdPlaceholder')}
           />
         </div>
 
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Hawk Auth Key</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.hawk.authKeyLabel')}</label>
           <VariableInput
             key={`${maskResetKey}:hawk:key`}
             type="password"
             maskResetKey={maskResetKey}
             value={hawk.authKey || ''}
             onChange={(authKey) => updateHawk({ authKey })}
-            placeholder="{{hawk_key}} or secret key"
+            placeholder={t('auth.hawk.authKeyPlaceholder')}
             showPreview={true}
           />
         </div>
 
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Algorithm</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.algorithmLabel')}</label>
           <select
             value={algorithm}
             disabled={readOnly}
             onChange={(e) => updateHawk({ algorithm: e.target.value === 'sha1' ? 'sha1' : 'sha256' })}
             className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
           >
-            <option value="sha256">sha256 (Recommended)</option>
-            <option value="sha1">sha1 (Legacy)</option>
+            <option value="sha256">{t('auth.hawk.algSha256Option')}</option>
+            <option value="sha1">{t('auth.hawk.algSha1Option')}</option>
           </select>
         </div>
       </div>
@@ -90,61 +91,61 @@ export const HawkConfigPanel: React.FC<HawkConfigPanelProps> = ({
         >
           {showAdvanced ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
           <Sliders className="h-3 w-3 text-tx-muted" />
-          <span>Advanced Configuration</span>
+          <span>{t('auth.shared.advancedConfig')}</span>
         </button>
 
         {showAdvanced && (
           <div className="mt-2.5 space-y-3 rounded-lg border border-line bg-card/40 p-3">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">User</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.hawk.userLabel')}</label>
                 <VariableInput
                   value={hawk.user || ''}
                   onChange={(user) => updateHawk({ user })}
-                  placeholder="Optional user"
+                  placeholder={t('auth.hawk.userPlaceholder')}
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Nonce</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.nonceLabel')}</label>
                 <VariableInput
                   value={hawk.nonce || ''}
                   onChange={(nonce) => updateHawk({ nonce })}
-                  placeholder="Auto-generated if empty"
+                  placeholder={t('auth.hawk.noncePlaceholder')}
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Timestamp</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.timestampLabel')}</label>
                 <VariableInput
                   value={hawk.timestamp || ''}
                   onChange={(timestamp) => updateHawk({ timestamp })}
-                  placeholder="Auto (Unix epoch seconds)"
+                  placeholder={t('auth.hawk.timestampPlaceholder')}
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">ext (App Data)</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.hawk.extLabel')}</label>
                 <VariableInput
                   value={hawk.ext || ''}
                   onChange={(ext) => updateHawk({ ext })}
-                  placeholder="Optional ext attribute"
+                  placeholder={t('auth.hawk.extPlaceholder')}
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">app (Application ID)</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.hawk.appLabel')}</label>
                 <VariableInput
                   value={hawk.app || ''}
                   onChange={(app) => updateHawk({ app })}
-                  placeholder="Optional Oz app ID"
+                  placeholder={t('auth.hawk.appPlaceholder')}
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">dlg (Delegation)</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.hawk.dlgLabel')}</label>
                 <VariableInput
                   value={hawk.dlg || ''}
                   onChange={(dlg) => updateHawk({ dlg })}
-                  placeholder="Optional delegation ID"
+                  placeholder={t('auth.hawk.dlgPlaceholder')}
                 />
               </div>
             </div>
@@ -157,7 +158,7 @@ export const HawkConfigPanel: React.FC<HawkConfigPanelProps> = ({
                 onChange={(e) => updateHawk({ includePayloadHash: e.target.checked })}
                 className="rounded border-line text-sky-500 focus:ring-sky-500"
               />
-              <span>Include payload validation hash (hash=...)</span>
+              <span>{t('auth.hawk.includePayloadHash')}</span>
             </label>
           </div>
         )}

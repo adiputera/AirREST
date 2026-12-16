@@ -46,9 +46,14 @@ test('Sidebar has drag-to-resize handle with storage persistence and accessibili
   assert.match(sidebarContent, /'airrest:sidebar_width'/);
 
   // Separator ARIA attributes and role
+  const workspaceLocale = fs.readFileSync(
+    new URL('../packages/common/src/i18n/locales/en/workspace.ts', import.meta.url),
+    'utf8'
+  );
   assert.match(sidebarContent, /role="separator"/);
   assert.match(sidebarContent, /aria-orientation="vertical"/);
-  assert.match(sidebarContent, /aria-label="Resize collection sidebar width"/);
+  assert.match(sidebarContent, /aria-label=\{t\('sidebar\.resize\.ariaLabel'\)\}/);
+  assert.match(workspaceLocale, /'sidebar\.resize\.ariaLabel':\s*'Resize collection sidebar width'/);
 
   // Mouse and touch resize handlers
   assert.match(sidebarContent, /handleStartSidebarResize/);

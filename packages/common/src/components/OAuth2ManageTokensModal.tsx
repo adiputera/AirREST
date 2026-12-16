@@ -3,6 +3,7 @@ import { Check, Eye, EyeOff, KeyRound, RefreshCw, ShieldAlert, Trash2, X } from 
 import type { StoredOAuth2Token } from '../types/api';
 import { isOAuth2TokenExpired } from '../lib/oauth2Storage';
 import { useBackHandler } from '../lib/backNavigation';
+import { t } from '../i18n';
 
 export interface OAuth2ManageTokensModalProps {
   isOpen: boolean;
@@ -17,22 +18,22 @@ export interface OAuth2ManageTokensModalProps {
 
 function formatExpiryLabel(token: StoredOAuth2Token): { text: string; expired: boolean } {
   if (!token.expiresAt) {
-    return { text: 'No expiry timestamp', expired: false };
+    return { text: t('auth.oauth2Tokens.noExpiry'), expired: false };
   }
   const diffMs = token.expiresAt - Date.now();
   if (diffMs <= 0 || isOAuth2TokenExpired(token, 0)) {
-    return { text: 'Expired', expired: true };
+    return { text: t('auth.oauth2Tokens.expired'), expired: true };
   }
   const mins = Math.floor(diffMs / 60_000);
   if (mins < 60) {
-    return { text: `Expires in ${Math.max(1, mins)}m`, expired: false };
+    return { text: t('auth.oauth2Tokens.expiresMinutes', { minutes: Math.max(1, mins) }), expired: false };
   }
   const hours = Math.floor(mins / 60);
   if (hours < 48) {
-    return { text: `Expires in ${hours}h ${mins % 60}m`, expired: false };
+    return { text: t('auth.oauth2Tokens.expiresHoursMinutes', { hours, minutes: mins % 60 }), expired: false };
   }
   const days = Math.floor(hours / 24);
-  return { text: `Expires in ${days}d`, expired: false };
+  return { text: t('auth.oauth2Tokens.expiresDays', { days }), expired: false };
 }
 
 function maskTokenPreview(val: string): string {
@@ -70,7 +71,7 @@ export const OAuth2ManageTokensModal: React.FC<OAuth2ManageTokensModalProps> = (
   const sortedTokens = Object.values(tokens || {}).sort(
     (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
   );
-  const expiredCount = sortedTokens.filter((t) => isOAuth2TokenExpired(t, 0)).length;
+  const expiredCount = sortedTokens.filter((tok) => isOAuth2TokenExpired(tok, 0)).length;
 
   const toggleReveal = (id: string) => {
     setRevealedIds((prev) => {
@@ -92,7 +93,7 @@ export const OAuth2ManageTokensModal: React.FC<OAuth2ManageTokensModalProps> = (
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5 bg-card/60 shrink-0">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-sky-500" />
-            <h3 className="text-sm font-semibold text-tx-primary">Manage Local OAuth 2.0 Tokens</h3>
+            <h3 className="text-sm font-semibold text-tx-primary">{t('auth.oauth2Tokens.title')}</h3>
             <span className="rounded-full border border-line bg-element px-2 py-0.5 text-[10px] font-medium text-tx-muted">
               {sortedTokens.length}
             </span>
@@ -101,7 +102,7 @@ export const OAuth2ManageTokensModal: React.FC<OAuth2ManageTokensModalProps> = (
             type="button"
             onClick={onClose}
             className="rounded-lg p-1 text-tx-muted hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-            aria-label="Close tokens modal"
+            aria-label={t('auth.oauth2Tokens.closeAriaLabel')}
           >
             <X className="h-4 w-4" />
           </button>
@@ -109,18 +110,22 @@ export const OAuth2ManageTokensModal: React.FC<OAuth2ManageTokensModalProps> = (
 
         <div className="border-b border-line bg-amber-500/5 px-5 py-2 text-[11px] text-amber-700 dark:text-amber-300 flex items-center justify-between gap-3 shrink-0">
           <span>
-            Generated OAuth 2.0 tokens stay strictly local to this workspace on this device and are never synced to Cloud or exported.
+            {t('auth.oauth2Tokens.localOnlyNotice')}
           </span>
           {expiredCount > 0 && (
             <button
               type="button"
               onClick={async () => {
                 const count = await onClearExpired();
-                setNotice(`Removed ${count} expired token${count === 1 ? '' : 's'}.`);
+                setNotice(
+                  count === 1
+                    ? t('auth.oauth2Tokens.removedSingle', { count })
+                    : t('auth.oauth2Tokens.removedPlural', { count })
+                );
               }}
               className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition cursor-pointer"
             >
-              Clear Expired ({expiredCount})
+              {t('auth.oauth2Tokens.clearExpiredButton', { count: expiredCount })}
             </button>
           )}
         </div>
@@ -135,9 +140,9 @@ export const OAuth2ManageTokensModal: React.FC<OAuth2ManageTokensModalProps> = (
           {sortedTokens.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line bg-card/30 px-6 py-10 text-center">
               <ShieldAlert className="h-7 w-7 text-tx-faint mb-2" />
-              <p className="text-xs font-medium text-tx-primary">No saved OAuth 2.0 tokens in this workspace</p>
+              <p className="text-xs font-medium text-tx-primary">{t('auth.oauth2Tokens.emptyTitle')}</p>
               <p className="mt-1 text-[11px] text-tx-muted">
-                Use &ldquo;Get New Access Token&rdquo; to authorize and store a local token for this workspace.
+                {t('auth.oauth2Tokens.emptySubtitle')}
               </p>
             </div>
           ) : (
@@ -159,7 +164,7 @@ export const OAuth2ManageTokensModal: React.FC<OAuth2ManageTokensModalProps> = (
                     <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-semibold text-tx-primary truncate">
-                          {tok.name || 'OAuth 2.0 Token'}
+                          {tok.name || t('auth.oauth2.fallbackTokenName')}
                         </span>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-medium border ${
@@ -177,7 +182,7 @@ export const OAuth2ManageTokensModal: React.FC<OAuth2ManageTokensModalProps> = (
                         )}
                         {tok.refreshToken && (
                           <span className="rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-400">
-                            Refreshable
+                            {t('auth.oauth2Tokens.refreshableBadge')}
                           </span>
                         )}
                       </div>
@@ -190,7 +195,7 @@ export const OAuth2ManageTokensModal: React.FC<OAuth2ManageTokensModalProps> = (
                           type="button"
                           onClick={() => toggleReveal(tok.id)}
                           className="rounded p-0.5 text-tx-muted hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-                          title={isRevealed ? 'Hide access token' : 'Reveal access token'}
+                          title={isRevealed ? t('auth.oauth2Tokens.hideAccessTokenTitle') : t('auth.oauth2Tokens.revealAccessTokenTitle')}
                         >
                           {isRevealed ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
                         </button>
@@ -198,8 +203,8 @@ export const OAuth2ManageTokensModal: React.FC<OAuth2ManageTokensModalProps> = (
 
                       {(tok.scope || tok.clientId) && (
                         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10.5px] text-tx-muted">
-                          {tok.clientId && <span>Client: {tok.clientId}</span>}
-                          {tok.scope && <span>Scope: {tok.scope}</span>}
+                          {tok.clientId && <span>{t('auth.oauth2Tokens.clientMeta', { clientId: tok.clientId })}</span>}
+                          {tok.scope && <span>{t('auth.oauth2Tokens.scopeMeta', { scope: tok.scope })}</span>}
                         </div>
                       )}
                     </div>
@@ -218,7 +223,7 @@ export const OAuth2ManageTokensModal: React.FC<OAuth2ManageTokensModalProps> = (
                         }`}
                       >
                         <Check className="h-3 w-3" />
-                        <span>{isSelected ? 'Selected' : 'Use Token'}</span>
+                        <span>{isSelected ? t('auth.oauth2Tokens.selectedButton') : t('auth.oauth2Tokens.useTokenButton')}</span>
                       </button>
 
                       {onRefreshToken && (tok.refreshToken || tok.grantType === 'client_credentials') && (
@@ -230,15 +235,15 @@ export const OAuth2ManageTokensModal: React.FC<OAuth2ManageTokensModalProps> = (
                             setNotice(null);
                             try {
                               await onRefreshToken(tok);
-                              setNotice(`Refreshed "${tok.name}".`);
+                              setNotice(t('auth.oauth2.refreshedTokenNotice', { name: tok.name }));
                             } catch (err) {
-                              setNotice(err instanceof Error ? err.message : 'Refresh failed.');
+                              setNotice(err instanceof Error ? err.message : t('auth.oauth2.refreshFailed'));
                             } finally {
                               setRefreshingId(null);
                             }
                           }}
                           className="rounded-lg border border-line p-1.5 text-tx-muted hover:bg-hover hover:text-sky-500 disabled:opacity-50 transition cursor-pointer"
-                          title="Refresh token now"
+                          title={t('auth.oauth2Tokens.refreshNowTitle')}
                         >
                           <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
                         </button>
@@ -251,7 +256,7 @@ export const OAuth2ManageTokensModal: React.FC<OAuth2ManageTokensModalProps> = (
                           setNotice(null);
                         }}
                         className="rounded-lg border border-line p-1.5 text-tx-muted hover:bg-hover hover:text-rose-500 transition cursor-pointer"
-                        title="Delete token"
+                        title={t('auth.oauth2Tokens.deleteTokenTitle')}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -269,7 +274,7 @@ export const OAuth2ManageTokensModal: React.FC<OAuth2ManageTokensModalProps> = (
             onClick={onClose}
             className="rounded-lg border border-line px-4 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover transition cursor-pointer"
           >
-            Done
+            {t('auth.oauth2Tokens.doneButton')}
           </button>
         </div>
       </div>

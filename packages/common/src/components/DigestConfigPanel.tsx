@@ -3,6 +3,8 @@ import { ChevronDown, ChevronRight, KeyRound, Sliders } from 'lucide-react';
 import type { AuthConfig, DigestAlgorithm, DigestAuthConfig, DigestQop } from '../types/api';
 import { DIGEST_ALGORITHMS } from '../lib/digestAuth';
 import { VariableInput } from './VariableInput';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 export interface DigestConfigPanelProps {
   auth: AuthConfig;
@@ -11,13 +13,13 @@ export interface DigestConfigPanelProps {
   readOnly?: boolean;
 }
 
-const ALGORITHM_LABELS: Record<DigestAlgorithm, string> = {
-  MD5: 'MD5 (RFC 2617 / 7616)',
-  'MD5-sess': 'MD5-sess',
-  'SHA-256': 'SHA-256 (RFC 7616)',
-  'SHA-256-sess': 'SHA-256-sess',
-  'SHA-512-256': 'SHA-512-256 (RFC 7616)',
-  'SHA-512-256-sess': 'SHA-512-256-sess',
+const ALGORITHM_LABEL_KEYS: Record<DigestAlgorithm, 'auth.digest.algMd5' | 'auth.digest.algMd5Sess' | 'auth.digest.algSha256' | 'auth.digest.algSha256Sess' | 'auth.digest.algSha512' | 'auth.digest.algSha512Sess'> = {
+  MD5: 'auth.digest.algMd5',
+  'MD5-sess': 'auth.digest.algMd5Sess',
+  'SHA-256': 'auth.digest.algSha256',
+  'SHA-256-sess': 'auth.digest.algSha256Sess',
+  'SHA-512-256': 'auth.digest.algSha512',
+  'SHA-512-256-sess': 'auth.digest.algSha512Sess',
 };
 
 export const DigestConfigPanel: React.FC<DigestConfigPanelProps> = ({
@@ -57,32 +59,35 @@ export const DigestConfigPanel: React.FC<DigestConfigPanelProps> = ({
         <div className="space-y-1">
           <label className="flex items-center gap-1.5 text-[11px] font-medium text-tx-secondary">
             <KeyRound className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-            <span>Username</span>
+            <span>{t('auth.shared.usernameLabel')}</span>
           </label>
           <VariableInput
             value={digest.username || ''}
             onChange={(username) => updateDigest({ username })}
-            placeholder="{{digest_user}} or username"
+            placeholder={t('auth.digest.usernamePlaceholder')}
           />
         </div>
 
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Password</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.passwordLabel')}</label>
           <VariableInput
             key={`${maskResetKey}:digest:password`}
             type="password"
             maskResetKey={maskResetKey}
             value={digest.password || ''}
             onChange={(password) => updateDigest({ password })}
-            placeholder="{{digest_password}} or password"
+            placeholder={t('auth.digest.passwordPlaceholder')}
             showPreview={true}
           />
         </div>
       </div>
 
       <p className="text-[11px] text-tx-muted leading-relaxed">
-        Leave <code className="font-mono">Realm</code> and <code className="font-mono">Nonce</code> empty to auto-negotiate from the server&apos;s{' '}
-        <code className="font-mono">401 WWW-Authenticate</code> challenge and reuse cached session nonces automatically.
+        {tRich('auth.digest.autoNegotiateHint', undefined, {
+          realm: (content) => <code className="font-mono">{content}</code>,
+          nonce: (content) => <code className="font-mono">{content}</code>,
+          challenge: (content) => <code className="font-mono">{content}</code>,
+        })}
       </p>
 
       <div className="pt-1 border-t border-line/70">
@@ -93,34 +98,34 @@ export const DigestConfigPanel: React.FC<DigestConfigPanelProps> = ({
         >
           {showAdvanced ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
           <Sliders className="h-3 w-3 text-tx-muted" />
-          <span>Advanced Configuration</span>
+          <span>{t('auth.shared.advancedConfig')}</span>
         </button>
 
         {showAdvanced && (
           <div className="mt-2.5 space-y-3 rounded-lg border border-line bg-card/40 p-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Realm</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.realmLabel')}</label>
                 <VariableInput
                   value={digest.realm || ''}
                   onChange={(realm) => updateDigest({ realm })}
-                  placeholder="Optional (auto from 401 challenge)"
+                  placeholder={t('auth.digest.realmPlaceholder')}
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Nonce</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.nonceLabel')}</label>
                 <VariableInput
                   value={digest.nonce || ''}
                   onChange={(nonce) => updateDigest({ nonce })}
-                  placeholder="Optional (bypasses session cache)"
+                  placeholder={t('auth.digest.noncePlaceholder')}
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Algorithm</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.algorithmLabel')}</label>
                 <select
                   value={digest.algorithm || ''}
                   onChange={(e) =>
@@ -130,17 +135,17 @@ export const DigestConfigPanel: React.FC<DigestConfigPanelProps> = ({
                   }
                   className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
                 >
-                  <option value="">Auto (Prefer strongest server challenge)</option>
+                  <option value="">{t('auth.digest.algorithmAuto')}</option>
                   {DIGEST_ALGORITHMS.map((alg) => (
                     <option key={alg} value={alg}>
-                      {ALGORITHM_LABELS[alg]}
+                      {t(ALGORITHM_LABEL_KEYS[alg])}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">qop (Quality of Protection)</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.digest.qopLabel')}</label>
                 <select
                   value={digest.qop || ''}
                   onChange={(e) =>
@@ -150,16 +155,16 @@ export const DigestConfigPanel: React.FC<DigestConfigPanelProps> = ({
                   }
                   className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
                 >
-                  <option value="">Auto (Server Challenge)</option>
+                  <option value="">{t('auth.digest.qopAuto')}</option>
                   <option value="auth">auth</option>
-                  <option value="auth-int">auth-int (includes body hash)</option>
+                  <option value="auth-int">{t('auth.digest.qopAuthInt')}</option>
                 </select>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Nonce Count (nc)</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.digest.nonceCountLabel')}</label>
                 <VariableInput
                   value={digest.nonceCount || ''}
                   onChange={(nonceCount) => updateDigest({ nonceCount })}
@@ -168,20 +173,20 @@ export const DigestConfigPanel: React.FC<DigestConfigPanelProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Client Nonce (cnonce)</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.digest.clientNonceLabel')}</label>
                 <VariableInput
                   value={digest.clientNonce || ''}
                   onChange={(clientNonce) => updateDigest({ clientNonce })}
-                  placeholder="Auto-generated"
+                  placeholder={t('auth.digest.clientNoncePlaceholder')}
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Opaque</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.digest.opaqueLabel')}</label>
                 <VariableInput
                   value={digest.opaque || ''}
                   onChange={(opaque) => updateDigest({ opaque })}
-                  placeholder="Optional"
+                  placeholder={t('auth.digest.opaquePlaceholder')}
                 />
               </div>
             </div>
@@ -193,7 +198,7 @@ export const DigestConfigPanel: React.FC<DigestConfigPanelProps> = ({
                 onChange={(e) => updateDigest({ disableRetryRequest: e.target.checked })}
                 className="rounded border-line text-sky-500 focus:ring-sky-500"
               />
-              <span>Disable automatic retry on 401 challenge</span>
+              <span>{t('auth.digest.disableRetry')}</span>
             </label>
           </div>
         )}

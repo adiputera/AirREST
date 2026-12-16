@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, ShieldAlert, Sliders } from 'lucide-react';
 import type { AuthConfig, AwsV4Config } from '../types/api';
 import { VariableInput } from './VariableInput';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 export interface AwsV4ConfigPanelProps {
   auth: AuthConfig;
@@ -41,15 +43,15 @@ export const AwsV4ConfigPanel: React.FC<AwsV4ConfigPanelProps> = ({
     <div className={`space-y-3 pt-2 border-t border-line ${readOnly ? 'pointer-events-none opacity-75' : ''}`}>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">AccessKey</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.awsv4.accessKeyLabel')}</label>
           <VariableInput
             value={awsv4.accessKey || ''}
             onChange={(accessKey) => updateAwsV4({ accessKey })}
-            placeholder="AKIA... or {{aws_access_key}}"
+            placeholder={t('auth.awsv4.accessKeyPlaceholder')}
           />
         </div>
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">SecretKey</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.awsv4.secretKeyLabel')}</label>
           <VariableInput
             key={`${maskResetKey}:awsv4:secret-key`}
             type="password"
@@ -64,7 +66,7 @@ export const AwsV4ConfigPanel: React.FC<AwsV4ConfigPanelProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Add authorization data to</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.awsv4.addAuthToLabel')}</label>
           <select
             value={addAuthDataToQuery ? 'query' : 'header'}
             onChange={(e) => {
@@ -74,15 +76,17 @@ export const AwsV4ConfigPanel: React.FC<AwsV4ConfigPanelProps> = ({
             }}
             className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
           >
-            <option value="header">Request Headers</option>
-            <option value="query">Request URL (Query)</option>
+            <option value="header">{t('auth.shared.requestHeaders')}</option>
+            <option value="query">{t('auth.shared.requestUrlQuery')}</option>
           </select>
         </div>
 
         <p className="flex items-center gap-1.5 text-[11px] text-tx-muted leading-snug pb-1">
           <ShieldAlert className="h-3.5 w-3.5 text-amber-500 shrink-0" />
           <span>
-            Tip: use variables like <code className="font-mono text-sky-500">{'{{aws_secret_key}}'}</code> so raw secrets stay in Environment Current Value.
+            {tRich('auth.awsv4.secretTip', undefined, {
+              code: (content) => <code className="font-mono text-sky-500">{content}</code>,
+            })}
           </span>
         </p>
       </div>
@@ -95,38 +99,38 @@ export const AwsV4ConfigPanel: React.FC<AwsV4ConfigPanelProps> = ({
         >
           {showAdvanced ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
           <Sliders className="h-3 w-3 text-tx-muted" />
-          <span>Advanced Configuration</span>
+          <span>{t('auth.shared.advancedConfig')}</span>
         </button>
 
         {showAdvanced && (
           <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-line bg-card/40 p-3">
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-tx-secondary">AWS Region</label>
+              <label className="text-[11px] font-medium text-tx-secondary">{t('auth.awsv4.regionLabel')}</label>
               <VariableInput
                 value={awsv4.region || ''}
                 onChange={(region) => updateAwsV4({ region })}
-                placeholder="Auto-detect from URL or us-east-1"
+                placeholder={t('auth.awsv4.regionPlaceholder')}
               />
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-tx-secondary">Service Name</label>
+              <label className="text-[11px] font-medium text-tx-secondary">{t('auth.awsv4.serviceNameLabel')}</label>
               <VariableInput
                 value={awsv4.service || ''}
                 onChange={(service) => updateAwsV4({ service })}
-                placeholder="Auto-detect (e.g. s3) or execute-api"
+                placeholder={t('auth.awsv4.serviceNamePlaceholder')}
               />
             </div>
 
             <div className={addAuthDataToQuery ? 'space-y-1' : 'space-y-1 sm:col-span-2'}>
-              <label className="text-[11px] font-medium text-tx-secondary">Session Token (Optional)</label>
+              <label className="text-[11px] font-medium text-tx-secondary">{t('auth.awsv4.sessionTokenLabel')}</label>
               <VariableInput
                 key={`${maskResetKey}:awsv4:session-token`}
                 type="password"
                 maskResetKey={maskResetKey}
                 value={awsv4.sessionToken || ''}
                 onChange={(sessionToken) => updateAwsV4({ sessionToken })}
-                placeholder="Optional temporary STS {{aws_session_token}}"
+                placeholder={t('auth.awsv4.sessionTokenPlaceholder')}
                 showPreview={true}
               />
             </div>
@@ -134,7 +138,7 @@ export const AwsV4ConfigPanel: React.FC<AwsV4ConfigPanelProps> = ({
             {addAuthDataToQuery && (
               <div className="space-y-1">
                 <label className="text-[11px] font-medium text-tx-secondary">
-                  Signature Expiry (seconds)
+                  {t('auth.awsv4.signatureExpiryLabel')}
                 </label>
                 <input
                   type="number"
@@ -152,7 +156,7 @@ export const AwsV4ConfigPanel: React.FC<AwsV4ConfigPanelProps> = ({
                       updateAwsV4({ expires: Math.max(1, Math.min(604800, Math.trunc(n))) });
                     }
                   }}
-                  placeholder="300 (1–604800)"
+                  placeholder={t('auth.awsv4.signatureExpiryPlaceholder')}
                   className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary placeholder:text-tx-faint focus:border-sky-500 focus:outline-none"
                 />
               </div>

@@ -2,6 +2,7 @@ import React from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
 import type { ApiResponse } from '../../types/api';
 import type { CookieEntry } from '../../types/platform';
+import { t } from '../../i18n';
 
 export interface ParsedSetCookieRow {
   id: string;
@@ -16,49 +17,49 @@ export function renderResponseTestsPanel(
   return (
     <div className={containerClassName}>
       {testResults && testResults.length > 0 ? (
-        testResults.map((t, idx) => (
+        testResults.map((result, idx) => (
           <div
-            key={`${t.name}-${idx}`}
+            key={`${result.name}-${idx}`}
             className={`rounded-xl border px-3.5 py-2.5 text-xs ${
-              t.passed
+              result.passed
                 ? 'border-emerald-500/25 bg-emerald-500/5'
                 : 'border-rose-500/30 bg-rose-500/5'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                {t.passed ? (
+                {result.passed ? (
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
                 ) : (
                   <XCircle className="h-4 w-4 shrink-0 text-rose-500" />
                 )}
                 <span
                   className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                    t.passed
+                    result.passed
                       ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                       : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
                   }`}
                 >
-                  {t.passed ? 'PASS' : 'FAIL'}
+                  {result.passed ? t('response.tests.passBadge') : t('response.tests.failBadge')}
                 </span>
-                <span className="font-medium text-tx-primary break-words">{t.name}</span>
+                <span className="font-medium text-tx-primary break-words">{result.name}</span>
               </div>
-              {typeof t.durationMs === 'number' && (
+              {typeof result.durationMs === 'number' && (
                 <span className="shrink-0 font-mono text-[10px] text-tx-muted">
-                  {t.durationMs} ms
+                  {t('response.tests.durationMs', { ms: result.durationMs })}
                 </span>
               )}
             </div>
-            {!t.passed && t.error && (
+            {!result.passed && result.error && (
               <div className="mt-1.5 rounded-lg bg-rose-500/10 px-2.5 py-1.5 font-mono text-[11px] text-rose-600 dark:text-rose-300 break-words">
-                {t.error}
+                {result.error}
               </div>
             )}
           </div>
         ))
       ) : (
         <div className="rounded-xl border border-dashed border-line p-6 text-center text-xs text-tx-muted">
-          No test assertions recorded for this response.
+          {t('response.tests.emptyState')}
         </div>
       )}
     </div>
@@ -74,14 +75,14 @@ export function renderResponseCookiesTable(
       <table className="w-full min-w-[680px] text-left text-xs font-mono">
         <thead className="border-b border-line bg-element text-tx-muted">
           <tr>
-            <th className="px-3 py-2 font-semibold">Name</th>
-            <th className="px-3 py-2 font-semibold">Value</th>
-            <th className="px-3 py-2 font-semibold">Domain</th>
-            <th className="px-3 py-2 font-semibold">Path</th>
-            <th className="px-3 py-2 font-semibold">Expires / Max-Age</th>
-            <th className="px-3 py-2 font-semibold text-center">HttpOnly</th>
-            <th className="px-3 py-2 font-semibold text-center">Secure</th>
-            <th className="px-3 py-2 font-semibold">SameSite</th>
+            <th className="px-3 py-2 font-semibold">{t('response.cookies.colName')}</th>
+            <th className="px-3 py-2 font-semibold">{t('response.cookies.colValue')}</th>
+            <th className="px-3 py-2 font-semibold">{t('response.cookies.colDomain')}</th>
+            <th className="px-3 py-2 font-semibold">{t('response.cookies.colPath')}</th>
+            <th className="px-3 py-2 font-semibold">{t('response.cookies.colExpiresMaxAge')}</th>
+            <th className="px-3 py-2 font-semibold text-center">{t('response.cookies.colHttpOnly')}</th>
+            <th className="px-3 py-2 font-semibold text-center">{t('response.cookies.colSecure')}</th>
+            <th className="px-3 py-2 font-semibold">{t('response.cookies.colSameSite')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
@@ -96,11 +97,11 @@ export function renderResponseCookiesTable(
                   {entry.expires
                     ? new Date(entry.expires).toISOString()
                     : typeof entry.maxAge === 'number'
-                      ? `${entry.maxAge}s`
-                      : 'Session'}
+                      ? t('response.cookies.maxAgeSeconds', { seconds: entry.maxAge })
+                      : t('response.cookies.session')}
                 </td>
-                <td className="px-3 py-2 text-center text-tx-secondary">{entry.httpOnly ? 'Yes' : '-'}</td>
-                <td className="px-3 py-2 text-center text-tx-secondary">{entry.secure ? 'Yes' : '-'}</td>
+                <td className="px-3 py-2 text-center text-tx-secondary">{entry.httpOnly ? t('response.cookies.yes') : '-'}</td>
+                <td className="px-3 py-2 text-center text-tx-secondary">{entry.secure ? t('response.cookies.yes') : '-'}</td>
                 <td className="px-3 py-2 text-tx-secondary">{entry.sameSite || '-'}</td>
               </tr>
             ) : (
@@ -126,8 +127,8 @@ export function renderResponseHeadersTable(
       <table className="w-full text-left text-xs font-mono">
         <thead className="border-b border-line bg-element text-tx-muted">
           <tr>
-            <th className="px-4 py-2 font-semibold">Header Key</th>
-            <th className="px-4 py-2 font-semibold">Header Value</th>
+            <th className="px-4 py-2 font-semibold">{t('response.headers.colKey')}</th>
+            <th className="px-4 py-2 font-semibold">{t('response.headers.colValue')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">

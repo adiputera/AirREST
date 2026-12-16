@@ -14,6 +14,8 @@ import {
   Pencil,
   ArrowLeft,
 } from 'lucide-react';
+import { t } from '@airrest/common/i18n';
+import { tRich } from '@airrest/common/i18n/rich';
 import { useHubStore } from '../store/useHubStore';
 import { hasSystemCapability, canEditTeam, canDeleteTeam, sortMembersByRoleAndName } from '../lib/permissions';
 import {
@@ -70,7 +72,7 @@ const ProjectRoleChecklist: React.FC<ProjectRoleChecklistProps> = ({
   onSelectAll,
   onClearAll,
   isLoading = false,
-  emptyMessage = 'No projects in this team yet.',
+  emptyMessage = t('hub.teams.emptyTeamProjectsDefault'),
   disabled = false,
 }) => {
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -86,7 +88,10 @@ const ProjectRoleChecklist: React.FC<ProjectRoleChecklistProps> = ({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-medium text-zinc-400">
-          {selectedCount} project{selectedCount === 1 ? '' : 's'} selected
+          {t('hub.teams.selectedProjectsCount', {
+            count: selectedCount,
+            noun: t(selectedCount === 1 ? 'hub.teams.projectSingular' : 'hub.teams.projectPlural'),
+          })}
         </span>
         <div className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-900 p-0.5 text-[11px]">
           <button
@@ -99,7 +104,7 @@ const ProjectRoleChecklist: React.FC<ProjectRoleChecklistProps> = ({
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            Per Project
+            {t('hub.teams.perProject')}
           </button>
           <button
             type="button"
@@ -111,7 +116,7 @@ const ProjectRoleChecklist: React.FC<ProjectRoleChecklistProps> = ({
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            Same Role
+            {t('hub.teams.sameRole')}
           </button>
         </div>
       </div>
@@ -119,10 +124,10 @@ const ProjectRoleChecklist: React.FC<ProjectRoleChecklistProps> = ({
       {roleMode === 'same' && (
         <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900/80 px-3 py-2">
           <label className="text-[11px] font-semibold text-zinc-300">
-            Shared Project Role
+            {t('hub.teams.sharedProjectRole')}
           </label>
           <select
-            aria-label="Shared Project Role"
+            aria-label={t('hub.teams.sharedProjectRole')}
             disabled={disabled}
             value={sharedRole}
             onChange={(e) => onSharedRoleChange(e.target.value as ProjectRole)}
@@ -130,7 +135,7 @@ const ProjectRoleChecklist: React.FC<ProjectRoleChecklistProps> = ({
           >
             {PROJECT_ROLE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
-                {opt.label}
+                {t(opt.labelKey)}
               </option>
             ))}
           </select>
@@ -143,7 +148,7 @@ const ProjectRoleChecklist: React.FC<ProjectRoleChecklistProps> = ({
           <input
             type="text"
             disabled={disabled}
-            placeholder="Filter projects..."
+            placeholder={t('hub.teams.filterProjectsPlaceholder')}
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-sky-500 focus:outline-none"
@@ -155,7 +160,7 @@ const ProjectRoleChecklist: React.FC<ProjectRoleChecklistProps> = ({
         {isLoading ? (
           <div className="p-4 text-center text-xs text-zinc-400">
             <Loader2 className="h-3.5 w-3.5 animate-spin inline mr-1.5 text-sky-400" />
-            Loading projects...
+            {t('hub.teams.loadingProjects')}
           </div>
         ) : projects.length === 0 ? (
           <div className="p-4 text-center text-xs text-zinc-500">{emptyMessage}</div>
@@ -168,7 +173,7 @@ const ProjectRoleChecklist: React.FC<ProjectRoleChecklistProps> = ({
                 onClick={() => onSelectAll(filteredProjects)}
                 className="font-medium text-sky-400 hover:text-sky-300 transition disabled:opacity-40"
               >
-                {allFilteredSelected ? 'Uncheck All' : 'Select All'}
+                {allFilteredSelected ? t('hub.teams.uncheckAll') : t('hub.teams.selectAll')}
               </button>
               {selectedCount > 0 && (
                 <button
@@ -177,14 +182,14 @@ const ProjectRoleChecklist: React.FC<ProjectRoleChecklistProps> = ({
                   onClick={onClearAll}
                   className="text-zinc-400 hover:text-rose-400 transition disabled:opacity-40"
                 >
-                  Clear ({selectedCount})
+                  {t('hub.teams.clearCount', { count: selectedCount })}
                 </button>
               )}
             </div>
             <div className="overflow-y-auto divide-y divide-zinc-800/60 p-1">
               {filteredProjects.length === 0 ? (
                 <div className="p-3 text-center text-xs text-zinc-500">
-                  No projects match "{searchQuery}"
+                  {t('hub.teams.noProjectsMatch', { query: searchQuery })}
                 </div>
               ) : (
                 filteredProjects.map((proj) => {
@@ -211,7 +216,7 @@ const ProjectRoleChecklist: React.FC<ProjectRoleChecklistProps> = ({
                       {isChecked && (
                         roleMode === 'individual' ? (
                           <select
-                            aria-label={`Role for ${proj.name}`}
+                            aria-label={t('hub.teams.projectRoleAria', { name: proj.name })}
                             disabled={disabled}
                             value={rowRole}
                             onChange={(e) => onProjectRoleChange(proj.id, e.target.value as ProjectRole)}
@@ -219,7 +224,7 @@ const ProjectRoleChecklist: React.FC<ProjectRoleChecklistProps> = ({
                           >
                             {PROJECT_ROLE_OPTIONS.map((opt) => (
                               <option key={opt.value} value={opt.value}>
-                                {opt.label}
+                                {t(opt.labelKey)}
                               </option>
                             ))}
                           </select>
@@ -326,7 +331,7 @@ export const TeamsView: React.FC = () => {
           setSelectedTeamId(data[0]?.id || null);
         }
       } catch (err) {
-        if (!cancelled && seq === teamsSeqRef.current) setErrorMsg(err instanceof Error ? err.message : 'Failed to load teams');
+        if (!cancelled && seq === teamsSeqRef.current) setErrorMsg(err instanceof Error ? err.message : t('hub.teams.loadTeamsFailed'));
       } finally {
         if (!cancelled && seq === teamsSeqRef.current) setIsLoadingTeams(false);
       }
@@ -350,7 +355,7 @@ export const TeamsView: React.FC = () => {
         if (cancelled || seq !== membersSeqRef.current || useHubStore.getState().selectedTeamId !== selectedTeamId) return;
         setMembers(data);
       } catch (err) {
-        if (!cancelled && seq === membersSeqRef.current) setErrorMsg(err instanceof Error ? err.message : 'Failed to load members');
+        if (!cancelled && seq === membersSeqRef.current) setErrorMsg(err instanceof Error ? err.message : t('hub.teams.loadMembersFailed'));
       } finally {
         if (!cancelled && seq === membersSeqRef.current) setIsLoadingMembers(false);
       }
@@ -359,7 +364,7 @@ export const TeamsView: React.FC = () => {
     return () => { cancelled = true; };
   }, [selectedTeamId, apiUrl, isAuthenticated, user?.id]);
 
-  const activeTeam = teams.find((t) => t.id === selectedTeamId);
+  const activeTeam = teams.find((team) => team.id === selectedTeamId);
   const canCreateTeams = hasSystemCapability(user, 'teams:create');
   const canEditActiveTeam = canEditTeam(user, activeTeam);
   const canDeleteActiveTeam = canDeleteTeam(user, activeTeam);
@@ -429,7 +434,7 @@ export const TeamsView: React.FC = () => {
       setMobileView('detail');
       handleCloseCreateTeam();
     } catch (err: unknown) {
-      setErrorMsg(toErrorMessage(err, 'Failed to create team'));
+      setErrorMsg(toErrorMessage(err, t('hub.teams.createFailed')));
     } finally {
       setIsCreatingTeam(false);
     }
@@ -465,10 +470,10 @@ export const TeamsView: React.FC = () => {
         editTeamDesc.trim(),
         refreshToken || undefined
       );
-      setTeams((previous) => previous.map((t) => (t.id === selectedTeamId ? { ...t, ...updated } : t)));
+      setTeams((previous) => previous.map((team) => (team.id === selectedTeamId ? { ...team, ...updated } : team)));
       handleCloseEditTeam();
     } catch (err: unknown) {
-      setErrorMsg(toErrorMessage(err, 'Failed to update team'));
+      setErrorMsg(toErrorMessage(err, t('hub.teams.updateFailed')));
     } finally {
       setIsUpdatingTeam(false);
     }
@@ -640,7 +645,7 @@ export const TeamsView: React.FC = () => {
         } else {
           failedUsers.push({
             user: u,
-            error: res.reason?.message || 'Failed to add member',
+            error: res.reason?.message || t('hub.teams.addMemberItemFailed'),
           });
         }
       });
@@ -671,7 +676,7 @@ export const TeamsView: React.FC = () => {
           } catch (err: unknown) {
             return {
               ok: false as const,
-              label: `${item.user.name || item.user.email} → ${item.projectName}: ${toErrorMessage(err, 'Failed to assign')}`,
+              label: `${item.user.name || item.user.email} → ${item.projectName}: ${toErrorMessage(err, t('hub.teams.assignItemFailed'))}`,
             };
           }
         });
@@ -695,22 +700,27 @@ export const TeamsView: React.FC = () => {
         setSelectedUsersToInvite((prev) => prev.filter((u) => !successfulIds.has(u.id)));
         const lines: string[] = [];
         if (failedUsers.length > 0) {
-          const prefix = successfulIds.size > 0 ? `Added ${successfulIds.size} member(s) to team. ` : '';
+          const prefix = successfulIds.size > 0 ? t('hub.teams.addedPrefix', { count: successfulIds.size }) : '';
           lines.push(
-            `${prefix}Failed to add ${failedUsers.length} member(s):\n${failedUsers
-              .map((f) => `${f.user.name || f.user.email}: ${f.error}`)
-              .join('\n')}`
+            t('hub.teams.addMembersBatchFailed', {
+              prefix,
+              count: failedUsers.length,
+              details: failedUsers.map((f) => `${f.user.name || f.user.email}: ${f.error}`).join('\n'),
+            })
           );
         }
         if (failedProjectAssignments.length > 0) {
           lines.push(
-            `Team membership saved, but ${failedProjectAssignments.length} project assignment(s) failed:\n${failedProjectAssignments.join('\n')}`
+            t('hub.teams.projectAssignBatchFailed', {
+              count: failedProjectAssignments.length,
+              details: failedProjectAssignments.join('\n'),
+            })
           );
         }
         setAddMemberError(lines.join('\n\n'));
       }
     } catch (err: unknown) {
-      setAddMemberError(toErrorMessage(err, 'Failed to add team members'));
+      setAddMemberError(toErrorMessage(err, t('hub.teams.addMembersFailed')));
     } finally {
       setIsAddingMember(false);
     }
@@ -773,7 +783,7 @@ export const TeamsView: React.FC = () => {
       setMemberProjectRoles(initialMap);
     } catch (err: unknown) {
       if (seq === assignProjectsSeqRef.current) {
-        setAssignProjectsError(toErrorMessage(err, 'Failed to load current project assignments'));
+        setAssignProjectsError(toErrorMessage(err, t('hub.teams.loadAssignmentsFailed')));
       }
     } finally {
       if (seq === assignProjectsSeqRef.current) {
@@ -841,7 +851,7 @@ export const TeamsView: React.FC = () => {
           return {
             op,
             ok: false as const,
-            error: `${projectLookup.get(op.projectId) || op.projectId}: ${toErrorMessage(err, 'Operation failed')}`,
+            error: `${projectLookup.get(op.projectId) || op.projectId}: ${toErrorMessage(err, t('hub.teams.operationFailed'))}`,
           };
         }
       });
@@ -864,10 +874,12 @@ export const TeamsView: React.FC = () => {
       if (errors.length === 0) {
         handleCloseAssignProjects();
       } else {
-        setAssignProjectsError(`Failed to update ${errors.length} project(s):\n${errors.join('\n')}`);
+        setAssignProjectsError(
+          t('hub.teams.updateAssignmentsBatchFailed', { count: errors.length, details: errors.join('\n') })
+        );
       }
     } catch (err: unknown) {
-      setAssignProjectsError(toErrorMessage(err, 'Failed to update project assignments'));
+      setAssignProjectsError(toErrorMessage(err, t('hub.teams.updateAssignmentsFailed')));
     } finally {
       setIsSavingMemberProjects(false);
     }
@@ -892,7 +904,7 @@ export const TeamsView: React.FC = () => {
       setMemberToRemove(null);
       setConfirmError(null);
     } catch (err: unknown) {
-      setConfirmError(toErrorMessage(err, 'Failed to remove member'));
+      setConfirmError(toErrorMessage(err, t('hub.teams.removeMemberFailed')));
     } finally {
       setIsRemovingMember(false);
     }
@@ -905,7 +917,7 @@ export const TeamsView: React.FC = () => {
     setConfirmError(null);
     try {
       await apiDeleteTeam(apiUrl, token, teamToDelete.id, refreshToken || undefined);
-      const updatedTeams = teams.filter((t) => t.id !== teamToDelete.id);
+      const updatedTeams = teams.filter((team) => team.id !== teamToDelete.id);
       setTeams(updatedTeams);
       if (useHubStore.getState().selectedTeamId === teamToDelete.id) {
         const nextId = updatedTeams[0]?.id || null;
@@ -917,7 +929,7 @@ export const TeamsView: React.FC = () => {
       setTeamToDelete(null);
       setConfirmError(null);
     } catch (err: unknown) {
-      setConfirmError(toErrorMessage(err, 'Failed to delete team'));
+      setConfirmError(toErrorMessage(err, t('hub.teams.deleteFailed')));
     } finally {
       setIsDeletingTeam(false);
     }
@@ -969,14 +981,14 @@ export const TeamsView: React.FC = () => {
       }
       handleCloseEditMember();
     } catch (err: unknown) {
-      setErrorMsg(toErrorMessage(err, 'Failed to update member role'));
+      setErrorMsg(toErrorMessage(err, t('hub.teams.updateRoleFailed')));
     } finally {
       setIsUpdatingRole(false);
     }
   };
 
-  const filteredTeams = teams.filter((t) =>
-    t.name.toLowerCase().includes(searchTeam.toLowerCase())
+  const filteredTeams = teams.filter((team) =>
+    team.name.toLowerCase().includes(searchTeam.toLowerCase())
   );
 
   const showListOnMobile = mobileView === 'list' || !activeTeam;
@@ -994,7 +1006,7 @@ export const TeamsView: React.FC = () => {
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm font-bold text-zinc-100 flex items-center gap-2">
               <Users className="h-4 w-4 text-indigo-400" />
-              <span>Teams ({teams.length})</span>
+              <span>{t('hub.teams.listTitle', { count: teams.length })}</span>
             </h2>
             {canCreateTeams && (
               <button
@@ -1002,7 +1014,7 @@ export const TeamsView: React.FC = () => {
                 className="flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-sm"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>New Team</span>
+                <span>{t('hub.teams.newTeamButton')}</span>
               </button>
             )}
           </div>
@@ -1011,7 +1023,7 @@ export const TeamsView: React.FC = () => {
             <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
             <input
               type="text"
-              placeholder="Search teams..."
+              placeholder={t('hub.teams.searchPlaceholder')}
               value={searchTeam}
               onChange={(e) => setSearchTeam(e.target.value)}
               className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-8 pr-3 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 focus:border-sky-500 focus:outline-none"
@@ -1024,11 +1036,12 @@ export const TeamsView: React.FC = () => {
           {isLoadingTeams ? (
             <div className="flex items-center justify-center py-10 text-xs text-zinc-500 gap-2">
               <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
-              <span>Loading teams...</span>
+              <span>{t('hub.teams.loadingTeams')}</span>
             </div>
           ) : filteredTeams.length === 0 ? (
             <div className="py-10 text-center text-xs text-zinc-500">
-              No teams found. {canCreateTeams && 'Create one to get started.'}
+              {t('hub.teams.noTeamsFound')}
+              {canCreateTeams ? t('hub.teams.createOneHint') : ''}
             </div>
           ) : (
             filteredTeams.map((team) => {
@@ -1080,7 +1093,7 @@ export const TeamsView: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white transition shadow-sm"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Back to Teams</span>
+                <span>{t('hub.teams.backToTeams')}</span>
               </button>
             </div>
 
@@ -1104,20 +1117,20 @@ export const TeamsView: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-semibold text-indigo-400 shrink-0">
                       <Users className="h-3 w-3" />
-                      Team Organization
+                      {t('hub.teams.teamOrgBadge')}
                     </span>
                     {!activeTeam.user_role && hasSystemCapability(user, 'teams:manage_all') && !hasSystemCapability(user, 'workspace:bypass') ? (
                       <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-300 shrink-0">
-                        Access Management Only
+                        {t('hub.teams.accessManagementOnly')}
                       </span>
                     ) : !activeTeam.user_role && hasSystemCapability(user, 'teams:read_all') && !hasSystemCapability(user, 'teams:manage_all') ? (
                       <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400 shrink-0">
-                        Read-Only Compliance
+                        {t('hub.teams.readOnlyCompliance')}
                       </span>
                     ) : null}
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed max-w-2xl">
-                    {activeTeam.description || 'No description provided for this team.'}
+                    {activeTeam.description || t('hub.teams.noDescription')}
                   </p>
                 </div>
 
@@ -1128,7 +1141,7 @@ export const TeamsView: React.FC = () => {
                       className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800/80 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700 hover:text-white transition shadow-sm whitespace-nowrap"
                     >
                       <Pencil className="h-3.5 w-3.5 text-zinc-400" />
-                      <span>Edit Team</span>
+                      <span>{t('hub.teams.editTeam')}</span>
                     </button>
                   )}
                   {canDeleteActiveTeam && (
@@ -1138,10 +1151,10 @@ export const TeamsView: React.FC = () => {
                         setTeamToDelete(activeTeam);
                       }}
                       className="flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition shadow-sm whitespace-nowrap"
-                      title="Delete Team"
+                      title={t('hub.teams.deleteTeam')}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      <span>Delete Team</span>
+                      <span>{t('hub.teams.deleteTeam')}</span>
                     </button>
                   )}
                   {/* View Projects Link */}
@@ -1153,7 +1166,7 @@ export const TeamsView: React.FC = () => {
                     className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-sky-500/20 hover:from-sky-500 hover:to-indigo-500 transition whitespace-nowrap"
                   >
                     <FolderGit2 className="h-4 w-4" />
-                    <span>Manage Team Projects</span>
+                    <span>{t('hub.teams.manageProjects')}</span>
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -1176,13 +1189,16 @@ export const TeamsView: React.FC = () => {
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4 mb-4">
                 <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-base font-bold text-zinc-100">Team Members</h3>
+                    <h3 className="text-base font-bold text-zinc-100">{t('hub.teams.membersHeading')}</h3>
                     <span className="rounded-full bg-zinc-800/80 px-2 py-0.5 text-[10px] font-semibold text-zinc-400 border border-zinc-700/50">
-                      {members.length} {members.length === 1 ? 'member' : 'members'}
+                      {t('hub.teams.membersCountBadge', {
+                        count: members.length,
+                        noun: t(members.length === 1 ? 'hub.teams.memberSingular' : 'hub.teams.memberPlural'),
+                      })}
                     </span>
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed">
-                    Members can see projects they are assigned to within this team
+                    {t('hub.teams.membersSubtitle')}
                   </p>
                 </div>
 
@@ -1192,7 +1208,7 @@ export const TeamsView: React.FC = () => {
                     className="flex items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2 text-xs font-semibold text-sky-400 hover:bg-sky-500/20 transition shadow-sm shrink-0 whitespace-nowrap self-start sm:self-auto"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
-                    <span>Add Members</span>
+                    <span>{t('hub.teams.addMembersButton')}</span>
                   </button>
                 )}
               </div>
@@ -1203,10 +1219,10 @@ export const TeamsView: React.FC = () => {
                   <table className="w-full min-w-[500px] sm:min-w-full text-left text-xs">
                     <thead className="border-b border-zinc-800 bg-zinc-950/80 text-zinc-400 uppercase text-[10px] font-semibold">
                       <tr>
-                        <th className="px-4 py-3">Member</th>
-                        <th className="px-4 py-3">Email</th>
-                        <th className="px-4 py-3">Team Role</th>
-                        {isTeamAdmin && <th className="px-4 py-3 text-right">Actions</th>}
+                        <th className="px-4 py-3">{t('hub.teams.colMember')}</th>
+                        <th className="px-4 py-3">{t('hub.teams.colEmail')}</th>
+                        <th className="px-4 py-3">{t('hub.teams.colTeamRole')}</th>
+                        {isTeamAdmin && <th className="px-4 py-3 text-right">{t('hub.users.colActions')}</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-zinc-800/60 text-zinc-200">
@@ -1214,18 +1230,18 @@ export const TeamsView: React.FC = () => {
                         <tr>
                           <td colSpan={isTeamAdmin ? 4 : 3} className="py-8 text-center text-zinc-500">
                             <Loader2 className="h-4 w-4 animate-spin inline mr-2 text-sky-400" />
-                            Loading members...
+                            {t('hub.teams.loadingMembers')}
                           </td>
                         </tr>
                       ) : members.length === 0 ? (
                         <tr>
                           <td colSpan={isTeamAdmin ? 4 : 3} className="py-8 text-center text-zinc-500">
-                            No members in this team yet.
+                            {t('hub.teams.noMembersYet')}
                           </td>
                         </tr>
                       ) : (
                         sortMembersByRoleAndName(members).map((member) => {
-                          const mName = member.user?.name || member.name || 'Member';
+                          const mName = member.user?.name || member.name || t('hub.teams.fallbackMemberName');
                           const mEmail = member.user?.email || member.email || '';
                           const isSuper = member.user?.role === 'superadmin';
                           const isUamPeerBlocked =
@@ -1244,7 +1260,7 @@ export const TeamsView: React.FC = () => {
                                 {isSuper ? (
                                   <span className="rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1">
                                     <Shield className="h-3 w-3" />
-                                    Superadmin
+                                    {t('hub.roles.superadmin')}
                                   </span>
                                 ) : (
                                   <span
@@ -1261,8 +1277,8 @@ export const TeamsView: React.FC = () => {
                               {isTeamAdmin && (
                                 <td className="px-4 py-3 text-right">
                                   {isSuper ? (
-                                    <span className="text-[10px] text-zinc-500 italic pr-1" title="Superadmin permissions are system-wide and cannot be modified">
-                                      Permanent
+                                    <span className="text-[10px] text-zinc-500 italic pr-1" title={t('hub.teams.permanentTitle')}>
+                                      {t('hub.teams.permanentBadge')}
                                     </span>
                                   ) : (
                                     <div className="flex items-center justify-end gap-1">
@@ -1274,19 +1290,19 @@ export const TeamsView: React.FC = () => {
                                           className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] font-semibold text-zinc-300 hover:bg-sky-500/10 hover:border-sky-500/40 hover:text-sky-300 transition disabled:opacity-40 disabled:cursor-not-allowed mr-1"
                                           title={
                                             isUamPeerBlocked
-                                              ? 'Access Managers cannot assign themselves or peer Access Managers to projects without explicit Team Admin access'
-                                              : 'Assign or manage project access for this member'
+                                              ? t('hub.teams.assignProjectsTitleBlocked')
+                                              : t('hub.teams.assignProjectsTitle')
                                           }
                                         >
                                           <FolderGit2 className="h-3 w-3 text-sky-400" />
-                                          <span>Assign Projects</span>
+                                          <span>{t('hub.teams.assignProjectsButton')}</span>
                                         </button>
                                       ) : (
                                         <span
                                           className="text-[10px] text-amber-400/80 bg-amber-500/10 border border-amber-500/20 rounded px-1.5 py-0.5 mr-1"
-                                          title="Team Admins automatically have Admin access to all projects in this team"
+                                          title={t('hub.teams.allProjectsTitle')}
                                         >
-                                          All Projects
+                                          {t('hub.teams.allProjectsBadge')}
                                         </span>
                                       )}
                                       <button
@@ -1296,8 +1312,8 @@ export const TeamsView: React.FC = () => {
                                         className="rounded p-1 text-zinc-500 hover:bg-sky-500/10 hover:text-sky-400 transition disabled:opacity-40 disabled:cursor-not-allowed"
                                         title={
                                           isUamPeerBlocked
-                                            ? 'Access Managers cannot modify self or peer Access Manager memberships without explicit Team Admin access'
-                                            : 'Edit Role'
+                                            ? t('hub.teams.editRoleTitleBlocked')
+                                            : t('hub.teams.editRoleTitle')
                                         }
                                       >
                                         <Pencil className="h-3.5 w-3.5" />
@@ -1313,8 +1329,8 @@ export const TeamsView: React.FC = () => {
                                           className="rounded p-1 text-zinc-500 hover:bg-rose-500/10 hover:text-rose-400 transition disabled:opacity-40 disabled:cursor-not-allowed"
                                           title={
                                             isUamPeerBlocked
-                                              ? 'Access Managers cannot remove peer Access Managers without explicit Team Admin access'
-                                              : 'Remove Member'
+                                              ? t('hub.teams.removeMemberTitleBlocked')
+                                              : t('hub.teams.removeMemberTitle')
                                           }
                                         >
                                           <Trash2 className="h-3.5 w-3.5" />
@@ -1336,7 +1352,7 @@ export const TeamsView: React.FC = () => {
           </div>
         ) : (
           <div className="flex h-full items-center justify-center text-xs text-zinc-500">
-            Select a team from the list to view members and settings.
+            {t('hub.teams.selectTeamPrompt')}
           </div>
         )}
       </div>
@@ -1346,17 +1362,19 @@ export const TeamsView: React.FC = () => {
         isOpen: isCreateTeamOpen,
         onClose: handleCloseCreateTeam,
         disableBackdropClose: isCreatingTeam,
-        title: 'Create New Team',
+        title: t('hub.teams.createModalTitle'),
         icon: <Users className="h-5 w-5 text-indigo-400" />,
         error: errorMsg,
         children: (
           <form onSubmit={handleCreateTeam} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">Team Name</label>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                {t('hub.teams.teamNameLabel')}
+              </label>
               <input
                 type="text"
                 required
-                placeholder="e.g. Core Engineering"
+                placeholder={t('hub.teams.teamNamePlaceholder')}
                 value={newTeamName}
                 onChange={(e) => setNewTeamName(e.target.value)}
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
@@ -1364,9 +1382,11 @@ export const TeamsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">Description (Optional)</label>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                {t('hub.teams.descriptionOptionalLabel')}
+              </label>
               <textarea
-                placeholder="Team description or purpose"
+                placeholder={t('hub.teams.descriptionPlaceholder')}
                 rows={3}
                 value={newTeamDesc}
                 onChange={(e) => setNewTeamDesc(e.target.value)}
@@ -1380,14 +1400,14 @@ export const TeamsView: React.FC = () => {
                 onClick={handleCloseCreateTeam}
                 className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={isCreatingTeam}
                 className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
               >
-                {isCreatingTeam ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Create Team'}
+                {isCreatingTeam ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('hub.teams.createSubmit')}
               </button>
             </div>
           </form>
@@ -1401,7 +1421,7 @@ export const TeamsView: React.FC = () => {
         maxWidthClass: 'max-w-lg',
         bodyClassName: 'p-4 sm:p-6 flex flex-col max-h-[90dvh]',
         disableBackdropClose: isAddingMember,
-        title: 'Add Team Members',
+        title: t('hub.teams.addMembersModalTitle'),
         icon: <UserPlus className="h-5 w-5 text-sky-400" />,
         error: addMemberError,
         onDismissError: () => setAddMemberError(null),
@@ -1423,8 +1443,8 @@ export const TeamsView: React.FC = () => {
                 eligibleUsers.every((eu) => selectedUsersToInvite.some((u) => u.id === eu.id));
 
               return renderMemberMultiSelectPicker({
-                searchLabel: 'Search Registered Users',
-                searchPlaceholder: 'Search user by email or name...',
+                searchLabel: t('hub.teams.searchUsersLabel'),
+                searchPlaceholder: t('hub.teams.searchUsersPlaceholder'),
                 searchValue: userQuery,
                 onSearchChange: handleUserSearch,
                 isSearching: isSearchingUsers,
@@ -1441,24 +1461,27 @@ export const TeamsView: React.FC = () => {
                     checked: selectedUsersToInvite.some((su) => su.id === u.id),
                     badge: isSuperadmin
                       ? {
-                          label: 'Superadmin',
+                          label: t('hub.roles.superadmin'),
                           tone: 'superadmin',
-                          title: 'Superadmin has system-wide administrative access',
+                          title: t('hub.teams.superadminBadgeTitle'),
                         }
                       : isUamRestricted
-                      ? { label: 'UAM Restricted', tone: 'uam' }
+                      ? { label: t('hub.teams.uamRestrictedBadge'), tone: 'uam' }
                       : isAlreadyMember
-                      ? { label: 'In Team', tone: 'assigned' }
+                      ? { label: t('hub.teams.inTeamBadge'), tone: 'assigned' }
                       : undefined,
                   };
                 }),
                 eligibleCount: eligibleUsers.length,
                 allEligibleSelected,
                 onToggleSelectAll: () => handleSelectAllResults(eligibleUsers),
-                selectAllLabel: 'Select All Results',
-                deselectAllLabel: 'Deselect All Results',
-                unavailableCountLabel: `${eligibleUsers.length} available · ${visibleSearchResults.length - eligibleUsers.length} unavailable`,
-                emptyListMessage: `No users found matching "${userQuery}"`,
+                selectAllLabel: t('hub.teams.selectAllResults'),
+                deselectAllLabel: t('hub.teams.deselectAllResults'),
+                unavailableCountLabel: t('hub.teams.availabilityCount', {
+                  available: eligibleUsers.length,
+                  unavailable: visibleSearchResults.length - eligibleUsers.length,
+                }),
+                emptyListMessage: t('hub.teams.noUsersMatch', { query: userQuery }),
                 onToggleItem: (userId) => {
                   const found = visibleSearchResults.find((u) => u.id === userId);
                   if (found) toggleSelectUser(found);
@@ -1466,31 +1489,36 @@ export const TeamsView: React.FC = () => {
                 selectedChips: selectedUsersToInvite.map((u) => ({ id: u.id, name: u.name })),
                 onRemoveChip: removeSelectedUser,
                 onClearSelected: () => setSelectedUsersToInvite([]),
-                emptySelectionMessage: 'No users selected yet. Search above and check users to add.',
+                emptySelectionMessage: t('hub.teams.emptySelection'),
               });
             })()}
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">Team Role</label>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                {t('hub.teams.colTeamRole')}
+              </label>
               <select
                 value={newMemberRole}
                 onChange={(e) => setNewMemberRole(e.target.value as 'admin' | 'member')}
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
               >
-                <option value="member">Member (Can access assigned projects)</option>
-                <option value="admin">Admin (Can manage team projects &amp; members)</option>
+                <option value="member">{t('hub.teams.roleOptionMember')}</option>
+                <option value="admin">{t('hub.teams.roleOptionAdmin')}</option>
               </select>
             </div>
 
             {newMemberRole === 'admin' ? (
               <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-300/90">
-                Team Admins automatically receive <strong className="font-semibold">Admin</strong> access to all projects in this team.
+                {tRich('hub.teams.teamAdminAutoProjects', undefined, {
+                  strongRole: (content) => <strong className="font-semibold">{content}</strong>,
+                })}
               </div>
             ) : (
               <div className="space-y-2 border-t border-zinc-800/80 pt-3">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-zinc-300">
-                    Also Assign to Projects <span className="text-zinc-500 font-normal">(Optional)</span>
+                    {t('hub.teams.alsoAssignProjects')}{' '}
+                    <span className="text-zinc-500 font-normal">{t('hub.teams.optionalTag')}</span>
                   </label>
                 </div>
                 <ProjectRoleChecklist
@@ -1513,7 +1541,7 @@ export const TeamsView: React.FC = () => {
                   }
                   onClearAll={() => setAddMemberProjectRoles({})}
                   isLoading={isLoadingTeamProjects}
-                  emptyMessage="No projects in this team yet. You can still add members to the team now."
+                  emptyMessage={t('hub.teams.emptyTeamProjectsOnInvite')}
                   disabled={isAddingMember}
                 />
               </div>
@@ -1525,7 +1553,7 @@ export const TeamsView: React.FC = () => {
                 onClick={handleCloseAddMember}
                 className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
               <button
                 type="submit"
@@ -1534,10 +1562,17 @@ export const TeamsView: React.FC = () => {
               >
                 {isAddingMember ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : selectedUsersToInvite.length > 0 ? (
+                  t('hub.teams.confirmAddMembersCount', {
+                    count: selectedUsersToInvite.length,
+                    noun: t(
+                      selectedUsersToInvite.length === 1
+                        ? 'hub.teams.memberSingular'
+                        : 'hub.teams.memberPlural'
+                    ),
+                  })
                 ) : (
-                  `Confirm Add ${selectedUsersToInvite.length > 0 ? `${selectedUsersToInvite.length} ` : ''}Member${
-                    selectedUsersToInvite.length > 1 ? 's' : ''
-                  }`
+                  t('hub.teams.confirmAddMembersZero')
                 )}
               </button>
             </div>
@@ -1548,19 +1583,22 @@ export const TeamsView: React.FC = () => {
       {/* Modal: Edit Team Member Role */}
       {renderEditMemberRoleModal({
         isOpen: !!editingMember,
-        title: 'Edit Member Role',
-        roleLabel: 'Team Role',
-        memberName: editingMember?.user?.name || editingMember?.name || 'Member',
+        title: t('hub.teams.editMemberRoleTitle'),
+        roleLabel: t('hub.teams.colTeamRole'),
+        memberName: editingMember?.user?.name || editingMember?.name || t('hub.teams.fallbackMemberName'),
         memberEmail: editingMember?.user?.email || editingMember?.email,
         currentRole: editingMember?.role || 'member',
         selectedRole: editRole,
         roleOptions: [
-          { value: 'member', label: 'Member (Can access assigned projects)' },
-          { value: 'admin', label: 'Admin (Can manage team projects & members)' },
+          { value: 'member', label: t('hub.teams.roleOptionMember') },
+          { value: 'admin', label: t('hub.teams.roleOptionAdmin') },
         ],
         isSelfTarget: editingMember?.user_id === user?.id,
         selfDemoteConfirmed,
-        selfDemoteWarning: `Changing your own team role from ${editingMember?.role || ''} to ${editRole} may immediately remove your team admin access.`,
+        selfDemoteWarning: t('hub.teams.selfDemoteWarning', {
+          fromRole: editingMember?.role || '',
+          toRole: editRole,
+        }),
         isUpdating: isUpdatingRole,
         error: errorMsg,
         onSelectRole: (role) => setEditRole(role as 'admin' | 'member'),
@@ -1574,17 +1612,19 @@ export const TeamsView: React.FC = () => {
         isOpen: isEditTeamOpen,
         onClose: handleCloseEditTeam,
         disableBackdropClose: isUpdatingTeam,
-        title: 'Edit Team',
+        title: t('hub.teams.editTeam'),
         icon: <Pencil className="h-5 w-5 text-indigo-400" />,
         error: errorMsg,
         children: (
           <form onSubmit={handleUpdateTeam} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">Team Name</label>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                {t('hub.teams.teamNameLabel')}
+              </label>
               <input
                 type="text"
                 required
-                placeholder="e.g. Core Engineering"
+                placeholder={t('hub.teams.teamNamePlaceholder')}
                 value={editTeamName}
                 onChange={(e) => setEditTeamName(e.target.value)}
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
@@ -1592,9 +1632,11 @@ export const TeamsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">Description (Optional)</label>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                {t('hub.teams.descriptionOptionalLabel')}
+              </label>
               <textarea
-                placeholder="Team description or purpose"
+                placeholder={t('hub.teams.descriptionPlaceholder')}
                 rows={3}
                 value={editTeamDesc}
                 onChange={(e) => setEditTeamDesc(e.target.value)}
@@ -1608,14 +1650,14 @@ export const TeamsView: React.FC = () => {
                 onClick={handleCloseEditTeam}
                 className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={isUpdatingTeam || !editTeamName.trim()}
                 className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
               >
-                {isUpdatingTeam ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Changes'}
+                {isUpdatingTeam ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('account.actions.saveChanges')}
               </button>
             </div>
           </form>
@@ -1630,13 +1672,13 @@ export const TeamsView: React.FC = () => {
         bodyClassName: 'p-4 sm:p-6 flex flex-col max-h-[90dvh]',
         disableBackdropClose: isSavingMemberProjects,
         disableCloseButton: isSavingMemberProjects,
-        title: 'Assign Projects',
+        title: t('hub.teams.assignModalTitle'),
         icon: <FolderGit2 className="h-5 w-5 text-sky-400" />,
         children: assignProjectsMember && (
           <>
             <div className="mb-4 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-xs">
               <div className="font-semibold text-zinc-200">
-                {assignProjectsMember.user?.name || assignProjectsMember.name || 'Member'}
+                {assignProjectsMember.user?.name || assignProjectsMember.name || t('hub.teams.fallbackMemberName')}
               </div>
               <div className="text-[11px] text-zinc-400 truncate">
                 {assignProjectsMember.user?.email || assignProjectsMember.email}
@@ -1678,12 +1720,12 @@ export const TeamsView: React.FC = () => {
                 }
                 onClearAll={() => setMemberProjectRoles({})}
                 isLoading={isLoadingMemberProjects}
-                emptyMessage="No projects exist in this team yet."
+                emptyMessage={t('hub.teams.assignEmptyProjects')}
                 disabled={isLoadingMemberProjects || isSavingMemberProjects}
               />
 
               <p className="text-[11px] text-zinc-500">
-                Checked projects grant access with the selected role. Unchecking a currently assigned project removes access from it.
+                {t('hub.teams.assignHint')}
               </p>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
@@ -1693,7 +1735,7 @@ export const TeamsView: React.FC = () => {
                   onClick={handleCloseAssignProjects}
                   className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 disabled:opacity-50"
                 >
-                  Cancel
+                  {t('common.actions.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -1703,7 +1745,7 @@ export const TeamsView: React.FC = () => {
                   {isSavingMemberProjects ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    'Save Project Access'
+                    t('hub.teams.saveProjectAccess')
                   )}
                 </button>
               </div>
@@ -1722,17 +1764,19 @@ export const TeamsView: React.FC = () => {
         onConfirm={confirmRemoveMember}
         isLoading={isRemovingMember}
         error={confirmError}
-        title="Remove Team Member"
+        title={t('hub.teams.removeMemberModalTitle')}
         message={
           <span>
-            Are you sure you want to remove{' '}
-            <strong className="text-zinc-200">
-              {memberToRemove?.name || memberToRemove?.email || 'this member'}
-            </strong>{' '}
-            from the team? They will lose access to all projects and synchronized data in this team.
+            {tRich(
+              'hub.teams.removeMemberConfirm',
+              {
+                target: memberToRemove?.name || memberToRemove?.email || t('hub.teams.thisMember'),
+              },
+              { target: (content) => <strong className="text-zinc-200">{content}</strong> }
+            )}
           </span>
         }
-        confirmText="Remove Member"
+        confirmText={t('hub.teams.removeMemberTitle')}
         variant="danger"
       />
 
@@ -1746,14 +1790,17 @@ export const TeamsView: React.FC = () => {
         onConfirm={confirmDeleteTeam}
         isLoading={isDeletingTeam}
         error={confirmError}
-        title="Delete Team"
+        title={t('hub.teams.deleteTeam')}
         message={
           <span>
-            Are you sure you want to remove team{' '}
-            <strong className="text-zinc-200">"{teamToDelete?.name}"</strong> from active directories? Associated projects and endpoints will become inaccessible to users while historical audit records remain preserved.
+            {tRich(
+              'hub.teams.deleteTeamConfirm',
+              { name: teamToDelete?.name || '' },
+              { target: (content) => <strong className="text-zinc-200">{content}</strong> }
+            )}
           </span>
         }
-        confirmText="Delete Team"
+        confirmText={t('hub.teams.deleteTeam')}
         variant="danger"
       />
     </div>

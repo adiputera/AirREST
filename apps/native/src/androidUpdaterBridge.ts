@@ -4,6 +4,7 @@ import type {
   AndroidUpdaterAdapter,
   AndroidUpdaterStatusSnapshot,
 } from '@airrest/common/platform';
+import { t } from '@airrest/common/i18n';
 
 export interface AndroidUpdaterActionHandlers {
   checkForUpdates: () => Promise<AndroidManualUpdateCheckResult>;
@@ -11,8 +12,7 @@ export interface AndroidUpdaterActionHandlers {
   openReleasePage: () => Promise<AndroidUpdateActionResult>;
 }
 
-const ANDROID_UPDATER_UNAVAILABLE_MESSAGE =
-  'Android updater is still initializing. Please try again in a moment.';
+const ANDROID_UPDATER_UNAVAILABLE_MESSAGE = t('updates.android.initializing');
 
 let statusSnapshot: AndroidUpdaterStatusSnapshot = { phase: 'idle' };
 let activeActionHandlers: AndroidUpdaterActionHandlers | null = null;

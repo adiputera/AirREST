@@ -328,11 +328,18 @@ test('UI & adapter contracts: multi-file input, checklist preview, Skip conflict
 
   assert.match(importModalSrc, /type="file"[\s\S]*?multiple/);
   assert.match(importModalSrc, /adapter\?\.openFiles/);
-  assert.match(importModalSrc, /Review Files to Import/);
-  assert.match(importModalSrc, /Import Selected/);
+  assert.match(importModalSrc, /import\.batch\.title/);
+  assert.match(importModalSrc, /import\.batch\.importSelectedCount/);
   assert.match(importModalSrc, /handleSkipConflict/);
-  assert.match(importModalSrc, /Already exists/);
+  assert.match(importModalSrc, /import\.batch\.statusAlreadyExists/);
   assert.match(importModalSrc, /batchImportedIdsRef/);
+  const importExportLocaleSrc = fs.readFileSync(
+    path.join(ROOT, 'packages/common/src/i18n/locales/en/importExport.ts'),
+    'utf8'
+  );
+  assert.match(importExportLocaleSrc, /Review Files to Import/);
+  assert.match(importExportLocaleSrc, /Import Selected/);
+  assert.match(importExportLocaleSrc, /Already exists/);
 
   assert.match(appSrc, /isStrictPostmanImportJson/);
   assert.match(appSrc, /isImportCandidateFile/);
@@ -829,8 +836,38 @@ test('F01 & F02 ImportModal component harness: close/scope-switch cancellation, 
       {},
       { get: (_t, prop) => (p) => RealReact.createElement('svg', { 'data-icon': String(prop), ...p }) }
     );
-    const mocks = {
+  const i18nDir = path.join(ROOT, 'packages/common/src/i18n');
+  const i18nCache = new Map();
+  const loadI18nFile = (absPath) => {
+    if (i18nCache.has(absPath)) return i18nCache.get(absPath);
+    const mod = { exports: {} };
+    i18nCache.set(absPath, mod.exports);
+    const code = tsCompiler.transpileModule(fs.readFileSync(absPath, 'utf8'), {
+      fileName: absPath,
+      compilerOptions: {
+        module: tsCompiler.ModuleKind.CommonJS,
+        target: tsCompiler.ScriptTarget.ES2022,
+        jsx: tsCompiler.JsxEmit.React,
+        esModuleInterop: true,
+      },
+    }).outputText;
+    const fn = new Function('require', 'module', 'exports', code);
+    const resolveLocal = (spec) => {
+      const base = path.resolve(path.dirname(absPath), spec);
+      return [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')].find(
+        (c) => fs.existsSync(c) && fs.statSync(c).isFile(),
+      );
+    };
+    fn((id) => (id === 'react' ? fakeReact : loadI18nFile(resolveLocal(id))), mod, mod.exports);
+    return mod.exports;
+  };
+  const i18nMod = loadI18nFile(path.join(i18nDir, 'index.ts'));
+  const i18nRichMod = loadI18nFile(path.join(i18nDir, 'rich.tsx'));
+
+  const mocks = {
       react: fakeReact,
+      '../i18n': i18nMod,
+      '../i18n/rich': i18nRichMod,
       'lucide-react': noopIcon,
       '../store/useApiStore': { useApiStore: activeStore },
       '../store/storeContext': { useStoreContext: () => activeStore },

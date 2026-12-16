@@ -3,6 +3,8 @@ import { ChevronDown, ChevronRight, KeyRound, Sliders } from 'lucide-react';
 import type { AuthConfig, OAuth1Config, OAuth1SignatureMethod } from '../types/api';
 import { OAUTH1_SIGNATURE_METHODS } from '../lib/oauth1Signer';
 import { VariableInput } from './VariableInput';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 export interface OAuth1ConfigPanelProps {
   auth: AuthConfig;
@@ -52,7 +54,7 @@ export const OAuth1ConfigPanel: React.FC<OAuth1ConfigPanelProps> = ({
         <div className="space-y-1">
           <label className="flex items-center gap-1.5 text-[11px] font-medium text-tx-secondary">
             <KeyRound className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-            <span>Signature Method</span>
+            <span>{t('auth.oauth1.signatureMethodLabel')}</span>
           </label>
           <select
             value={signatureMethod}
@@ -69,22 +71,22 @@ export const OAuth1ConfigPanel: React.FC<OAuth1ConfigPanelProps> = ({
         </div>
 
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Add Authorization Data to</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth1.addAuthDataToLabel')}</label>
           <select
             value={addParamsToHeader ? 'header' : 'query'}
             disabled={readOnly}
             onChange={(e) => updateOAuth1({ addParamsToHeader: e.target.value !== 'query' })}
             className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
           >
-            <option value="header">Request Headers (Authorization: OAuth)</option>
-            <option value="query">Request URL / Form Body</option>
+            <option value="header">{t('auth.oauth1.headerOption')}</option>
+            <option value="query">{t('auth.oauth1.queryOption')}</option>
           </select>
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Consumer Key</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth1.consumerKeyLabel')}</label>
           <VariableInput
             value={oauth1.consumerKey || ''}
             onChange={(consumerKey) => updateOAuth1({ consumerKey })}
@@ -94,7 +96,7 @@ export const OAuth1ConfigPanel: React.FC<OAuth1ConfigPanelProps> = ({
 
         {!isRsa && (
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Consumer Secret</label>
+            <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth1.consumerSecretLabel')}</label>
             <VariableInput
               key={`${maskResetKey}:oauth1:consumer-secret`}
               type="password"
@@ -110,7 +112,7 @@ export const OAuth1ConfigPanel: React.FC<OAuth1ConfigPanelProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Access Token (Optional)</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth1.accessTokenOptionalLabel')}</label>
           <VariableInput
             value={oauth1.token || ''}
             onChange={(token) => updateOAuth1({ token })}
@@ -120,7 +122,7 @@ export const OAuth1ConfigPanel: React.FC<OAuth1ConfigPanelProps> = ({
 
         {!isRsa && (
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Token Secret (Optional)</label>
+            <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth1.tokenSecretOptionalLabel')}</label>
             <VariableInput
               key={`${maskResetKey}:oauth1:token-secret`}
               type="password"
@@ -136,7 +138,7 @@ export const OAuth1ConfigPanel: React.FC<OAuth1ConfigPanelProps> = ({
 
       {isRsa && (
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">RSA Private Key (PEM)</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth1.rsaPrivateKeyLabel')}</label>
           <textarea
             rows={4}
             value={oauth1.privateKey || ''}
@@ -150,7 +152,7 @@ export const OAuth1ConfigPanel: React.FC<OAuth1ConfigPanelProps> = ({
 
       {isPlaintext && (
         <p className="text-[11px] text-amber-600 dark:text-amber-400">
-          PLAINTEXT transmits consumer and token secrets directly inside the signature; use HTTPS endpoints only.
+          {t('auth.oauth1.plaintextWarning')}
         </p>
       )}
 
@@ -162,46 +164,46 @@ export const OAuth1ConfigPanel: React.FC<OAuth1ConfigPanelProps> = ({
         >
           {showAdvanced ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
           <Sliders className="h-3 w-3 text-tx-muted" />
-          <span>Advanced Configuration</span>
+          <span>{t('auth.shared.advancedConfig')}</span>
         </button>
 
         {showAdvanced && (
           <div className="mt-2.5 space-y-3 rounded-lg border border-line bg-card/40 p-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Callback URL</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth1.callbackUrlLabel')}</label>
                 <VariableInput
                   value={oauth1.callback || ''}
                   onChange={(callback) => updateOAuth1({ callback })}
-                  placeholder="Optional oauth_callback"
+                  placeholder={t('auth.oauth1.callbackPlaceholder')}
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Verifier</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth1.verifierLabel')}</label>
                 <VariableInput
                   value={oauth1.verifier || ''}
                   onChange={(verifier) => updateOAuth1({ verifier })}
-                  placeholder="Optional oauth_verifier"
+                  placeholder={t('auth.oauth1.verifierPlaceholder')}
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Timestamp</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.timestampLabel')}</label>
                 <VariableInput
                   value={oauth1.timestamp || ''}
                   onChange={(timestamp) => updateOAuth1({ timestamp })}
-                  placeholder="Auto UNIX seconds if empty"
+                  placeholder={t('auth.oauth1.timestampPlaceholder')}
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Nonce</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.nonceLabel')}</label>
                 <VariableInput
                   value={oauth1.nonce || ''}
                   onChange={(nonce) => updateOAuth1({ nonce })}
-                  placeholder="Auto random string if empty"
+                  placeholder={t('auth.oauth1.noncePlaceholder')}
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Version</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth1.versionLabel')}</label>
                 <VariableInput
                   value={oauth1.version ?? '1.0'}
                   onChange={(version) => updateOAuth1({ version })}
@@ -209,11 +211,11 @@ export const OAuth1ConfigPanel: React.FC<OAuth1ConfigPanelProps> = ({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Realm</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.realmLabel')}</label>
                 <VariableInput
                   value={oauth1.realm || ''}
                   onChange={(realm) => updateOAuth1({ realm })}
-                  placeholder="Optional realm (Header mode only)"
+                  placeholder={t('auth.oauth1.realmPlaceholder')}
                 />
               </div>
             </div>
@@ -226,7 +228,11 @@ export const OAuth1ConfigPanel: React.FC<OAuth1ConfigPanelProps> = ({
                   onChange={(e) => updateOAuth1({ includeBodyHash: e.target.checked })}
                   className="h-3.5 w-3.5 rounded border-line accent-sky-500"
                 />
-                <span>Include body hash (<code className="font-mono">oauth_body_hash</code>)</span>
+                <span>
+                  {tRich('auth.oauth1.includeBodyHash', undefined, {
+                    code: (content) => <code className="font-mono">{content}</code>,
+                  })}
+                </span>
               </label>
 
               <label className="inline-flex items-center gap-1.5 text-[11px] text-tx-secondary cursor-pointer">
@@ -236,7 +242,7 @@ export const OAuth1ConfigPanel: React.FC<OAuth1ConfigPanelProps> = ({
                   onChange={(e) => updateOAuth1({ addEmptyParamsToSign: e.target.checked })}
                   className="h-3.5 w-3.5 rounded border-line accent-sky-500"
                 />
-                <span>Add empty parameters to signature</span>
+                <span>{t('auth.oauth1.addEmptyParams')}</span>
               </label>
 
               <label className="inline-flex items-center gap-1.5 text-[11px] text-tx-secondary cursor-pointer">
@@ -246,7 +252,7 @@ export const OAuth1ConfigPanel: React.FC<OAuth1ConfigPanelProps> = ({
                   onChange={(e) => updateOAuth1({ encodeSignature: e.target.checked })}
                   className="h-3.5 w-3.5 rounded border-line accent-sky-500"
                 />
-                <span>Encode signature in header</span>
+                <span>{t('auth.oauth1.encodeSignature')}</span>
               </label>
             </div>
           </div>

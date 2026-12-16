@@ -3,6 +3,7 @@ import type {
   DesktopUpdaterAdapter,
   DesktopUpdaterStatusSnapshot,
 } from '@airrest/common/platform';
+import { t } from '@airrest/common/i18n';
 import {
   readAutoUpdateEnabled,
   writeAutoUpdateEnabled,
@@ -26,8 +27,7 @@ export interface DesktopUpdaterActionHandlers {
   skipVersion: () => Promise<void>;
 }
 
-const UPDATER_UNAVAILABLE_MESSAGE =
-  'Desktop updater is still initializing. Please try again in a moment.';
+const UPDATER_UNAVAILABLE_MESSAGE = t('updates.desktop.initializing');
 
 let statusSnapshot: DesktopUpdaterStatusSnapshot = { phase: 'idle' };
 let activeActionHandlers: DesktopUpdaterActionHandlers | null = null;

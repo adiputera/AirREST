@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Sparkles, CheckCircle2, Globe, Hash } from 'lucide-react';
 import { AutocompleteSuggestionItem } from '../lib/autocomplete';
+import { t } from '../i18n';
 
 export interface AutocompleteAnchorRect {
   left: number;
@@ -125,7 +126,11 @@ export const AutocompletePortal: React.FC<AutocompletePortalProps> = ({
       id={listboxId}
       role="listbox"
       tabIndex={-1}
-      aria-label={kind === 'header' ? 'HTTP Header Suggestions' : 'Environment Variable Suggestions'}
+      aria-label={
+        kind === 'header'
+          ? t('request.autocomplete.headersAria')
+          : t('request.autocomplete.variablesAria')
+      }
       onBlur={(e) => {
         const related = e.relatedTarget as Node | null;
         if (related && portalRef.current?.contains(related)) {
@@ -159,20 +164,20 @@ export const AutocompletePortal: React.FC<AutocompletePortalProps> = ({
           {kind === 'header' ? (
             <>
               <Hash className="h-3 w-3 text-sky-500 dark:text-sky-400 shrink-0" />
-              <span>Common HTTP Headers</span>
+              <span>{t('request.autocomplete.headersTitle')}</span>
             </>
           ) : (
             <>
               <Globe className="h-3 w-3 text-amber-500 dark:text-amber-400 shrink-0" />
-              <span>Variables ({items.length})</span>
+              <span>{t('request.autocomplete.variablesTitle', { count: items.length })}</span>
             </>
           )}
         </div>
         <div className="hidden sm:flex items-center gap-1 font-mono text-[9.5px] text-tx-faint">
           <kbd className="rounded border border-line bg-card px-1 py-0.2 text-tx-secondary">↑↓</kbd>
-          <span>navigate</span>
+          <span>{t('request.autocomplete.hintNavigate')}</span>
           <kbd className="rounded border border-line bg-card px-1 py-0.2 text-tx-secondary ml-1">Enter</kbd>
-          <span>select</span>
+          <span>{t('request.autocomplete.hintSelect')}</span>
           <kbd className="rounded border border-line bg-card px-1 py-0.2 text-tx-secondary ml-1">Esc</kbd>
         </div>
       </div>
@@ -302,7 +307,9 @@ export const AutocompletePortal: React.FC<AutocompletePortalProps> = ({
                     </span>
                   </div>
                   <span className="font-mono text-[10.5px] text-tx-muted truncate">
-                    {maskValues && !item.isBuiltin ? '••••••••' : item.resolvedValue || '(empty string)'}
+                    {maskValues && !item.isBuiltin
+                      ? '••••••••'
+                      : item.resolvedValue || t('request.autocomplete.emptyValue')}
                   </span>
                 </div>
               </div>

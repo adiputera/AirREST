@@ -3,6 +3,7 @@ import { Database, Cloud, Shield, Zap, Users, Check, ArrowRight, X } from 'lucid
 import { useApiStore } from '../store/useApiStore';
 import { useProductPolicy } from '../context';
 import { useBackHandler } from '../lib/backNavigation';
+import { t } from '../i18n';
 
 interface ModeSelectorModalProps {
   isOpen: boolean;
@@ -39,7 +40,7 @@ export const ModeSelectorModal: React.FC<ModeSelectorModalProps> = ({
         <button
           onClick={onClose}
           className="absolute right-4 top-4 rounded-lg p-1.5 text-tx-muted hover:bg-hover hover:text-tx-primary transition"
-          title="Dismiss"
+          title={t('modeSelector.dismissTitle')}
         >
           <X className="h-4 w-4" />
         </button>
@@ -47,15 +48,15 @@ export const ModeSelectorModal: React.FC<ModeSelectorModalProps> = ({
         {/* Header */}
         <div className="text-center mb-6">
           <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-xs font-semibold text-sky-400 mb-2">
-            AirREST Workspace Configuration
+            {t('modeSelector.badge')}
           </div>
           <h2 className="text-xl font-bold text-tx-primary tracking-tight">
-            How would you like to use AirREST?
+            {t('modeSelector.title')}
           </h2>
           <p className="text-xs text-tx-muted mt-1 max-w-md mx-auto">
             {productPolicy.workspace.offline && productPolicy.workspace.cloud
-              ? 'Choose your storage mode. You can switch between offline and self-hosted sync at any time from the top header.'
-              : 'Choose an available workspace mode.'}
+              ? t('modeSelector.subtitleBoth')
+              : t('modeSelector.subtitleSingle')}
           </p>
         </div>
 
@@ -77,30 +78,30 @@ export const ModeSelectorModal: React.FC<ModeSelectorModalProps> = ({
                   <Database className="h-5 w-5" />
                 </div>
                 <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-400 border border-emerald-500/20">
-                  Instant • Private
+                  {t('modeSelector.offline.badge')}
                 </span>
               </div>
 
               <h3 className="text-sm font-semibold text-tx-primary flex items-center gap-1.5">
-                Offline Mode (Local-First)
+                {t('modeSelector.offline.title')}
                 {workspaceMode === 'offline' && <Check className="h-4 w-4 text-sky-400" />}
               </h3>
               <p className="text-xs text-tx-muted mt-1.5 leading-relaxed">
-                100% private. All collections, environments, and requests are stored strictly in your browser&apos;s local storage.
+                {t('modeSelector.offline.description')}
               </p>
 
               <div className="mt-4 space-y-1.5 border-t border-line pt-3 text-[11px] text-tx-secondary">
                 <div className="flex items-center gap-2">
                   <Zap className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-                  <span>Instant 0ms launch, zero network lag</span>
+                  <span>{t('modeSelector.offline.featureLaunch')}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Shield className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                  <span>No login, no external servers, no tracking</span>
+                  <span>{t('modeSelector.offline.featurePrivacy')}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Database className="h-3.5 w-3.5 text-sky-400 shrink-0" />
-                  <span>Postman v2.1 import &amp; export ready</span>
+                  <span>{t('modeSelector.offline.featurePostman')}</span>
                 </div>
               </div>
             </div>
@@ -112,7 +113,7 @@ export const ModeSelectorModal: React.FC<ModeSelectorModalProps> = ({
               }}
               className="mt-5 w-full flex items-center justify-center gap-1.5 rounded-lg border border-line bg-element py-2 text-xs font-semibold text-tx-secondary group-hover:bg-hover group-hover:text-tx-primary transition"
             >
-              <span>Use Offline Storage</span>
+              <span>{t('modeSelector.offline.action')}</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -134,30 +135,30 @@ export const ModeSelectorModal: React.FC<ModeSelectorModalProps> = ({
                   <Cloud className="h-5 w-5" />
                 </div>
                 <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-400 border border-indigo-500/20">
-                  Team Collaboration
+                  {t('modeSelector.cloud.badge')}
                 </span>
               </div>
 
               <h3 className="text-sm font-semibold text-tx-primary flex items-center gap-1.5">
-                Self-Hosted Sync Mode
+                {t('modeSelector.cloud.title')}
                 {workspaceMode === 'cloud' && <Check className="h-4 w-4 text-indigo-400" />}
               </h3>
               <p className="text-xs text-tx-muted mt-1.5 leading-relaxed">
-                Connect to self-hosted AirREST backend. Sync collections, share environments, and collaborate with your team.
+                {t('modeSelector.cloud.description')}
               </p>
 
               <div className="mt-4 space-y-1.5 border-t border-line pt-3 text-[11px] text-tx-secondary">
                 <div className="flex items-center gap-2">
                   <Users className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
-                  <span>Team &amp; project switcher with fine RBAC</span>
+                  <span>{t('modeSelector.cloud.featureRbac')}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Cloud className="h-3.5 w-3.5 text-sky-400 shrink-0" />
-                  <span>Automatic delta sync &amp; multi-device backup</span>
+                  <span>{t('modeSelector.cloud.featureSync')}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Zap className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-                  <span>30-day rolling refresh: never logged out</span>
+                  <span>{t('modeSelector.cloud.featureSession')}</span>
                 </div>
               </div>
             </div>
@@ -169,7 +170,7 @@ export const ModeSelectorModal: React.FC<ModeSelectorModalProps> = ({
               }}
               className="mt-5 w-full flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-600 to-indigo-600 py-2 text-xs font-semibold text-white shadow-md shadow-sky-500/20 hover:from-sky-500 hover:to-indigo-500 transition"
             >
-              <span>Connect Self-Hosted Sync</span>
+              <span>{t('modeSelector.cloud.action')}</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -178,7 +179,7 @@ export const ModeSelectorModal: React.FC<ModeSelectorModalProps> = ({
 
         {/* Footer Note */}
         <p className="text-center text-[11px] text-tx-faint mt-5">
-          You can toggle between Offline and Self-Hosted mode at any time using the header badge.
+          {t('modeSelector.footerNote')}
         </p>
       </div>
     </div>

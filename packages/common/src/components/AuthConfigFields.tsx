@@ -25,6 +25,8 @@ import { NtlmConfigPanel } from './NtlmConfigPanel';
 import { OAuth1ConfigPanel } from './OAuth1ConfigPanel';
 import { OAuth2ConfigPanel } from './OAuth2ConfigPanel';
 import { VariableInput } from './VariableInput';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 export interface AuthConfigFieldsProps {
   auth: AuthConfig;
@@ -46,36 +48,7 @@ export interface AuthConfigFieldsProps {
 }
 
 function authButtonLabel(type: ItemAuthType): string {
-  switch (type) {
-    case 'inherit':
-      return 'Inherit from parent';
-    case 'none':
-      return 'No Auth';
-    case 'bearer':
-      return 'Bearer';
-    case 'basic':
-      return 'Basic';
-    case 'apikey':
-      return 'API Key';
-    case 'oauth2':
-      return 'OAuth 2.0';
-    case 'oauth1':
-      return 'OAuth 1.0';
-    case 'awsv4':
-      return 'AWS Signature';
-    case 'jwt':
-      return 'JWT Bearer';
-    case 'digest':
-      return 'Digest Auth';
-    case 'hawk':
-      return 'Hawk Auth';
-    case 'edgegrid':
-      return 'EdgeGrid';
-    case 'asap':
-      return 'Atlassian ASAP';
-    case 'ntlm':
-      return 'NTLM';
-  }
+  return t(`auth.types.${type}`);
 }
 
 export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
@@ -138,10 +111,14 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
     const isFromFolder = source.kind === 'folder';
     const isFromCollection = source.kind === 'collection';
     const sourceContainerLabel = isFromFolder
-      ? `Folder "${source.name || 'Parent Folder'}"`
+      ? t('auth.fields.inheritSourceFolder', {
+          name: source.name || t('auth.fields.inheritSourceDefaultFolder'),
+        })
       : isFromCollection
-        ? `Collection "${source.name || 'Parent Collection'}"`
-        : 'parent';
+        ? t('auth.fields.inheritSourceCollection', {
+            name: source.name || t('auth.fields.inheritSourceDefaultCollection'),
+          })
+        : t('auth.fields.inheritSourceParent');
 
     return (
       <div className="rounded-lg border border-line bg-surface/80 p-3 space-y-2.5">
@@ -166,10 +143,10 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
               {isFromCollection && <Layers className="h-3.5 w-3.5 text-sky-500 shrink-0" />}
               <span>
                 {hasActiveAuth
-                  ? `Inherited from ${sourceContainerLabel}`
+                  ? t('auth.fields.inheritedFrom', { source: sourceContainerLabel })
                   : isFromFolder || isFromCollection
-                    ? `No authorization configured on ${sourceContainerLabel}`
-                    : 'No parent authorization configured'}
+                    ? t('auth.fields.noAuthOnSource', { source: sourceContainerLabel })
+                    : t('auth.fields.noParentAuth')}
               </span>
             </span>
           </div>
@@ -180,7 +157,7 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
               onClick={onOpenInheritSource}
               className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 transition cursor-pointer"
             >
-              <span>Open {isFromFolder ? 'Folder' : 'Collection'} Auth</span>
+              <span>{isFromFolder ? t('auth.fields.openFolderAuth') : t('auth.fields.openCollectionAuth')}</span>
               <ArrowUpRight className="h-3 w-3" />
             </button>
           )}
@@ -188,8 +165,12 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
 
         <p className="text-[11px] text-tx-muted leading-relaxed">
           {hasActiveAuth
-            ? `This ${entityKind} automatically uses the ${effectiveLabel} credentials defined on ${sourceContainerLabel}.`
-            : `Configure authorization on ${sourceContainerLabel} to share credentials automatically across child requests, or pick a specific auth type above to override.`}
+            ? t('auth.fields.inheritActiveHint', {
+                entityKind,
+                effectiveLabel,
+                source: sourceContainerLabel,
+              })
+            : t('auth.fields.inheritEmptyHint', { source: sourceContainerLabel })}
         </p>
       </div>
     );
@@ -198,7 +179,7 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
   return (
     <div className="rounded-xl border border-line bg-card/50 p-4 space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <label className="text-xs font-semibold text-tx-secondary">Type:</label>
+        <label className="text-xs font-semibold text-tx-secondary">{t('auth.fields.typeLabel')}</label>
         <div className="flex flex-wrap gap-2">
           {allowedTypes.map((type) => {
             const isSelected = activeType === type;
@@ -236,26 +217,26 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
         activeType === 'ntlm') && (
         <div className="flex items-center gap-1.5 text-[11px] text-amber-600/90 dark:text-amber-400/90">
           <span className="inline-flex items-center rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.2 text-[10px] font-semibold uppercase tracking-wide shrink-0">
-            Beta
+            {t('auth.shared.betaBadge')}
           </span>
           <span>
             {activeType === 'oauth2'
-              ? 'OAuth 2.0 support is currently in beta — verify token exchange, callbacks, and auto-refresh against your provider.'
+              ? t('auth.fields.betaOAuth2')
               : activeType === 'oauth1'
-                ? 'OAuth 1.0 support is currently in beta — verify signature method, realm, and parameter placement against your provider.'
+                ? t('auth.fields.betaOAuth1')
                 : activeType === 'awsv4'
-                  ? 'AWS Signature v4 support is currently in beta — verify signed headers or query parameters against your AWS endpoint.'
+                  ? t('auth.fields.betaAwsV4')
                   : activeType === 'jwt'
-                    ? 'JWT Bearer signing is currently in beta — verify algorithm, claims, and key encoding against your auth server.'
+                    ? t('auth.fields.betaJwt')
                     : activeType === 'hawk'
-                      ? 'Hawk authentication is currently in beta — verify timestamp skew, nonce, and optional payload hash with your server.'
+                      ? t('auth.fields.betaHawk')
                       : activeType === 'edgegrid'
-                        ? 'Akamai EdgeGrid authentication is currently in beta — verify tokens, max body size, and headersToSign against your API.'
+                        ? t('auth.fields.betaEdgeGrid')
                         : activeType === 'asap'
-                          ? 'Atlassian ASAP authentication is currently in beta — verify issuer, audience, key ID, and private key.'
+                          ? t('auth.fields.betaAsap')
                           : activeType === 'ntlm'
-                            ? 'NTLM authentication is currently in beta — native NTLMv2 Type 1->2->3 handshakes run on AirREST Desktop.'
-                            : 'Digest Auth is currently in beta — verify challenge negotiation, algorithm, and qop compatibility against your target server.'}
+                            ? t('auth.fields.betaNtlm')
+                            : t('auth.fields.betaDigest')}
           </span>
         </div>
       )}
@@ -267,10 +248,10 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
       {activeType === 'none' && (
         <div className="pt-2 text-xs text-tx-muted">
           {entityKind === 'collection'
-            ? 'This collection does not set default authorization. Select Bearer, Basic, API Key, OAuth 2.0, AWS Signature, JWT Bearer, or Digest Auth above to share auth credentials with inheriting folders and requests.'
+            ? t('auth.fields.noneCollection')
             : entityKind === 'folder'
-              ? 'This folder explicitly disables authorization (blocking parent inheritance for child items set to Inherit).'
-              : 'This request does not use authorization. Select Inherit from parent, Bearer, Basic, API Key, OAuth 2.0, AWS Signature, JWT Bearer, or Digest Auth above to configure auth credentials.'}
+              ? t('auth.fields.noneFolder')
+              : t('auth.fields.noneRequest')}
         </div>
       )}
 
@@ -278,7 +259,7 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
         <div className={`space-y-1.5 pt-2 border-t border-line ${readOnly ? 'pointer-events-none opacity-75' : ''}`}>
           <label className="flex items-center gap-1.5 text-xs font-medium text-tx-secondary">
             <KeyRound className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-            <span>Bearer Token</span>
+            <span>{t('auth.fields.bearerTokenLabel')}</span>
           </label>
           <VariableInput
             key={`${maskResetKey}:auth:bearer`}
@@ -288,7 +269,7 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
             onChange={(bearerToken) => {
               if (!readOnly) onChange({ bearerToken });
             }}
-            placeholder="Bearer token or {{token}}..."
+            placeholder={t('auth.fields.bearerTokenPlaceholder')}
             showPreview={true}
           />
         </div>
@@ -297,18 +278,18 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
       {activeType === 'basic' && (
         <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-line ${readOnly ? 'pointer-events-none opacity-75' : ''}`}>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-tx-secondary">Username</label>
+            <label className="text-xs font-medium text-tx-secondary">{t('auth.shared.usernameLabel')}</label>
             <VariableInput
               value={auth?.basicUsername || ''}
               onChange={(basicUsername) => {
                 if (!readOnly) onChange({ basicUsername });
               }}
-              placeholder="Username or {{username}}"
+              placeholder={t('auth.fields.basicUsernamePlaceholder')}
               showPreview={true}
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-tx-secondary">Password</label>
+            <label className="text-xs font-medium text-tx-secondary">{t('auth.shared.passwordLabel')}</label>
             <VariableInput
               key={`${maskResetKey}:auth:basic-password`}
               type="password"
@@ -317,7 +298,7 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
               onChange={(basicPassword) => {
                 if (!readOnly) onChange({ basicPassword });
               }}
-              placeholder="Password or {{password}}"
+              placeholder={t('auth.fields.basicPasswordPlaceholder')}
               showPreview={true}
             />
           </div>
@@ -328,18 +309,18 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
         <div className={`space-y-3 pt-2 border-t border-line ${readOnly ? 'pointer-events-none opacity-75' : ''}`}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-tx-secondary">Key Name</label>
+              <label className="text-xs font-medium text-tx-secondary">{t('auth.fields.apiKeyNameLabel')}</label>
               <VariableInput
                 value={auth?.apiKeyKey || ''}
                 onChange={(apiKeyKey) => {
                   if (!readOnly) onChange({ apiKeyKey });
                 }}
-                placeholder="e.g. X-API-Key or api_key"
+                placeholder={t('auth.fields.apiKeyNamePlaceholder')}
                 autocompleteMode={auth?.apiKeyIn !== 'query' ? 'header-name' : 'variable-only'}
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-tx-secondary">Key Value</label>
+              <label className="text-xs font-medium text-tx-secondary">{t('auth.fields.apiKeyValueLabel')}</label>
               <VariableInput
                 key={`${maskResetKey}:auth:apikey-value`}
                 type="password"
@@ -348,14 +329,14 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
                 onChange={(apiKeyValue) => {
                   if (!readOnly) onChange({ apiKeyValue });
                 }}
-                placeholder="e.g. secret_value or {{apiKey}}"
+                placeholder={t('auth.fields.apiKeyValuePlaceholder')}
                 showPreview={true}
               />
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <label className="text-xs font-medium text-tx-secondary">Add to:</label>
+            <label className="text-xs font-medium text-tx-secondary">{t('auth.fields.apiKeyAddToLabel')}</label>
             <div className="flex gap-1.5">
               <button
                 type="button"
@@ -369,7 +350,7 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
                     : 'border border-line text-tx-muted hover:text-tx-primary'
                 } ${readOnly ? 'cursor-not-allowed' : 'cursor-pointer'}`}
               >
-                Header
+                {t('auth.fields.apiKeyHeader')}
               </button>
               <button
                 type="button"
@@ -383,7 +364,7 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
                     : 'border border-line text-tx-muted hover:text-tx-primary'
                 } ${readOnly ? 'cursor-not-allowed' : 'cursor-pointer'}`}
               >
-                Query Params
+                {t('auth.fields.apiKeyQueryParams')}
               </button>
             </div>
           </div>
@@ -477,15 +458,21 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
           <div className="space-y-0.5">
             <div className="font-semibold">
               {isTeamScope
-                ? 'Secret Leak Guard (Team / Cloud Project)'
-                : 'Secret Leak Guard'}
+                ? t('auth.fields.secretLeakTeamTitle')
+                : t('auth.fields.secretLeakTitle')}
             </div>
             <p className="leading-relaxed">
-              {secretLeaks.map((l) => l.field).join(', ')} contain{secretLeaks.length === 1 ? 's' : ''} a hardcoded literal value instead of a{' '}
-              <code className="font-mono">{'{{variable}}'}</code> placeholder
-              {isTeamScope
-                ? ' — literal credentials in Team Projects are synced with collaborators.'
-                : ' — consider storing secrets in local Environment current values.'}
+              {tRich(
+                secretLeaks.length === 1
+                  ? isTeamScope
+                    ? 'auth.fields.secretLeakBodySingleTeam'
+                    : 'auth.fields.secretLeakBodySingleLocal'
+                  : isTeamScope
+                    ? 'auth.fields.secretLeakBodyPluralTeam'
+                    : 'auth.fields.secretLeakBodyPluralLocal',
+                { fields: secretLeaks.map((l) => l.field).join(', ') },
+                { code: (content) => <code className="font-mono">{content}</code> }
+              )}
             </p>
           </div>
         </div>
@@ -504,7 +491,7 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
               ) : (
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
               )}
-              <span>Pre-Flight Auth Health &amp; JWT Inspector</span>
+              <span>{t('auth.fields.healthInspectorTitle')}</span>
               {healthReport.issues.length > 0 && (
                 <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.2 text-[10px] text-amber-600 dark:text-amber-400">
                   {healthReport.issues.length}
@@ -556,7 +543,7 @@ export const AuthConfigFields: React.FC<AuthConfigFieldsProps> = ({
                                 : 'border-line bg-element text-tx-muted'
                         }`}
                       >
-                        {jwt.ttlLabel || 'No exp claim'}
+                        {jwt.ttlLabel || t('auth.fields.jwtNoExpClaim')}
                       </span>
                     </div>
                   </div>

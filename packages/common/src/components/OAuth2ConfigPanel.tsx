@@ -58,6 +58,8 @@ import {
 import { VariableInput } from './VariableInput';
 import { OAuth2ManageTokensModal } from './OAuth2ManageTokensModal';
 import { OAuth2ManualCallbackModal } from './OAuth2ManualCallbackModal';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 export interface OAuth2ConfigPanelProps {
   auth: AuthConfig;
@@ -66,22 +68,22 @@ export interface OAuth2ConfigPanelProps {
   readOnly?: boolean;
 }
 
-const GRANT_TYPE_OPTIONS: ReadonlyArray<{ value: OAuth2GrantType; label: string }> = [
-  { value: 'authorization_code_with_pkce', label: 'Authorization Code (with PKCE)' },
-  { value: 'authorization_code', label: 'Authorization Code' },
-  { value: 'implicit', label: 'Implicit' },
-  { value: 'client_credentials', label: 'Client Credentials' },
-  { value: 'password_credentials', label: 'Password Credentials' },
-  { value: 'refresh_token', label: 'Refresh Token' },
-  { value: 'device_code', label: 'Device Authorization (RFC 8628)' },
-  { value: 'jwt_bearer', label: 'JWT Bearer (RFC 7523)' },
-];
+const GRANT_TYPE_OPTIONS = [
+  { value: 'authorization_code_with_pkce', labelKey: 'auth.oauth2.grantAuthCodePkce' },
+  { value: 'authorization_code', labelKey: 'auth.oauth2.grantAuthCode' },
+  { value: 'implicit', labelKey: 'auth.oauth2.grantImplicit' },
+  { value: 'client_credentials', labelKey: 'auth.oauth2.grantClientCredentials' },
+  { value: 'password_credentials', labelKey: 'auth.oauth2.grantPasswordCredentials' },
+  { value: 'refresh_token', labelKey: 'auth.oauth2.grantRefreshToken' },
+  { value: 'device_code', labelKey: 'auth.oauth2.grantDeviceCode' },
+  { value: 'jwt_bearer', labelKey: 'auth.oauth2.grantJwtBearer' },
+] as const;
 
-const EXTRA_PARAM_TARGETS: ReadonlyArray<{ value: OAuth2ExtraParamTarget; label: string }> = [
-  { value: 'auth', label: 'Auth Request' },
-  { value: 'token', label: 'Token Request' },
-  { value: 'refresh', label: 'Refresh Request' },
-];
+const EXTRA_PARAM_TARGETS = [
+  { value: 'auth', labelKey: 'auth.oauth2.extraParamAuth' },
+  { value: 'token', labelKey: 'auth.oauth2.extraParamToken' },
+  { value: 'refresh', labelKey: 'auth.oauth2.extraParamRefresh' },
+] as const;
 
 function createFlowId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -235,7 +237,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
     if (readOnly || isDiscoveringOidc) return;
     const resolvedIssuer = interpolate(oidcIssuerInput).trim();
     if (!resolvedIssuer) {
-      setOidcStatus({ kind: 'error', text: 'Enter an OIDC Issuer URL or .well-known URL first.' });
+      setOidcStatus({ kind: 'error', text: t('auth.oauth2.oidcIssuerRequired') });
       return;
     }
     setIsDiscoveringOidc(true);
@@ -262,13 +264,13 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
       }
       const appliedText =
         result.appliedFields.length > 0
-          ? `Populated ${result.appliedFields.join(', ')} from ${discoveryUrl}.`
-          : `Discovered ${discoveryUrl} (existing fields kept).`;
+          ? t('auth.oauth2.oidcPopulated', { fields: result.appliedFields.join(', '), url: discoveryUrl })
+          : t('auth.oauth2.oidcDiscoveredKept', { url: discoveryUrl });
       setOidcStatus({ kind: 'success', text: appliedText });
     } catch (err) {
       setOidcStatus({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'OIDC discovery failed.',
+        text: err instanceof Error ? err.message : t('auth.oauth2.oidcDiscoveryFailed'),
       });
     } finally {
       setIsDiscoveringOidc(false);
@@ -284,7 +286,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
       updateOAuth2(result.patch);
     }
     setPendingOidcOverwrite(null);
-    setOidcStatus({ kind: 'success', text: 'Updated existing OAuth 2.0 fields from OIDC discovery.' });
+    setOidcStatus({ kind: 'success', text: t('auth.oauth2.oidcUpdatedExisting') });
   };
 
   const toggleSuggestedScope = (scopeName: string) => {
@@ -319,10 +321,13 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
     expiresAt?: number;
     targetGrantType: OAuth2GrantType;
   }) => {
+    const matchedGrant = GRANT_TYPE_OPTIONS.find((g) => g.value === params.targetGrantType);
     const saved = await saveOAuth2Token({
       name:
         oauth2.tokenName?.trim() ||
-        `OAuth 2.0 (${GRANT_TYPE_OPTIONS.find((g) => g.value === params.targetGrantType)?.label || params.targetGrantType})`,
+        t('auth.oauth2.defaultTokenName', {
+          grant: matchedGrant ? t(matchedGrant.labelKey) : params.targetGrantType,
+        }),
       accessToken: params.accessToken,
       tokenType: params.tokenType,
       refreshToken: params.refreshToken,
@@ -335,7 +340,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
       clientId: interpolate(String(oauth2.clientId ?? '')).trim(),
     });
     updateOAuth2({ selectedTokenId: saved.id });
-    setStatusMessage({ kind: 'success', text: `Obtained and selected "${saved.name}".` });
+    setStatusMessage({ kind: 'success', text: t('auth.oauth2.obtainedSelected', { name: saved.name }) });
   };
 
   const completeCodeExchange = async (params: {
@@ -368,7 +373,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
   const completeImplicitCallback = async (rawCallbackInput: string, expectedState: string) => {
     const parsed = parseOAuth2CallbackInput(rawCallbackInput, expectedState, { grantType: 'implicit' });
     if (!parsed.accessToken && !parsed.idToken) {
-      throw new Error('Callback did not include an access_token or id_token.');
+      throw new Error(t('auth.oauth2.implicitCallbackMissingToken'));
     }
     const expiresAt =
       parsed.expiresIn !== undefined && parsed.expiresIn > 0
@@ -390,7 +395,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
     setStatusMessage(null);
 
     if (usesTokenEndpoint && !String(oauth2.accessTokenUrl ?? '').trim()) {
-      setStatusMessage({ kind: 'error', text: 'Access Token URL is required.' });
+      setStatusMessage({ kind: 'error', text: t('auth.oauth2.accessTokenUrlRequired') });
       return;
     }
 
@@ -482,8 +487,8 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           kind: 'error',
           text:
             grantType === 'implicit'
-              ? 'Auth URL is required for Implicit grant flow.'
-              : 'Auth URL is required for Authorization Code flows.',
+              ? t('auth.oauth2.authUrlRequiredImplicit')
+              : t('auth.oauth2.authUrlRequiredCode'),
         });
         return;
       }
@@ -550,7 +555,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           }
           const parsed = parseOAuth2CallbackInput(flowResult.callbackUrl, state, { grantType });
           if (!parsed.code) {
-            setStatusMessage({ kind: 'error', text: 'Callback did not include an authorization code.' });
+            setStatusMessage({ kind: 'error', text: t('auth.oauth2.callbackMissingCode') });
             return;
           }
           await completeCodeExchange({
@@ -576,7 +581,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
 
         setStatusMessage({
           kind: 'error',
-          text: flowResult.error || 'OAuth 2.0 browser authorization was cancelled.',
+          text: flowResult.error || t('auth.oauth2.browserAuthCancelled'),
         });
         return;
       }
@@ -598,7 +603,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
       if (!abortController.signal.aborted) {
         setStatusMessage({
           kind: 'error',
-          text: err instanceof Error ? err.message : 'Failed to obtain OAuth 2.0 access token.',
+          text: err instanceof Error ? err.message : t('auth.oauth2.obtainTokenFailed'),
         });
       }
     } finally {
@@ -613,7 +618,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
     if (!canAutoRefreshOAuth2({ ...oauth2, autoRefresh: true }, tok)) {
       setStatusMessage({
         kind: 'error',
-        text: 'This token cannot be refreshed (missing refresh token or Client Credentials settings).',
+        text: t('auth.oauth2.cannotRefreshToken'),
       });
       return;
     }
@@ -630,7 +635,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
       });
       const saved = await saveOAuth2Token({
         id: tok?.id,
-        name: tok?.name || oauth2.tokenName || 'OAuth 2.0 Token',
+        name: tok?.name || oauth2.tokenName || t('auth.oauth2.fallbackTokenName'),
         accessToken: res.accessToken,
         tokenType: res.tokenType || tok?.tokenType,
         refreshToken: res.refreshToken || refreshTok || tok?.refreshToken,
@@ -644,11 +649,11 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
         createdAt: tok?.createdAt,
       });
       updateOAuth2({ selectedTokenId: saved.id });
-      setStatusMessage({ kind: 'success', text: `Refreshed "${saved.name}".` });
+      setStatusMessage({ kind: 'success', text: t('auth.oauth2.refreshedTokenNotice', { name: saved.name }) });
     } catch (err) {
       setStatusMessage({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'Token refresh failed.',
+        text: err instanceof Error ? err.message : t('auth.oauth2.refreshFailed'),
       });
       throw err;
     } finally {
@@ -682,7 +687,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-3.5 w-3.5 text-sky-500" />
-            <span className="text-xs font-semibold text-tx-primary">Current Token</span>
+            <span className="text-xs font-semibold text-tx-primary">{t('auth.oauth2.currentTokenHeading')}</span>
             {selectedToken ? (
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-medium border ${
@@ -691,11 +696,11 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                     : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                 }`}
               >
-                {tokenExpired ? 'Local · Expired' : 'Local · Active'}
+                {tokenExpired ? t('auth.oauth2.statusLocalExpired') : t('auth.oauth2.statusLocalActive')}
               </span>
             ) : oauth2.accessToken ? (
               <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-400">
-                Manual / Template
+                {t('auth.oauth2.statusManualTemplate')}
               </span>
             ) : null}
           </div>
@@ -707,10 +712,10 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                 disabled={readOnly || isRefreshing}
                 onClick={() => void handleQuickRefresh().catch(() => {})}
                 className="inline-flex items-center gap-1 rounded-md border border-line bg-card px-2 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-sky-500 disabled:opacity-50 transition cursor-pointer"
-                title="Refresh active token now"
+                title={t('auth.oauth2.refreshActiveTitle')}
               >
                 <RefreshCw className={`h-3 w-3 ${isRefreshing ? 'animate-spin' : ''}`} />
-                <span>Refresh</span>
+                <span>{t('auth.oauth2.refreshButton')}</span>
               </button>
             )}
             <button
@@ -718,27 +723,29 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               onClick={() => setIsManageOpen(true)}
               className="rounded-md border border-line bg-card px-2.5 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
             >
-              Manage Tokens ({sortedSavedTokens.length})
+              {t('auth.oauth2.manageTokensButton', { count: sortedSavedTokens.length })}
             </button>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Token Selection</label>
+            <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.tokenSelectionLabel')}</label>
             <div className="flex gap-1.5">
               <select
                 value={oauth2.selectedTokenId || ''}
                 onChange={(e) => updateOAuth2({ selectedTokenId: e.target.value || undefined })}
                 className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
               >
-                <option value="">Manual / Variable Token</option>
+                <option value="">{t('auth.oauth2.manualVariableOption')}</option>
                 {oauth2.selectedTokenId && !selectedToken && (
-                  <option value={oauth2.selectedTokenId}>Unavailable Local Token ({oauth2.selectedTokenId.slice(0, 12)})</option>
+                  <option value={oauth2.selectedTokenId}>
+                    {t('auth.oauth2.unavailableLocalTokenOption', { id: oauth2.selectedTokenId.slice(0, 12) })}
+                  </option>
                 )}
-                {sortedSavedTokens.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} {isOAuth2TokenExpired(t, 0) ? '(Expired)' : ''}
+                {sortedSavedTokens.map((tok) => (
+                  <option key={tok.id} value={tok.id}>
+                    {tok.name} {isOAuth2TokenExpired(tok, 0) ? t('auth.oauth2.expiredTag') : ''}
                   </option>
                 ))}
               </select>
@@ -747,9 +754,9 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                   type="button"
                   onClick={() => updateOAuth2({ selectedTokenId: undefined })}
                   className="shrink-0 rounded-lg border border-line bg-card px-2 py-1 text-[11px] text-tx-muted hover:text-tx-primary hover:bg-hover transition cursor-pointer"
-                  title="Clear selected local token"
+                  title={t('auth.oauth2.clearSelectedTokenTitle')}
                 >
-                  Clear
+                  {t('auth.oauth2.clearButton')}
                 </button>
               )}
             </div>
@@ -757,7 +764,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
 
           <div className="space-y-1">
             <label className="text-[11px] font-medium text-tx-secondary">
-              {selectedToken ? 'Manual Fallback Token' : 'Access Token / {{variable}}'}
+              {selectedToken ? t('auth.oauth2.manualFallbackTokenLabel') : t('auth.oauth2.accessTokenVarLabel')}
             </label>
             <VariableInput
               key={`${maskResetKey}:oauth2:manual-access-token`}
@@ -767,8 +774,8 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               onChange={(accessToken) => updateOAuth2({ accessToken })}
               placeholder={
                 selectedToken
-                  ? `Using local token "${selectedToken.name}"`
-                  : 'Access token or {{oauth_token}}'
+                  ? t('auth.oauth2.usingLocalTokenPlaceholder', { name: selectedToken.name })
+                  : t('auth.oauth2.accessTokenPlaceholder')
               }
               showPreview={true}
             />
@@ -777,7 +784,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Add auth data to</label>
+            <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.addAuthDataToLabel')}</label>
             <select
               value={addTokenTo}
               onChange={(e) =>
@@ -785,23 +792,23 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               }
               className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
             >
-              <option value="header">Request Headers</option>
-              <option value="query">Request URL (Query Params)</option>
+              <option value="header">{t('auth.shared.requestHeaders')}</option>
+              <option value="query">{t('auth.oauth2.requestUrlQueryParams')}</option>
             </select>
           </div>
 
           {addTokenTo === 'header' ? (
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-tx-secondary">Header Prefix</label>
+              <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.headerPrefixLabel')}</label>
               <VariableInput
                 value={headerPrefix}
                 onChange={(val) => updateOAuth2({ headerPrefix: val })}
-                placeholder="Bearer (leave empty for raw token)"
+                placeholder={t('auth.oauth2.headerPrefixPlaceholder')}
               />
             </div>
           ) : (
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-tx-secondary">Query Param Key</label>
+              <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.queryParamKeyLabel')}</label>
               <VariableInput
                 value={queryParamKey}
                 onChange={(val) => updateOAuth2({ queryParamKey: val })}
@@ -811,7 +818,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           )}
 
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Token Source</label>
+            <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.tokenSourceLabel')}</label>
             <select
               value={tokenSource}
               onChange={(e) =>
@@ -819,8 +826,8 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               }
               className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
             >
-              <option value="access_token">Access Token (access_token)</option>
-              <option value="id_token">ID Token (id_token / OIDC)</option>
+              <option value="access_token">{t('auth.oauth2.tokenSourceAccess')}</option>
+              <option value="id_token">{t('auth.oauth2.tokenSourceId')}</option>
             </select>
           </div>
         </div>
@@ -832,7 +839,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
             onChange={(e) => updateOAuth2({ autoRefresh: e.target.checked })}
             className="h-3.5 w-3.5 rounded border-line accent-sky-500"
           />
-          <span>Auto-refresh expired token before Send &amp; retry once on HTTP 401</span>
+          <span>{t('auth.oauth2.autoRefreshLabel')}</span>
         </label>
       </div>
 
@@ -840,7 +847,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
       <div className="rounded-xl border border-line bg-surface/40 p-3.5 space-y-3">
         <div className="flex items-center gap-2">
           <KeyRound className="h-3.5 w-3.5 text-amber-500" />
-          <span className="text-xs font-semibold text-tx-primary">Configure New Token</span>
+          <span className="text-xs font-semibold text-tx-primary">{t('auth.oauth2.configureNewTokenHeading')}</span>
         </div>
 
         {/* OIDC Discovery Auto-Fill */}
@@ -848,7 +855,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-tx-secondary">
               <Compass className="h-3.5 w-3.5 text-sky-500" />
-              <span>OIDC Discovery Auto-Fill</span>
+              <span>{t('auth.oauth2.oidcDiscoveryTitle')}</span>
             </label>
             <span className="text-[10px] text-tx-muted font-mono">
               /.well-known/openid-configuration
@@ -859,7 +866,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               <VariableInput
                 value={oidcIssuerInput}
                 onChange={setOidcIssuerInput}
-                placeholder="https://issuer.example.com or {{oidc_issuer}}"
+                placeholder={t('auth.oauth2.oidcIssuerPlaceholder')}
               />
             </div>
             <button
@@ -870,12 +877,14 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                 oidcIssuerInput.trim()
                   ? (() => {
                       try {
-                        return `Fetch ${buildOidcDiscoveryUrl(interpolate(oidcIssuerInput))}`;
+                        return t('auth.oauth2.oidcFetchTitleUrl', {
+                          url: buildOidcDiscoveryUrl(interpolate(oidcIssuerInput)),
+                        });
                       } catch {
-                        return 'Fetch OIDC discovery document';
+                        return t('auth.oauth2.oidcFetchTitleDefault');
                       }
                     })()
-                  : 'Fetch OIDC discovery document'
+                  : t('auth.oauth2.oidcFetchTitleDefault')
               }
               className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition shrink-0 cursor-pointer"
             >
@@ -884,7 +893,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               ) : (
                 <Compass className="h-3.5 w-3.5" />
               )}
-              <span>{isDiscoveringOidc ? 'Discovering...' : 'Discover'}</span>
+              <span>{isDiscoveringOidc ? t('auth.oauth2.oidcDiscovering') : t('auth.oauth2.oidcDiscoverButton')}</span>
             </button>
           </div>
           {oidcStatus && (
@@ -901,11 +910,11 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           {pendingOidcOverwrite && (
             <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-700 dark:text-amber-300 space-y-1.5">
               <div>
-                Existing values differ for{' '}
-                <span className="font-semibold">
-                  {pendingOidcOverwrite.conflicts.map((c) => c.label).join(', ')}
-                </span>
-                . Overwrite with discovered values?
+                {tRich(
+                  'auth.oauth2.oidcConflictPrompt',
+                  { fields: pendingOidcOverwrite.conflicts.map((c) => c.label).join(', ') },
+                  { strong: (content) => <span className="font-semibold">{content}</span> }
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -913,14 +922,14 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                   onClick={handleApplyOidcOverwrite}
                   className="rounded border border-amber-500/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold hover:bg-amber-500/30 transition cursor-pointer"
                 >
-                  Overwrite Existing
+                  {t('auth.oauth2.oidcOverwriteButton')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPendingOidcOverwrite(null)}
                   className="rounded border border-line bg-card px-2 py-0.5 text-[10px] text-tx-secondary hover:text-tx-primary transition cursor-pointer"
                 >
-                  Keep Existing
+                  {t('auth.oauth2.oidcKeepExistingButton')}
                 </button>
               </div>
             </div>
@@ -929,16 +938,16 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Token Name</label>
+            <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.tokenNameLabel')}</label>
             <VariableInput
               value={oauth2.tokenName || ''}
               onChange={(tokenName) => updateOAuth2({ tokenName })}
-              placeholder="e.g. Staging API Token"
+              placeholder={t('auth.oauth2.tokenNamePlaceholder')}
             />
           </div>
 
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Grant Type</label>
+            <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.grantTypeLabel')}</label>
             <select
               value={grantType}
               onChange={(e) => updateOAuth2({ grantType: e.target.value as OAuth2GrantType })}
@@ -946,7 +955,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
             >
               {GRANT_TYPE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
-                  {opt.label}
+                  {t(opt.labelKey)}
                 </option>
               ))}
             </select>
@@ -957,7 +966,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           <>
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-[11px] font-medium text-tx-secondary">Callback URL</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.callbackUrlLabel')}</label>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -966,7 +975,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                     }
                     className="rounded px-1.5 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 transition cursor-pointer"
                   >
-                    Use Default
+                    {t('auth.oauth2.useDefaultButton')}
                   </button>
                   <button
                     type="button"
@@ -974,7 +983,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                     className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition cursor-pointer"
                   >
                     {copiedCallback ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-                    <span>{copiedCallback ? 'Copied' : 'Copy'}</span>
+                    <span>{copiedCallback ? t('auth.shared.copied') : t('auth.shared.copy')}</span>
                   </button>
                 </div>
               </div>
@@ -986,7 +995,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-tx-secondary">Auth URL</label>
+              <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.authUrlLabel')}</label>
               <VariableInput
                 value={oauth2.authUrl || ''}
                 onChange={(authUrl) => updateOAuth2({ authUrl })}
@@ -998,7 +1007,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
 
         {grantType === 'device_code' && (
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Device Authorization URL</label>
+            <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.deviceAuthUrlLabel')}</label>
             <VariableInput
               value={oauth2.deviceAuthUrl || ''}
               onChange={(deviceAuthUrl) => updateOAuth2({ deviceAuthUrl })}
@@ -1009,7 +1018,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
 
         {usesTokenEndpoint && (
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Access Token URL</label>
+            <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.accessTokenUrlLabel')}</label>
             <VariableInput
               value={oauth2.accessTokenUrl || ''}
               onChange={(accessTokenUrl) => updateOAuth2({ accessTokenUrl })}
@@ -1020,7 +1029,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
 
         <div className={usesTokenEndpoint ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'space-y-1'}>
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Client ID</label>
+            <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.clientIdLabel')}</label>
             <VariableInput
               value={oauth2.clientId || ''}
               onChange={(clientId) => updateOAuth2({ clientId })}
@@ -1029,14 +1038,14 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           </div>
           {usesTokenEndpoint && (
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-tx-secondary">Client Secret</label>
+              <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.clientSecretLabel')}</label>
               <VariableInput
                 key={`${maskResetKey}:oauth2:client-secret`}
                 type="password"
                 maskResetKey={maskResetKey}
                 value={oauth2.clientSecret || ''}
                 onChange={(clientSecret) => updateOAuth2({ clientSecret })}
-                placeholder="{{client_secret}} (optional for public PKCE)"
+                placeholder={t('auth.oauth2.clientSecretPlaceholder')}
                 showPreview={true}
               />
             </div>
@@ -1046,7 +1055,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
         {grantType === 'authorization_code_with_pkce' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-tx-secondary">Code Challenge Method</label>
+              <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.codeChallengeMethodLabel')}</label>
               <select
                 value={challengeMethod}
                 onChange={(e) =>
@@ -1054,19 +1063,19 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                 }
                 className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
               >
-                <option value="S256">SHA-256 (Recommended)</option>
-                <option value="plain">Plain</option>
+                <option value="S256">{t('auth.oauth2.pkceS256Option')}</option>
+                <option value="plain">{t('auth.oauth2.pkcePlainOption')}</option>
               </select>
             </div>
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-tx-secondary">Code Verifier (Optional)</label>
+              <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.codeVerifierLabel')}</label>
               <VariableInput
                 key={`${maskResetKey}:oauth2:code-verifier`}
                 type="password"
                 maskResetKey={maskResetKey}
                 value={oauth2.codeVerifier || ''}
                 onChange={(codeVerifier) => updateOAuth2({ codeVerifier })}
-                placeholder="Auto-generated if empty"
+                placeholder={t('auth.oauth2.codeVerifierPlaceholder')}
                 showPreview={true}
               />
             </div>
@@ -1076,7 +1085,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
         {grantType === 'password_credentials' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-tx-secondary">Username</label>
+              <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.usernameLabel')}</label>
               <VariableInput
                 value={oauth2.username || ''}
                 onChange={(username) => updateOAuth2({ username })}
@@ -1084,7 +1093,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               />
             </div>
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-tx-secondary">Password</label>
+              <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.passwordLabel')}</label>
               <VariableInput
                 key={`${maskResetKey}:oauth2:password`}
                 type="password"
@@ -1100,7 +1109,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
 
         {grantType === 'refresh_token' && (
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Refresh Token</label>
+            <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.refreshTokenLabel')}</label>
             <VariableInput
               key={`${maskResetKey}:oauth2:refresh-token`}
               type="password"
@@ -1117,7 +1126,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           <div className="space-y-3 rounded-lg border border-line bg-card/40 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-tx-secondary">
-                JWT Bearer Assertion (RFC 7523)
+                {t('auth.oauth2.jwtAssertionHeading')}
               </span>
               <div className="flex items-center gap-1.5">
                 {(['sign', 'raw'] as OAuth2JwtAssertionMode[]).map((mode) => {
@@ -1133,7 +1142,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                           : 'border border-line text-tx-muted hover:text-tx-primary'
                       }`}
                     >
-                      {mode === 'sign' ? 'Auto-Sign Assertion' : 'Raw / Variable Assertion'}
+                      {mode === 'sign' ? t('auth.oauth2.jwtAssertionAutoSign') : t('auth.oauth2.jwtAssertionRawMode')}
                     </button>
                   );
                 })}
@@ -1142,7 +1151,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
 
             {(oauth2.jwtAssertionMode || 'sign') === 'raw' ? (
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Signed JWT Assertion</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.jwtAssertionSignedLabel')}</label>
                 <VariableInput
                   key={`${maskResetKey}:oauth2:jwt-assertion-raw`}
                   type="password"
@@ -1157,7 +1166,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               <div className="space-y-2.5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Algorithm</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.algorithmLabel')}</label>
                     <select
                       value={oauth2.jwtAssertionAlgorithm || 'RS256'}
                       onChange={(e) =>
@@ -1173,7 +1182,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Assertion TTL (seconds)</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.jwtAssertionTtlLabel')}</label>
                     <input
                       type="number"
                       min={1}
@@ -1193,7 +1202,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                 {isHmacJwtAlgorithm(oauth2.jwtAssertionAlgorithm || 'RS256') ? (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <label className="text-[11px] font-medium text-tx-secondary">Signing Secret</label>
+                      <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.jwtAssertionSigningSecretLabel')}</label>
                       <label className="inline-flex items-center gap-1.5 text-[11px] text-tx-muted cursor-pointer">
                         <input
                           type="checkbox"
@@ -1201,7 +1210,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                           onChange={(e) => updateOAuth2({ jwtAssertionSecretBase64: e.target.checked })}
                           className="h-3.5 w-3.5 rounded border-line accent-sky-500"
                         />
-                        <span>Base64 encoded</span>
+                        <span>{t('auth.oauth2.base64EncodedCheckbox')}</span>
                       </label>
                     </div>
                     <VariableInput
@@ -1217,7 +1226,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                 ) : (
                   <div className="space-y-2">
                     <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-tx-secondary">Private Key (PEM / Encrypted PEM)</label>
+                      <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.privateKeyPemEncryptedLabel')}</label>
                       <textarea
                         rows={3}
                         value={oauth2.jwtAssertionPrivateKey || ''}
@@ -1227,14 +1236,14 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-tx-secondary">Private Key Passphrase (Optional)</label>
+                      <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.privateKeyPassphraseOptionalLabel')}</label>
                       <VariableInput
                         key={`${maskResetKey}:oauth2:jwt-assertion-passphrase`}
                         type="password"
                         maskResetKey={maskResetKey}
                         value={oauth2.jwtAssertionPrivateKeyPassphrase || ''}
                         onChange={(jwtAssertionPrivateKeyPassphrase) => updateOAuth2({ jwtAssertionPrivateKeyPassphrase })}
-                        placeholder="Optional passphrase for encrypted PEM"
+                        placeholder={t('auth.oauth2.privateKeyPassphrasePlaceholder')}
                         showPreview={true}
                       />
                     </div>
@@ -1243,7 +1252,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">Claims Payload (JSON)</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.claimsPayloadJsonLabel')}</label>
                     <textarea
                       rows={3}
                       value={oauth2.jwtAssertionPayload || ''}
@@ -1253,7 +1262,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-tx-secondary">JOSE Headers (JSON, optional)</label>
+                    <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.joseHeadersJsonLabel')}</label>
                     <textarea
                       rows={3}
                       value={oauth2.jwtAssertionHeaders || ''}
@@ -1270,11 +1279,11 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-tx-secondary">Scope</label>
+            <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.scopeLabel')}</label>
             <VariableInput
               value={oauth2.scope || ''}
               onChange={(scope) => updateOAuth2({ scope })}
-              placeholder="e.g. read write openid"
+              placeholder={t('auth.oauth2.scopePlaceholder')}
             />
             {oidcDiscoveredDoc && oidcDiscoveredDoc.scopesSupported.length > 0 && (
               <div className="flex flex-wrap gap-1 pt-1">
@@ -1304,18 +1313,18 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
 
           {usesAuthEndpoint && (
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-tx-secondary">State (Optional)</label>
+              <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.stateLabel')}</label>
               <VariableInput
                 value={oauth2.state || ''}
                 onChange={(state) => updateOAuth2({ state })}
-                placeholder="Auto-generated CSRF state"
+                placeholder={t('auth.oauth2.statePlaceholder')}
               />
             </div>
           )}
 
           {usesTokenEndpoint && (
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-tx-secondary">Client Authentication</label>
+              <label className="text-[11px] font-medium text-tx-secondary">{t('auth.oauth2.clientAuthLabel')}</label>
               <select
                 value={clientAuthentication}
                 onChange={(e) =>
@@ -1323,8 +1332,8 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                 }
                 className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
               >
-                <option value="body">Send client credentials in body</option>
-                <option value="header">Send as Basic Auth header</option>
+                <option value="body">{t('auth.oauth2.clientAuthBodyOption')}</option>
+                <option value="header">{t('auth.oauth2.clientAuthHeaderOption')}</option>
               </select>
             </div>
           )}
@@ -1339,7 +1348,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           >
             {showAdvanced ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
             <Sliders className="h-3 w-3 text-tx-muted" />
-            <span>Advanced Options</span>
+            <span>{t('auth.shared.advancedOptions')}</span>
             {extraParams.length > 0 && (
               <span className="rounded-full bg-element px-1.5 py-0.2 text-[10px] font-mono text-tx-muted">
                 {extraParams.length}
@@ -1351,9 +1360,10 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
             <div className="mt-2.5 space-y-2 rounded-lg border border-line bg-card/40 p-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] text-tx-muted">
-                  Custom query/body parameters appended to Auth, Token, or Refresh requests (e.g.{' '}
-                  <code className="font-mono text-sky-500">audience</code>,{' '}
-                  <code className="font-mono text-sky-500">prompt</code>)
+                  {tRich('auth.oauth2.extraParamsHint', undefined, {
+                    code1: (content) => <code className="font-mono text-sky-500">{content}</code>,
+                    code2: (content) => <code className="font-mono text-sky-500">{content}</code>,
+                  })}
                 </span>
                 <button
                   type="button"
@@ -1361,7 +1371,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                   className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 transition cursor-pointer shrink-0"
                 >
                   <Plus className="h-3 w-3" />
-                  <span>Add Param</span>
+                  <span>{t('auth.oauth2.addParamButton')}</span>
                 </button>
               </div>
 
@@ -1375,21 +1385,21 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                           checked={param.enabled !== false}
                           onChange={(e) => updateExtraParam(idx, { enabled: e.target.checked })}
                           className="h-3.5 w-3.5 rounded border-line accent-sky-500"
-                          title="Enable parameter"
+                          title={t('auth.oauth2.enableParamTitle')}
                         />
                       </div>
                       <div className="col-span-3">
                         <VariableInput
                           value={param.key}
                           onChange={(key) => updateExtraParam(idx, { key })}
-                          placeholder="Key"
+                          placeholder={t('auth.oauth2.paramKeyPlaceholder')}
                         />
                       </div>
                       <div className="col-span-4">
                         <VariableInput
                           value={param.value}
                           onChange={(value) => updateExtraParam(idx, { value })}
-                          placeholder="Value or {{var}}"
+                          placeholder={t('auth.oauth2.paramValuePlaceholder')}
                         />
                       </div>
                       <div className="col-span-3">
@@ -1400,9 +1410,9 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                           }
                           className="w-full rounded-lg border border-line bg-card px-2 py-1.5 text-[11px] text-tx-primary focus:border-sky-500 focus:outline-none"
                         >
-                          {EXTRA_PARAM_TARGETS.map((t) => (
-                            <option key={t.value} value={t.value}>
-                              {t.label}
+                          {EXTRA_PARAM_TARGETS.map((target) => (
+                            <option key={target.value} value={target.value}>
+                              {t(target.labelKey)}
                             </option>
                           ))}
                         </select>
@@ -1412,7 +1422,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                           type="button"
                           onClick={() => removeExtraParam(idx)}
                           className="rounded p-1 text-tx-muted hover:bg-hover hover:text-rose-500 transition cursor-pointer"
-                          title="Remove parameter"
+                          title={t('auth.oauth2.removeParamTitle')}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -1437,11 +1447,11 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
             <span>
               {isObtaining
                 ? grantType === 'device_code'
-                  ? 'Waiting for Approval...'
-                  : 'Authorizing...'
+                  ? t('auth.oauth2.waitingApproval')
+                  : t('auth.oauth2.authorizing')
                 : grantType === 'device_code'
-                  ? 'Start Device Login'
-                  : 'Get New Access Token'}
+                  ? t('auth.oauth2.startDeviceLogin')
+                  : t('auth.oauth2.getNewAccessToken')}
             </span>
           </button>
 
@@ -1455,7 +1465,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition cursor-pointer"
             >
               <XCircle className="h-3.5 w-3.5" />
-              <span>Cancel</span>
+              <span>{t('common.actions.cancel')}</span>
             </button>
           )}
         </div>
@@ -1464,10 +1474,13 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3.5 space-y-2.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-sky-700 dark:text-sky-300">
-                Complete Device Verification in Browser
+                {t('auth.oauth2.devicePromptHeading')}
               </span>
               <span className="font-mono text-[11px] text-tx-muted">
-                Expires in {deviceCountdownSec}s · polling every {devicePrompt.intervalSeconds}s
+                {t('auth.oauth2.devicePollingStatus', {
+                  seconds: deviceCountdownSec,
+                  interval: devicePrompt.intervalSeconds,
+                })}
                 {devicePrompt.attempts > 0 ? ` (#${devicePrompt.attempts})` : ''}
               </span>
             </div>
@@ -1489,7 +1502,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                 className="inline-flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
               >
                 {copiedUserCode ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-                <span>{copiedUserCode ? 'Copied Code' : 'Copy Code'}</span>
+                <span>{copiedUserCode ? t('auth.oauth2.copiedCode') : t('auth.oauth2.copyCode')}</span>
               </button>
               <button
                 type="button"
@@ -1503,7 +1516,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
                 }}
                 className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-sky-500 transition cursor-pointer"
               >
-                <span>Open Verification Page</span>
+                <span>{t('auth.oauth2.openVerificationPage')}</span>
               </button>
             </div>
             <div className="text-[11px] font-mono text-tx-muted break-all">
@@ -1562,7 +1575,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               } catch (err) {
                 setStatusMessage({
                   kind: 'error',
-                  text: err instanceof Error ? err.message : 'Invalid OAuth implicit callback input.',
+                  text: err instanceof Error ? err.message : t('auth.oauth2.invalidImplicitCallbackInput'),
                 });
                 return;
               }
@@ -1574,7 +1587,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
               } catch (err) {
                 setStatusMessage({
                   kind: 'error',
-                  text: err instanceof Error ? err.message : 'Failed to save OAuth implicit token.',
+                  text: err instanceof Error ? err.message : t('auth.oauth2.saveImplicitTokenFailed'),
                 });
               } finally {
                 setIsObtaining(false);
@@ -1590,7 +1603,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
             } catch (err) {
               setStatusMessage({
                 kind: 'error',
-                text: err instanceof Error ? err.message : 'Invalid OAuth callback input.',
+                text: err instanceof Error ? err.message : t('auth.oauth2.invalidCallbackInput'),
               });
               return;
             }
@@ -1607,7 +1620,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
             } catch (err) {
               setStatusMessage({
                 kind: 'error',
-                text: err instanceof Error ? err.message : 'Authorization code exchange failed.',
+                text: err instanceof Error ? err.message : t('auth.oauth2.codeExchangeFailed'),
               });
             } finally {
               setIsObtaining(false);
@@ -1615,7 +1628,7 @@ export const OAuth2ConfigPanel: React.FC<OAuth2ConfigPanelProps> = ({
           }}
           onCancel={() => {
             setManualModalState(null);
-            setStatusMessage({ kind: 'error', text: 'Manual OAuth 2.0 callback cancelled.' });
+            setStatusMessage({ kind: 'error', text: t('auth.oauth2.manualCallbackCancelled') });
           }}
         />
       )}

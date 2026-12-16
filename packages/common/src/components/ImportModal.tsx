@@ -71,6 +71,8 @@ import {
 import { parseShareableReportJson } from '../lib/reportShare';
 import { ReportImportResolveModal } from './performance/ReportImportResolveModal';
 import { useReportImporter } from './performance/useReportImporter';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -261,7 +263,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
       setBatchQueue([]);
       setBatchStats(null);
       setIsBatchConflict(false);
-      setErrorMsg('Workspace or session changed. Remaining import items were stopped.');
+      setErrorMsg(t('import.errors.workspaceChanged'));
     }
   }, [
     isOpen,
@@ -455,7 +457,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
         }
       } catch (err) {
         if (!isMountedRef.current || !isOpenRef.current || modalOpenGenRef.current !== openGen) return;
-        setErrorMsg(err instanceof Error ? err.message : 'Failed to open files via system dialog.');
+        setErrorMsg(err instanceof Error ? err.message : t('import.errors.openFilesDialog'));
       }
       return;
     }
@@ -480,7 +482,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
         }
       } catch (err) {
         if (!isMountedRef.current || !isOpenRef.current || modalOpenGenRef.current !== openGen) return;
-        setErrorMsg(err instanceof Error ? err.message : 'Failed to open file via system dialog.');
+        setErrorMsg(err instanceof Error ? err.message : t('import.errors.openFileDialog'));
       }
       return;
     }
@@ -595,8 +597,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
             liveState.cloudConfig.user?.role
           )
         ) {
-          const permErr =
-            'Insufficient permission to import environments into this scope (requires env:write).';
+          const permErr = t('import.errors.noEnvWritePerm');
           markBatchItemOutcome(item.id, 'failed', { error: permErr, retryTargetKey: targetKey });
           currentStats.failed.push({
             name: item.name,
@@ -651,7 +652,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
           currentStats.environmentsImported += 1;
         } catch (err: unknown) {
           if (!isRunCurrent(runId, target)) return;
-          const errMsg = err instanceof Error ? err.message : 'Failed to import environment.';
+          const errMsg = err instanceof Error ? err.message : t('import.errors.envImportFailed');
           const postState = activeStore.getState();
           const hasLocalEnvDraft = postState.environments.some(
             (e) => e.id === incomingEnv.id && e._syncStatus === 'pending'
@@ -675,8 +676,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
             liveState.cloudConfig.user?.role
           )
         ) {
-          const permErr =
-            'Insufficient permission to import collections into this scope (requires collection:write).';
+          const permErr = t('import.errors.noColWritePerm');
           markBatchItemOutcome(item.id, 'failed', { error: permErr, retryTargetKey: targetKey });
           currentStats.failed.push({
             name: item.name,
@@ -732,7 +732,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
           currentStats.collectionsImported += 1;
         } catch (err: unknown) {
           if (!isRunCurrent(runId, target)) return;
-          const errMsg = err instanceof Error ? err.message : 'Failed to import collection.';
+          const errMsg = err instanceof Error ? err.message : t('import.errors.colImportFailed');
           const postState = activeStore.getState();
           const hasPendingDraft = postState.collections.some(
             (c) => c.id === incomingCol.id && c._syncStatus === 'pending'
@@ -780,7 +780,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
             markBatchItemOutcome(item.id, 'skipped');
             currentStats.skipped += 1;
           } else if (!outcome.ok) {
-            const errMsg = outcome.error || 'Failed to import report.';
+            const errMsg = outcome.error || t('import.errors.reportImportFailed');
             markBatchItemOutcome(item.id, 'failed', { error: errMsg, retryTargetKey: targetKey });
             currentStats.failed.push({
               name: item.name,
@@ -792,7 +792,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
           }
         } catch (err: unknown) {
           if (!isRunCurrent(runId, target)) return;
-          const errMsg = err instanceof Error ? err.message : 'Failed to import report.';
+          const errMsg = err instanceof Error ? err.message : t('import.errors.reportImportFailed');
           markBatchItemOutcome(item.id, 'failed', { error: errMsg, retryTargetKey: targetKey });
           currentStats.failed.push({
             name: item.name,
@@ -819,13 +819,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
         item.outcome !== 'skipped'
     );
     if (selectedItems.length === 0) {
-      setErrorMsg('Please select at least one valid file to import.');
+      setErrorMsg(t('import.errors.selectAtLeastOneFile'));
       return;
     }
 
     // Always process collections and environments before reports so attached report matching works inside mixed batches
-    const isReportType = (t: string) =>
-      t === 'performance_report' || t === 'functional_report' || t === 'chained_report';
+    const isReportType = (kind: string) =>
+      kind === 'performance_report' || kind === 'functional_report' || kind === 'chained_report';
     const orderedItems = [...selectedItems].sort((a, b) => {
       const aRank = isReportType(a.type) ? 1 : 0;
       const bRank = isReportType(b.type) ? 1 : 0;
@@ -863,11 +863,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
     setSuccessMsg(null);
 
     if (!jsonText.trim()) {
-      setErrorMsg('Please paste JSON content or select a file first.');
+      setErrorMsg(t('import.errors.pasteOrSelectFirst'));
       return;
     }
     if (getImportUtf8ByteLength(jsonText) > MAX_IMPORT_FILE_BYTES) {
-      setErrorMsg('Pasted content exceeds maximum allowed limit of 16 MB.');
+      setErrorMsg(t('import.errors.maxSizeExceeded'));
       return;
     }
 
@@ -894,10 +894,10 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
           if (!isRunCurrent(runId, target)) return;
           if (reportRes.cancelled) return;
           if (!reportRes.ok) {
-            setErrorMsg(reportRes.error || 'Failed to import AirREST report JSON.');
+            setErrorMsg(reportRes.error || t('import.errors.reportJsonFailed'));
             return;
           }
-          setSuccessMsg(reportRes.message || 'AirREST report imported!');
+          setSuccessMsg(reportRes.message || t('import.success.reportImported'));
           clearCloseTimer();
           closeTimerRef.current = setTimeout(() => {
             if (!isRunCurrent(runId, target)) return;
@@ -923,7 +923,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 liveState.cloudConfig.user?.role
               )
             ) {
-              setErrorMsg('Insufficient permission to import environments into this scope (requires env:write).');
+              setErrorMsg(t('import.errors.noEnvWritePerm'));
               return;
             }
             const incomingEnv = parsedEnvs[0];
@@ -944,7 +944,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
             }
             await addEnvironment(incomingEnv, { target });
             if (!isRunCurrent(runId, target)) return;
-            setSuccessMsg(`HTTP Client Environment "${incomingEnv.name}" imported and activated!`);
+            setSuccessMsg(t('import.success.httpEnvImported', { name: incomingEnv.name }));
             clearCloseTimer();
             closeTimerRef.current = setTimeout(() => {
               if (!isRunCurrent(runId, target)) return;
@@ -964,7 +964,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
               liveState.cloudConfig.user?.role
             )
           ) {
-            setErrorMsg('Insufficient permission to import collections into this scope (requires collection:write).');
+            setErrorMsg(t('import.errors.noColWritePerm'));
             return;
           }
           const { collection: incomingCol, requestCount, warnings } = parseHttpFile(jsonText, {
@@ -972,7 +972,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
           });
           if (requestCount === 0) {
             invalidateActiveRun();
-            setErrorMsg('No valid HTTP requests found in pasted .http content.');
+            setErrorMsg(t('import.errors.noHttpRequestsFound'));
             return;
           }
           const existingCol = liveState.collections.find(
@@ -994,9 +994,17 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
           if (!isRunCurrent(runId, target)) return;
           const warnNote =
             warnings.length > 0
-              ? ` (${warnings.length} warning${warnings.length === 1 ? '' : 's'}: ${warnings[0]})`
+              ? ` (${warnings.length === 1
+                  ? t('import.batch.warningSingle', { count: warnings.length })
+                  : t('import.batch.warningPlural', { count: warnings.length })}: ${warnings[0]})`
               : '';
-          setSuccessMsg(`HTTP Collection "${incomingCol.name}" imported (${requestCount} requests)!${warnNote}`);
+          setSuccessMsg(
+            t('import.success.httpCollectionImported', {
+              name: incomingCol.name,
+              count: requestCount,
+              warnNote,
+            }),
+          );
           clearCloseTimer();
           closeTimerRef.current = setTimeout(() => {
             if (!isRunCurrent(runId, target)) return;
@@ -1007,7 +1015,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
         }
 
         invalidateActiveRun();
-        setErrorMsg('Unrecognized format. Expected a Postman Collection, Environment, AirREST Report JSON, or .http/.rest content.');
+        setErrorMsg(t('import.errors.unrecognizedFormat'));
         return;
       }
 
@@ -1020,7 +1028,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
             liveState.cloudConfig.user?.role
           )
         ) {
-          setErrorMsg('Insufficient permission to import environments into this scope (requires env:write).');
+          setErrorMsg(t('import.errors.noEnvWritePerm'));
           return;
         }
 
@@ -1044,7 +1052,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
 
         await addEnvironment(incomingEnv, { target });
         if (!isRunCurrent(runId, target)) return;
-        setSuccessMsg(`Postman Environment "${incomingEnv.name}" imported and activated!`);
+        setSuccessMsg(t('import.success.postmanEnvImported', { name: incomingEnv.name }));
         clearCloseTimer();
         closeTimerRef.current = setTimeout(() => {
           if (!isRunCurrent(runId, target)) return;
@@ -1060,7 +1068,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
             liveState.cloudConfig.user?.role
           )
         ) {
-          setErrorMsg('Insufficient permission to import collections into this scope (requires collection:write).');
+          setErrorMsg(t('import.errors.noColWritePerm'));
           return;
         }
 
@@ -1087,16 +1095,38 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
         const notes: string[] = [];
         if (exampleImportSummary.skipped > 0) {
           notes.push(
-            `${exampleImportSummary.skipped} invalid/unsupported response example${exampleImportSummary.skipped === 1 ? '' : 's'} skipped${exampleImportSummary.skippedReasons.length > 0 ? `: ${exampleImportSummary.skippedReasons[0]}` : ''}`
+            t('import.notes.skippedExamples', {
+              count: exampleImportSummary.skipped,
+              noun:
+                exampleImportSummary.skipped === 1
+                  ? t('import.notes.exampleSingular')
+                  : t('import.notes.examplePlural'),
+              reason:
+                exampleImportSummary.skippedReasons.length > 0
+                  ? `: ${exampleImportSummary.skippedReasons[0]}`
+                  : '',
+            }),
           );
         }
         if (authImportSummary.unsupportedCount > 0) {
           notes.push(
-            `${authImportSummary.unsupportedCount} item${authImportSummary.unsupportedCount === 1 ? '' : 's'} used unsupported Postman auth (${authImportSummary.unsupportedTypes.join(', ')}) and defaulted to No Auth`
+            t('import.notes.unsupportedAuth', {
+              count: authImportSummary.unsupportedCount,
+              noun:
+                authImportSummary.unsupportedCount === 1
+                  ? t('import.notes.itemSingular')
+                  : t('import.notes.itemPlural'),
+              types: authImportSummary.unsupportedTypes.join(', '),
+            }),
           );
         }
         const notesSuffix = notes.length > 0 ? ` (${notes.join('; ')})` : '';
-        setSuccessMsg(`Postman Collection "${incomingCol.name}" imported and synced!${notesSuffix}`);
+        setSuccessMsg(
+          t('import.success.postmanCollectionImported', {
+            name: incomingCol.name,
+            notes: notesSuffix,
+          }),
+        );
         clearCloseTimer();
         closeTimerRef.current = setTimeout(() => {
           if (!isRunCurrent(runId, target)) return;
@@ -1106,7 +1136,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
       }
     } catch (err: unknown) {
       if (!isRunCurrent(runId, target)) return;
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to parse Postman file.');
+      setErrorMsg(err instanceof Error ? err.message : t('import.errors.postmanParseFailed'));
     } finally {
       if (importRunIdRef.current === runId && isMountedRef.current && isOpenRef.current) {
         setIsImporting(false);
@@ -1197,7 +1227,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
       const importedType: 'collection' | 'environment' = conflict.type;
       if (conflict.type === 'collection') {
         if (!hasScopePermission(liveState.cloudConfig.activeScope, 'collection:write', liveState.workspaceMode, liveState.cloudConfig.user?.role)) {
-          setErrorMsg('Insufficient permission to create collection copies in this scope (requires collection:write).');
+          setErrorMsg(t('import.errors.noCopyColPerm'));
           return;
         }
 
@@ -1230,11 +1260,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
         retryCopyDraftRef.current = null;
         batchImportedIdsRef.current.add(copyCol.id);
         if (!isBatchConflict) {
-          setSuccessMsg(`Postman Collection "${copyName}" imported as copy!`);
+          setSuccessMsg(t('import.success.colImportedAsCopy', { name: copyName }));
         }
       } else {
         if (!hasScopePermission(liveState.cloudConfig.activeScope, 'env:write', liveState.workspaceMode, liveState.cloudConfig.user?.role)) {
-          setErrorMsg('Insufficient permission to create environment copies in this scope (requires env:write).');
+          setErrorMsg(t('import.errors.noCopyEnvPerm'));
           return;
         }
 
@@ -1266,7 +1296,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
         if (!isRunCurrent(runId, target)) return;
         retryCopyDraftRef.current = null;
         if (!isBatchConflict) {
-          setSuccessMsg(`Postman Environment "${copyName}" imported as copy!`);
+          setSuccessMsg(t('import.success.envImportedAsCopy', { name: copyName }));
         }
       }
 
@@ -1289,7 +1319,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : `Failed to import ${conflict.type} as copy.`
+          : t('import.errors.copyFailed', { type: conflict.type }),
       );
     } finally {
       if (importRunIdRef.current === runId && isMountedRef.current && isOpenRef.current) {
@@ -1317,7 +1347,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
       const importedType: 'collection' | 'environment' = conflict.type;
       if (conflict.type === 'collection') {
         if (!canModifyCollection(conflict.existingCol.minRole, liveState.cloudConfig.activeScope, liveState.workspaceMode, liveState.cloudConfig.user?.role)) {
-          setErrorMsg(`Cannot replace collection: read-only for your role or lacking write permissions.`);
+          setErrorMsg(t('import.errors.replaceColReadOnly'));
           return;
         }
 
@@ -1325,19 +1355,19 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
         if (!isRunCurrent(runId, target)) return;
         batchImportedIdsRef.current.add(conflict.existingCol.id);
         if (!isBatchConflict) {
-          setSuccessMsg(`Collection "${conflict.existingCol.name}" replaced successfully!`);
+          setSuccessMsg(t('import.success.colReplaced', { name: conflict.existingCol.name }));
         }
       } else {
         if (!hasScopePermission(liveState.cloudConfig.activeScope, 'env:write', liveState.workspaceMode, liveState.cloudConfig.user?.role) ||
             !canModifyEnvironment(conflict.existingEnv.minRole, liveState.cloudConfig.activeScope, liveState.workspaceMode, liveState.cloudConfig.user?.role)) {
-          setErrorMsg('Cannot replace environment: read-only for your role or lacking write permissions.');
+          setErrorMsg(t('import.errors.replaceEnvReadOnly'));
           return;
         }
 
         await replaceEnvironment(conflict.existingEnv.id, conflict.incomingEnv, { target });
         if (!isRunCurrent(runId, target)) return;
         if (!isBatchConflict) {
-          setSuccessMsg(`Environment "${conflict.existingEnv.name}" replaced successfully!`);
+          setSuccessMsg(t('import.success.envReplaced', { name: conflict.existingEnv.name }));
         }
       }
 
@@ -1365,7 +1395,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : `Failed to replace ${conflict.type}.`
+          : t('import.errors.replaceFailed', { type: conflict.type }),
       );
     } finally {
       if (importRunIdRef.current === runId && isMountedRef.current && isOpenRef.current) {
@@ -1379,14 +1409,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
     setSuccessMsg(null);
 
     if (!curlText.trim()) {
-      setErrorMsg('Please paste a cURL command first.');
+      setErrorMsg(t('import.errors.pasteCurlFirst'));
       return;
     }
 
     try {
       const parsedReq = parseCurlCommand(curlText);
       if (!parsedReq.url) {
-        setErrorMsg('Could not detect a valid URL in the cURL command.');
+        setErrorMsg(t('import.errors.curlInvalidUrl'));
         return;
       }
 
@@ -1400,7 +1430,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
       const target = captureImportTarget(activeStore.getState());
       activeTargetRef.current = target;
 
-      setSuccessMsg('cURL request imported into a new tab!');
+      setSuccessMsg(t('import.success.curlImported'));
       clearCloseTimer();
       closeTimerRef.current = setTimeout(() => {
         if (!isRunCurrent(runId, target)) return;
@@ -1408,7 +1438,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
         handleModalClose();
       }, 700);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to parse cURL command.');
+      setErrorMsg(err instanceof Error ? err.message : t('import.errors.curlParseFailed'));
     }
   };
 
@@ -1460,15 +1490,19 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   </div>
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-base font-semibold text-tx-primary">Environment Already Exists</h2>
+                      <h2 className="text-base font-semibold text-tx-primary">{t('environment.conflict.title')}</h2>
                       {isBatchConflict && (
                         <span className="inline-flex items-center rounded-full border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-300">
-                          Batch Import • {batchQueue.length} remaining
+                          {t('import.conflict.batchRemaining', { count: batchQueue.length })}
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-tx-muted">
-                      An environment named <span className="font-semibold text-zinc-200">"{conflict.existingEnv.name}"</span> already exists in your workspace.
+                      {tRich(
+                        'environment.conflict.subtitle',
+                        { name: conflict.existingEnv.name },
+                        { strong: (chunks) => <span className="font-semibold text-zinc-200">{chunks}</span> },
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1485,31 +1519,36 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
                     <Globe className="h-3.5 w-3.5 text-sky-400" />
-                    <span>Variable Differences</span>
+                    <span>{t('environment.conflict.variableDifferences')}</span>
                     <span className="text-[11px] font-normal text-zinc-500">
-                      ({conflict.diff.added.length + conflict.diff.modified.length + conflict.diff.removed.length} changes detected)
+                      {(() => {
+                        const n = conflict.diff.added.length + conflict.diff.modified.length + conflict.diff.removed.length;
+                        return n === 1
+                          ? t('environment.conflict.changesDetectedSingle', { count: n })
+                          : t('environment.conflict.changesDetectedPlural', { count: n });
+                      })()}
                     </span>
                   </span>
 
                   <div className="flex items-center gap-1.5 text-[11px]">
                     {conflict.diff.added.length > 0 && (
                       <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-400 border border-emerald-500/20">
-                        +{conflict.diff.added.length} Added
+                        {t('environment.conflict.addedBadgeCount', { count: conflict.diff.added.length })}
                       </span>
                     )}
                     {conflict.diff.modified.length > 0 && (
                       <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 font-medium text-amber-400 border border-amber-500/20">
-                        ~{conflict.diff.modified.length} Modified
+                        {t('environment.conflict.modifiedBadgeCount', { count: conflict.diff.modified.length })}
                       </span>
                     )}
                     {conflict.diff.removed.length > 0 && (
                       <span className="inline-flex items-center rounded-full bg-rose-500/10 px-2 py-0.5 font-medium text-rose-400 border border-rose-500/20">
-                        -{conflict.diff.removed.length} Removed
+                        {t('environment.conflict.removedBadgeCount', { count: conflict.diff.removed.length })}
                       </span>
                     )}
                     {conflict.diff.unchangedCount > 0 && (
                       <span className="inline-flex items-center rounded-full bg-zinc-850 px-2 py-0.5 font-medium text-zinc-400 border border-zinc-750">
-                        {conflict.diff.unchangedCount} Same
+                        {t('environment.conflict.sameBadgeCount', { count: conflict.diff.unchangedCount })}
                       </span>
                     )}
                   </div>
@@ -1521,7 +1560,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   conflict.diff.modified.length === 0 &&
                   conflict.diff.removed.length === 0 ? (
                     <div className="py-6 text-center text-xs text-zinc-400">
-                      All {conflict.diff.totalIncoming} variables are identical between existing and incoming environment.
+                      {t('environment.conflict.allIdentical', { count: conflict.diff.totalIncoming })}
                     </div>
                   ) : (
                     <>
@@ -1532,7 +1571,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                              + Added
+                              {t('environment.conflict.addedTag')}
                             </span>
                             <span className="text-xs font-mono font-medium text-sky-400 truncate">
                               {item.key}
@@ -1540,10 +1579,10 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                           </div>
                           <div className="flex items-center gap-2 text-xs font-mono ml-3 shrink-0 max-w-[280px]">
                             <span className="text-emerald-400 truncate">
-                              {item.newValue || <em className="text-zinc-600 text-[11px] not-italic">empty</em>}
+                              {item.newValue || <em className="text-zinc-600 text-[11px] not-italic">{t('environment.conflict.emptyValue')}</em>}
                             </span>
                             {item.newEnabled === false && (
-                              <span className="text-[10px] text-zinc-500 italic">(disabled)</span>
+                              <span className="text-[10px] text-zinc-500 italic">{t('environment.conflict.disabledTag')}</span>
                             )}
                           </div>
                         </div>
@@ -1556,7 +1595,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                              ~ Modified
+                              {t('environment.conflict.modifiedTag')}
                             </span>
                             <span className="text-xs font-mono font-medium text-sky-400 truncate">
                               {item.key}
@@ -1578,7 +1617,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                             )}
                             {item.oldEnabled !== item.newEnabled && (
                               <span className="text-[10px] text-zinc-500 mt-0.5">
-                                {item.oldEnabled ? 'enabled' : 'disabled'} → {item.newEnabled ? 'enabled' : 'disabled'}
+                                {item.oldEnabled ? t('environment.conflict.stateEnabled') : t('environment.conflict.stateDisabled')} → {item.newEnabled ? t('environment.conflict.stateEnabled') : t('environment.conflict.stateDisabled')}
                               </span>
                             )}
                           </div>
@@ -1592,7 +1631,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">
-                              - Removed
+                              {t('environment.conflict.removedTag')}
                             </span>
                             <span className="text-xs font-mono font-medium text-zinc-400 line-through truncate">
                               {item.key}
@@ -1600,7 +1639,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                           </div>
                           <div className="flex items-center gap-2 text-xs font-mono ml-3 shrink-0 max-w-[280px]">
                             <span className="text-rose-400/80 truncate">
-                              {item.oldValue || <em className="text-zinc-600 text-[11px] not-italic">empty</em>}
+                              {item.oldValue || <em className="text-zinc-600 text-[11px] not-italic">{t('environment.conflict.emptyValue')}</em>}
                             </span>
                           </div>
                         </div>
@@ -1615,24 +1654,33 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
                   <div className="flex items-center gap-1.5 font-semibold text-zinc-200">
                     <Copy className="h-3.5 w-3.5 text-sky-400" />
-                    <span>Import as Copy</span>
+                    <span>{t('environment.conflict.importAsCopyTitle')}</span>
                   </div>
                   <p className="mt-1 text-zinc-400 text-[11px] leading-relaxed">
-                    Imports as a new environment named{' '}
-                    <span className="font-semibold text-sky-300">
-                      "{generateCopyEnvironmentName(conflict.incomingEnv.name, environments.map((e) => e.name))}"
-                    </span>
-                    . Existing environment is kept intact.
+                    {tRich(
+                      'environment.conflict.importAsCopyDescription',
+                      {
+                        name: generateCopyEnvironmentName(
+                          conflict.incomingEnv.name,
+                          environments.map((e) => e.name),
+                        ),
+                      },
+                      { strong: (chunks) => <span className="font-semibold text-sky-300">{chunks}</span> },
+                    )}
                   </p>
                 </div>
 
                 <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
                   <div className="flex items-center gap-1.5 font-semibold text-zinc-200">
                     <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
-                    <span>Replace Environment</span>
+                    <span>{t('environment.conflict.replaceTitle')}</span>
                   </div>
                   <p className="mt-1 text-zinc-400 text-[11px] leading-relaxed">
-                    Replaces <span className="font-semibold text-amber-300">"{conflict.existingEnv.name}"</span> in-place. Variable values will be updated and synced.
+                    {tRich(
+                      'environment.conflict.replaceDescription',
+                      { name: conflict.existingEnv.name },
+                      { strong: (chunks) => <span className="font-semibold text-amber-300">{chunks}</span> },
+                    )}
                   </p>
                 </div>
               </div>
@@ -1660,7 +1708,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   onClick={handleBackFromConflict}
                   className="rounded-xl px-4 py-2 text-xs font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 transition disabled:opacity-50"
                 >
-                  Back
+                  {t('import.conflict.backButton')}
                 </button>
                 {isBatchConflict && (
                   <button
@@ -1670,7 +1718,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                     className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-300 shadow transition active:scale-95 disabled:opacity-50"
                   >
                     <SkipForward className="h-3.5 w-3.5 text-zinc-400" />
-                    <span>Skip</span>
+                    <span>{t('import.conflict.skipButton')}</span>
                   </button>
                 )}
                 <button
@@ -1684,7 +1732,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   ) : (
                     <Copy className="h-3.5 w-3.5 text-sky-400" />
                   )}
-                  <span>Import as Copy</span>
+                  <span>{t('environment.conflict.importAsCopyTitle')}</span>
                 </button>
                 <button
                   type="button"
@@ -1697,7 +1745,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   ) : (
                     <RefreshCw className="h-3.5 w-3.5" />
                   )}
-                  <span>Replace</span>
+                  <span>{t('environment.conflict.replaceButton')}</span>
                 </button>
               </div>
             </div>
@@ -1712,15 +1760,19 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   </div>
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-base font-semibold text-zinc-100">Collection Already Exists</h2>
+                      <h2 className="text-base font-semibold text-zinc-100">{t('import.conflict.colTitle')}</h2>
                       {isBatchConflict && (
                         <span className="inline-flex items-center rounded-full border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-300">
-                          Batch Import • {batchQueue.length} remaining
+                          {t('import.conflict.batchRemaining', { count: batchQueue.length })}
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-zinc-400">
-                      A collection named <span className="font-semibold text-zinc-200">"{conflict.existingCol.name}"</span> already exists in your workspace.
+                      {tRich(
+                        'import.conflict.colSubtitle',
+                        { name: conflict.existingCol.name },
+                        { strong: (chunks) => <span className="font-semibold text-zinc-200">{chunks}</span> },
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1736,31 +1788,36 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
               <div className="mt-4">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
-                    <span>Request Differences</span>
+                    <span>{t('import.conflict.requestDifferences')}</span>
                     <span className="text-[11px] font-normal text-zinc-500">
-                      ({conflict.diff.added.length + conflict.diff.modified.length + conflict.diff.removed.length} changes detected)
+                      {(() => {
+                        const n = conflict.diff.added.length + conflict.diff.modified.length + conflict.diff.removed.length;
+                        return n === 1
+                          ? t('environment.conflict.changesDetectedSingle', { count: n })
+                          : t('environment.conflict.changesDetectedPlural', { count: n });
+                      })()}
                     </span>
                   </span>
 
                   <div className="flex items-center gap-1.5 text-[11px]">
                     {conflict.diff.added.length > 0 && (
                       <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-400 border border-emerald-500/20">
-                        +{conflict.diff.added.length} Added
+                        {t('environment.conflict.addedBadgeCount', { count: conflict.diff.added.length })}
                       </span>
                     )}
                     {conflict.diff.modified.length > 0 && (
                       <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 font-medium text-amber-400 border border-amber-500/20">
-                        ~{conflict.diff.modified.length} Modified
+                        {t('environment.conflict.modifiedBadgeCount', { count: conflict.diff.modified.length })}
                       </span>
                     )}
                     {conflict.diff.removed.length > 0 && (
                       <span className="inline-flex items-center rounded-full bg-rose-500/10 px-2 py-0.5 font-medium text-rose-400 border border-rose-500/20">
-                        -{conflict.diff.removed.length} Removed
+                        {t('environment.conflict.removedBadgeCount', { count: conflict.diff.removed.length })}
                       </span>
                     )}
                     {conflict.diff.unchangedCount > 0 && (
                       <span className="inline-flex items-center rounded-full bg-zinc-850 px-2 py-0.5 font-medium text-zinc-400 border border-zinc-750">
-                        {conflict.diff.unchangedCount} Same
+                        {t('environment.conflict.sameBadgeCount', { count: conflict.diff.unchangedCount })}
                       </span>
                     )}
                   </div>
@@ -1772,7 +1829,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   conflict.diff.modified.length === 0 &&
                   conflict.diff.removed.length === 0 ? (
                     <div className="py-6 text-center text-xs text-zinc-400">
-                      All {conflict.diff.totalIncoming} requests are identical between existing and incoming collection.
+                      {t('import.conflict.allColsIdentical', { count: conflict.diff.totalIncoming })}
                     </div>
                   ) : (
                     <>
@@ -1783,7 +1840,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                              + Added
+                              {t('environment.conflict.addedTag')}
                             </span>
                             <MethodBadge method={item.method as HttpMethod} />
                             <div className="min-w-0">
@@ -1810,7 +1867,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                              ~ Modified
+                              {t('environment.conflict.modifiedTag')}
                             </span>
                             <MethodBadge method={item.method as HttpMethod} />
                             <div className="min-w-0">
@@ -1837,7 +1894,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">
-                              - Removed
+                              {t('environment.conflict.removedTag')}
                             </span>
                             <MethodBadge method={item.method as HttpMethod} />
                             <div className="min-w-0">
@@ -1868,33 +1925,38 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 <div className="mt-4">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
-                      <span>Collection Variable Differences</span>
+                      <span>{t('import.conflict.colVariableDifferences')}</span>
                       <span className="text-[11px] font-normal text-zinc-500">
-                        ({conflict.diff.variableDiff.added.length +
-                          conflict.diff.variableDiff.modified.length +
-                          conflict.diff.variableDiff.removed.length}{' '}
-                        changes detected)
+                        {(() => {
+                          const n =
+                            conflict.diff.variableDiff.added.length +
+                            conflict.diff.variableDiff.modified.length +
+                            conflict.diff.variableDiff.removed.length;
+                          return n === 1
+                            ? t('environment.conflict.changesDetectedSingle', { count: n })
+                            : t('environment.conflict.changesDetectedPlural', { count: n });
+                        })()}
                       </span>
                     </span>
                     <div className="flex items-center gap-1.5 text-[11px]">
                       {conflict.diff.variableDiff.added.length > 0 && (
                         <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-400 border border-emerald-500/20">
-                          +{conflict.diff.variableDiff.added.length} Added
+                          {t('environment.conflict.addedBadgeCount', { count: conflict.diff.variableDiff.added.length })}
                         </span>
                       )}
                       {conflict.diff.variableDiff.modified.length > 0 && (
                         <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 font-medium text-amber-400 border border-amber-500/20">
-                          ~{conflict.diff.variableDiff.modified.length} Modified
+                          {t('environment.conflict.modifiedBadgeCount', { count: conflict.diff.variableDiff.modified.length })}
                         </span>
                       )}
                       {conflict.diff.variableDiff.removed.length > 0 && (
                         <span className="inline-flex items-center rounded-full bg-rose-500/10 px-2 py-0.5 font-medium text-rose-400 border border-rose-500/20">
-                          -{conflict.diff.variableDiff.removed.length} Removed
+                          {t('environment.conflict.removedBadgeCount', { count: conflict.diff.variableDiff.removed.length })}
                         </span>
                       )}
                       {conflict.diff.variableDiff.unchangedCount > 0 && (
                         <span className="inline-flex items-center rounded-full bg-zinc-850 px-2 py-0.5 font-medium text-zinc-400 border border-zinc-750">
-                          {conflict.diff.variableDiff.unchangedCount} Same
+                          {t('environment.conflict.sameBadgeCount', { count: conflict.diff.variableDiff.unchangedCount })}
                         </span>
                       )}
                     </div>
@@ -1907,24 +1969,33 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
                   <div className="flex items-center gap-1.5 font-semibold text-zinc-200">
                     <Copy className="h-3.5 w-3.5 text-sky-400" />
-                    <span>Import as Copy</span>
+                    <span>{t('environment.conflict.importAsCopyTitle')}</span>
                   </div>
                   <p className="mt-1 text-zinc-400 text-[11px] leading-relaxed">
-                    Imports as a new collection named{' '}
-                    <span className="font-semibold text-sky-300">
-                      "{generateCopyCollectionName(conflict.incomingCol.name, collections.map((c) => c.name))}"
-                    </span>
-                    . Existing collection is kept intact.
+                    {tRich(
+                      'import.conflict.importCopyColDesc',
+                      {
+                        name: generateCopyCollectionName(
+                          conflict.incomingCol.name,
+                          collections.map((c) => c.name),
+                        ),
+                      },
+                      { strong: (chunks) => <span className="font-semibold text-sky-300">{chunks}</span> },
+                    )}
                   </p>
                 </div>
 
                 <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
                   <div className="flex items-center gap-1.5 font-semibold text-zinc-200">
                     <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
-                    <span>Replace Collection</span>
+                    <span>{t('import.conflict.replaceColTitle')}</span>
                   </div>
                   <p className="mt-1 text-zinc-400 text-[11px] leading-relaxed">
-                    Replaces <span className="font-semibold text-amber-300">"{conflict.existingCol.name}"</span> in-place. IDs will be aligned and synced.
+                    {tRich(
+                      'import.conflict.replaceColDesc',
+                      { name: conflict.existingCol.name },
+                      { strong: (chunks) => <span className="font-semibold text-amber-300">{chunks}</span> },
+                    )}
                   </p>
                 </div>
               </div>
@@ -1952,7 +2023,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   onClick={handleBackFromConflict}
                   className="rounded-xl px-4 py-2 text-xs font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 transition disabled:opacity-50"
                 >
-                  Back
+                  {t('import.conflict.backButton')}
                 </button>
                 {isBatchConflict && (
                   <button
@@ -1962,7 +2033,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                     className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-300 shadow transition active:scale-95 disabled:opacity-50"
                   >
                     <SkipForward className="h-3.5 w-3.5 text-zinc-400" />
-                    <span>Skip</span>
+                    <span>{t('import.conflict.skipButton')}</span>
                   </button>
                 )}
                 <button
@@ -1976,7 +2047,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   ) : (
                     <Copy className="h-3.5 w-3.5 text-sky-400" />
                   )}
-                  <span>Import as Copy</span>
+                  <span>{t('environment.conflict.importAsCopyTitle')}</span>
                 </button>
                 <button
                   type="button"
@@ -1989,7 +2060,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   ) : (
                     <RefreshCw className="h-3.5 w-3.5" />
                   )}
-                  <span>Replace</span>
+                  <span>{t('environment.conflict.replaceButton')}</span>
                 </button>
               </div>
             </div>
@@ -2014,9 +2085,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   <FileJson className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-base font-semibold text-tx-primary">Review Files to Import</h2>
+                  <h2 className="text-base font-semibold text-tx-primary">{t('import.batch.title')}</h2>
                   <p className="text-xs text-tx-muted">
-                    Choose which Collections, Environments, and AirREST Reports to import
+                    {t('import.batch.subtitle')}
                   </p>
                 </div>
               </div>
@@ -2051,9 +2122,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   }
                   className="h-4 w-4 rounded border-line-strong bg-card text-sky-500 focus:ring-sky-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                 />
-                <span>Select All</span>
+                <span>{t('import.batch.selectAll')}</span>
                 <span className="rounded-full bg-element border border-line px-2 py-0.5 text-[11px] font-normal text-tx-muted">
-                  {batchSummary.selected} of {batchSummary.total} selected
+                  {t('import.batch.selectedOfTotal', { selected: batchSummary.selected, total: batchSummary.total })}
                 </span>
               </label>
 
@@ -2064,7 +2135,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                <span>Add Files</span>
+                <span>{t('import.batch.addFilesButton')}</span>
               </button>
             </div>
 
@@ -2114,55 +2185,63 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                         {isCollection && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">
                             <FolderGit2 className="h-3 w-3" />
-                            <span>{item.sourceFormat === 'http' ? 'Collection (.http)' : 'Collection'}</span>
+                            <span>
+                              {item.sourceFormat === 'http'
+                                ? t('import.batch.typeCollectionHttp')
+                                : t('import.batch.typeCollection')}
+                            </span>
                           </span>
                         )}
                         {isEnvironment && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-300">
                             <Globe className="h-3 w-3" />
-                            <span>{item.sourceFormat === 'http-env' ? 'HTTP Env' : 'Environment'}</span>
+                            <span>
+                              {item.sourceFormat === 'http-env'
+                                ? t('import.batch.typeHttpEnv')
+                                : t('import.batch.typeEnvironment')}
+                            </span>
                           </span>
                         )}
                         {isPerfReport && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
                             <Flame className="h-3 w-3" />
-                            <span>Perf Report</span>
+                            <span>{t('import.batch.typePerfReport')}</span>
                           </span>
                         )}
                         {isFuncReport && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-teal-500/25 bg-teal-500/10 px-2 py-0.5 text-[10px] font-semibold text-teal-600 dark:text-teal-300">
                             <Play className="h-3 w-3" />
-                            <span>Func Report</span>
+                            <span>{t('import.batch.typeFuncReport')}</span>
                           </span>
                         )}
                         {isChainReport && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-violet-500/25 bg-violet-500/10 px-2 py-0.5 text-[10px] font-semibold text-violet-600 dark:text-violet-300">
                             <Play className="h-3 w-3" />
-                            <span>Chain Report</span>
+                            <span>{t('import.batch.typeChainReport')}</span>
                           </span>
                         )}
                         {item.type === 'invalid' && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-300">
                             <AlertCircle className="h-3 w-3" />
-                            <span>Invalid</span>
+                            <span>{t('import.batch.typeInvalid')}</span>
                           </span>
                         )}
                         {item.outcome === 'imported' && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-300">
                             <CheckCircle2 className="h-3 w-3" />
-                            <span>Imported</span>
+                            <span>{t('import.batch.statusImported')}</span>
                           </span>
                         )}
                         {item.outcome === 'skipped' && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-zinc-500/30 bg-zinc-500/10 px-2 py-0.5 text-[10px] font-semibold text-zinc-400">
                             <SkipForward className="h-3 w-3" />
-                            <span>Skipped</span>
+                            <span>{t('import.batch.statusSkipped')}</span>
                           </span>
                         )}
                         {item.hasConflict && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
                             <AlertTriangle className="h-3 w-3" />
-                            <span>Already exists</span>
+                            <span>{t('import.batch.statusAlreadyExists')}</span>
                           </span>
                         )}
                       </div>
@@ -2174,7 +2253,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                             className="text-amber-600 dark:text-amber-400"
                             title={item.skippedExamplesReasons?.join('; ')}
                           >
-                            {item.skippedExamplesCount} invalid example{item.skippedExamplesCount === 1 ? '' : 's'} skipped
+                            {item.skippedExamplesCount === 1
+                              ? t('import.batch.skippedExampleSingle', { count: item.skippedExamplesCount })
+                              : t('import.batch.skippedExamplePlural', { count: item.skippedExamplesCount })}
                           </span>
                         )}
                         {item.importWarnings && item.importWarnings.length > 0 && (
@@ -2182,7 +2263,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                             className="text-amber-600 dark:text-amber-400"
                             title={item.importWarnings.join('\n')}
                           >
-                            {item.importWarnings.length} warning{item.importWarnings.length === 1 ? '' : 's'}
+                            {item.importWarnings.length === 1
+                              ? t('import.batch.warningSingle', { count: item.importWarnings.length })
+                              : t('import.batch.warningPlural', { count: item.importWarnings.length })}
                           </span>
                         )}
                         {item.filename !== item.name && (
@@ -2205,7 +2288,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
 
             {batchSummary.selectedConflicts > 0 && (
               <p className="mt-2.5 text-[11px] text-amber-600 dark:text-amber-400">
-                Items marked "Already exists" will prompt you to Skip, Import as Copy, or Replace during import.
+                {t('import.batch.conflictsHint')}
               </p>
             )}
 
@@ -2241,7 +2324,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition disabled:opacity-50"
               >
                 {!openedFromInitialFiles && <ArrowLeft className="h-3.5 w-3.5" />}
-                <span>{openedFromInitialFiles ? 'Cancel' : 'Back'}</span>
+                <span>{openedFromInitialFiles ? t('common.actions.cancel') : t('import.conflict.backButton')}</span>
               </button>
 
               <button
@@ -2253,12 +2336,12 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 {isImporting ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Importing & Syncing...</span>
+                    <span>{t('import.batch.importingAndSyncing')}</span>
                   </>
                 ) : (
                   <>
                     <Upload className="h-3.5 w-3.5" />
-                    <span>Import Selected ({batchSummary.selected})</span>
+                    <span>{t('import.batch.importSelectedCount', { count: batchSummary.selected })}</span>
                   </>
                 )}
               </button>
@@ -2274,8 +2357,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   <Upload className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-base font-semibold text-tx-primary">Import Files, Reports &amp; Requests</h2>
-                  <p className="text-xs text-tx-muted">Import Postman Collections, Environments, AirREST Reports, or cURL commands</p>
+                  <h2 className="text-base font-semibold text-tx-primary">{t('import.main.title')}</h2>
+                  <p className="text-xs text-tx-muted">{t('import.main.subtitle')}</p>
                 </div>
               </div>
               <button
@@ -2301,7 +2384,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 }`}
               >
                 <FileJson className="h-4 w-4 text-sky-500 dark:text-sky-400" />
-                <span>Collection, HTTP File, Env, or Report</span>
+                <span>{t('import.main.tabFiles')}</span>
               </button>
 
               <button
@@ -2317,7 +2400,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 }`}
               >
                 <Terminal className="h-4 w-4 text-amber-500 dark:text-amber-400" />
-                <span>cURL Command</span>
+                <span>{t('import.main.tabCurl')}</span>
               </button>
             </div>
 
@@ -2348,17 +2431,17 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   <div className="flex items-center gap-2">
                       <FileJson className="h-5 w-5 text-sky-500 dark:text-sky-400" />
                     <span className="text-xs font-medium text-tx-secondary">
-                      Choose or drag .json, .http, or .rest files
+                      {t('import.main.dropzoneTitle')}
                     </span>
                   </div>
                   <span className="text-[11px] text-tx-faint">
-                    Supports Postman JSON, VS Code / JetBrains .http / .rest, http-client.env.json, and .airrest-report.json
+                    {t('import.main.dropzoneSubtitle')}
                   </span>
                 </div>
 
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-tx-secondary">
-                    Or paste JSON (.json / http-client.env.json) or .http / .rest content directly:
+                    {t('import.main.pasteJsonLabel')}
                   </label>
                   <textarea
                     value={jsonText}
@@ -2368,7 +2451,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                         onChange: (val) => setJsonText(val),
                       })
                     }
-                    placeholder='Paste Postman JSON, http-client.env.json, AirREST Report JSON, or .http/.rest requests. Auto-detected!'
+                    placeholder={t('import.main.pasteJsonPlaceholder')}
                     className="h-44 w-full rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition resize-none"
                   />
                 </div>
@@ -2379,7 +2462,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
             {activeImportTab === 'curl' && (
               <div className="mt-4 space-y-4">
                 <label className="block text-xs font-medium text-tx-secondary">
-                  Paste raw cURL command from terminal, DevTools, or documentation:
+                  {t('import.main.pasteCurlLabel')}
                 </label>
 
                 <textarea
@@ -2417,7 +2500,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                 onClick={handleModalClose}
                 className="rounded-xl px-4 py-2 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
               {activeImportTab === 'postman' ? (
                 <button
@@ -2428,12 +2511,12 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   {isImporting ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Importing & Syncing...
+                      {t('import.batch.importingAndSyncing')}
                     </>
                   ) : (
                     <>
                       <Upload className="h-3.5 w-3.5" />
-                      Import JSON File
+                      {t('import.main.importJsonButton')}
                     </>
                   )}
                 </button>
@@ -2443,7 +2526,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
                   className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-5 py-2 text-xs font-semibold text-white shadow-lg shadow-amber-500/20 hover:from-amber-400 hover:to-orange-500 active:scale-95 transition"
                 >
                   <Terminal className="h-3.5 w-3.5" />
-                  Import to Tab
+                  {t('import.main.importToTabButton')}
                 </button>
               )}
             </div>

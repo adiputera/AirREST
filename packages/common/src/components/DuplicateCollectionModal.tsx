@@ -22,6 +22,8 @@ import {
   renderDuplicateAlert,
   renderRecoveryNoticeAlert,
 } from './duplicate/DuplicateModalChrome';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 interface DuplicateCollectionModalProps {
   isOpen: boolean;
@@ -96,13 +98,13 @@ export const DuplicateCollectionModal: React.FC<DuplicateCollectionModalProps> =
     if (!collection) return { name: '', error: null as string | null };
     try {
       return {
-        name: resolveDuplicateName(collection.name, isSameContainer, 'Collection name'),
+        name: resolveDuplicateName(collection.name, isSameContainer, t('collections.duplicateCol.nameSubject')),
         error: null as string | null,
       };
     } catch (err: unknown) {
       return {
         name: '',
-        error: (err instanceof Error ? err.message : undefined) || 'Invalid collection name.',
+        error: (err instanceof Error ? err.message : undefined) || t('collections.duplicateCol.invalidName'),
       };
     }
   }, [collection, isSameContainer]);
@@ -134,12 +136,12 @@ export const DuplicateCollectionModal: React.FC<DuplicateCollectionModalProps> =
     const parts: string[] = [];
     if (summary.hasFormDataFiles) {
       parts.push(
-        `${summary.formDataFileCount} form-data file attachment(s) will keep metadata only and require file reselection in cloud.`,
+        t('collections.duplicateCol.formDataAttachmentWarning', { count: summary.formDataFileCount }),
       );
     }
     if (summary.hasBinaryFile) {
       parts.push(
-        `${summary.binaryFileCount} local binary file attachment(s) are local-only and will not be stored in cloud.`,
+        t('collections.duplicateCol.binaryAttachmentWarning', { count: summary.binaryFileCount }),
       );
     }
     return parts.join(' ');
@@ -182,21 +184,21 @@ export const DuplicateCollectionModal: React.FC<DuplicateCollectionModalProps> =
         ? await duplicateCollection(intent.sourceCollectionId, intent.targetScope, {
             operationId: intent.operationId,
           })
-        : { success: false, error: 'Recovery action unavailable.' };
+        : { success: false, error: t('collections.duplicate.recoveryUnavailable') };
     if (lifecycle.contextGenRef.current !== capturedContextGen) return;
     lifecycle.setResumingOpId(null);
     lifecycle.reconcileDuplicateOutcome({
       result,
       entityName: collection.name,
-      deletedEntityLabel: 'copy',
-      fallbackError: 'Failed to duplicate collection',
+      deletedEntityLabel: t('collections.duplicateCol.deletedLabel'),
+      fallbackError: t('collections.duplicateCol.failed'),
       isResume: true,
     });
   };
 
   const handleConfirmDuplicate = async () => {
     if (!canWriteSource) {
-      lifecycle.setErrorMsg('You do not have write permission to duplicate this collection.');
+      lifecycle.setErrorMsg(t('collections.duplicateCol.noWritePermSubmit'));
       return;
     }
     if (!selectedTargetScope || namePreview.error || lifecycle.isBusy) return;
@@ -216,8 +218,8 @@ export const DuplicateCollectionModal: React.FC<DuplicateCollectionModalProps> =
     lifecycle.reconcileDuplicateOutcome({
       result,
       entityName: collection.name,
-      deletedEntityLabel: 'copy',
-      fallbackError: 'Failed to duplicate collection',
+      deletedEntityLabel: t('collections.duplicateCol.deletedLabel'),
+      fallbackError: t('collections.duplicateCol.failed'),
       isResume: false,
     });
   };
@@ -225,12 +227,13 @@ export const DuplicateCollectionModal: React.FC<DuplicateCollectionModalProps> =
   return renderDuplicateModalShell({
     dialogRef: lifecycle.dialogRef,
     titleId: 'duplicate-collection-title',
-    title: 'Duplicate Collection',
-    subtitle: (
-      <>
-        Copy <span className="font-semibold text-tx-primary">&ldquo;{collection.name}&rdquo;</span>{' '}
-        to a workspace or project.
-      </>
+    title: t('collections.duplicateCol.title'),
+    subtitle: tRich(
+      'collections.duplicateCol.subtitle',
+      { name: collection.name },
+      {
+        strong: (chunks) => <span className="font-semibold text-tx-primary">{chunks}</span>,
+      },
     ),
     isBusy: lifecycle.isBusy,
     onClose: lifecycle.handleClose,
@@ -242,7 +245,7 @@ export const DuplicateCollectionModal: React.FC<DuplicateCollectionModalProps> =
       Boolean(namePreview.error),
     isSubmitting: lifecycle.isSubmitting,
     reconcilePending: lifecycle.reconcilePending,
-    submitLabel: 'Duplicate Collection',
+    submitLabel: t('collections.duplicateCol.title'),
     onSubmit: handleConfirmDuplicate,
     children: (
       <>
@@ -253,12 +256,13 @@ export const DuplicateCollectionModal: React.FC<DuplicateCollectionModalProps> =
           activeDuplicateOperationIds,
           clearPendingDuplicateIntent,
           onResumeIntent: handleResumeIntent,
-          getTargetLabel: (intent) => intent.targetScope?.name || 'Cloud workspace',
+          getTargetLabel: (intent) =>
+            intent.targetScope?.name || t('collections.duplicate.cloudWorkspaceFallback'),
         })}
 
         <div className="mt-4 rounded-xl border border-line bg-card p-3">
           <div className="text-[11px] uppercase tracking-wider text-tx-muted font-semibold">
-            Result Name Preview
+            {t('collections.duplicate.resultNamePreview')}
           </div>
           <div className="mt-1 flex items-center gap-2">
             <Folder className="h-4 w-4 text-sky-500 dark:text-sky-400 shrink-0" />
@@ -268,7 +272,7 @@ export const DuplicateCollectionModal: React.FC<DuplicateCollectionModalProps> =
           </div>
           {selectedTargetScope && (
             <div className="text-[11px] text-tx-muted mt-1 truncate">
-              Destination:{' '}
+              {t('collections.duplicate.destinationLabel')}{' '}
               <span className="text-tx-secondary font-medium">{selectedTargetScope.name}</span>
             </div>
           )}
@@ -280,8 +284,7 @@ export const DuplicateCollectionModal: React.FC<DuplicateCollectionModalProps> =
           targetOptions,
           selectedTargetScope,
           isBusy: lifecycle.isBusy,
-          emptyDescription:
-            'You need write access on a destination workspace or project to duplicate this collection.',
+          emptyDescription: t('collections.duplicateCol.emptyTargetsDesc'),
           onRetry: () => setReloadNonce((n) => n + 1),
           onSelectTarget: (scope) => {
             lifecycle.resetFeedbackState(true);
@@ -306,7 +309,7 @@ export const DuplicateCollectionModal: React.FC<DuplicateCollectionModalProps> =
         {!canWriteSource &&
           renderDuplicateAlert({
             tone: 'rose',
-            message: 'Write access to this collection is required to duplicate it.',
+            message: t('collections.duplicateCol.noWriteAccessBanner'),
           })}
 
         {namePreview.error &&

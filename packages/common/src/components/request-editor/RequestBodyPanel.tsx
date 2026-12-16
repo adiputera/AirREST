@@ -17,6 +17,8 @@ import { KeyValueEditor } from '../KeyValueEditor';
 import { VariableInput } from '../VariableInput';
 import { VariableTextarea } from '../VariableTextarea';
 import { formatFileSize } from './bulkEditUtils';
+import { t } from '../../i18n';
+import { tRich } from '../../i18n/rich';
 
 export interface RequestBodyPanelProps {
   currentTab: ApiRequest;
@@ -113,7 +115,7 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
 
                     {currentTab.bodyType === 'raw' && (
                       <div className="flex items-center gap-1.5 pl-2 border-l border-line">
-                        <span className="text-[11px] text-tx-muted font-medium">Type:</span>
+                        <span className="text-[11px] text-tx-muted font-medium">{t('request.body.rawTypeLabel')}</span>
                         <div className="flex rounded-lg border border-line bg-element p-0.5">
                           {(['text', 'json', 'xml', 'html'] as RawType[]).map((rType) => (
                             <button
@@ -143,10 +145,10 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                         type="button"
                         onClick={onBeautifyJson}
                         className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                        title="Format JSON payload"
+                        title={t('request.body.beautifyJsonTitle')}
                       >
                         <Sparkles className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
-                        <span>Beautify JSON</span>
+                        <span>{t('request.body.beautifyJson')}</span>
                       </button>
                     )}
 
@@ -155,10 +157,10 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                         type="button"
                         onClick={onBeautifyXml}
                         className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                        title="Format and validate XML payload"
+                        title={t('request.body.beautifyXmlTitle')}
                       >
                         <Sparkles className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />
-                        <span>Beautify XML</span>
+                        <span>{t('request.body.beautifyXml')}</span>
                       </button>
                     )}
 
@@ -167,10 +169,10 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                         type="button"
                         onClick={onToggleBulkEdit}
                         className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                        title="Toggle between Key-Value rows and Bulk Edit text"
+                        title={t('request.body.toggleBulkTitle')}
                       >
                         <Sliders className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                        <span>{isUrlEncodedBulkEdit ? 'Key-Value Edit' : 'Bulk Edit'}</span>
+                        <span>{isUrlEncodedBulkEdit ? t('request.params.keyValueMode') : t('request.params.bulkEditMode')}</span>
                       </button>
                     )}
                   </div>
@@ -191,11 +193,11 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                       <table className="w-full min-w-[600px] text-left text-xs">
                         <thead className="border-b border-line bg-element text-tx-muted">
                           <tr>
-                            <th className="w-10 px-3 py-2 text-center">Use</th>
-                            <th className="w-1/4 px-3 py-2 font-medium">Field Key</th>
-                            <th className="w-24 px-3 py-2 font-medium">Type</th>
-                            <th className="px-3 py-2 font-medium">Value / Attachment</th>
-                            <th className="w-40 px-3 py-2 font-medium">Content-Type</th>
+                            <th className="w-10 px-3 py-2 text-center">{t('request.kv.colUse')}</th>
+                            <th className="w-1/4 px-3 py-2 font-medium">{t('request.body.colFieldKey')}</th>
+                            <th className="w-24 px-3 py-2 font-medium">{t('request.body.colType')}</th>
+                            <th className="px-3 py-2 font-medium">{t('request.body.colValueAttachment')}</th>
+                            <th className="w-40 px-3 py-2 font-medium">{t('request.body.colContentType')}</th>
                             <th className="w-10 px-3 py-2 text-center"></th>
                           </tr>
                         </thead>
@@ -214,7 +216,7 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                                 <VariableInput
                                   value={item.key}
                                   onChange={(key) => updateFormDataItem(item.id, { key })}
-                                  placeholder="Key"
+                                  placeholder={t('request.kv.defaultKeyPlaceholder')}
                                   size="sm"
                                 />
                               </td>
@@ -230,8 +232,8 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                                   }
                                   className="rounded border border-line bg-card px-2 py-1 font-mono text-xs text-tx-secondary focus:outline-none cursor-pointer"
                                 >
-                                  <option value="text">Text</option>
-                                  <option value="file">File</option>
+                                  <option value="text">{t('request.body.optionText')}</option>
+                                  <option value="file">{t('request.body.optionFile')}</option>
                                 </select>
                               </td>
                               <td className="px-2 py-1.5">
@@ -239,7 +241,7 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                                   <div className="flex items-center gap-2">
                                     <label className="flex items-center gap-1.5 rounded-lg border border-dashed border-line bg-card px-2.5 py-1 text-xs text-tx-secondary hover:border-sky-500 hover:text-tx-primary cursor-pointer transition">
                                       <Paperclip className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                                      <span>{item.file ? item.file.name : item.fileName || 'Select File...'}</span>
+                                      <span>{item.file ? item.file.name : item.fileName || t('request.body.selectFile')}</span>
                                       <input
                                         type="file"
                                         className="hidden"
@@ -253,7 +255,9 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                                     </label>
                                     {(item.file || item.needsReselection) && (
                                       <span className="text-[10px] text-tx-muted font-mono">
-                                        {item.file ? `(${Math.round(item.file.size / 1024)} KB)` : '(select again before sending)'}
+                                        {item.file
+                                          ? t('request.body.fileSizeKb', { sizeKb: Math.round(item.file.size / 1024) })
+                                          : t('request.body.selectAgainHint')}
                                       </span>
                                     )}
                                   </div>
@@ -261,7 +265,7 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                                   <VariableInput
                                     value={item.value}
                                     onChange={(value) => updateFormDataItem(item.id, { value })}
-                                    placeholder="Text value or {{variable}}"
+                                    placeholder={t('request.body.textValuePlaceholder')}
                                     size="sm"
                                   />
                                 )}
@@ -277,8 +281,8 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                                       contentType: raw.trim() === '' ? undefined : raw,
                                     });
                                   }}
-                                  placeholder="Auto"
-                                  title="Optional per-part MIME Content-Type (blank = Auto)"
+                                  placeholder={t('request.body.contentTypePlaceholder')}
+                                  title={t('request.body.contentTypeTitle')}
                                   className="w-full rounded-lg border border-line bg-card px-2 py-1 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none"
                                 />
                               </td>
@@ -286,7 +290,7 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                                 <button
                                   onClick={() => removeFormDataItem(item.id)}
                                   className="rounded p-1 text-tx-muted opacity-60 hover:bg-hover hover:text-rose-500 group-hover:opacity-100 transition"
-                                  title="Delete row"
+                                  title={t('request.kv.deleteRowTitle')}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
@@ -303,7 +307,7 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                       className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition"
                     >
                       <Plus className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                      <span>Add Form Field</span>
+                      <span>{t('request.body.addFormField')}</span>
                     </button>
                   </div>
                 ) : currentTab.bodyType === 'x-www-form-urlencoded' ? (
@@ -312,7 +316,12 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                     {isUrlEncodedBulkEdit ? (
                       <div className="flex-1 min-h-0 flex flex-col space-y-1.5">
                         <div className="flex items-center justify-between text-[11px] text-tx-muted shrink-0">
-                          <span>Enter fields as <code className="text-sky-600 dark:text-sky-300">key: value</code> or <code className="text-sky-600 dark:text-sky-300">key=value</code> (one per line):</span>
+                          <span>
+                            {tRich('request.body.urlEncodedBulkHelp', undefined, {
+                              k1: (chunks) => <code className="text-sky-600 dark:text-sky-300">{chunks}</code>,
+                              k2: (chunks) => <code className="text-sky-600 dark:text-sky-300">{chunks}</code>,
+                            })}
+                          </span>
                         </div>
                         <VariableTextarea
                           value={urlEncodedBulkText}
@@ -337,8 +346,8 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                         onUpdate={updateUrlEncodedItem}
                         onAdd={addUrlEncodedItem}
                         onRemove={removeUrlEncodedItem}
-                        keyPlaceholder="Field Key"
-                        valuePlaceholder="Field Value or {{variable}}"
+                        keyPlaceholder={t('request.body.urlEncodedKeyPlaceholder')}
+                        valuePlaceholder={t('request.body.urlEncodedValuePlaceholder')}
                       />
                     )}
                   </div>
@@ -383,12 +392,14 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                                 )}
                               </div>
                               <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-tx-muted">
-                                <span>MIME Type:</span>
+                                <span>{t('request.body.mimeTypeLabel')}</span>
                                 <code className="rounded bg-card border border-line px-1.5 py-0.5 font-mono text-sky-600 dark:text-sky-300">
                                   {currentTab.bodyBinaryFile.type || 'application/octet-stream'}
                                 </code>
                                 {currentTab.bodyBinaryFile.needsReselection && (
-                                  <span className="text-amber-500 dark:text-amber-300">Select the file again before sending.</span>
+                                  <span className="text-amber-500 dark:text-amber-300">
+                                    {t('request.body.selectFileBeforeSending')}
+                                  </span>
                                 )}
                               </div>
                             </div>
@@ -397,7 +408,7 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                           <div className="flex items-center gap-2">
                             <label className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary cursor-pointer transition">
                               <RefreshCw className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                              <span>Replace</span>
+                              <span>{t('request.body.replaceFile')}</span>
                               <input
                                 type="file"
                                 className="hidden"
@@ -419,10 +430,10 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                               type="button"
                               onClick={() => setBodyBinaryFile(undefined)}
                               className="flex items-center gap-1 rounded-lg border border-rose-500/20 bg-rose-500/10 px-2 py-1 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition"
-                              title="Remove attached file"
+                              title={t('request.body.removeFileTitle')}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
-                              <span>Remove</span>
+                              <span>{t('request.body.removeFile')}</span>
                             </button>
                           </div>
                         </div>
@@ -430,9 +441,11 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                         <div className="mt-3.5 flex items-center gap-2 rounded-lg bg-element border border-line px-3 py-2 text-[11px] text-tx-muted">
                           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
                           <span>
-                            Direct binary payload: file will be streamed directly in the request body with{' '}
-                            <code className="text-tx-secondary">Content-Type: {currentTab.bodyBinaryFile.type || 'application/octet-stream'}</code>{' '}
-                            (override anytime in the Headers tab).
+                            {tRich(
+                              'request.body.binaryHint',
+                              { mimeType: currentTab.bodyBinaryFile.type || 'application/octet-stream' },
+                              { ct: (chunks) => <code className="text-tx-secondary">{chunks}</code> },
+                            )}
                           </span>
                         </div>
                       </div>
@@ -476,10 +489,10 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                           <UploadCloud className="h-6 w-6" />
                         </div>
                         <div className="mt-3 text-xs font-semibold text-tx-secondary group-hover:text-tx-primary transition">
-                          Drop binary file here or click to browse
+                          {t('request.body.binaryDropTitle')}
                         </div>
                         <div className="mt-1 text-[11px] text-tx-muted max-w-sm">
-                          Raw binary stream (images, PDFs, documents, audio, zip). Sent directly in the HTTP request body without multipart boundaries.
+                          {t('request.body.binaryDropSubtitle')}
                         </div>
                       </label>
                     )}
@@ -492,16 +505,16 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                       <div className="flex items-center justify-between shrink-0">
                         <div className="flex items-center gap-1.5 text-xs font-semibold text-tx-secondary">
                           <Code2 className="h-3.5 w-3.5 text-pink-500 dark:text-pink-400" />
-                          <span>Query / Mutation</span>
+                          <span>{t('request.body.graphqlQueryTitle')}</span>
                         </div>
                         <button
                           type="button"
                           onClick={onBeautifyGraphQLQuery}
                           className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition shrink-0"
-                          title="Prettify GraphQL Query"
+                          title={t('request.body.prettifyQueryTitle')}
                         >
                           <Sparkles className="h-3.5 w-3.5 text-pink-500 dark:text-pink-400" />
-                          <span>Prettify Query</span>
+                          <span>{t('request.body.prettifyQuery')}</span>
                         </button>
                       </div>
                       <VariableTextarea
@@ -534,16 +547,16 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                       <div className="flex items-center justify-between shrink-0">
                         <div className="flex items-center gap-1.5 text-xs font-semibold text-tx-secondary">
                           <Sliders className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                          <span>GraphQL Variables (JSON)</span>
+                          <span>{t('request.body.graphqlVarsTitle')}</span>
                         </div>
                         <button
                           type="button"
                           onClick={onBeautifyGraphQLVariables}
                           className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition shrink-0"
-                          title="Beautify Variables JSON"
+                          title={t('request.body.beautifyVarsTitle')}
                         >
                           <Sparkles className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                          <span>Beautify Variables</span>
+                          <span>{t('request.body.beautifyVars')}</span>
                         </button>
                       </div>
                       <VariableTextarea
@@ -608,7 +621,7 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                       placeholder={
                         currentTab.bodyType === 'raw' && currentTab.rawType === 'html'
                           ? '<!DOCTYPE html>\n<html>\n  <body>\n    <h1>Hello</h1>\n  </body>\n</html>'
-                          : 'Raw body payload with {{variable}}...'
+                          : t('request.body.rawPlaceholder')
                       }
                       rows={6}
                       className="w-full flex-1 min-h-[140px] rounded-xl border border-line bg-card p-3 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition resize-y"
@@ -622,7 +635,7 @@ export const RequestBodyPanel: React.FC<RequestBodyPanelProps> = ({
                   </div>
                 ) : (
                   <div className="flex items-center justify-center rounded-xl border border-dashed border-line p-8 text-center text-xs text-tx-muted">
-                    This request does not have a body. Select JSON, XML, GraphQL, form-data, Raw, or Binary to attach payload.
+                    {t('request.body.emptyState')}
                   </div>
                 )}
               </div>

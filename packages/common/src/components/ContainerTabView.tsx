@@ -36,6 +36,8 @@ import {
   normalizeItemAuth,
   resolveEffectiveFolderAuth,
 } from '../lib/authHeaders';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 import type { AuthConfig, CollectionItem } from '../types/api';
 
 function countTreeItems(items: CollectionItem[] = []): { folders: number; requests: number } {
@@ -186,17 +188,17 @@ export const ContainerTabView: React.FC = () => {
           {isFolder ? <Folder className="h-5 w-5" /> : <Layers className="h-5 w-5" />}
         </div>
         <h2 className="text-sm font-semibold text-tx-primary">
-          {isFolder ? 'Folder no longer exists' : 'Collection no longer exists'}
+          {isFolder ? t('collections.container.folderMissingTitle') : t('collections.container.collectionMissingTitle')}
         </h2>
         <p className="mt-1 max-w-sm text-xs text-tx-muted">
-          This item may have been deleted or moved in another session.
+          {t('collections.container.missingSubtitle')}
         </p>
         <button
           type="button"
           onClick={() => closeContainerTab(containerTab.id)}
           className="mt-4 rounded-md border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-primary hover:bg-hover transition cursor-pointer"
         >
-          Close Tab
+          {t('collections.container.closeTab')}
         </button>
       </div>
     );
@@ -279,7 +281,7 @@ export const ContainerTabView: React.FC = () => {
       ? updateItemDescription(collection.id, folderItem.id, currentDescription)
       : updateCollectionDescription(collection.id, currentDescription);
     if (!res.success) {
-      setSaveError(res.error || 'Failed to save description.');
+      setSaveError(res.error || t('collections.container.saveDescriptionFailed'));
       return false;
     }
     setSaveError(null);
@@ -308,10 +310,10 @@ export const ContainerTabView: React.FC = () => {
       ? updateFolderAuth(collection.id, folderItem.id, currentAuth)
       : updateCollectionAuth(collection.id, currentAuth);
     if (!res.success) {
-      setAuthSaveError(res.error || 'Failed to save authorization.');
+      setAuthSaveError(res.error || t('collections.container.saveAuthFailed'));
       return;
     }
-    setAuthSaveNotice('Authorization saved.');
+    setAuthSaveNotice(t('collections.container.authSavedNotice'));
   };
 
   const handleDiscardAuth = () => {
@@ -322,7 +324,11 @@ export const ContainerTabView: React.FC = () => {
 
   const handleCreateRequest = () => {
     if (!canEdit) return;
-    createRequestInCollection(collection.id, isFolder && folderItem ? folderItem.id : null, 'New Request');
+    createRequestInCollection(
+      collection.id,
+      isFolder && folderItem ? folderItem.id : null,
+      t('sidebar.defaults.newRequest'),
+    );
   };
 
   const handleConfirmCreateFolder = (e?: React.FormEvent) => {
@@ -357,7 +363,11 @@ export const ContainerTabView: React.FC = () => {
                   e.stopPropagation();
                   toggleSubfolder(item.id);
                 }}
-                aria-label={isExpanded ? `Collapse ${item.name}` : `Expand ${item.name}`}
+                aria-label={
+                  isExpanded
+                    ? t('sidebar.collections.collapseAria', { name: item.name })
+                    : t('sidebar.collections.expandAria', { name: item.name })
+                }
                 className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-tx-muted hover:bg-element hover:text-tx-primary transition cursor-pointer"
               >
                 {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
@@ -378,7 +388,12 @@ export const ContainerTabView: React.FC = () => {
                       {item.name}
                     </span>
                     <span className="shrink-0 rounded-full border border-line bg-element px-1.5 py-0.5 font-mono text-[10px] text-tx-muted">
-                      {subCounts.requests} req{subCounts.folders > 0 ? ` · ${subCounts.folders} dir` : ''}
+                      {subCounts.folders > 0
+                        ? t('collections.container.subCountsFolder', {
+                            requests: subCounts.requests,
+                            folders: subCounts.folders,
+                          })
+                        : t('collections.container.subCountsReqOnly', { requests: subCounts.requests })}
                     </span>
                   </div>
                   {snippet && (
@@ -412,11 +427,14 @@ export const ContainerTabView: React.FC = () => {
                   {req.name || item.name}
                 </span>
                 {snippet && (
-                  <FileText className="h-3 w-3 shrink-0 text-sky-500/70" aria-label="Has description" />
+                  <FileText
+                    className="h-3 w-3 shrink-0 text-sky-500/70"
+                    aria-label={t('collections.container.hasDescriptionAria')}
+                  />
                 )}
               </div>
               <div className="mt-0.5 flex items-center gap-2 text-[11px] text-tx-muted">
-                <span className="truncate font-mono">{req.url || '(No URL)'}</span>
+                <span className="truncate font-mono">{req.url || t('collections.container.noUrl')}</span>
               </div>
               {snippet && (
                 <p className="mt-0.5 truncate text-[11px] text-tx-faint">{snippet}</p>
@@ -434,7 +452,7 @@ export const ContainerTabView: React.FC = () => {
       {/* Container Header */}
       <div className="shrink-0 border-b border-line bg-surface/60 px-5 pt-4 pb-0">
         {breadcrumbs.length > 0 && (
-          <nav aria-label="Container breadcrumb" className="mb-1.5 flex flex-wrap items-center gap-1 text-[11px] text-tx-muted">
+          <nav aria-label={t('collections.container.breadcrumbAria')} className="mb-1.5 flex flex-wrap items-center gap-1 text-[11px] text-tx-muted">
             {breadcrumbs.map((seg, idx) => (
               <React.Fragment key={`${seg.kind}-${seg.id}`}>
                 {idx > 0 && <ChevronRight className="h-3 w-3 text-tx-faint" />}
@@ -489,7 +507,7 @@ export const ContainerTabView: React.FC = () => {
                   type="button"
                   onClick={handleConfirmRename}
                   className="rounded-md bg-sky-500 p-1 text-white hover:bg-sky-400 transition cursor-pointer"
-                  aria-label="Save name"
+                  aria-label={t('sidebar.actions.saveName')}
                 >
                   <Check className="h-3.5 w-3.5" />
                 </button>
@@ -497,7 +515,7 @@ export const ContainerTabView: React.FC = () => {
                   type="button"
                   onClick={() => setIsRenaming(false)}
                   className="rounded-md p-1 text-tx-muted hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-                  aria-label="Cancel rename"
+                  aria-label={t('collections.container.cancelRenameAria')}
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -506,7 +524,7 @@ export const ContainerTabView: React.FC = () => {
               <div className="flex min-w-0 items-center gap-2">
                 <h1
                   onDoubleClick={handleStartRename}
-                  title={canEdit ? `${entityName} (Double-click to rename)` : entityName}
+                  title={canEdit ? t('sidebar.collections.doubleClickRename', { name: entityName }) : entityName}
                   className="truncate text-base font-bold text-tx-primary select-text"
                 >
                   {entityName}
@@ -515,8 +533,8 @@ export const ContainerTabView: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleStartRename}
-                    title={`Rename ${isFolder ? 'folder' : 'collection'}`}
-                    aria-label={`Rename ${isFolder ? 'folder' : 'collection'}`}
+                    title={isFolder ? t('collections.container.renameFolderTitle') : t('collections.container.renameCollectionTitle')}
+                    aria-label={isFolder ? t('collections.container.renameFolderTitle') : t('collections.container.renameCollectionTitle')}
                     className="rounded p-1 text-tx-muted hover:bg-hover hover:text-tx-primary transition cursor-pointer"
                   >
                     <Edit3 className="h-3.5 w-3.5" />
@@ -530,18 +548,36 @@ export const ContainerTabView: React.FC = () => {
             {isDirty && (
               <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-400">
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                Unsaved draft
+                {t('collections.container.unsavedDraftBadge')}
               </span>
             )}
             {!canEdit && (
               <span className="inline-flex items-center gap-1 rounded-full border border-line bg-element px-2 py-0.5 text-tx-muted">
                 <Lock className="h-3 w-3" />
-                Read-only
+                {t('collections.container.readOnlyBadge')}
               </span>
             )}
             <span className="rounded-full border border-line bg-card px-2 py-0.5 font-mono">
-              {counts.requests} {counts.requests === 1 ? 'request' : 'requests'}
-              {counts.folders > 0 ? ` · ${counts.folders} ${counts.folders === 1 ? 'folder' : 'folders'}` : ''}
+              {(() => {
+                const requestNoun = counts.requests === 1
+                  ? t('collections.container.requestSingular')
+                  : t('collections.container.requestPlural');
+                if (counts.folders > 0) {
+                  const folderNoun = counts.folders === 1
+                    ? t('collections.container.folderSingular')
+                    : t('collections.container.folderPlural');
+                  return t('collections.container.countsBadgeWithFolders', {
+                    requests: counts.requests,
+                    requestNoun,
+                    folders: counts.folders,
+                    folderNoun,
+                  });
+                }
+                return t('collections.container.countsBadge', {
+                  requests: counts.requests,
+                  requestNoun,
+                });
+              })()}
             </span>
           </div>
         </div>
@@ -558,7 +594,7 @@ export const ContainerTabView: React.FC = () => {
             }`}
           >
             <FileText className="h-3.5 w-3.5" />
-            <span>Overview</span>
+            <span>{t('collections.container.tabOverview')}</span>
             {currentDescription.trim() && (
               <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
             )}
@@ -574,7 +610,7 @@ export const ContainerTabView: React.FC = () => {
             }`}
           >
             <List className="h-3.5 w-3.5" />
-            <span>Requests</span>
+            <span>{t('collections.container.tabRequests')}</span>
             <span className="rounded-full border border-sky-500/20 bg-sky-500/10 px-1.5 text-[10px] text-sky-600 dark:text-sky-400">
               {counts.requests}
             </span>
@@ -590,7 +626,7 @@ export const ContainerTabView: React.FC = () => {
             }`}
           >
             <KeyRound className="h-3.5 w-3.5" />
-            <span>Authorization</span>
+            <span>{t('collections.container.tabAuthorization')}</span>
             {currentAuth.type !== 'none' && currentAuth.type !== 'inherit' && (
               <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-1.5 text-[10px] text-emerald-600 dark:text-emerald-400">
                 {currentAuth.type}
@@ -598,11 +634,14 @@ export const ContainerTabView: React.FC = () => {
             )}
             {isFolder && currentAuth.type === 'inherit' && resolvedFolderAuth && resolvedFolderAuth.effectiveAuth.type !== 'none' && (
               <span className="rounded-full border border-sky-500/20 bg-sky-500/10 px-1.5 text-[10px] text-sky-600 dark:text-sky-400">
-                inherit · {resolvedFolderAuth.effectiveAuth.type}
+                {t('collections.container.inheritAuthBadge', { authType: resolvedFolderAuth.effectiveAuth.type })}
               </span>
             )}
             {isAuthDirty && (
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" title="Unsaved authorization changes" />
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-amber-500"
+                title={t('collections.container.unsavedAuthTitle')}
+              />
             )}
           </button>
 
@@ -617,7 +656,7 @@ export const ContainerTabView: React.FC = () => {
               }`}
             >
               <Sliders className="h-3.5 w-3.5" />
-              <span>Variables</span>
+              <span>{t('collections.container.tabVariables')}</span>
               {collectionVariables.length > 0 && (
                 <span className="rounded-full border border-indigo-500/20 bg-indigo-500/10 px-1.5 text-[10px] text-indigo-600 dark:text-indigo-400">
                   {collectionVariables.length}
@@ -649,8 +688,8 @@ export const ContainerTabView: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[11px] text-tx-muted">
                 {isFolder
-                  ? 'Requests and subfolders inside this folder with "Inherit from parent" will automatically use this authorization.'
-                  : 'Folders and requests inside this collection with "Inherit from parent" will automatically use this authorization.'}
+                  ? t('collections.container.folderAuthHint')
+                  : t('collections.container.collectionAuthHint')}
               </p>
               {canEdit && (
                 <div className="flex items-center gap-2 shrink-0">
@@ -660,7 +699,7 @@ export const ContainerTabView: React.FC = () => {
                       onClick={handleDiscardAuth}
                       className="rounded-md border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
                     >
-                      Discard
+                      {t('collections.container.discardButton')}
                     </button>
                   )}
                   <button
@@ -674,7 +713,7 @@ export const ContainerTabView: React.FC = () => {
                     }`}
                   >
                     <Check className="h-3.5 w-3.5" />
-                    <span>Save Authorization</span>
+                    <span>{t('collections.container.saveAuthButton')}</span>
                   </button>
                 </div>
               )}
@@ -720,8 +759,10 @@ export const ContainerTabView: React.FC = () => {
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[11px] text-tx-muted">
-                <span className="font-semibold text-sky-600 dark:text-sky-300">Initial Value</span> syncs to cloud &amp; exports.{' '}
-                <span className="font-semibold text-amber-600 dark:text-amber-300">Current Value</span> stays local (used in requests &amp; scripts; overridden by Active Environment).
+                {tRich('collections.container.varsLegend', undefined, {
+                  initial: (chunks) => <span className="font-semibold text-sky-600 dark:text-sky-300">{chunks}</span>,
+                  current: (chunks) => <span className="font-semibold text-amber-600 dark:text-amber-300">{chunks}</span>,
+                })}
               </p>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
@@ -731,14 +772,14 @@ export const ContainerTabView: React.FC = () => {
                     setDraftKeys({});
                     setDraftInitialValues({});
                     resetCollectionCurrentValues(collection.id);
-                    setVarNotice('Reset all current values to initial values');
+                    setVarNotice(t('collections.container.resetAllVarsNotice'));
                     setTimeout(() => setVarNotice(null), 2500);
                   }}
                   className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-[11px] font-medium text-tx-muted hover:bg-hover hover:text-tx-primary disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
-                  title="Reset all current values in this collection to their initial values"
+                  title={t('collections.container.resetAllVarsTitle')}
                 >
                   <RotateCcw className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-                  <span>Reset All</span>
+                  <span>{t('collections.container.resetAllButton')}</span>
                 </button>
                 <button
                   type="button"
@@ -747,14 +788,14 @@ export const ContainerTabView: React.FC = () => {
                     setDraftKeys({});
                     setDraftInitialValues({});
                     persistCollectionCurrentValues(collection.id);
-                    setVarNotice('Persisted all current values to initial values');
+                    setVarNotice(t('collections.container.persistAllVarsNotice'));
                     setTimeout(() => setVarNotice(null), 2500);
                   }}
                   className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-[11px] font-medium text-tx-muted hover:bg-hover hover:text-tx-primary disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
-                  title={!canEdit ? 'Read-only in cloud scope' : 'Copy all current values to initial values and sync to cloud'}
+                  title={!canEdit ? t('collections.container.readOnlyCloudTitle') : t('collections.container.persistAllVarsTitle')}
                 >
                   <UploadCloud className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
-                  <span>Persist All</span>
+                  <span>{t('collections.container.persistAllButton')}</span>
                 </button>
                 {canEdit && (
                   <button
@@ -763,7 +804,7 @@ export const ContainerTabView: React.FC = () => {
                     className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500 px-3 py-1 text-xs font-semibold text-white shadow-xs hover:bg-indigo-400 transition cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>Add Variable</span>
+                    <span>{t('collections.container.addVariableButton')}</span>
                   </button>
                 )}
               </div>
@@ -771,9 +812,9 @@ export const ContainerTabView: React.FC = () => {
 
             {collectionVariables.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line bg-card/20 px-6 py-10 text-center">
-                <p className="text-xs font-medium text-tx-primary">No collection variables yet</p>
+                <p className="text-xs font-medium text-tx-primary">{t('collections.container.noVarsTitle')}</p>
                 <p className="mt-1 text-[11.5px] text-tx-muted">
-                  Store collection-scoped base URLs, default headers, or tokens shared across requests in &ldquo;{collection.name}&rdquo;.
+                  {t('collections.container.noVarsSubtitle', { name: collection.name })}
                 </p>
                 {canEdit && (
                   <button
@@ -782,7 +823,7 @@ export const ContainerTabView: React.FC = () => {
                     className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-400 transition cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>Add Variable</span>
+                    <span>{t('collections.container.addVariableButton')}</span>
                   </button>
                 )}
               </div>
@@ -791,25 +832,25 @@ export const ContainerTabView: React.FC = () => {
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-line bg-element text-tx-muted">
                     <tr>
-                      <th className="w-10 px-3 py-2 text-center">Use</th>
-                      <th className="w-44 px-3 py-2 font-medium">Variable Name</th>
+                      <th className="w-10 px-3 py-2 text-center">{t('collections.container.colUse')}</th>
+                      <th className="w-44 px-3 py-2 font-medium">{t('collections.container.colVariableName')}</th>
                       <th className="px-3 py-2 font-medium">
                         <div className="flex items-center gap-1.5">
-                          <span>Initial Value</span>
+                          <span>{t('collections.container.colInitialValue')}</span>
                           <span className="rounded border border-sky-500/20 bg-sky-500/10 px-1 py-0.5 text-[9px] font-normal text-sky-600 dark:text-sky-400">
-                            Synced to Cloud
+                            {t('collections.container.syncedToCloudBadge')}
                           </span>
                         </div>
                       </th>
                       <th className="px-3 py-2 font-medium">
                         <div className="flex items-center gap-1.5">
-                          <span>Current Value</span>
+                          <span>{t('collections.container.colCurrentValue')}</span>
                           <span className="rounded border border-amber-500/20 bg-amber-500/10 px-1 py-0.5 text-[9px] font-normal text-amber-600 dark:text-amber-300">
-                            Local Session
+                            {t('collections.container.localSessionBadge')}
                           </span>
                         </div>
                       </th>
-                      <th className="w-20 px-2 py-2 text-center font-medium">Actions</th>
+                      <th className="w-20 px-2 py-2 text-center font-medium">{t('collections.container.colActions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
@@ -877,7 +918,7 @@ export const ContainerTabView: React.FC = () => {
                                 if (e.key === 'Enter') handleSaveRow();
                                 if (e.key === 'Escape') clearRowDrafts();
                               }}
-                              placeholder="variableKey"
+                              placeholder={t('collections.container.varKeyPlaceholder')}
                               className="w-full rounded bg-transparent px-2 py-1 font-mono text-xs text-tx-primary placeholder-tx-faint focus:bg-card focus:outline-none focus:ring-1 focus:ring-indigo-500/50 disabled:cursor-not-allowed disabled:opacity-70"
                             />
                           </td>
@@ -894,7 +935,7 @@ export const ContainerTabView: React.FC = () => {
                                   if (e.key === 'Enter') handleSaveRow();
                                   if (e.key === 'Escape') clearRowDrafts();
                                 }}
-                                placeholder="Shared initial value..."
+                                placeholder={t('collections.container.varInitialPlaceholder')}
                                 className="min-w-0 flex-1 rounded bg-transparent px-2 py-1 font-mono text-xs text-sky-700 dark:text-sky-300 placeholder-tx-faint focus:bg-card focus:outline-none focus:ring-1 focus:ring-sky-500/50 disabled:cursor-not-allowed disabled:opacity-70"
                               />
                               <button
@@ -906,8 +947,12 @@ export const ContainerTabView: React.FC = () => {
                                     ? 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 hover:bg-emerald-500/25 border border-emerald-500/40 cursor-pointer shadow-xs'
                                     : 'text-tx-faint opacity-30 cursor-not-allowed'
                                 }`}
-                                title={isRowDirty ? 'Save variable (syncs to cloud) [Enter]' : 'No unsaved changes'}
-                                aria-label="Save variable"
+                                title={
+                                  isRowDirty
+                                    ? t('collections.container.saveVarTitle')
+                                    : t('collections.container.noUnsavedChangesTitle')
+                                }
+                                aria-label={t('collections.container.saveVarAria')}
                               >
                                 <Check className="h-3.5 w-3.5 stroke-[2.5]" />
                               </button>
@@ -920,8 +965,12 @@ export const ContainerTabView: React.FC = () => {
                                     ? 'bg-rose-500/15 text-rose-500 dark:text-rose-400 hover:bg-rose-500/25 border border-rose-500/40 cursor-pointer shadow-xs'
                                     : 'text-tx-faint opacity-30 cursor-not-allowed'
                                 }`}
-                                title={isRowDirty ? 'Cancel changes [Esc]' : 'No unsaved changes'}
-                                aria-label="Cancel changes"
+                                title={
+                                  isRowDirty
+                                    ? t('collections.container.cancelChangesTitle')
+                                    : t('collections.container.noUnsavedChangesTitle')
+                                }
+                                aria-label={t('collections.container.cancelChangesAria')}
                               >
                                 <X className="h-3.5 w-3.5 stroke-[2.5]" />
                               </button>
@@ -937,7 +986,7 @@ export const ContainerTabView: React.FC = () => {
                                   currentValue: e.target.value,
                                 })
                               }
-                              placeholder="Local value..."
+                              placeholder={t('collections.container.varLocalPlaceholder')}
                               className="w-full rounded bg-transparent px-2 py-1 font-mono text-xs text-amber-600 dark:text-amber-300 placeholder-tx-faint focus:bg-card focus:outline-none focus:ring-1 focus:ring-amber-500/50 disabled:cursor-not-allowed disabled:opacity-70"
                             />
                           </td>
@@ -952,7 +1001,7 @@ export const ContainerTabView: React.FC = () => {
                                   })
                                 }
                                 className="rounded p-1 text-tx-muted hover:bg-hover hover:text-sky-500 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
-                                title="Reset Current Value to Initial Value"
+                                title={t('collections.container.resetCurrentTitle')}
                               >
                                 <RotateCcw className="h-3 w-3" />
                               </button>
@@ -967,7 +1016,11 @@ export const ContainerTabView: React.FC = () => {
                                   });
                                 }}
                                 className="rounded p-1 text-tx-muted hover:bg-hover hover:text-emerald-500 disabled:opacity-20 disabled:cursor-not-allowed transition cursor-pointer"
-                                title={!canEdit ? 'Read-only in cloud scope' : 'Persist Current Value to Initial Value (syncs to cloud)'}
+                                title={
+                                  !canEdit
+                                    ? t('collections.container.readOnlyCloudTitle')
+                                    : t('collections.container.persistCurrentTitle')
+                                }
                               >
                                 <UploadCloud className="h-3 w-3" />
                               </button>
@@ -979,7 +1032,11 @@ export const ContainerTabView: React.FC = () => {
                                   removeCollectionVariable(collection.id, v.id);
                                 }}
                                 className="rounded p-1 text-tx-muted opacity-60 hover:bg-hover hover:text-rose-500 group-hover:opacity-100 disabled:opacity-20 disabled:cursor-not-allowed transition cursor-pointer"
-                                title={!canEdit ? 'Read-only in cloud scope' : 'Delete variable'}
+                                title={
+                                  !canEdit
+                                    ? t('collections.container.readOnlyCloudTitle')
+                                    : t('collections.container.deleteVarTitle')
+                                }
                               >
                                 <Trash2 className="h-3 w-3" />
                               </button>
@@ -1024,8 +1081,8 @@ export const ContainerTabView: React.FC = () => {
               onCancel={handleCancelDescription}
               emptyPlaceholder={
                 isFolder
-                  ? 'Document this folder in Markdown — group purpose, shared headers/auth notes, or workflow steps.'
-                  : 'Document this collection in Markdown — overview, base URLs, authentication flow, or environment setup.'
+                  ? t('collections.container.folderEmptyPlaceholder')
+                  : t('collections.container.collectionEmptyPlaceholder')
               }
             />
           </div>
@@ -1039,14 +1096,14 @@ export const ContainerTabView: React.FC = () => {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filter folders and requests by name, method, URL, or description..."
+                  placeholder={t('collections.container.filterPlaceholder')}
                   className="w-full rounded-lg border border-line bg-surface py-1.5 pl-8 pr-8 text-xs text-tx-primary placeholder:text-tx-faint focus:border-sky-500 focus:outline-none"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    aria-label="Clear filter"
+                    aria-label={t('collections.container.clearFilterAria')}
                     className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-tx-muted hover:text-tx-primary cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -1062,7 +1119,7 @@ export const ContainerTabView: React.FC = () => {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs font-medium text-tx-secondary hover:border-sky-500/40 hover:bg-hover hover:text-tx-primary transition cursor-pointer"
                   >
                     <FolderPlus className="h-3.5 w-3.5" />
-                    <span>Add Folder</span>
+                    <span>{t('collections.container.addFolderButton')}</span>
                   </button>
                   <button
                     type="button"
@@ -1070,7 +1127,7 @@ export const ContainerTabView: React.FC = () => {
                     className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-sky-400 transition cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>Add Request</span>
+                    <span>{t('collections.container.addRequestButton')}</span>
                   </button>
                 </div>
               )}
@@ -1086,7 +1143,7 @@ export const ContainerTabView: React.FC = () => {
                   type="text"
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
-                  placeholder="New folder name..."
+                  placeholder={t('collections.container.newFolderPlaceholder')}
                   autoFocus
                   className="min-w-0 flex-1 bg-transparent text-xs text-tx-primary placeholder:text-tx-faint focus:outline-none"
                 />
@@ -1095,7 +1152,7 @@ export const ContainerTabView: React.FC = () => {
                   disabled={!newFolderName.trim()}
                   className="rounded-md bg-sky-500 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-50 transition cursor-pointer"
                 >
-                  Create
+                  {t('collections.container.createButton')}
                 </button>
                 <button
                   type="button"
@@ -1104,7 +1161,7 @@ export const ContainerTabView: React.FC = () => {
                     setNewFolderName('');
                   }}
                   className="rounded-md p-1 text-tx-muted hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-                  aria-label="Cancel create folder"
+                  aria-label={t('collections.container.cancelCreateFolderAria')}
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -1120,15 +1177,17 @@ export const ContainerTabView: React.FC = () => {
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line bg-card/20 px-6 py-10 text-center">
                 <p className="text-xs font-medium text-tx-primary">
                   {searchQuery.trim()
-                    ? 'No matching folders or requests'
-                    : `No items inside this ${isFolder ? 'folder' : 'collection'} yet`}
+                    ? t('collections.container.noMatchingItemsTitle')
+                    : isFolder
+                      ? t('collections.container.noItemsInFolderTitle')
+                      : t('collections.container.noItemsInCollectionTitle')}
                 </p>
                 <p className="mt-1 text-[11.5px] text-tx-muted">
                   {searchQuery.trim()
-                    ? 'Try a different search keyword.'
+                    ? t('collections.container.noMatchingItemsHint')
                     : canEdit
-                    ? 'Create a request or folder to start organizing your APIs.'
-                    : 'This container is currently empty.'}
+                      ? t('collections.container.emptyCreateHint')
+                      : t('collections.container.emptyContainerReadOnlyHint')}
                 </p>
               </div>
             )}

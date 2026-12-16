@@ -36,15 +36,20 @@ test('Environment Modal: Draft state management and inline save/cancel controls'
   // 5. Must render inline Check and X buttons when isRowDirty
   assert.ok(content.includes('handleSaveRow(v.id)'), 'Binds save button to handleSaveRow');
   assert.ok(content.includes('handleDiscardRow(v.id)'), 'Binds discard button to handleDiscardRow');
-  assert.ok(content.includes('aria-label="Save variable"'), 'Provides accessible label for save button');
-  assert.ok(content.includes('aria-label="Cancel changes"'), 'Provides accessible label for discard button');
+  const envLocalePath = path.resolve(__dirname, '../packages/common/src/i18n/locales/en/environment.ts');
+  const envLocaleContent = fs.readFileSync(envLocalePath, 'utf-8');
+  assert.ok(content.includes("aria-label={t('environment.modal.saveVarAriaLabel')}"), 'Provides accessible label for save button');
+  assert.ok(envLocaleContent.includes('Save variable'), 'Catalog provides save button aria-label text');
+  assert.ok(content.includes("aria-label={t('environment.modal.cancelChangesAriaLabel')}"), 'Provides accessible label for discard button');
+  assert.ok(envLocaleContent.includes('Cancel changes'), 'Catalog provides discard button aria-label text');
 
   // 6. Must support Enter and Escape keydown shortcuts in inputs
   assert.ok(content.includes("e.key === 'Enter'"), 'Handles Enter key to save draft');
   assert.ok(content.includes("e.key === 'Escape'"), 'Handles Escape key to discard draft');
 
   // 7. Must render Unsaved Variable Changes dialog
-  assert.ok(content.includes('Unsaved Variable Changes'), 'Renders dialog header');
+  assert.ok(content.includes("t('environment.modal.unsavedTitle')"), 'Renders dialog header');
+  assert.ok(envLocaleContent.includes('Unsaved Variable Changes'), 'Catalog provides Unsaved Variable Changes header');
   assert.ok(content.includes('handleCancelExit'), 'Provides Cancel option in unsaved dialog');
   assert.ok(content.includes('handleDiscardAllDraftsAndProceed'), 'Provides Discard option in unsaved dialog');
   assert.ok(content.includes('handleSaveAllDraftsAndProceed'), 'Provides Save Changes option in unsaved dialog');

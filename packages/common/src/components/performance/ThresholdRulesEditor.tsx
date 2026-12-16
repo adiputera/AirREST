@@ -1,5 +1,6 @@
 import React from 'react';
 import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { t } from '../../i18n';
 import type {
   PerformanceRequestDescriptor,
   PerformanceThresholdConfig,
@@ -84,10 +85,10 @@ export const ThresholdRulesEditor: React.FC<ThresholdRulesEditorProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 text-emerald-500" />
-          <span className="text-xs font-semibold text-tx-primary">Pass test if (SLA Thresholds)</span>
+          <span className="text-xs font-semibold text-tx-primary">{t('runner.thresholds.title')}</span>
           {cfg.rules.length > 0 && (
             <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-300">
-              {cfg.rules.filter((r) => r.enabled).length} active
+              {t('runner.thresholds.activeCount', { count: cfg.rules.filter((r) => r.enabled).length })}
             </span>
           )}
         </div>
@@ -98,27 +99,27 @@ export const ThresholdRulesEditor: React.FC<ThresholdRulesEditorProps> = ({
           className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-element px-2.5 text-[11px] font-semibold text-tx-primary hover:bg-hover transition"
         >
           <Plus className="h-3 w-3 text-emerald-500" />
-          <span>Add rule</span>
+          <span>{t('runner.thresholds.addRule')}</span>
         </button>
       </div>
 
       {cfg.rules.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-line bg-element/30 px-3 py-2 text-[11px] text-tx-muted">
-          <span>No SLA rules configured. Add thresholds to mark runs PASSED or FAILED automatically.</span>
+          <span>{t('runner.thresholds.emptyHint')}</span>
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
               onClick={() => addRule({ metric: 'p95Ms', operator: 'lt', value: 500 })}
               className="rounded border border-line bg-card px-2 py-0.5 text-[10px] font-medium text-tx-secondary hover:bg-hover"
             >
-              + P95 &lt; 500 ms
+              {t('runner.thresholds.presetP95')}
             </button>
             <button
               type="button"
               onClick={() => addRule({ metric: 'errorRatePct', operator: 'lt', value: 1 })}
               className="rounded border border-line bg-card px-2 py-0.5 text-[10px] font-medium text-tx-secondary hover:bg-hover"
             >
-              + Error &lt; 1%
+              {t('runner.thresholds.presetError')}
             </button>
           </div>
         </div>
@@ -138,7 +139,7 @@ export const ThresholdRulesEditor: React.FC<ThresholdRulesEditorProps> = ({
                   checked={rule.enabled}
                   onChange={(e) => updateRule(rule.id, { enabled: e.target.checked })}
                   className="h-3.5 w-3.5 accent-emerald-500"
-                  title="Enable / disable rule"
+                  title={t('runner.thresholds.toggleRuleTitle')}
                 />
 
                 <select
@@ -146,7 +147,7 @@ export const ThresholdRulesEditor: React.FC<ThresholdRulesEditorProps> = ({
                   onChange={(e) => updateRule(rule.id, { targetRequestId: e.target.value })}
                   className="h-7 max-w-[160px] rounded border border-line bg-card px-1.5 text-[11px] text-tx-primary focus:border-sky-500 focus:outline-none"
                 >
-                  <option value="overall">All requests (Overall)</option>
+                  <option value="overall">{t('runner.thresholds.overallOption')}</option>
                   {loopEndpoints.map((ep) => (
                     <option key={ep.id} value={ep.id}>
                       {ep.method} {ep.name}
@@ -205,7 +206,7 @@ export const ThresholdRulesEditor: React.FC<ThresholdRulesEditorProps> = ({
 
                 <label
                   className="ml-auto inline-flex items-center gap-1 rounded border border-line bg-card px-2 py-1 text-[10px] font-medium text-tx-secondary cursor-pointer"
-                  title="Stop the run early if this rule fails continuously"
+                  title={t('runner.thresholds.autoStopTitle')}
                 >
                   <input
                     type="checkbox"
@@ -213,14 +214,14 @@ export const ThresholdRulesEditor: React.FC<ThresholdRulesEditorProps> = ({
                     onChange={(e) => updateRule(rule.id, { abortOnFail: e.target.checked })}
                     className="h-3 w-3 accent-rose-500"
                   />
-                  <span>Auto-stop</span>
+                  <span>{t('runner.thresholds.autoStop')}</span>
                 </label>
 
                 <button
                   type="button"
                   onClick={() => removeRule(rule.id)}
                   className="rounded p-1 text-tx-muted hover:bg-hover hover:text-rose-500 transition"
-                  title="Delete rule"
+                  title={t('runner.thresholds.deleteRuleTitle')}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -230,9 +231,9 @@ export const ThresholdRulesEditor: React.FC<ThresholdRulesEditorProps> = ({
 
           {hasAbortRule && (
             <div className="flex flex-wrap items-center gap-3 rounded-lg border border-rose-500/25 bg-rose-500/5 px-3 py-2 text-[11px] text-tx-secondary">
-              <span className="font-semibold text-rose-600 dark:text-rose-300">Auto-stop guard:</span>
+              <span className="font-semibold text-rose-600 dark:text-rose-300">{t('runner.thresholds.autoStopGuard')}</span>
               <label className="inline-flex items-center gap-1.5">
-                <span>Warm-up grace</span>
+                <span>{t('runner.thresholds.warmupGrace')}</span>
                 <input
                   type="number"
                   min={0}
@@ -246,10 +247,10 @@ export const ThresholdRulesEditor: React.FC<ThresholdRulesEditorProps> = ({
                   }
                   className="h-6 w-14 rounded border border-line bg-card px-1.5 font-mono text-[11px] text-tx-primary"
                 />
-                <span>s</span>
+                <span>{t('runner.thresholds.secondsShort')}</span>
               </label>
               <label className="inline-flex items-center gap-1.5">
-                <span>Sustained breach</span>
+                <span>{t('runner.thresholds.sustainedBreach')}</span>
                 <input
                   type="number"
                   min={1}
@@ -263,7 +264,7 @@ export const ThresholdRulesEditor: React.FC<ThresholdRulesEditorProps> = ({
                   }
                   className="h-6 w-12 rounded border border-line bg-card px-1.5 font-mono text-[11px] text-tx-primary"
                 />
-                <span>ticks</span>
+                <span>{t('runner.thresholds.ticksUnit')}</span>
               </label>
             </div>
           )}

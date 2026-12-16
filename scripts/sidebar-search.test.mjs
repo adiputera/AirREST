@@ -12,22 +12,31 @@ test('Sidebar component has updated search placeholder and clear button', () => 
     'utf8'
   );
 
+  const workspaceLocale = fs.readFileSync(
+    new URL('../packages/common/src/i18n/locales/en/workspace.ts', import.meta.url),
+    'utf8'
+  );
+
   for (const [filePath, content] of [
     ['packages/common/src/components/Sidebar.tsx', sidebarContent],
   ]) {
     // Verify placeholder supports collections/requests, saved chains, and history
     assert.match(
       content,
-      /sidebarTab === 'collections'\s*\?\s*'Search collections or requests\.\.\.'\s*:\s*sidebarTab === 'chains'\s*\?\s*'Search saved chains\.\.\.'\s*:\s*'Filter history\.\.\.'/,
+      /sidebarTab === 'collections'\s*\?\s*t\('sidebar\.search\.collectionsPlaceholder'\)\s*:\s*sidebarTab === 'chains'\s*\?\s*t\('sidebar\.search\.chainsPlaceholder'\)\s*:\s*t\('sidebar\.search\.historyPlaceholder'\)/,
       `${filePath} must have updated placeholder for collections, chains, and history`
     );
+    assert.match(workspaceLocale, /'sidebar\.search\.collectionsPlaceholder':\s*'Search collections or requests\.\.\.'/);
+    assert.match(workspaceLocale, /'sidebar\.search\.chainsPlaceholder':\s*'Search saved chains\.\.\.'/);
+    assert.match(workspaceLocale, /'sidebar\.search\.historyPlaceholder':\s*'Filter history\.\.\.'/);
 
     // Verify clear button with X icon is present
     assert.match(
       content,
-      /aria-label="Clear search"/,
+      /aria-label=\{t\('sidebar\.search\.clear'\)\}/,
       `${filePath} must include clear button for search input`
     );
+    assert.match(workspaceLocale, /'sidebar\.search\.clear':\s*'Clear search'/);
 
     // Verify multi-token search splitting
     assert.match(

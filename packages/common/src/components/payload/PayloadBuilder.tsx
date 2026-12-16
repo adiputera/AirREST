@@ -25,6 +25,8 @@ import { PayloadNodeRow } from './PayloadNodeRow';
 import { beautifyJson, beautifyXml, compileEffectiveJsonPayload, sanitizeRelaxedJson } from '../../lib/formatters';
 import { useBackHandler } from '../../lib/backNavigation';
 import { CodeEditor, CodeEditorHandle } from '../editor/CodeEditor';
+import { t } from '../../i18n';
+import { tRich } from '../../i18n/rich';
 
 interface PayloadBuilderProps {
   format: 'json' | 'xml';
@@ -92,7 +94,11 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
               JSON.parse(clean);
               setParseError(null);
             } catch (cleanErr: unknown) {
-              setParseError(cleanErr instanceof Error ? cleanErr.message : 'Invalid JSON format');
+              setParseError(
+                cleanErr instanceof Error
+                  ? cleanErr.message
+                  : t('request.payload.builder.invalidJson')
+              );
             }
           }
         } else {
@@ -102,7 +108,9 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
             const doc = parser.parseFromString(trimmed, 'application/xml');
             const pErr = doc.querySelector('parsererror');
             if (pErr) {
-              setParseError(pErr.textContent?.split('\n')[0] || 'Invalid XML syntax');
+              setParseError(
+                pErr.textContent?.split('\n')[0] || t('request.payload.builder.invalidXml')
+              );
             } else {
               setParseError(null);
             }
@@ -197,7 +205,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
       const res = format === 'json' ? jsonToTree(rawText) : xmlToTree(rawText);
       if (res.error) {
         if (mode === 'builder') {
-          setParseError(`Reverse parse failed: ${res.error}. Showing previous builder state.`);
+          setParseError(t('request.payload.builder.reverseParseFailed', { error: res.error }));
         } else {
           setParseError(null);
         }
@@ -229,7 +237,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
     if (format === 'json') {
       const res = beautifyJson(rawText);
       if (res.error) {
-        setParseError(`Beautify JSON error: ${res.error}`);
+        setParseError(t('request.payload.builder.beautifyJsonError', { error: res.error }));
       } else {
         setRawText(res.formatted);
         onBodyContentChange(res.formatted, true);
@@ -238,7 +246,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
     } else {
       const res = beautifyXml(rawText);
       if (res.error) {
-        setParseError(`Beautify XML error: ${res.error}`);
+        setParseError(t('request.payload.builder.beautifyXmlError', { error: res.error }));
       } else {
         setRawText(res.formatted);
         onBodyContentChange(res.formatted, true);
@@ -353,7 +361,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-element/50 p-2 text-xs shrink-0">
         {/* Root Type Buttons */}
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-tx-muted font-medium">Root:</span>
+          <span className="text-[11px] text-tx-muted font-medium">{t('request.payload.builder.rootLabel')}</span>
           <div className="flex rounded-lg border border-line bg-card p-0.5">
             <button
               type="button"
@@ -364,7 +372,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
                   : 'text-tx-muted hover:text-tx-primary'
               }`}
             >
-              {'{ } Object'}
+              {`{ } ${t('request.payload.builder.rootObject')}`}
             </button>
             <button
               type="button"
@@ -375,7 +383,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
                   : 'text-tx-muted hover:text-tx-primary'
               }`}
             >
-              {'[ ] List'}
+              {`[ ] ${t('request.payload.builder.rootList')}`}
             </button>
           </div>
 
@@ -384,7 +392,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
             <div className="flex items-center gap-2 pl-2 border-l border-line">
               {builderConfig.rootType === 'object' ? (
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] text-tx-muted">Root Tag:</span>
+                  <span className="text-[11px] text-tx-muted">{t('request.payload.builder.rootTagLabel')}</span>
                   <input
                     type="text"
                     value={builderConfig.rootKey || 'request'}
@@ -401,7 +409,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
               ) : (
                 <div className="flex items-center gap-2">
                   <div className="flex items-center gap-1">
-                    <span className="text-[11px] text-tx-muted">Container:</span>
+                    <span className="text-[11px] text-tx-muted">{t('request.payload.builder.containerTagLabel')}</span>
                     <input
                       type="text"
                       value={builderConfig.xmlContainerTag || 'items'}
@@ -416,7 +424,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
                     />
                   </div>
                   <div className="flex items-center gap-1">
-                    <span className="text-[11px] text-tx-muted">Item:</span>
+                    <span className="text-[11px] text-tx-muted">{t('request.payload.builder.itemTagLabel')}</span>
                     <input
                       type="text"
                       value={builderConfig.xmlItemTag || 'item'}
@@ -442,17 +450,17 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
             type="button"
             onClick={() => handleToggleAllCollapse(false)}
             className="text-[11px] text-tx-muted hover:text-tx-primary px-1.5 py-0.5 rounded transition"
-            title="Expand all tree nodes"
+            title={t('request.payload.builder.expandAllTreeTitle')}
           >
-            Expand All
+            {t('request.payload.builder.expandAll')}
           </button>
           <button
             type="button"
             onClick={() => handleToggleAllCollapse(true)}
             className="text-[11px] text-tx-muted hover:text-tx-primary px-1.5 py-0.5 rounded transition"
-            title="Collapse all tree nodes"
+            title={t('request.payload.builder.collapseAllTreeTitle')}
           >
-            Collapse All
+            {t('request.payload.builder.collapseAll')}
           </button>
         </div>
       </div>
@@ -476,7 +484,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
 
         {builderConfig.nodes.length === 0 && (
           <div className="py-6 text-center text-xs text-tx-muted">
-            No fields defined in this payload. Click below to add your first field.
+            {t('request.payload.builder.emptyNodes')}
           </div>
         )}
       </div>
@@ -489,7 +497,11 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
           className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5 text-sky-500" />
-          <span>{builderConfig.rootType === 'list' ? 'Add Item' : 'Add Field'}</span>
+          <span>
+            {builderConfig.rootType === 'list'
+              ? t('request.payload.builder.addItem')
+              : t('request.payload.builder.addField')}
+          </span>
         </button>
       </div>
     </div>
@@ -499,7 +511,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
     <div className="flex-1 min-h-0 flex flex-col space-y-2">
       <div className="flex items-center justify-between text-[11px] text-tx-muted shrink-0">
         <span>
-          Real-time compiled {format.toUpperCase()} output (read-only):
+          {t('request.payload.builder.previewSubtitle', { format: format.toUpperCase() })}
         </span>
       </div>
 
@@ -514,25 +526,25 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
   const renderRawView = (isModal: boolean) => (
     <div className="flex-1 min-h-0 flex flex-col space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-tx-muted shrink-0">
-        <span>Edit raw {format.toUpperCase()} payload with line numbers & code folding:</span>
+        <span>{t('request.payload.builder.rawSubtitle', { format: format.toUpperCase() })}</span>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => (isModal ? modalCodeEditorRef.current?.foldAll() : codeEditorRef.current?.foldAll())}
             className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-xs text-tx-muted hover:text-tx-primary hover:bg-hover transition cursor-pointer"
-            title="Collapse all objects and lists"
+            title={t('request.payload.builder.collapseAllCodeTitle')}
           >
             <Minimize2 className="h-3 w-3" />
-            <span>Collapse All</span>
+            <span>{t('request.payload.builder.collapseAll')}</span>
           </button>
           <button
             type="button"
             onClick={() => (isModal ? modalCodeEditorRef.current?.unfoldAll() : codeEditorRef.current?.unfoldAll())}
             className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-xs text-tx-muted hover:text-tx-primary hover:bg-hover transition cursor-pointer"
-            title="Expand all objects and lists"
+            title={t('request.payload.builder.expandAllCodeTitle')}
           >
             <Maximize2 className="h-3 w-3" />
-            <span>Expand All</span>
+            <span>{t('request.payload.builder.expandAll')}</span>
           </button>
           <button
             type="button"
@@ -540,7 +552,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
             className="flex items-center gap-1 text-xs text-sky-600 dark:text-sky-400 hover:underline font-semibold ml-1 pl-2 border-l border-line"
           >
             <RotateCcw className="h-3 w-3" />
-            <span>Sync to Builder</span>
+            <span>{t('request.payload.builder.syncToBuilder')}</span>
           </button>
         </div>
       </div>
@@ -586,7 +598,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
             }`}
           >
             <Code2 className="h-3.5 w-3.5" />
-            <span>Raw</span>
+            <span>{t('request.payload.builder.tabRaw')}</span>
           </button>
 
           <button
@@ -599,7 +611,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
             }`}
           >
             <Sliders className="h-3.5 w-3.5" />
-            <span>Builder</span>
+            <span>{t('request.payload.builder.tabBuilder')}</span>
           </button>
 
           <button
@@ -612,31 +624,31 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
             }`}
           >
             <Eye className="h-3.5 w-3.5" />
-            <span>Result Preview</span>
+            <span>{t('request.payload.builder.tabPreview')}</span>
           </button>
         </div>
 
         {/* Right Action Utilities */}
         <div className="flex items-center gap-2">
           <span className="font-mono text-[11px] text-tx-muted">
-            {byteSize} B
+            {t('request.payload.builder.byteSize', { bytes: byteSize })}
           </span>
 
           <button
             type="button"
             onClick={handleCopy}
             className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-            title="Copy payload to clipboard"
+            title={t('request.payload.builder.copyTitle')}
           >
             {copied ? (
               <>
                 <Check className="h-3.5 w-3.5 text-emerald-500" />
-                <span className="text-emerald-500 font-semibold">Copied!</span>
+                <span className="text-emerald-500 font-semibold">{t('request.payload.builder.copied')}</span>
               </>
             ) : (
               <>
                 <Copy className="h-3.5 w-3.5 text-sky-500" />
-                <span>Copy</span>
+                <span>{t('request.payload.builder.copy')}</span>
               </>
             )}
           </button>
@@ -646,10 +658,10 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
             type="button"
             onClick={() => setIsExpandedModalOpen(true)}
             className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-            title="Expand payload editor to modal pop-up"
+            title={t('request.payload.builder.expandTitle')}
           >
             <Maximize2 className="h-3.5 w-3.5 text-tx-muted hover:text-sky-500" />
-            <span>Expand</span>
+            <span>{t('request.payload.builder.expand')}</span>
           </button>
         </div>
       </div>
@@ -687,13 +699,13 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-tx-primary">Request Payload Editor</span>
+                      <span className="text-sm font-semibold text-tx-primary">{t('request.payload.builder.modalTitle')}</span>
                       <span className="rounded bg-sky-500/10 border border-sky-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-sky-600 dark:text-sky-400">
                         {format.toUpperCase()}
                       </span>
                     </div>
                     <span className="text-[11px] text-tx-muted hidden sm:inline">
-                      Spacious editor with instant two-way synchronization
+                      {t('request.payload.builder.modalSubtitle')}
                     </span>
                   </div>
                 </div>
@@ -710,7 +722,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
                     }`}
                   >
                     <Code2 className="h-3.5 w-3.5" />
-                    <span>Raw</span>
+                    <span>{t('request.payload.builder.tabRaw')}</span>
                   </button>
                   <button
                     type="button"
@@ -722,7 +734,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
                     }`}
                   >
                     <Sliders className="h-3.5 w-3.5" />
-                    <span>Builder</span>
+                    <span>{t('request.payload.builder.tabBuilder')}</span>
                   </button>
                   <button
                     type="button"
@@ -734,7 +746,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
                     }`}
                   >
                     <Eye className="h-3.5 w-3.5" />
-                    <span>Result Preview</span>
+                    <span>{t('request.payload.builder.tabPreview')}</span>
                   </button>
                 </div>
               </div>
@@ -746,30 +758,32 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
                   type="button"
                   onClick={handleBeautify}
                   className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-                  title={`Format ${format.toUpperCase()} payload`}
+                  title={t('request.payload.builder.beautifyFormatTitle', { format: format.toUpperCase() })}
                 >
                   <Sparkles className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
-                  <span>Beautify {format.toUpperCase()}</span>
+                  <span>{t('request.payload.builder.beautifyFormat', { format: format.toUpperCase() })}</span>
                 </button>
 
-                <span className="font-mono text-xs text-tx-muted px-1">{byteSize} B</span>
+                <span className="font-mono text-xs text-tx-muted px-1">
+                  {t('request.payload.builder.byteSize', { bytes: byteSize })}
+                </span>
 
                 {/* Copy Button */}
                 <button
                   type="button"
                   onClick={handleCopy}
                   className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-                  title="Copy payload to clipboard"
+                  title={t('request.payload.builder.copyTitle')}
                 >
                   {copied ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-emerald-500" />
-                      <span className="text-emerald-500 font-semibold">Copied!</span>
+                      <span className="text-emerald-500 font-semibold">{t('request.payload.builder.copied')}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5 text-sky-500" />
-                      <span>Copy</span>
+                      <span>{t('request.payload.builder.copy')}</span>
                     </>
                   )}
                 </button>
@@ -779,10 +793,10 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
                   type="button"
                   onClick={() => setIsExpandedModalOpen(false)}
                   className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-semibold text-tx-primary hover:bg-hover transition cursor-pointer ml-1"
-                  title="Collapse modal (Esc)"
+                  title={t('request.payload.builder.collapseModalTitle')}
                 >
                   <Minimize2 className="h-3.5 w-3.5 text-tx-muted" />
-                  <span>Collapse</span>
+                  <span>{t('request.payload.builder.collapse')}</span>
                 </button>
               </div>
             </div>
@@ -813,14 +827,23 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
             <div className="flex items-center justify-between border-t border-line px-5 py-2.5 bg-element/30 text-xs text-tx-muted shrink-0">
               <div className="flex items-center gap-2 text-[11px]">
                 <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Real-time sync active. Press <kbd className="rounded border border-line bg-card px-1.5 py-0.5 font-mono text-[10px] text-tx-primary">Esc</kbd> or click <b>Collapse</b> when finished.</span>
+                <span>
+                  {tRich('request.payload.builder.modalFooterHint', undefined, {
+                    kbd: (chunks) => (
+                      <kbd className="rounded border border-line bg-card px-1.5 py-0.5 font-mono text-[10px] text-tx-primary">
+                        {chunks}
+                      </kbd>
+                    ),
+                    b: (chunks) => <b>{chunks}</b>,
+                  })}
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => setIsExpandedModalOpen(false)}
                 className="rounded-lg bg-sky-500 hover:bg-sky-600 text-white font-medium px-4 py-1 text-xs transition shadow-sm cursor-pointer"
               >
-                Collapse
+                {t('request.payload.builder.collapse')}
               </button>
             </div>
           </div>

@@ -15,6 +15,8 @@ import {
 } from '../lib/requestDiff';
 import { useApiStore } from '../store/useApiStore';
 import { useBackHandler } from '../lib/backNavigation';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 export interface EnvironmentConflictModalProps {
   isOpen: boolean;
@@ -60,7 +62,10 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
   if (!isOpen) return null;
 
   const existingNames = (environments || []).map((e) => e?.name || '');
-  const copyCandidateName = generateCopyEnvironmentName(incomingEnv?.name || 'Environment', existingNames);
+  const copyCandidateName = generateCopyEnvironmentName(
+    incomingEnv?.name || t('environment.conflict.defaultName'),
+    existingNames,
+  );
   const totalChanges = (diff?.added?.length || 0) + (diff?.modified?.length || 0) + (diff?.removed?.length || 0);
 
   return (
@@ -83,9 +88,13 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
               <AlertTriangle className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-tx-primary">Environment Already Exists</h2>
+              <h2 className="text-base font-semibold text-tx-primary">{t('environment.conflict.title')}</h2>
               <p className="text-xs text-tx-muted">
-                An environment named <span className="font-semibold text-tx-secondary">"{existingEnv.name}"</span> already exists in your workspace.
+                {tRich(
+                  'environment.conflict.subtitle',
+                  { name: existingEnv.name },
+                  { strong: (content) => <span className="font-semibold text-tx-secondary">{content}</span> },
+                )}
               </p>
             </div>
           </div>
@@ -104,31 +113,33 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-tx-secondary flex items-center gap-2">
               <Globe className="h-3.5 w-3.5 text-sky-400" />
-              <span>Variable Differences</span>
+              <span>{t('environment.conflict.variableDifferences')}</span>
               <span className="text-[11px] font-normal text-tx-muted">
-                ({totalChanges} {totalChanges === 1 ? 'change' : 'changes'} detected)
+                {totalChanges === 1
+                  ? t('environment.conflict.changesDetectedSingle', { count: totalChanges })
+                  : t('environment.conflict.changesDetectedPlural', { count: totalChanges })}
               </span>
             </span>
 
             <div className="flex items-center gap-1.5 text-[11px]">
               {diff.added.length > 0 && (
                 <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-400 border border-emerald-500/20">
-                  +{diff.added.length} Added
+                  {t('environment.conflict.addedBadgeCount', { count: diff.added.length })}
                 </span>
               )}
               {diff.modified.length > 0 && (
                 <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 font-medium text-amber-400 border border-amber-500/20">
-                  ~{diff.modified.length} Modified
+                  {t('environment.conflict.modifiedBadgeCount', { count: diff.modified.length })}
                 </span>
               )}
               {diff.removed.length > 0 && (
                 <span className="inline-flex items-center rounded-full bg-rose-500/10 px-2 py-0.5 font-medium text-rose-400 border border-rose-500/20">
-                  -{diff.removed.length} Removed
+                  {t('environment.conflict.removedBadgeCount', { count: diff.removed.length })}
                 </span>
               )}
               {diff.unchangedCount > 0 && (
                 <span className="inline-flex items-center rounded-full bg-element px-2 py-0.5 font-medium text-tx-muted border border-line">
-                  {diff.unchangedCount} Same
+                  {t('environment.conflict.sameBadgeCount', { count: diff.unchangedCount })}
                 </span>
               )}
             </div>
@@ -138,7 +149,7 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
           <div className="max-h-56 overflow-y-auto rounded-xl border border-line bg-element/50 p-2 space-y-1.5">
             {totalChanges === 0 ? (
               <div className="py-6 text-center text-xs text-tx-muted">
-                All {diff.totalIncoming} variables are identical between existing and incoming environment.
+                {t('environment.conflict.allIdentical', { count: diff.totalIncoming })}
               </div>
             ) : (
               <>
@@ -149,7 +160,7 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                        + Added
+                        {t('environment.conflict.addedTag')}
                       </span>
                       <span className="text-xs font-mono font-medium text-sky-400 truncate">
                         {item.key}
@@ -157,10 +168,10 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
                     </div>
                     <div className="flex items-center gap-2 text-xs font-mono ml-3 shrink-0 max-w-[280px]">
                       <span className="text-emerald-400 truncate">
-                        {item.newValue || <em className="text-tx-muted text-[11px] not-italic">empty</em>}
+                        {item.newValue || <em className="text-tx-muted text-[11px] not-italic">{t('environment.conflict.emptyValue')}</em>}
                       </span>
                       {item.newEnabled === false && (
-                        <span className="text-[10px] text-tx-muted italic">(disabled)</span>
+                        <span className="text-[10px] text-tx-muted italic">{t('environment.conflict.disabledTag')}</span>
                       )}
                     </div>
                   </div>
@@ -173,7 +184,7 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                        ~ Modified
+                        {t('environment.conflict.modifiedTag')}
                       </span>
                       <span className="text-xs font-mono font-medium text-sky-400 truncate">
                         {item.key}
@@ -195,7 +206,7 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
                       )}
                       {item.oldEnabled !== item.newEnabled && (
                         <span className="text-[10px] text-tx-muted mt-0.5">
-                          {item.oldEnabled ? 'enabled' : 'disabled'} → {item.newEnabled ? 'enabled' : 'disabled'}
+                          {item.oldEnabled ? t('environment.conflict.stateEnabled') : t('environment.conflict.stateDisabled')} → {item.newEnabled ? t('environment.conflict.stateEnabled') : t('environment.conflict.stateDisabled')}
                         </span>
                       )}
                     </div>
@@ -209,7 +220,7 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">
-                        - Removed
+                        {t('environment.conflict.removedTag')}
                       </span>
                       <span className="text-xs font-mono font-medium text-tx-muted line-through truncate">
                         {item.key}
@@ -217,7 +228,7 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
                     </div>
                     <div className="flex items-center gap-2 text-xs font-mono ml-3 shrink-0 max-w-[280px]">
                       <span className="text-rose-400/80 truncate">
-                        {item.oldValue || <em className="text-tx-muted text-[11px] not-italic">empty</em>}
+                        {item.oldValue || <em className="text-tx-muted text-[11px] not-italic">{t('environment.conflict.emptyValue')}</em>}
                       </span>
                     </div>
                   </div>
@@ -232,21 +243,28 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
           <div className="rounded-xl border border-line bg-element/40 p-3">
             <div className="flex items-center gap-1.5 font-semibold text-tx-primary">
               <Copy className="h-3.5 w-3.5 text-sky-400" />
-              <span>Import as Copy</span>
+              <span>{t('environment.conflict.importAsCopyTitle')}</span>
             </div>
             <p className="mt-1 text-tx-muted text-[11px] leading-relaxed">
-              Imports as a new environment named{' '}
-              <span className="font-semibold text-sky-300">"{copyCandidateName}"</span>. Existing environment is kept intact.
+              {tRich(
+                'environment.conflict.importAsCopyDescription',
+                { name: copyCandidateName },
+                { strong: (content) => <span className="font-semibold text-sky-300">{content}</span> },
+              )}
             </p>
           </div>
 
           <div className="rounded-xl border border-line bg-element/40 p-3">
             <div className="flex items-center gap-1.5 font-semibold text-tx-primary">
               <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
-              <span>Replace Environment</span>
+              <span>{t('environment.conflict.replaceTitle')}</span>
             </div>
             <p className="mt-1 text-tx-muted text-[11px] leading-relaxed">
-              Replaces <span className="font-semibold text-amber-300">"{existingEnv.name}"</span> in-place. Variable values will be updated and synced.
+              {tRich(
+                'environment.conflict.replaceDescription',
+                { name: existingEnv.name },
+                { strong: (content) => <span className="font-semibold text-amber-300">{content}</span> },
+              )}
             </p>
           </div>
         </div>
@@ -266,7 +284,7 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
             onClick={onClose}
             className="rounded-xl px-4 py-2 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition disabled:opacity-50"
           >
-            Cancel
+            {t('common.actions.cancel')}
           </button>
           <button
             type="button"
@@ -279,7 +297,7 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
             ) : (
               <Copy className="h-3.5 w-3.5 text-sky-400" />
             )}
-            <span>Import as Copy</span>
+            <span>{t('environment.conflict.importAsCopyTitle')}</span>
           </button>
           <button
             type="button"
@@ -292,7 +310,7 @@ export const EnvironmentConflictModal: React.FC<EnvironmentConflictModalProps> =
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-            <span>Replace</span>
+            <span>{t('environment.conflict.replaceButton')}</span>
           </button>
         </div>
       </div>

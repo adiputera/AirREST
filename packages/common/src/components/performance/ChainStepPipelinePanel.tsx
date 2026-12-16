@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { t } from '../../i18n';
+import { tRich } from '../../i18n/rich';
 import {
   AlertTriangle,
   ArrowDown,
@@ -211,10 +213,10 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
       <div className="flex items-center justify-between gap-2 pb-2.5">
         <div>
           <div className="text-xs font-semibold text-tx-primary">
-            Chain Pipeline ({enabledCount}/{steps.length} enabled)
+            {t('runner.chainPipeline.title', { enabled: enabledCount, total: steps.length })}
           </div>
           <div className="text-[10px] text-tx-muted">
-            Click a step to configure extractors &amp; overrides. Drag to reorder.
+            {t('runner.chainPipeline.subtitle')}
           </div>
         </div>
         <button
@@ -223,7 +225,7 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
           className="inline-flex h-7 items-center gap-1 rounded-lg bg-violet-600 px-2.5 text-[11px] font-semibold text-white hover:bg-violet-500 transition shrink-0"
         >
           <Plus className="h-3.5 w-3.5" />
-          <span>Add Step</span>
+          <span>{t('runner.chainPipeline.addStep')}</span>
         </button>
       </div>
 
@@ -237,7 +239,7 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
               autoFocus
               value={pickerQuery}
               onChange={(e) => setPickerQuery(e.target.value)}
-              placeholder="Search requests across all collections..."
+              placeholder={t('runner.chainPipeline.searchPlaceholder')}
               className="h-8 w-full rounded-lg border border-line-strong bg-element pl-8 pr-2.5 text-xs text-tx-primary focus:border-violet-500 focus:outline-none"
             />
           </div>
@@ -245,8 +247,8 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
             {filteredCatalog.length === 0 ? (
               <div className="py-4 text-center text-[11px] text-tx-muted">
                 {catalog.length === 0
-                  ? 'No requests available in loaded collections yet.'
-                  : 'No matching requests found.'}
+                  ? t('runner.chainPipeline.catalogEmpty')
+                  : t('runner.chainPipeline.catalogNoMatch')}
               </div>
             ) : (
               filteredCatalog.map((entry) => (
@@ -275,9 +277,11 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
       <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
         {stepMetaList.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line-strong bg-card/50 px-4 py-10 text-center">
-            <p className="text-xs font-semibold text-tx-secondary">No steps in this chain yet</p>
+            <p className="text-xs font-semibold text-tx-secondary">{t('runner.chainPipeline.emptyTitle')}</p>
             <p className="mt-1 text-[11px] text-tx-muted">
-              Click <strong>+ Add Step</strong> to compose requests from any collection or folder.
+              {tRich('runner.chainPipeline.emptySubtitle', undefined, {
+                addBtn: (text) => <strong>{text}</strong>,
+              })}
             </p>
           </div>
         ) : (
@@ -361,7 +365,7 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
                         handleToggleStep(step.stepId);
                       }}
                       className="shrink-0 text-violet-500 hover:text-violet-400"
-                      title={step.enabled ? 'Disable step' : 'Enable step'}
+                      title={step.enabled ? t('runner.chainPipeline.disableStepTitle') : t('runner.chainPipeline.enableStepTitle')}
                     >
                       {step.enabled ? (
                         <CheckSquare className="h-3.5 w-3.5" />
@@ -385,7 +389,7 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
                           handleMoveStep(step.stepId, -1);
                         }}
                         className="rounded p-0.5 text-tx-muted hover:bg-hover hover:text-tx-primary"
-                        title="Move up"
+                        title={t('runner.sequence.moveUpTitle')}
                       >
                         <ArrowUp className="h-3 w-3" />
                       </button>
@@ -396,7 +400,7 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
                           handleMoveStep(step.stepId, 1);
                         }}
                         className="rounded p-0.5 text-tx-muted hover:bg-hover hover:text-tx-primary"
-                        title="Move down"
+                        title={t('runner.sequence.moveDownTitle')}
                       >
                         <ArrowDown className="h-3 w-3" />
                       </button>
@@ -407,7 +411,7 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
                           handleDuplicateStep(step);
                         }}
                         className="rounded p-0.5 text-tx-muted hover:bg-hover hover:text-tx-primary"
-                        title="Duplicate step"
+                        title={t('runner.chainPipeline.duplicateStepTitle')}
                       >
                         <Copy className="h-3 w-3" />
                       </button>
@@ -418,7 +422,7 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
                           handleDeleteStep(step.stepId);
                         }}
                         className="rounded p-0.5 text-tx-muted hover:bg-hover hover:text-rose-500"
-                        title="Remove step"
+                        title={t('runner.chainPipeline.removeStepTitle')}
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
@@ -433,35 +437,39 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
                         title={live.missingReason}
                       >
                         <AlertTriangle className="h-2.5 w-2.5" />
-                        Source deleted
+                        {t('runner.chainPipeline.sourceDeleted')}
                       </span>
                     )}
                     {hasScripts && (
                       <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-300">
                         <FileCode2 className="h-2.5 w-2.5" />
-                        JS
+                        {t('runner.sequence.scriptsBadge')}
                       </span>
                     )}
                     {hasOverride && (
                       <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
                         <SlidersHorizontal className="h-2.5 w-2.5" />
-                        Override
+                        {t('runner.chainPipeline.overrideBadge')}
                       </span>
                     )}
                     {step.expectedStatus && (
                       <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-300">
-                        HTTP {step.expectedStatus}
+                        {t('runner.chainPipeline.httpStatusBadge', { status: step.expectedStatus })}
                       </span>
                     )}
                     {hasActiveStepCondition(step.condition) && step.condition && (
                       <span
                         className="inline-flex items-center gap-0.5 rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-700 dark:text-indigo-300"
-                        title={`Conditional (${step.condition.mode === 'skip_if' ? 'Skip If' : 'Run If'} ${step.condition.combinator.toUpperCase()} • ${step.condition.onNotRun === 'stop_cleanly' ? 'Early Exit' : 'Skip & Continue'})`}
+                        title={t('runner.chainPipeline.conditionTitle', {
+                          mode: step.condition.mode === 'skip_if' ? t('runner.chainPipeline.conditionSkipIf') : t('runner.chainPipeline.conditionRunIf'),
+                          combinator: step.condition.combinator.toUpperCase(),
+                          action: step.condition.onNotRun === 'stop_cleanly' ? t('runner.chainPipeline.conditionEarlyExit') : t('runner.chainPipeline.conditionSkipContinue'),
+                        })}
                       >
                         <GitBranch className="h-2.5 w-2.5" />
                         <span>
-                          {step.condition.mode === 'skip_if' ? 'SKIP IF' : 'IF'}
-                          {step.condition.onNotRun === 'stop_cleanly' ? ' • Exit' : ''}
+                          {step.condition.mode === 'skip_if' ? t('runner.chainPipeline.conditionSkipBadge') : t('runner.chainPipeline.conditionIfBadge')}
+                          {step.condition.onNotRun === 'stop_cleanly' ? t('runner.chainPipeline.conditionExitSuffix') : ''}
                         </span>
                       </span>
                     )}
@@ -470,30 +478,38 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
                         className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-700 dark:text-amber-300"
                         title={
                           step.retry.mode === 'poll_until'
-                            ? `Poll up to ${step.retry.maxAttempts} attempts (${step.retry.backoff} ${step.retry.intervalMs}ms)`
-                            : `Retry on error up to ${step.retry.maxAttempts} attempts (${step.retry.backoff} ${step.retry.intervalMs}ms)`
+                            ? t('runner.chainPipeline.pollTitle', {
+                                attempts: step.retry.maxAttempts,
+                                backoff: step.retry.backoff,
+                                intervalMs: step.retry.intervalMs,
+                              })
+                            : t('runner.chainPipeline.retryTitle', {
+                                attempts: step.retry.maxAttempts,
+                                backoff: step.retry.backoff,
+                                intervalMs: step.retry.intervalMs,
+                              })
                         }
                       >
                         <RefreshCw className="h-2.5 w-2.5" />
                         <span>
-                          {step.retry.mode === 'poll_until' ? 'Poll' : 'Retry'} {step.retry.maxAttempts}x
+                          {step.retry.mode === 'poll_until'
+                            ? t('runner.chainPipeline.pollBadge', { attempts: step.retry.maxAttempts })
+                            : t('runner.chainPipeline.retryBadge', { attempts: step.retry.maxAttempts })}
                         </span>
                       </span>
                     )}
                     {step.onError === 'continue' && (
                       <span className="rounded bg-element px-1.5 py-0.5 text-[10px] text-tx-muted">
-                        Continue on error
+                        {t('runner.chainPipeline.continueOnError')}
                       </span>
                     )}
                     {consumedFromUpstream.map((v) => (
                       <span
                         key={`in-${v}`}
                         className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-700 dark:text-sky-300"
-                        title={`Consumes {{${v}}} extracted by an earlier step`}
+                        title={t('runner.chainPipeline.usesVarTitle', { token: `{{${v}}}` })}
                       >
-                        uses {'{{'}
-                        {v}
-                        {'}}'}
+                        {t('runner.chainPipeline.usesVar', { token: `{{${v}}}` })}
                       </span>
                     ))}
                   </div>
@@ -510,10 +526,10 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
                             onRunUpToStep(step.stepId);
                           }}
                           className="inline-flex items-center gap-1 rounded border border-line bg-element px-1.5 py-0.5 text-[10px] font-medium text-tx-secondary hover:border-violet-500/50 hover:text-violet-600 dark:hover:text-violet-300 disabled:opacity-40 transition"
-                          title="Run steps 1 through this step"
+                          title={t('runner.chainPipeline.runUpToHereTitle')}
                         >
                           <Play className="h-2.5 w-2.5" />
-                          <span>Run up to here</span>
+                          <span>{t('runner.chainPipeline.runUpToHere')}</span>
                         </button>
                       )}
                       {onRunFromStep && idx > 0 && (
@@ -527,12 +543,12 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
                           className="inline-flex items-center gap-1 rounded border border-line bg-element px-1.5 py-0.5 text-[10px] font-medium text-tx-secondary hover:border-violet-500/50 hover:text-violet-600 dark:hover:text-violet-300 disabled:opacity-40 transition"
                           title={
                             hasSnap
-                              ? 'Run from this step onward using cached variables from last session run'
-                              : 'Run from this step onward (no prior session snapshot; uses active environment & initial chain vars)'
+                              ? t('runner.chainPipeline.runFromHereCachedTitle')
+                              : t('runner.chainPipeline.runFromHereFreshTitle')
                           }
                         >
                           <SkipForward className="h-2.5 w-2.5" />
-                          <span>Run from here{hasSnap ? ' • cached vars' : ''}</span>
+                          <span>{hasSnap ? t('runner.chainPipeline.runFromHereCached') : t('runner.chainPipeline.runFromHere')}</span>
                         </button>
                       )}
                     </div>
@@ -561,7 +577,7 @@ export const ChainStepPipelinePanel: React.FC<ChainStepPipelinePanelProps> = ({
                         ))}
                       </div>
                     ) : (
-                      <span className="text-[10px] text-tx-faint">next step</span>
+                      <span className="text-[10px] text-tx-faint">{t('runner.chainPipeline.nextStep')}</span>
                     )}
                   </div>
                 )}

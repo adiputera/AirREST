@@ -1,8 +1,34 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
 import vm from 'node:vm';
+
+function loadI18nModules(reactStub) {
+  const i18nDir = path.resolve(new URL('../packages/common/src/i18n', import.meta.url).pathname);
+  const cache = new Map();
+  const load = (absPath) => {
+    if (cache.has(absPath)) return cache.get(absPath);
+    const source = fs.readFileSync(absPath, 'utf8');
+    const compiled = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
+    }).outputText;
+    const mod = { exports: {} };
+    cache.set(absPath, mod.exports);
+    const resolveLocal = (spec) => {
+      const base = path.resolve(path.dirname(absPath), spec);
+      return [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')].find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+    };
+    vm.runInNewContext(compiled, {
+      exports: mod.exports, module: mod,
+      require: (id) => (id === 'react' ? reactStub : load(resolveLocal(id))),
+      Object, Set, Array, RegExp, String,
+    }, { filename: absPath });
+    return mod.exports;
+  };
+  return { i18n: load(path.join(i18nDir, 'index.ts')), rich: load(path.join(i18nDir, 'rich.tsx')) };
+}
 
 function loadCloudApi() {
   const source = fs.readFileSync(new URL('../packages/common/src/lib/cloudApi.ts', import.meta.url), 'utf8')
@@ -492,9 +518,12 @@ function renderLoginModal({ authProvider, cloudClient, store, onClose = () => {}
     },
     useEffect: () => {},
   };
+  const { i18n, rich } = loadI18nModules(react);
   const modules = {
     react,
     'lucide-react': {},
+    '../i18n': i18n,
+    '../i18n/rich': rich,
     '../lib/backNavigation': { useBackHandler: () => {} },
     '../store/useApiStore': { useApiStore: store },
     '../store/storeContext': { useStoreContext: () => store },
@@ -782,8 +811,9 @@ test('provider sign-out cannot log out a replacement session', async () => {
   const passwordModal = () => {};
   const capabilities = { editableProfile: false, passwordChange: false };
   const react = { __esModule: true, default: { createElement: (type, props, ...children) => ({ type, props: props || {}, children }), Fragment: 'fragment' }, useState: (initial) => [initial, () => {}], useRef: (current) => ({ current }), useEffect: () => {} };
+  const { i18n } = loadI18nModules(react);
   const modules = {
-    react, 'lucide-react': {}, '../lib/backNavigation': { useBackHandler: () => {} },
+    react, 'lucide-react': {}, '../i18n': i18n, '../lib/backNavigation': { useBackHandler: () => {} },
     '../store/useApiStore': { useApiStore: store }, '../store/storeContext': { useStoreContext: () => store },
     '../workspace/cloudSession': { isCloudSessionActive: (config) => Boolean(config.token || (config.sessionKind === 'provider' && config.user?.id)) },
     '../context': { useProductPolicy: () => ({ workspace: { cloud: true } }), useAuthProvider: () => ({ capabilities, signOut: (request) => new Promise((resolve) => { received = request; finishSignOut = resolve; }) }) },

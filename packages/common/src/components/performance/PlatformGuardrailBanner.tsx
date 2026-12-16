@@ -1,6 +1,7 @@
 import React from 'react';
 import { Info } from 'lucide-react';
 import type { PlatformPerformanceLimits } from '../../lib/loadProfileMath';
+import { t } from '../../i18n';
 
 interface PlatformGuardrailBannerProps {
   platformId?: 'extension' | 'desktop' | 'android' | 'web';
@@ -15,19 +16,22 @@ function getGuardrailBannerCopy(
 ): { title: string; body: string } {
   if (platformId === 'extension') {
     return {
-      title: `Browser Extension Guardrail (Max ${limits.maxVUs} VUs)`,
-      body: `Chromium caps HTTP/1.1 to ${limits.http1ConnectionLimit || 6} concurrent sockets per host. For true ${goalLabel} up to 10,000 VUs, use AirREST Desktop.`,
+      title: t('runner.guardrail.extensionTitle', { maxVUs: limits.maxVUs }),
+      body: t('runner.guardrail.extensionBody', {
+        connectionLimit: limits.http1ConnectionLimit || 6,
+        goalLabel,
+      }),
     };
   }
   if (platformId === 'android') {
     return {
-      title: `Android Smoke Mode (Max ${limits.maxVUs} VUs)`,
-      body: `Meant only for preview and quick smoke checks, not real performance testing. Mobile runtimes cap virtual users for stability—use AirREST Desktop for true ${goalLabel} up to 10,000 VUs.`,
+      title: t('runner.guardrail.androidTitle', { maxVUs: limits.maxVUs }),
+      body: t('runner.guardrail.androidBody', { goalLabel }),
     };
   }
   return {
-    title: `Web Guardrail (Max ${limits.maxVUs} VUs)`,
-    body: `Web runtimes cap virtual users for stability. Use AirREST Desktop for true ${goalLabel} up to 10,000 VUs.`,
+    title: t('runner.guardrail.webTitle', { maxVUs: limits.maxVUs }),
+    body: t('runner.guardrail.webBody', { goalLabel }),
   };
 }
 

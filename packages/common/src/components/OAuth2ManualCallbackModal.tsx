@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Copy, Check, ExternalLink, KeyRound, X } from 'lucide-react';
 import { parseOAuth2CallbackInput } from '../lib/oauth2Client';
 import { useBackHandler } from '../lib/backNavigation';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 export interface OAuth2ManualCallbackModalProps {
   isOpen: boolean;
@@ -54,8 +56,8 @@ export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps>
     if (!trimmed) {
       setError(
         isImplicit
-          ? 'Paste the redirected callback URL (containing #access_token=...) to continue.'
-          : 'Paste the redirected callback URL (or authorization code) to continue.'
+          ? t('auth.oauth2Callback.missingImplicitInput')
+          : t('auth.oauth2Callback.missingCodeInput')
       );
       return;
     }
@@ -65,15 +67,15 @@ export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps>
       });
       if (isImplicit) {
         if (!parsed.accessToken && !parsed.idToken) {
-          setError('Could not find an access_token or id_token in the pasted input.');
+          setError(t('auth.oauth2Callback.missingImplicitToken'));
           return;
         }
       } else if (!parsed.code) {
-        setError('Could not find an authorization code in the pasted input.');
+        setError(t('auth.oauth2Callback.missingAuthCode'));
         return;
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid callback input.');
+      setError(err instanceof Error ? err.message : t('auth.oauth2Callback.invalidInput'));
       return;
     }
     setError(null);
@@ -91,13 +93,13 @@ export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps>
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5 bg-card/60">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-sky-500" />
-            <h3 className="text-sm font-semibold text-tx-primary">Complete OAuth 2.0 Callback</h3>
+            <h3 className="text-sm font-semibold text-tx-primary">{t('auth.oauth2Callback.title')}</h3>
           </div>
           <button
             type="button"
             onClick={onCancel}
             className="rounded-lg p-1 text-tx-muted hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-            aria-label="Close callback dialog"
+            aria-label={t('auth.oauth2Callback.closeAriaLabel')}
           >
             <X className="h-4 w-4" />
           </button>
@@ -105,23 +107,18 @@ export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <p className="text-xs text-tx-secondary leading-relaxed">
-            {isImplicit ? (
-              <>
-                Sign in using the opened browser page. Once redirected, copy the full callback URL containing{' '}
-                <code className="font-mono text-sky-500">#access_token=...</code> from the browser address bar and paste it
-                below.
-              </>
-            ) : (
-              <>
-                Sign in using the opened browser page. Once redirected, copy the full callback URL from the browser
-                address bar (or just the <code className="font-mono text-sky-500">code</code> value) and paste it below.
-              </>
-            )}
+            {isImplicit
+              ? tRich('auth.oauth2Callback.implicitInstructions', undefined, {
+                  code: (content) => <code className="font-mono text-sky-500">{content}</code>,
+                })
+              : tRich('auth.oauth2Callback.codeInstructions', undefined, {
+                  code: (content) => <code className="font-mono text-sky-500">{content}</code>,
+                })}
           </p>
 
           <div className="rounded-lg border border-line bg-card/70 p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-tx-muted">Authorization URL</span>
+              <span className="text-[11px] font-medium text-tx-muted">{t('auth.oauth2Callback.authorizationUrlLabel')}</span>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -129,7 +126,7 @@ export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps>
                   className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-tx-secondary hover:bg-hover transition cursor-pointer"
                 >
                   {copiedUrl ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-                  <span>{copiedUrl ? 'Copied' : 'Copy'}</span>
+                  <span>{copiedUrl ? t('auth.shared.copied') : t('auth.shared.copy')}</span>
                 </button>
                 {onReopenUrl && (
                   <button
@@ -138,7 +135,7 @@ export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps>
                     className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 transition cursor-pointer"
                   >
                     <ExternalLink className="h-3 w-3" />
-                    <span>Open Browser</span>
+                    <span>{t('auth.oauth2Callback.openBrowserButton')}</span>
                   </button>
                 )}
               </div>
@@ -151,8 +148,8 @@ export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps>
           <div className="space-y-1.5">
             <label className="block text-xs font-medium text-tx-secondary">
               {isImplicit
-                ? 'Redirected Callback URL (#access_token=...)'
-                : 'Redirected Callback URL or Authorization Code'}
+                ? t('auth.oauth2Callback.implicitInputLabel')
+                : t('auth.oauth2Callback.codeInputLabel')}
             </label>
             <textarea
               value={input}
@@ -183,14 +180,14 @@ export const OAuth2ManualCallbackModal: React.FC<OAuth2ManualCallbackModalProps>
               onClick={onCancel}
               className="rounded-lg border border-line px-3.5 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover transition cursor-pointer"
             >
-              Cancel
+              {t('common.actions.cancel')}
             </button>
             <button
               type="submit"
               disabled={!input.trim()}
               className="rounded-lg bg-sky-500 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-50 transition cursor-pointer"
             >
-              {isImplicit ? 'Save Access Token' : 'Exchange Code for Token'}
+              {isImplicit ? t('auth.oauth2Callback.saveTokenButton') : t('auth.oauth2Callback.exchangeCodeButton')}
             </button>
           </div>
         </form>

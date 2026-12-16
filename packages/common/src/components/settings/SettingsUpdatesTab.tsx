@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Check, Info, RefreshCw } from 'lucide-react';
+import { t } from '../../i18n';
 import type { DesktopUpdaterAdapter, DesktopUpdaterStatusSnapshot } from '../../types/platform';
 
 export interface SettingsUpdatesTabProps {
@@ -88,18 +89,20 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
       if (result.status === 'up_to_date') {
         setFeedback({
           kind: 'success',
-          text: `You are running the latest version${appVersionBadge ? ` (${appVersionBadge})` : ''}.`,
+          text: appVersionBadge
+            ? t('updates.common.upToDateWithVersion', { version: appVersionBadge })
+            : t('updates.common.upToDate'),
         });
       } else if (result.status === 'error') {
         setFeedback({
           kind: 'error',
-          text: result.message || 'Could not check for updates.',
+          text: result.message || t('updates.common.checkFailed'),
         });
       }
     } catch (err) {
       setFeedback({
         kind: 'error',
-        text: err instanceof Error && err.message ? err.message : 'Could not check for updates.',
+        text: err instanceof Error && err.message ? err.message : t('updates.common.checkFailed'),
       });
     } finally {
       setIsCheckingUpdates(false);
@@ -110,7 +113,7 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
     if (!releaseUrl || !onOpenExternalUrl || isRunningAction) return;
     await runUpdaterAction(
       () => onOpenExternalUrl(releaseUrl),
-      'Could not open the release page. Please try again.',
+      t('updates.desktop.errors.openReleaseFailed'),
     );
   };
 
@@ -125,10 +128,10 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
           <Info className="h-4 w-4 text-sky-500 shrink-0 mt-0.5" />
           <div>
             <div className="font-medium text-tx-primary">
-              Desktop Application Updates (Local Only)
+              {t('updates.desktop.title')}
             </div>
             <p className="text-[11px] text-tx-muted mt-0.5 leading-relaxed">
-              Control how AirREST Desktop checks for, downloads, and applies updates on this device. Saved locally and never synced to Cloud.
+              {t('updates.desktop.subtitle')}
             </p>
           </div>
         </div>
@@ -143,12 +146,12 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-0.5 max-w-md">
             <span id="auto-update-toggle-label" className="font-semibold text-tx-primary block">
-              Automatic Updates
+              {t('updates.desktop.autoToggle.label')}
             </span>
             <p className="text-[11px] text-tx-muted leading-relaxed">
               {autoUpdateEnabled
-                ? 'Enabled: AirREST automatically downloads updates in the background and installs them on restart or window close.'
-                : 'Disabled: AirREST still checks for new versions at startup and asks before downloading (Download, Later, or Skip this version).'}
+                ? t('updates.desktop.autoToggle.enabledHelp')
+                : t('updates.desktop.autoToggle.disabledHelp')}
             </p>
           </div>
           <div className="flex items-center gap-2.5 shrink-0">
@@ -171,7 +174,9 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
               />
             </button>
             <span className="text-tx-secondary font-medium w-7">
-              {autoUpdateEnabled ? 'On' : 'Off'}
+              {autoUpdateEnabled
+                ? t('updates.desktop.autoToggle.on')
+                : t('updates.desktop.autoToggle.off')}
             </span>
           </div>
         </div>
@@ -179,10 +184,10 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
         <div className="border-t border-line pt-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5 max-w-md">
             <span className="font-semibold text-tx-primary block">
-              Manual Update Check
+              {t('updates.desktop.manualCheck.label')}
             </span>
             <p className="text-[11px] text-tx-muted">
-              Check immediately for the latest Desktop release (includes any previously skipped version).
+              {t('updates.desktop.manualCheck.help')}
             </p>
           </div>
           <button
@@ -204,8 +209,8 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
             />
             <span>
               {isCheckingUpdates || phase === 'checking'
-                ? 'Checking...'
-                : 'Check for Updates'}
+                ? t('updates.common.checking')
+                : t('updates.common.checkForUpdates')}
             </span>
           </button>
         </div>
@@ -232,16 +237,19 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
               <div className="flex-1 min-w-0 space-y-2">
                 <p className="leading-relaxed">
                   {phase === 'available'
-                    ? `Update${versionSuffix} is available to download.`
+                    ? t('updates.desktop.status.available', { versionSuffix })
                     : phase === 'downloading'
-                      ? `Downloading update${versionSuffix}...${progress > 0 ? ` (${progress}%)` : ''}`
+                      ? t('updates.desktop.status.downloading', {
+                          versionSuffix,
+                          progressSuffix: progress > 0 ? ` (${progress}%)` : '',
+                        })
                       : phase === 'ready'
-                        ? `Update${versionSuffix} is downloaded and ready to install. Restart now or continue working.`
+                        ? t('updates.desktop.status.ready', { versionSuffix })
                         : phase === 'installing'
-                          ? `Installing update${versionSuffix} and restarting application...`
+                          ? t('updates.desktop.status.installing', { versionSuffix })
                           : phase === 'download_error'
-                            ? 'Could not download or verify the update. You can retry or download it manually.'
-                            : 'Could not apply the update. You can retry when ready.'}
+                            ? t('updates.desktop.status.downloadError')
+                            : t('updates.desktop.status.applyError')}
                 </p>
 
                 {phase === 'downloading' && (
@@ -261,12 +269,12 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
                       onClick={() =>
                         void runUpdaterAction(
                           desktopUpdater.downloadUpdate,
-                          'Could not start update download.',
+                          t('updates.desktop.errors.downloadStartFailed'),
                         )
                       }
                       className="rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-1.5 text-xs font-medium text-white shadow-sm disabled:opacity-50 transition cursor-pointer"
                     >
-                      Download
+                      {t('updates.desktop.actions.download')}
                     </button>
                     {releaseUrl && onOpenExternalUrl && (
                       <button
@@ -275,7 +283,7 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
                         onClick={() => void handleOpenRelease()}
                         className="px-2 py-1.5 text-xs font-medium text-sky-600 dark:text-sky-300 hover:underline disabled:opacity-50 cursor-pointer"
                       >
-                        View changelog
+                        {t('updates.desktop.actions.viewChangelog')}
                       </button>
                     )}
                     <button
@@ -284,13 +292,13 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
                       onClick={() =>
                         void runUpdaterAction(
                           desktopUpdater.dismissUpdate,
-                          'Could not dismiss update prompt.',
-                          { kind: 'info', text: 'Update deferred for this session.' },
+                          t('updates.desktop.errors.dismissFailed'),
+                          { kind: 'info', text: t('updates.desktop.status.deferred') },
                         )
                       }
                       className="rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover disabled:opacity-50 transition cursor-pointer"
                     >
-                      Later
+                      {t('updates.desktop.actions.later')}
                     </button>
                     <button
                       type="button"
@@ -298,16 +306,16 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
                       onClick={() =>
                         void runUpdaterAction(
                           desktopUpdater.skipVersion,
-                          'Could not skip this version.',
+                          t('updates.desktop.errors.skipFailed'),
                           {
                             kind: 'info',
-                            text: `Skipped${versionSuffix} for automatic checks. Run Check for Updates anytime to install it.`,
+                            text: t('updates.desktop.status.skipped', { versionSuffix }),
                           },
                         )
                       }
                       className="px-2 py-1.5 text-xs font-medium text-tx-muted hover:text-tx-primary disabled:opacity-50 transition cursor-pointer"
                     >
-                      Skip this version
+                      {t('updates.desktop.actions.skipVersion')}
                     </button>
                   </div>
                 )}
@@ -320,12 +328,12 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
                       onClick={() =>
                         void runUpdaterAction(
                           desktopUpdater.restartToUpdate,
-                          'Could not restart to apply the update.',
+                          t('updates.desktop.errors.restartFailed'),
                         )
                       }
                       className="rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-1.5 text-xs font-medium text-white shadow-sm disabled:opacity-50 transition cursor-pointer"
                     >
-                      Restart Now
+                      {t('updates.desktop.actions.restartNow')}
                     </button>
                     {releaseUrl && onOpenExternalUrl && (
                       <button
@@ -334,7 +342,7 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
                         onClick={() => void handleOpenRelease()}
                         className="px-2 py-1.5 text-xs font-medium text-sky-600 dark:text-sky-300 hover:underline disabled:opacity-50 cursor-pointer"
                       >
-                        View changelog
+                        {t('updates.desktop.actions.viewChangelog')}
                       </button>
                     )}
                     {!updaterSnapshot.bannerDismissed && (
@@ -344,12 +352,12 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
                         onClick={() =>
                           void runUpdaterAction(
                             desktopUpdater.dismissUpdate,
-                            'Could not dismiss update banner.',
+                            t('updates.desktop.errors.dismissBannerFailed'),
                           )
                         }
                         className="rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover disabled:opacity-50 transition cursor-pointer"
                       >
-                        Later
+                        {t('updates.desktop.actions.later')}
                       </button>
                     )}
                   </div>
@@ -363,12 +371,12 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
                       onClick={() =>
                         void runUpdaterAction(
                           desktopUpdater.retryDownload,
-                          'Could not retry update download.',
+                          t('updates.desktop.errors.retryDownloadFailed'),
                         )
                       }
                       className="rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-1.5 text-xs font-medium text-white shadow-sm disabled:opacity-50 transition cursor-pointer"
                     >
-                      Retry download
+                      {t('updates.desktop.actions.retryDownload')}
                     </button>
                     {releaseUrl && onOpenExternalUrl && (
                       <button
@@ -377,7 +385,7 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
                         onClick={() => void handleOpenRelease()}
                         className="px-2 py-1.5 text-xs font-medium text-sky-600 dark:text-sky-300 hover:underline disabled:opacity-50 cursor-pointer"
                       >
-                        Open release
+                        {t('updates.desktop.actions.openRelease')}
                       </button>
                     )}
                     <button
@@ -386,12 +394,12 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
                       onClick={() =>
                         void runUpdaterAction(
                           desktopUpdater.dismissUpdate,
-                          'Could not dismiss update error.',
+                          t('updates.desktop.errors.dismissErrorFailed'),
                         )
                       }
                       className="rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover disabled:opacity-50 transition cursor-pointer"
                     >
-                      Dismiss
+                      {t('updates.desktop.actions.dismiss')}
                     </button>
                   </div>
                 )}
@@ -404,12 +412,12 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
                       onClick={() =>
                         void runUpdaterAction(
                           desktopUpdater.restartToUpdate,
-                          'Could not restart to apply the update.',
+                          t('updates.desktop.errors.restartFailed'),
                         )
                       }
                       className="rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-1.5 text-xs font-medium text-white shadow-sm disabled:opacity-50 transition cursor-pointer"
                     >
-                      Retry restart
+                      {t('updates.desktop.actions.retryRestart')}
                     </button>
                     {releaseUrl && onOpenExternalUrl && (
                       <button
@@ -418,7 +426,7 @@ export const SettingsUpdatesTab: React.FC<SettingsUpdatesTabProps> = ({
                         onClick={() => void handleOpenRelease()}
                         className="px-2 py-1.5 text-xs font-medium text-sky-600 dark:text-sky-300 hover:underline disabled:opacity-50 cursor-pointer"
                       >
-                        View changelog
+                        {t('updates.desktop.actions.viewChangelog')}
                       </button>
                     )}
                   </div>

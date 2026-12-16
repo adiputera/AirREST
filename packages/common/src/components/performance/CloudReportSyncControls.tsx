@@ -9,6 +9,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { t } from '../../i18n';
 import type {
   ChainedRunReport,
   FunctionalRunReport,
@@ -65,18 +66,22 @@ export const CloudReportSyncButton: React.FC<CloudReportSyncButtonProps> = ({
   if (isSynced) {
     const syncedDisplay = formatDateTimeDisplay(syncedAt);
     const details = [
-      syncedByName ? `by ${syncedByName}` : '',
-      syncedDisplay ? `at ${syncedDisplay}` : '',
+      syncedByName ? t('runner.reports.cloud.syncedBy', { name: syncedByName }) : '',
+      syncedDisplay ? t('runner.reports.cloud.syncedAt', { time: syncedDisplay }) : '',
     ]
       .filter(Boolean)
       .join(' ');
     return (
       <span
-        title={details ? `Synced to cloud ${details}` : 'Synced to cloud'}
+        title={
+          details
+            ? t('runner.reports.cloud.syncedTooltipWithDetails', { details })
+            : t('runner.reports.cloud.syncedTooltip')
+        }
         className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 text-xs font-medium text-emerald-600 dark:text-emerald-300"
       >
         <CheckCircle2 className="h-3.5 w-3.5" />
-        <span>Synced</span>
+        <span>{t('runner.reports.cloud.syncedBadge')}</span>
       </span>
     );
   }
@@ -86,7 +91,7 @@ export const CloudReportSyncButton: React.FC<CloudReportSyncButtonProps> = ({
       type="button"
       disabled={isSyncing || !canSync}
       onClick={onSync}
-      title={!canSync && disabledReason ? disabledReason : 'Manually sync this sanitized report to cloud'}
+      title={!canSync && disabledReason ? disabledReason : t('runner.reports.cloud.syncButtonTitle')}
       className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 text-xs font-medium text-sky-600 dark:text-sky-300 hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-45 transition"
     >
       {isSyncing ? (
@@ -94,7 +99,7 @@ export const CloudReportSyncButton: React.FC<CloudReportSyncButtonProps> = ({
       ) : (
         <CloudUpload className="h-3.5 w-3.5" />
       )}
-      <span>{isSyncing ? 'Syncing...' : 'Sync to Cloud'}</span>
+      <span>{isSyncing ? t('runner.reports.cloud.syncingButton') : t('runner.reports.cloud.syncButton')}</span>
     </button>
   );
 };
@@ -108,22 +113,22 @@ export const ReportOriginBadges: React.FC<OriginBadgeProps> = ({ origin, importe
   <>
     {origin === 'synced' && (
       <span className="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/10 px-1 py-px text-[9px] font-semibold text-emerald-600 dark:text-emerald-300">
-        Synced
+        {t('runner.reports.cloud.syncedBadge')}
       </span>
     )}
     {origin === 'cloud' && (
       <span className="shrink-0 rounded border border-sky-500/30 bg-sky-500/10 px-1 py-px text-[9px] font-semibold text-sky-600 dark:text-sky-300">
-        Cloud
+        {t('runner.reports.cloud.originCloud')}
       </span>
     )}
     {origin === 'local' && (
       <span className="shrink-0 rounded border border-line bg-element px-1 py-px text-[9px] font-medium text-tx-muted">
-        Local
+        {t('runner.reports.cloud.originLocal')}
       </span>
     )}
     {imported && (
       <span className="shrink-0 rounded border border-violet-500/30 bg-violet-500/10 px-1 py-px text-[9px] font-semibold text-violet-600 dark:text-violet-300">
-        Imported
+        {t('runner.reports.cloud.originImported')}
       </span>
     )}
   </>
@@ -196,7 +201,7 @@ export function CloudReportHistoryDropdownContent<T extends { id: string; starte
             </div>
             <div className="text-[10px] text-tx-muted">
               {renderSubtitle(item)}
-              {item.createdByName ? ` • by ${item.createdByName}` : ''}
+              {item.createdByName ? t('runner.reports.cloud.historyCreatedBySuffix', { name: item.createdByName }) : ''}
             </div>
           </button>
           {allowDelete && (
@@ -207,7 +212,11 @@ export function CloudReportHistoryDropdownContent<T extends { id: string; starte
                 onDeleteItem(item);
               }}
               className="rounded p-1 text-tx-muted hover:bg-rose-500/15 hover:text-rose-500"
-              title={item.origin === 'local' ? 'Delete local run' : 'Delete run from local & cloud'}
+              title={
+                item.origin === 'local'
+                  ? t('runner.reports.cloud.deleteLocalRunTitle')
+                  : t('runner.reports.cloud.deleteCloudAndLocalTitle')
+              }
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -228,11 +237,11 @@ export function CloudReportHistoryDropdownContent<T extends { id: string; starte
               e.stopPropagation();
               onRefreshCloud();
             }}
-            title="Refresh cloud reports"
+            title={t('runner.reports.cloud.refreshTitle')}
             className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-300 hover:bg-sky-500/10 disabled:opacity-50"
           >
             <RefreshCw className={`h-3 w-3 ${isLoadingCloud ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
+            <span>{t('runner.reports.cloud.refreshButton')}</span>
           </button>
         )}
       </div>
@@ -245,7 +254,7 @@ export function CloudReportHistoryDropdownContent<T extends { id: string; starte
 
       {items.length === 0 ? (
         <div className="px-2.5 py-3 text-center text-[11px] text-tx-muted">
-          {isLoadingCloud ? 'Loading cloud reports...' : 'No saved runs in this scope yet.'}
+          {isLoadingCloud ? t('runner.reports.cloud.loadingHistory') : t('runner.reports.cloud.emptyScopeHistory')}
         </div>
       ) : (
         <div className="space-y-0.5">{renderRows(items)}</div>
@@ -263,10 +272,10 @@ export function CloudReportHistoryDropdownContent<T extends { id: string; starte
           >
             <span className="inline-flex items-center gap-1.5">
               <Cloud className="h-3.5 w-3.5 text-sky-500" />
-              <span>All Cloud Chain Reports in Scope</span>
+              <span>{t('runner.reports.cloud.allScopeChains')}</span>
             </span>
             <span className="text-[10px] text-tx-muted">
-              {extraCloudSection.showAll ? 'Hide' : 'Show'}
+              {extraCloudSection.showAll ? t('runner.reports.cloud.hide') : t('runner.reports.cloud.show')}
             </span>
           </button>
           {extraCloudSection.showAll && (
@@ -274,11 +283,11 @@ export function CloudReportHistoryDropdownContent<T extends { id: string; starte
               {extraCloudSection.isLoading ? (
                 <div className="flex items-center justify-center gap-1.5 px-2 py-2 text-[11px] text-tx-muted">
                   <Loader2 className="h-3 w-3 animate-spin" />
-                  <span>Loading scope chain reports...</span>
+                  <span>{t('runner.reports.cloud.loadingScopeChains')}</span>
                 </div>
               ) : extraCloudSection.items.length === 0 ? (
                 <div className="px-2 py-2 text-center text-[10px] text-tx-muted">
-                  No other cloud chain reports in this scope.
+                  {t('runner.reports.cloud.emptyScopeChains')}
                 </div>
               ) : (
                 renderRows(extraCloudSection.items)
@@ -324,7 +333,7 @@ export const CloudReportDeleteModal: React.FC<CloudReportDeleteModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-semibold text-tx-primary">
-                Delete Cloud {pending.kindLabel} Report?
+                {t('runner.reports.cloud.deleteModalTitle', { kindLabel: pending.kindLabel })}
               </h3>
               <p className="text-xs text-tx-muted truncate max-w-[290px]">{pending.item.title}</p>
             </div>
@@ -341,8 +350,8 @@ export const CloudReportDeleteModal: React.FC<CloudReportDeleteModalProps> = ({
 
         <p className="text-xs leading-relaxed text-tx-secondary">
           {hasLocalCopy
-            ? 'This report has been synced to the cloud. Deleting it will permanently remove both the cloud copy (for all teammates in this scope) and your local copy.'
-            : 'Deleting this cloud report will permanently remove it from the server for all teammates in this scope.'}
+            ? t('runner.reports.cloud.deleteModalBodyWithLocal')
+            : t('runner.reports.cloud.deleteModalBodyCloudOnly')}
         </p>
 
         {pending.error && (
@@ -358,7 +367,7 @@ export const CloudReportDeleteModal: React.FC<CloudReportDeleteModalProps> = ({
             onClick={onCancel}
             className="inline-flex h-8 items-center rounded-lg border border-line bg-card px-3 text-xs font-medium text-tx-secondary hover:bg-hover disabled:opacity-50"
           >
-            Cancel
+            {t('common.actions.cancel')}
           </button>
           {pending.error && hasLocalCopy && (
             <button
@@ -367,7 +376,7 @@ export const CloudReportDeleteModal: React.FC<CloudReportDeleteModalProps> = ({
               onClick={onDeleteLocalOnly}
               className="inline-flex h-8 items-center rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 text-xs font-medium text-amber-600 dark:text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
             >
-              Delete Local Copy Only
+              {t('runner.reports.cloud.deleteLocalOnly')}
             </button>
           )}
           <button
@@ -377,7 +386,13 @@ export const CloudReportDeleteModal: React.FC<CloudReportDeleteModalProps> = ({
             className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
           >
             {pending.isDeleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            <span>{pending.error ? 'Retry Delete' : hasLocalCopy ? 'Delete Cloud & Local' : 'Delete from Cloud'}</span>
+            <span>
+              {pending.error
+                ? t('runner.reports.cloud.retryDelete')
+                : hasLocalCopy
+                  ? t('runner.reports.cloud.deleteCloudAndLocal')
+                  : t('runner.reports.cloud.deleteFromCloud')}
+            </span>
           </button>
         </div>
       </div>

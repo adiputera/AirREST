@@ -4,11 +4,38 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import ts from 'typescript';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const require = createRequire(import.meta.url);
+
+function loadI18nModule(reactStub) {
+  const i18nDir = path.resolve(__dirname, '../packages/common/src/i18n');
+  const cache = new Map();
+  const load = (absPath) => {
+    if (cache.has(absPath)) return cache.get(absPath);
+    const source = fs.readFileSync(absPath, 'utf8');
+    const compiled = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
+    }).outputText;
+    const mod = { exports: {} };
+    cache.set(absPath, mod.exports);
+    const resolveLocal = (spec) => {
+      const base = path.resolve(path.dirname(absPath), spec);
+      return [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')].find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+    };
+    vm.runInNewContext(compiled, {
+      exports: mod.exports,
+      module: mod,
+      require: (id) => (id === 'react' ? reactStub : load(resolveLocal(id))),
+      Object, Set, Array, RegExp, String,
+    }, { filename: absPath });
+    return mod.exports;
+  };
+  return load(path.join(i18nDir, 'index.ts'));
+}
 
 function loadTsModule(relPath) {
   const absPath = path.resolve(__dirname, relPath);
@@ -463,6 +490,7 @@ test('F07: password-masked VariableInput + AutocompletePortal hides active and i
     return mod.exports;
   };
 
+  const i18nMod = loadI18nModule(RealReact);
   const acMod = loadCjs(compileCjs(autocompleteSrc, 'autocomplete.ts'), {});
   let capturedPortalElement = null;
   const portalMod = loadCjs(compileCjs(portalSrc, 'AutocompletePortal.tsx'), {
@@ -475,6 +503,7 @@ test('F07: password-masked VariableInput + AutocompletePortal hides active and i
     },
     'lucide-react': new Proxy({}, { get: (_t, prop) => (p) => RealReact.createElement('svg', { 'data-icon': String(prop), ...p }) }),
     '../lib/autocomplete': acMod,
+    '../i18n': i18nMod,
   });
 
   const varsSrc = fs.readFileSync(path.resolve(__dirname, '../packages/common/src/lib/variables.ts'), 'utf-8');
@@ -639,6 +668,7 @@ test('A1 & A2: nested JSON/brace-aware replacement and external value sync (Undo
       },
       useLayoutEffect() { },
     };
+    const i18nMod = loadI18nModule(RealReact);
     const acMod = (() => {
       const m = { exports: {} };
       new Function('require', 'module', 'exports', compileCjs(autocompleteSrc, 'autocomplete.ts'))(require, m, m.exports);
@@ -651,6 +681,7 @@ test('A1 & A2: nested JSON/brace-aware replacement and external value sync (Undo
         if (id === 'react-dom') return { createPortal: (el) => el };
         if (id === 'lucide-react') return new Proxy({}, { get: () => () => null });
         if (id === '../lib/autocomplete') return acMod;
+        if (id === '../i18n') return i18nMod;
         return require(id);
       }, m, m.exports);
       return m.exports;
@@ -838,11 +869,13 @@ test('A3-A6: CodeEditor/PayloadBuilder Escape, Tab/Shift+Tab/Ctrl+Enter, last-wi
     const fakeRect = { left: 10, top: 20, bottom: 44, right: 300, width: 290, height: 24 };
     refs.push = Array.prototype.push;
     const storeState = { environments: envs, activeEnvironmentId: 'env-a5' };
+    const i18nMod = loadI18nModule(fakeReact);
     const portalMod = {};
     new Function('exports', 'require', 'module', compileCjs(portalSrc, 'AutocompletePortal.tsx'))(portalMod, (spec) => {
       if (spec === 'react') return fakeReact;
       if (spec === 'react-dom') return { createPortal: (node) => node };
       if (spec === 'lucide-react') return new Proxy({}, { get: () => () => null });
+      if (spec === '../i18n') return i18nMod;
       throw new Error(`Unexpected dep ${spec}`);
     }, { exports: portalMod });
 

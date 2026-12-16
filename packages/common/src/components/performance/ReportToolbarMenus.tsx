@@ -15,6 +15,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { t } from '../../i18n';
 import type { MergedReportHistoryItem } from '../../types/api';
 import {
   CloudReportHistoryDropdownContent,
@@ -78,16 +79,16 @@ export function ReportHistoryMenu<T extends { id: string; startedAt: number; tit
   onSelectHistoryReport,
   onDeleteHistoryReport,
   onImportReportFile,
-  importLabel = 'Import Report (.airrest-report.json)...',
+  importLabel = t('runner.reports.menus.importLabelDefault'),
   importButtonClassName = 'mb-1.5 flex w-full items-center gap-2 rounded-lg border border-dashed border-sky-500/35 bg-sky-500/5 px-2.5 py-2 text-left text-xs font-medium text-sky-600 dark:text-sky-300 hover:bg-sky-500/15 transition',
   renderCloudTitle,
   renderCloudSubtitle,
   localSectionHeading,
-  emptyLocalMessage = 'No saved runs in this workspace yet.',
+  emptyLocalMessage = t('runner.reports.menus.emptyLocalDefault'),
   extraCloudSection,
   renderLocalRowBody,
   localRowActiveClass = 'bg-sky-500/15 text-tx-primary',
-  deleteButtonTitle = 'Delete saved run',
+  deleteButtonTitle = t('runner.reports.menus.deleteButtonDefault'),
 }: ReportHistoryMenuProps<T>) {
   return (
     <div className="relative">
@@ -227,13 +228,13 @@ export const ReportExportMenu: React.FC<ReportExportMenuProps> = ({
   menuZClass = 'z-30',
   onShareReport,
   onExportHtml,
-  htmlLabel = 'HTML Report',
+  htmlLabel = t('runner.reports.menus.htmlReportDefault'),
   onExportJson,
-  jsonLabel = 'JSON Results',
+  jsonLabel = t('runner.reports.menus.jsonResultsDefault'),
   jsonIcon = 'database',
   onExportJunitXml,
   onExportMarkdown,
-  markdownLabel = 'Markdown (.md)',
+  markdownLabel = t('runner.reports.menus.markdownDefault'),
   onCopyMarkdown,
   extraExportItems,
 }) => {
@@ -244,7 +245,7 @@ export const ReportExportMenu: React.FC<ReportExportMenuProps> = ({
       {copiedMarkdown && (
         <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
           <Check className="h-3.5 w-3.5" />
-          <span>Markdown copied</span>
+          <span>{t('runner.reports.menus.markdownCopied')}</span>
         </span>
       )}
       <div className="relative">
@@ -254,7 +255,7 @@ export const ReportExportMenu: React.FC<ReportExportMenuProps> = ({
           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
         >
           <Download className={downloadIconClass} />
-          <span>Export</span>
+          <span>{t('runner.reports.menus.exportButton')}</span>
           <ChevronDown className="h-3 w-3 opacity-70" />
         </button>
 
@@ -274,7 +275,7 @@ export const ReportExportMenu: React.FC<ReportExportMenuProps> = ({
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-sky-600 dark:text-sky-300 hover:bg-sky-500/10"
                 >
                   <Share2 className="h-3.5 w-3.5 shrink-0" />
-                  <span>Share (.airrest-report.json)</span>
+                  <span>{t('runner.reports.menus.shareBundle')}</span>
                 </button>
               )}
               <button
@@ -314,7 +315,7 @@ export const ReportExportMenu: React.FC<ReportExportMenuProps> = ({
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
                 >
                   <FlaskConical className="h-3.5 w-3.5 text-emerald-500" />
-                  <span>JUnit XML</span>
+                  <span>{t('runner.reports.menus.junitXml')}</span>
                 </button>
               )}
               {onExportMarkdown && (
@@ -343,7 +344,7 @@ export const ReportExportMenu: React.FC<ReportExportMenuProps> = ({
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary"
                 >
                   <Copy className="h-3.5 w-3.5 text-violet-500" />
-                  <span>Copy Markdown Summary</span>
+                  <span>{t('runner.reports.menus.copyMarkdown')}</span>
                 </button>
               )}
             </div>

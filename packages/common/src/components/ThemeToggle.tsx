@@ -3,6 +3,7 @@ import { Sun, Moon, Laptop } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';
 import { ThemeMode } from '../types/api';
 import { getNextThemeMode } from '../lib/theme';
+import { t } from '../i18n';
 
 export const DesktopThemeToggle: React.FC = () => {
   const theme = useApiStore((state) => state.theme || 'system');
@@ -15,21 +16,21 @@ export const DesktopThemeToggle: React.FC = () => {
       case 'light':
         return {
           icon: <Sun className="h-4 w-4 text-amber-500" />,
-          label: 'Light',
-          nextLabel: 'Dark',
+          label: t('theme.mode.light'),
+          nextLabel: t('theme.mode.dark'),
         };
       case 'dark':
         return {
           icon: <Moon className="h-4 w-4 text-sky-400" />,
-          label: 'Dark',
-          nextLabel: 'Auto',
+          label: t('theme.mode.dark'),
+          nextLabel: t('theme.mode.auto'),
         };
       case 'system':
       default:
         return {
           icon: <Laptop className="h-4 w-4 text-zinc-500 dark:text-zinc-400" />,
-          label: 'Auto (System)',
-          nextLabel: 'Light',
+          label: t('theme.mode.autoSystem'),
+          nextLabel: t('theme.mode.light'),
         };
     }
   };
@@ -40,8 +41,8 @@ export const DesktopThemeToggle: React.FC = () => {
     <button
       type="button"
       onClick={() => setTheme(nextTheme)}
-      aria-label={`Current theme: ${currentInfo.label}. Click to switch to ${currentInfo.nextLabel}.`}
-      title={`Theme: ${currentInfo.label} (Click for ${currentInfo.nextLabel})`}
+      aria-label={t('theme.toggle.ariaLabel', { label: currentInfo.label, nextLabel: currentInfo.nextLabel })}
+      title={t('theme.toggle.title', { label: currentInfo.label, nextLabel: currentInfo.nextLabel })}
       className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-card/90 text-tx-secondary hover:text-tx-primary hover:bg-hover transition shadow-xs shrink-0 focus:outline-none focus:ring-1 focus:ring-sky-500"
     >
       {currentInfo.icon}
@@ -54,9 +55,9 @@ export const MobileThemeSegmentedControl: React.FC = () => {
   const setTheme = useApiStore((state) => state.setTheme);
 
   const options: { id: ThemeMode; label: string; icon: React.ReactNode }[] = [
-    { id: 'light', label: 'Light', icon: <Sun className="h-3.5 w-3.5" /> },
-    { id: 'system', label: 'Auto', icon: <Laptop className="h-3.5 w-3.5" /> },
-    { id: 'dark', label: 'Dark', icon: <Moon className="h-3.5 w-3.5" /> },
+    { id: 'light', label: t('theme.mode.light'), icon: <Sun className="h-3.5 w-3.5" /> },
+    { id: 'system', label: t('theme.mode.auto'), icon: <Laptop className="h-3.5 w-3.5" /> },
+    { id: 'dark', label: t('theme.mode.dark'), icon: <Moon className="h-3.5 w-3.5" /> },
   ];
 
   return (

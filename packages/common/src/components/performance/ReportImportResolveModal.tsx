@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Check, Copy, Eye, FolderOpen, RefreshCw, X } from 'lucide-react';
+import { t } from '../../i18n';
+import { tRich } from '../../i18n/rich';
 import { useBackHandler } from '../../lib/backNavigation';
 import { formatDateTimeOrFallback } from '../../lib/dateFormat';
 
@@ -56,6 +58,24 @@ export const ReportImportResolveModal: React.FC<ReportImportResolveModalProps> =
 
   if (!prompt || typeof document === 'undefined') return null;
 
+  const kindLabel =
+    prompt.kind === 'functional'
+      ? t('runner.tab.kindFunctional')
+      : prompt.kind === 'chained'
+        ? t('runner.tab.kindChained')
+        : t('runner.tab.kindPerformance');
+
+  const targetTypeLabel =
+    prompt.type === 'name_match'
+      ? prompt.targetType === 'chain'
+        ? t('runner.reports.resolveModal.targetChain')
+        : prompt.targetType === 'folder'
+          ? t('runner.reports.resolveModal.targetFolder')
+          : prompt.targetType === 'request'
+            ? t('runner.reports.resolveModal.targetRequest')
+            : t('runner.reports.resolveModal.targetCollection')
+      : '';
+
   return createPortal(
     <div
       onClick={(e) => {
@@ -78,18 +98,16 @@ export const ReportImportResolveModal: React.FC<ReportImportResolveModalProps> =
               <h3 className="text-sm font-semibold text-tx-primary">
                 {prompt.type === 'name_match'
                   ? prompt.targetType === 'chain'
-                    ? 'Matching Saved Chain Found by Name'
-                    : 'Matching Collection Found by Name'
-                  : 'Report Already Exists in History'}
+                    ? t('runner.reports.resolveModal.nameMatchChainTitle')
+                    : t('runner.reports.resolveModal.nameMatchCollectionTitle')
+                  : t('runner.reports.resolveModal.duplicateIdTitle')}
               </h3>
               <p className="mt-0.5 text-xs text-tx-muted">
-                {prompt.kind === 'functional'
-                  ? 'Functional'
-                  : prompt.kind === 'chained'
-                    ? 'Chained'
-                    : 'Performance'}{' '}
-                report:{' '}
-                <span className="font-medium text-tx-secondary">{prompt.reportTitle}</span>
+                {tRich(
+                  'runner.reports.resolveModal.subtitle',
+                  { kind: kindLabel, title: prompt.reportTitle },
+                  { title: (text) => <span className="font-medium text-tx-secondary">{text}</span> },
+                )}
               </p>
             </div>
           </div>
@@ -97,7 +115,7 @@ export const ReportImportResolveModal: React.FC<ReportImportResolveModalProps> =
             type="button"
             onClick={() => onResolve('cancel')}
             className="rounded-lg p-1 text-tx-muted hover:bg-hover hover:text-tx-primary transition"
-            aria-label="Cancel"
+            aria-label={t('runner.reports.resolveModal.cancelAria')}
           >
             <X className="h-4 w-4" />
           </button>
@@ -106,19 +124,26 @@ export const ReportImportResolveModal: React.FC<ReportImportResolveModalProps> =
         {prompt.type === 'name_match' ? (
           <div className="mt-4 space-y-3 text-xs text-tx-secondary">
             <p className="leading-relaxed">
-              The original {prompt.targetType} ID inside{' '}
-              {prompt.filename ? <code className="font-mono text-tx-primary">{prompt.filename}</code> : 'this report'}{' '}
-              was not found, but your active workspace has a matching target by name:
+              {tRich(
+                'runner.reports.resolveModal.nameMatchBody',
+                {
+                  targetType: targetTypeLabel,
+                  source: prompt.filename || t('runner.reports.resolveModal.thisReport'),
+                },
+                {
+                  file: (text) =>
+                    prompt.filename ? <code className="font-mono text-tx-primary">{text}</code> : text,
+                },
+              )}
             </p>
             <div className="rounded-xl border border-line bg-card px-3.5 py-2.5">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-tx-muted">
-                Matched {prompt.targetType}
+                {t('runner.reports.resolveModal.matchedLabel', { targetType: targetTypeLabel })}
               </div>
               <div className="mt-0.5 font-semibold text-tx-primary">{prompt.displayLabel}</div>
             </div>
             <p className="text-[11px] text-tx-muted leading-relaxed">
-              Choose whether to attach and save this report to the matched {prompt.targetType}&apos;s run history, or open
-              it read-only for this session without saving.
+              {t('runner.reports.resolveModal.nameMatchHint', { targetType: targetTypeLabel })}
             </p>
 
             <div className="pt-2 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
@@ -127,7 +152,7 @@ export const ReportImportResolveModal: React.FC<ReportImportResolveModalProps> =
                 onClick={() => onResolve('cancel')}
                 className="rounded-xl px-3.5 py-2 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
               <button
                 type="button"
@@ -135,7 +160,7 @@ export const ReportImportResolveModal: React.FC<ReportImportResolveModalProps> =
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-600 dark:text-amber-300 hover:bg-amber-500/20 transition"
               >
                 <Eye className="h-3.5 w-3.5" />
-                <span>Open Session-Only</span>
+                <span>{t('runner.reports.resolveModal.openSessionOnly')}</span>
               </button>
               <button
                 type="button"
@@ -143,28 +168,35 @@ export const ReportImportResolveModal: React.FC<ReportImportResolveModalProps> =
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-sm"
               >
                 <Check className="h-3.5 w-3.5" />
-                <span>Attach &amp; Save to History</span>
+                <span>{t('runner.reports.resolveModal.attachAndSave')}</span>
               </button>
             </div>
           </div>
         ) : (
           <div className="mt-4 space-y-3 text-xs text-tx-secondary">
             <p className="leading-relaxed">
-              A saved report with the same ID already exists in this workspace under{' '}
-              <span className="font-semibold text-tx-primary">{prompt.displayLabel}</span>.
+              {tRich(
+                'runner.reports.resolveModal.duplicateBody',
+                { label: prompt.displayLabel },
+                { target: (text) => <span className="font-semibold text-tx-primary">{text}</span> },
+              )}
             </p>
             {(prompt.existingStartedAt || prompt.incomingStartedAt) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border border-line bg-card p-3 text-[11px]">
                 <div>
-                  <span className="text-tx-muted">Existing run:</span>
+                  <span className="text-tx-muted">{t('runner.reports.resolveModal.existingRun')}</span>
                   <div className="mt-0.5 font-medium text-tx-primary">
-                    {prompt.existingStartedAt ? formatDateTimeOrFallback(prompt.existingStartedAt, 'Saved') : 'Saved'}
+                    {prompt.existingStartedAt
+                      ? formatDateTimeOrFallback(prompt.existingStartedAt, t('runner.reports.resolveModal.savedFallback'))
+                      : t('runner.reports.resolveModal.savedFallback')}
                   </div>
                 </div>
                 <div>
-                  <span className="text-tx-muted">Incoming file:</span>
+                  <span className="text-tx-muted">{t('runner.reports.resolveModal.incomingFile')}</span>
                   <div className="mt-0.5 font-medium text-tx-primary">
-                    {prompt.incomingStartedAt ? formatDateTimeOrFallback(prompt.incomingStartedAt, 'Imported') : 'Imported'}
+                    {prompt.incomingStartedAt
+                      ? formatDateTimeOrFallback(prompt.incomingStartedAt, t('runner.reports.resolveModal.importedFallback'))
+                      : t('runner.reports.resolveModal.importedFallback')}
                   </div>
                 </div>
               </div>
@@ -176,7 +208,7 @@ export const ReportImportResolveModal: React.FC<ReportImportResolveModalProps> =
                 onClick={() => onResolve('cancel')}
                 className="rounded-xl px-3.5 py-2 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
               <button
                 type="button"
@@ -184,7 +216,7 @@ export const ReportImportResolveModal: React.FC<ReportImportResolveModalProps> =
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-card px-3.5 py-2 text-xs font-semibold text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
               >
                 <FolderOpen className="h-3.5 w-3.5 text-sky-500" />
-                <span>Open Existing</span>
+                <span>{t('runner.reports.resolveModal.openExisting')}</span>
               </button>
               <button
                 type="button"
@@ -192,7 +224,7 @@ export const ReportImportResolveModal: React.FC<ReportImportResolveModalProps> =
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/10 px-3.5 py-2 text-xs font-semibold text-sky-600 dark:text-sky-300 hover:bg-sky-500/20 transition"
               >
                 <Copy className="h-3.5 w-3.5" />
-                <span>Save as Copy</span>
+                <span>{t('runner.reports.resolveModal.saveCopy')}</span>
               </button>
               <button
                 type="button"
@@ -200,7 +232,7 @@ export const ReportImportResolveModal: React.FC<ReportImportResolveModalProps> =
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-500 transition shadow-sm"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                <span>Replace</span>
+                <span>{t('runner.reports.resolveModal.replace')}</span>
               </button>
             </div>
           </div>

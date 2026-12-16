@@ -2,6 +2,7 @@ import React from 'react';
 import { Send, Plus, FolderOpen, History, Layers } from 'lucide-react';
 import { useApiStore } from '../store/useApiStore';
 import { getRequestShortcutLabels } from './tabBarShortcuts';
+import { t } from '../i18n';
 
 interface EmptyStudioViewProps {
   onCreateTab: () => void;
@@ -24,10 +25,10 @@ export const EmptyStudioView: React.FC<EmptyStudioViewProps> = ({ onCreateTab })
 
         {/* Heading & Subtitle */}
         <h2 className="text-lg font-semibold tracking-tight text-tx-primary">
-          No Requests Open
+          {t('emptyStudio.title')}
         </h2>
         <p className="mt-2 text-xs leading-relaxed text-tx-muted">
-          Select an existing request from the sidebar collections or history, or create a new request tab to start testing your APIs.
+          {t('emptyStudio.subtitle')}
         </p>
 
         {/* Action Buttons */}
@@ -38,7 +39,7 @@ export const EmptyStudioView: React.FC<EmptyStudioViewProps> = ({ onCreateTab })
             className="flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-white dark:text-zinc-950 shadow-md shadow-sky-500/20 hover:bg-sky-400 active:scale-[0.98] transition-all cursor-pointer"
           >
             <Plus className="h-4 w-4" />
-            <span>New Request</span>
+            <span>{t('emptyStudio.actions.newRequest')}</span>
           </button>
 
           {collections.length > 0 && (
@@ -48,7 +49,7 @@ export const EmptyStudioView: React.FC<EmptyStudioViewProps> = ({ onCreateTab })
               className="flex items-center gap-2 rounded-xl border border-line bg-card/80 px-3.5 py-2 text-xs font-medium text-tx-secondary hover:bg-hover hover:border-line-strong hover:text-tx-primary transition-all cursor-pointer"
             >
               <FolderOpen className="h-3.5 w-3.5 text-tx-muted" />
-              <span>Browse Collections ({collections.length})</span>
+              <span>{t('emptyStudio.actions.browseCollections', { count: collections.length })}</span>
             </button>
           )}
 
@@ -59,7 +60,7 @@ export const EmptyStudioView: React.FC<EmptyStudioViewProps> = ({ onCreateTab })
               className="flex items-center gap-2 rounded-xl border border-line bg-card/80 px-3.5 py-2 text-xs font-medium text-tx-secondary hover:bg-hover hover:border-line-strong hover:text-tx-primary transition-all cursor-pointer"
             >
               <History className="h-3.5 w-3.5 text-tx-muted" />
-              <span>View History ({history.length})</span>
+              <span>{t('emptyStudio.actions.viewHistory', { count: history.length })}</span>
             </button>
           )}
         </div>
@@ -68,10 +69,10 @@ export const EmptyStudioView: React.FC<EmptyStudioViewProps> = ({ onCreateTab })
         <div className="mt-8 flex flex-col items-center gap-1.5 text-[11px] text-tx-faint font-mono">
           <div className="flex items-center gap-2">
             <Layers className="h-3 w-3" />
-            <span>Tip: Click any endpoint in the sidebar tree to open it in a tab</span>
+            <span>{t('emptyStudio.tips.openEndpoint')}</span>
           </div>
           <div>
-            <span>Or press {shortcutLabels.paste} anywhere to paste a cURL command as a new request</span>
+            <span>{t('emptyStudio.tips.pasteCurl', { pasteShortcut: shortcutLabels.paste })}</span>
           </div>
         </div>
       </div>

@@ -3,6 +3,7 @@ import { check, type Update, type DownloadEvent } from '@tauri-apps/plugin-updat
 import { relaunch } from '@tauri-apps/plugin-process';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { t } from '@airrest/common/i18n';
 import {
   clearSkippedUpdateVersion,
   dismissInstalledUpdate,
@@ -202,7 +203,7 @@ export function createUpdaterController(deps: UpdaterControllerDeps) {
         : {
             status: 'download_error',
             version: update.version,
-            message: 'Could not download or verify the update.',
+            message: t('updates.desktop.errors.downloadVerifyFailed'),
           };
     } catch (err) {
       console.warn('Tauri auto-updater check error:', err);
@@ -215,7 +216,7 @@ export function createUpdaterController(deps: UpdaterControllerDeps) {
             : typeof err === 'string'
               ? err
               : '';
-      const message = rawMessage.trim() || 'Could not check for updates.';
+      const message = rawMessage.trim() || t('updates.common.checkFailed');
       return { status: 'error', message };
     }
   };
@@ -497,7 +498,7 @@ export const DesktopUpdateBanner: React.FC = () => {
     retryDownloadRef.current = async () => {
       await handleRetryNow().catch((err) => {
         if (isMounted) {
-          setMessage(err instanceof Error && err.message ? err.message : 'Could not check for updates.');
+          setMessage(err instanceof Error && err.message ? err.message : t('updates.common.checkFailed'));
         }
       });
     };
@@ -561,7 +562,7 @@ export const DesktopUpdateBanner: React.FC = () => {
       checkForUpdates: async () => {
         clearTimeout(timer);
         if (!isMounted) {
-          return { status: 'error', message: 'Desktop updater is unavailable.' };
+          return { status: 'error', message: t('updates.desktop.unavailable') };
         }
         if (stateRef.current === 'downloading') {
           return { status: 'downloading', version: versionRef.current || undefined };
@@ -674,8 +675,8 @@ export const DesktopUpdateBanner: React.FC = () => {
       const hasCustomOrigins = getAllowedDesktopReleaseOrigins().length > 0;
       setMessage(
         hasCustomOrigins
-          ? 'Could not open the release page. Please try again.'
-          : 'Could not open the GitHub Release page. Please try again.',
+          ? t('updates.desktop.errors.openReleaseFailed')
+          : t('updates.desktop.errors.openGithubReleaseFailed'),
       );
     }
   };
@@ -688,7 +689,10 @@ export const DesktopUpdateBanner: React.FC = () => {
 
   const shownVersion = isUpdateInProgress ? version : installedUpdate?.version ?? '';
   const shownReleaseUrl = isUpdateInProgress ? releaseUrl : installedUpdate?.releaseUrl ?? null;
-  const heading = installedUpdate && !isUpdateInProgress ? 'AirREST Updated' : 'AirREST Update';
+  const heading =
+    installedUpdate && !isUpdateInProgress
+      ? t('updates.desktop.banner.headingUpdated')
+      : t('updates.desktop.banner.headingDefault');
 
   return (
     <aside
@@ -716,7 +720,7 @@ export const DesktopUpdateBanner: React.FC = () => {
           {state === 'available' && (
             <div className="mt-1.5">
               <p className="text-xs text-slate-300">
-                A new version is available to download.
+                {t('updates.desktop.banner.available')}
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button
@@ -724,7 +728,7 @@ export const DesktopUpdateBanner: React.FC = () => {
                   onClick={() => void handleDownloadAvailable()}
                   className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-sky-500 active:scale-95 transition-all"
                 >
-                  Download
+                  {t('updates.desktop.actions.download')}
                 </button>
                 {shownReleaseUrl && (
                   <button
@@ -732,7 +736,7 @@ export const DesktopUpdateBanner: React.FC = () => {
                     onClick={() => void handleViewChangelog(shownReleaseUrl)}
                     className="px-2 py-1.5 text-xs font-medium text-sky-300 hover:text-sky-200"
                   >
-                    View changelog
+                    {t('updates.desktop.actions.viewChangelog')}
                   </button>
                 )}
                 <button
@@ -740,14 +744,14 @@ export const DesktopUpdateBanner: React.FC = () => {
                   onClick={handleDismiss}
                   className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 active:scale-95 transition-all"
                 >
-                  Later
+                  {t('updates.desktop.actions.later')}
                 </button>
                 <button
                   type="button"
                   onClick={handleSkipVersion}
                   className="px-2 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors"
                 >
-                  Skip this version
+                  {t('updates.desktop.actions.skipVersion')}
                 </button>
               </div>
             </div>
@@ -756,7 +760,9 @@ export const DesktopUpdateBanner: React.FC = () => {
           {state === 'downloading' && (
             <div className="mt-1.5">
               <p className="text-xs text-slate-300">
-                Downloading update in the background... {progress > 0 ? `(${progress}%)` : ''}
+                {t('updates.desktop.banner.downloading', {
+                  progressSuffix: progress > 0 ? `(${progress}%)` : '',
+                }).trim()}
               </p>
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
                 <div
@@ -770,7 +776,7 @@ export const DesktopUpdateBanner: React.FC = () => {
           {state === 'ready' && (
             <div className="mt-1.5">
               <p className="text-xs text-slate-300">
-                Update is ready to install. Restart now or continue working.
+                {t('updates.desktop.banner.ready')}
               </p>
               <div className="mt-3 flex items-center gap-2">
                 <button
@@ -778,7 +784,7 @@ export const DesktopUpdateBanner: React.FC = () => {
                   onClick={handleRestart}
                   className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-sky-500 active:scale-95 transition-all"
                 >
-                  Restart Now
+                  {t('updates.desktop.actions.restartNow')}
                 </button>
                 {shownReleaseUrl && (
                   <button
@@ -786,7 +792,7 @@ export const DesktopUpdateBanner: React.FC = () => {
                     onClick={() => void handleViewChangelog(shownReleaseUrl)}
                     className="px-2 py-1.5 text-xs font-medium text-sky-300 hover:text-sky-200"
                   >
-                    View changelog
+                    {t('updates.desktop.actions.viewChangelog')}
                   </button>
                 )}
                 <button
@@ -794,7 +800,7 @@ export const DesktopUpdateBanner: React.FC = () => {
                   onClick={handleDismiss}
                   className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 active:scale-95 transition-all"
                 >
-                  Later
+                  {t('updates.desktop.actions.later')}
                 </button>
               </div>
             </div>
@@ -802,14 +808,14 @@ export const DesktopUpdateBanner: React.FC = () => {
 
           {state === 'installing' && (
             <p className="mt-1.5 text-xs text-sky-300">
-              Installing update and restarting application...
+              {t('updates.desktop.banner.installing')}
             </p>
           )}
 
           {state === 'download_error' && (
             <div className="mt-1.5">
               <p className="text-xs text-amber-200">
-                Could not download or verify the update. You can retry or download it manually.
+                {t('updates.desktop.status.downloadError')}
               </p>
               <div className="mt-3 flex items-center gap-2">
                 <button
@@ -817,7 +823,7 @@ export const DesktopUpdateBanner: React.FC = () => {
                   onClick={() => void handleRetryDownload()}
                   className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-sky-500 active:scale-95 transition-all"
                 >
-                  Retry download
+                  {t('updates.desktop.actions.retryDownload')}
                 </button>
                 {shownReleaseUrl && (
                   <button
@@ -825,7 +831,7 @@ export const DesktopUpdateBanner: React.FC = () => {
                     onClick={() => void handleViewChangelog(shownReleaseUrl)}
                     className="px-2 py-1.5 text-xs font-medium text-sky-300 hover:text-sky-200"
                   >
-                    Open release
+                    {t('updates.desktop.actions.openRelease')}
                   </button>
                 )}
                 <button
@@ -833,7 +839,7 @@ export const DesktopUpdateBanner: React.FC = () => {
                   onClick={handleDismiss}
                   className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 active:scale-95 transition-all"
                 >
-                  Dismiss
+                  {t('updates.desktop.actions.dismiss')}
                 </button>
               </div>
             </div>
@@ -841,14 +847,14 @@ export const DesktopUpdateBanner: React.FC = () => {
 
           {state === 'error' && (
             <div className="mt-1.5">
-              <p className="text-xs text-amber-200">Could not apply the update. You can retry when ready.</p>
+              <p className="text-xs text-amber-200">{t('updates.desktop.status.applyError')}</p>
               <div className="mt-3 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={handleRestart}
                   className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-sky-500 active:scale-95 transition-all"
                 >
-                  Retry restart
+                  {t('updates.desktop.actions.retryRestart')}
                 </button>
                 {shownReleaseUrl && (
                   <button
@@ -856,7 +862,7 @@ export const DesktopUpdateBanner: React.FC = () => {
                     onClick={() => void handleViewChangelog(shownReleaseUrl)}
                     className="px-2 py-1.5 text-xs font-medium text-sky-300 hover:text-sky-200"
                   >
-                    View changelog
+                    {t('updates.desktop.actions.viewChangelog')}
                   </button>
                 )}
               </div>
@@ -865,21 +871,21 @@ export const DesktopUpdateBanner: React.FC = () => {
 
           {installedUpdate && !isUpdateInProgress && (
             <div className="mt-1.5">
-              <p className="text-xs text-slate-300">Your update is installed and ready to use.</p>
+              <p className="text-xs text-slate-300">{t('updates.desktop.banner.installedBody')}</p>
               <div className="mt-3 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => void handleViewChangelog(installedUpdate.releaseUrl)}
                   className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-sky-500 active:scale-95 transition-all"
                 >
-                  View changelog
+                  {t('updates.desktop.actions.viewChangelog')}
                 </button>
                 <button
                   type="button"
                   onClick={handleDismissInstalledUpdate}
                   className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 active:scale-95 transition-all"
                 >
-                  Dismiss
+                  {t('updates.desktop.actions.dismiss')}
                 </button>
               </div>
             </div>

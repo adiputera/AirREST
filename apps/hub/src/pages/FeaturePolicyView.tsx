@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2, RotateCcw, Save, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { formatDateTimeOrFallback } from '@airrest/common/date';
+import { t } from '@airrest/common/i18n';
 import { useHubStore } from '../store/useHubStore';
 import { apiGetFeaturePolicy, apiUpdateFeaturePolicy } from '../lib/api';
 import { hasSystemCapability } from '../lib/permissions';
@@ -25,7 +26,7 @@ export const FeaturePolicyView: React.FC = () => {
     sessionPolicy &&
     sessionPolicy.offline_hard_wipe_hours > 0 &&
     sessionPolicy.offline_hard_wipe_hours * 60 < sessionPolicy.offline_grace_minutes
-      ? 'Offline hard wipe hours * 60 must be at least the offline grace period (minutes), or set hard wipe to 0 to disable.'
+      ? t('hub.featurePolicy.validationError')
       : null;
 
   const refreshExpirationDays =
@@ -43,7 +44,11 @@ export const FeaturePolicyView: React.FC = () => {
     sessionPolicy &&
     refreshExpirationHours !== null &&
     sessionPolicy.offline_hard_wipe_hours > refreshExpirationHours
-      ? `Warning: Offline hard wipe (${sessionPolicy.offline_hard_wipe_hours}h) exceeds the server refresh token lifetime (${refreshExpirationDays}d / ${refreshExpirationHours}h). Password sessions will still expire and wipe local cloud data once the refresh token expires.`
+      ? t('hub.featurePolicy.refreshWarning', {
+          wipeHours: sessionPolicy.offline_hard_wipe_hours,
+          refreshDays: refreshExpirationDays ?? 0,
+          refreshHours: refreshExpirationHours,
+        })
       : null;
 
   const isAuthenticated = Boolean(token);
@@ -66,7 +71,7 @@ export const FeaturePolicyView: React.FC = () => {
       setStoreFeaturePolicy(policy);
     } catch (err: unknown) {
       if (seq !== policyLoadSeqRef.current) return;
-      setFeaturePolicyError(err instanceof Error ? err.message : 'Failed to load feature controls');
+      setFeaturePolicyError(err instanceof Error ? err.message : t('hub.featurePolicy.loadFailed'));
     } finally {
       if (seq === policyLoadSeqRef.current) {
         setIsLoadingFeaturePolicy(false);
@@ -103,9 +108,9 @@ export const FeaturePolicyView: React.FC = () => {
         if (err.data.flags) setFeatureFlags(err.data.flags);
         setSessionPolicy(err.data.session_policy ?? null);
         setStoreFeaturePolicy(err.data);
-        setFeaturePolicyError('Conflict: Feature policy was modified by another administrator. Form refreshed with latest revision.');
+        setFeaturePolicyError(t('hub.featurePolicy.conflictError'));
       } else {
-        setFeaturePolicyError(err instanceof Error ? err.message : 'Failed to save feature controls');
+        setFeaturePolicyError(err instanceof Error ? err.message : t('hub.featurePolicy.saveFailed'));
       }
     } finally {
       setIsSavingFeaturePolicy(false);
@@ -115,7 +120,7 @@ export const FeaturePolicyView: React.FC = () => {
   if (!canReadFeaturePolicy) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-zinc-400">
-        Access Denied: Superadmin or Auditor privileges required.
+        {t('hub.featurePolicy.accessDenied')}
       </div>
     );
   }
@@ -131,15 +136,15 @@ export const FeaturePolicyView: React.FC = () => {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold text-zinc-100">Global Feature Controls</h1>
+                <h1 className="text-lg font-bold text-zinc-100">{t('hub.featurePolicy.title')}</h1>
                 {!canManageSystemSettings && (
                   <span className="rounded bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-400 border border-emerald-500/20">
-                    Read-Only
+                    {t('hub.featurePolicy.readOnlyBadge')}
                   </span>
                 )}
               </div>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Applies to every cloud workspace, team, and project. Role permissions still apply.
+                {t('hub.featurePolicy.subtitle')}
               </p>
             </div>
           </div>
@@ -152,7 +157,7 @@ export const FeaturePolicyView: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-zinc-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               <RotateCcw className={`h-3.5 w-3.5 ${isLoadingFeaturePolicy ? 'animate-spin' : ''}`} />
-              Refresh
+              {t('hub.common.refresh')}
             </button>
             {canManageSystemSettings && (
               <button
@@ -162,7 +167,7 @@ export const FeaturePolicyView: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSavingFeaturePolicy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                Save controls
+                {t('hub.featurePolicy.saveButton')}
               </button>
             )}
           </div>
@@ -179,15 +184,15 @@ export const FeaturePolicyView: React.FC = () => {
           {isLoadingFeaturePolicy ? (
             <p className="text-xs text-zinc-400">
               <Loader2 className="mr-2 inline h-3.5 w-3.5 animate-spin" />
-              Loading feature controls…
+              {t('hub.featurePolicy.loading')}
             </p>
           ) : featureFlags ? (
             <div className="space-y-6">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {([
-                  ['collection.move', 'Move Collection', 'Allow moving cloud collections between eligible scopes.'],
-                  ['collection.delete', 'Delete Collection', 'Allow deleting cloud collections, including sync deletions.'],
-                  ['collection.export', 'Export Collection', 'Allow supported clients to export cloud collections.'],
+                  ['collection.move', t('hub.featurePolicy.flagMoveLabel'), t('hub.featurePolicy.flagMoveDesc')],
+                  ['collection.delete', t('hub.featurePolicy.flagDeleteLabel'), t('hub.featurePolicy.flagDeleteDesc')],
+                  ['collection.export', t('hub.featurePolicy.flagExportLabel'), t('hub.featurePolicy.flagExportDesc')],
                 ] as const).map(([key, label, description]) => (
                   <label
                     key={key}
@@ -219,7 +224,7 @@ export const FeaturePolicyView: React.FC = () => {
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <ShieldCheck className="h-4 w-4 text-sky-400" />
-                      <h2 className="text-sm font-semibold text-zinc-100">Offline Session Security</h2>
+                      <h2 className="text-sm font-semibold text-zinc-100">{t('hub.featurePolicy.sessionTitle')}</h2>
                     </div>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider border ${
@@ -228,7 +233,9 @@ export const FeaturePolicyView: React.FC = () => {
                           : 'border-zinc-700 bg-zinc-800/80 text-zinc-300'
                       }`}
                     >
-                      {featurePolicy?.session_policy?.source === 'database' ? 'Database Override' : 'Environment Default'}
+                      {featurePolicy?.session_policy?.source === 'database'
+                        ? t('hub.featurePolicy.sourceDatabase')
+                        : t('hub.featurePolicy.sourceEnv')}
                     </span>
                   </div>
 
@@ -251,9 +258,9 @@ export const FeaturePolicyView: React.FC = () => {
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <label className="flex flex-col justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
                       <span>
-                        <span className="block text-xs font-semibold text-zinc-200">Offline Grace Period (minutes)</span>
+                        <span className="block text-xs font-semibold text-zinc-200">{t('hub.featurePolicy.graceLabel')}</span>
                         <span className="mt-1 block text-[11px] leading-relaxed text-zinc-500">
-                          Lock cloud workspace after this many minutes without backend verification (0 = strict).
+                          {t('hub.featurePolicy.graceDesc')}
                         </span>
                       </span>
                       <input
@@ -275,12 +282,14 @@ export const FeaturePolicyView: React.FC = () => {
 
                     <label className="flex flex-col justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
                       <span>
-                        <span className="block text-xs font-semibold text-zinc-200">Offline Hard Wipe After (hours)</span>
+                        <span className="block text-xs font-semibold text-zinc-200">{t('hub.featurePolicy.wipeLabel')}</span>
                         <span className="mt-1 block text-[11px] leading-relaxed text-zinc-500">
-                          Sign out and wipe cached cloud data after this many offline hours (0 = disabled).
-                          {refreshExpirationHours !== null && (
-                            <> Server refresh token lifetime: {refreshExpirationDays}d ({refreshExpirationHours}h).</>
-                          )}
+                          {t('hub.featurePolicy.wipeDesc')}
+                          {refreshExpirationHours !== null &&
+                            t('hub.featurePolicy.wipeLifetimeHint', {
+                              days: refreshExpirationDays ?? 0,
+                              hours: refreshExpirationHours,
+                            })}
                         </span>
                       </span>
                       <input
@@ -306,9 +315,9 @@ export const FeaturePolicyView: React.FC = () => {
                       }`}
                     >
                       <span>
-                        <span className="block text-xs font-semibold text-zinc-200">Require Online on Startup</span>
+                        <span className="block text-xs font-semibold text-zinc-200">{t('hub.featurePolicy.requireOnlineLabel')}</span>
                         <span className="mt-1 block text-[11px] leading-relaxed text-zinc-500">
-                          Lock cloud workspace on launch until backend verifies the session.
+                          {t('hub.featurePolicy.requireOnlineDesc')}
                         </span>
                       </span>
                       <input
@@ -331,7 +340,10 @@ export const FeaturePolicyView: React.FC = () => {
 
           {featurePolicy && (
             <p className="mt-4 text-[11px] text-zinc-500">
-              Policy revision {featurePolicy.revision} · last updated {formatDateTimeOrFallback(featurePolicy.updated_at)}
+              {t('hub.featurePolicy.revisionFooter', {
+                revision: featurePolicy.revision,
+                updatedAt: formatDateTimeOrFallback(featurePolicy.updated_at),
+              })}
             </p>
           )}
         </section>

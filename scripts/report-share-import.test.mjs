@@ -513,6 +513,10 @@ test('UI & store contracts for report share, import modal ordering, session bann
     path.join(ROOT, 'packages/common/src/components/performance/ReportToolbarMenus.tsx'),
     'utf8'
   );
+  const runnerReportsLocaleSrc = fs.readFileSync(
+    path.join(ROOT, 'packages/common/src/i18n/locales/en/runnerReports.ts'),
+    'utf8'
+  );
   const perfViewSrc = fs.readFileSync(
     path.join(ROOT, 'packages/common/src/components/performance/PerformanceReportView.tsx'),
     'utf8'
@@ -529,8 +533,10 @@ test('UI & store contracts for report share, import modal ordering, session bann
   assert.match(importModalSrc, /Always process collections and environments before reports/);
   assert.match(tabViewSrc, /downloadShareBundle/);
   assert.match(tabViewSrc, /attachSessionReportToCollection/);
-  assert.match(toolbarMenusSrc, /Share \(\.airrest-report\.json\)/);
-  assert.match(toolbarMenusSrc, /Import Report \(\.airrest-report\.json\)/);
+  assert.match(toolbarMenusSrc, /runner\.reports\.menus\.shareBundle/);
+  assert.match(toolbarMenusSrc, /runner\.reports\.menus\.importLabelDefault/);
+  assert.match(runnerReportsLocaleSrc, /Share \(\.airrest-report\.json\)/);
+  assert.match(runnerReportsLocaleSrc, /Import Report \(\.airrest-report\.json\)/);
   assert.match(perfViewSrc, /ReportExportMenu/);
   assert.match(perfViewSrc, /ReportHistoryMenu/);
   assert.match(perfViewSrc, /SessionOnlyReportBanner/);

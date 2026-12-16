@@ -41,6 +41,8 @@ import { OverviewMetadataCard } from './OverviewMetadataCard';
 import { handleCodeEditorKeyDown } from '../lib/editorHelper';
 import { usePlatformAdapter } from '../context';
 import { useBackHandler } from '../lib/backNavigation';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 interface EnvironmentModalProps {
   isOpen: boolean;
@@ -392,8 +394,10 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
     if (summary.imported > 0) {
       setSuccessMsg(
         summary.imported === 1
-          ? `Environment "${summary.lastName || 'Environment'}" imported!`
-          : `Imported ${summary.imported} environments!`
+          ? t('environment.modal.importedSingle', {
+              name: summary.lastName || t('environment.conflict.defaultName'),
+            })
+          : t('environment.modal.importedMulti', { count: summary.imported }),
       );
       setTimeout(() => setSuccessMsg(null), 3000);
     }
@@ -423,7 +427,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
       try {
         await importEnvironmentContent(content, file.name);
       } catch (err: unknown) {
-        setErrorMsg(err instanceof Error ? err.message : 'Failed to import environment file.');
+        setErrorMsg(err instanceof Error ? err.message : t('environment.modal.importFailed'));
       }
     };
     reader.readAsText(file);
@@ -443,7 +447,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
           await importEnvironmentContent(result.content, result.filename);
         }
       } catch (err: unknown) {
-        setErrorMsg(err instanceof Error ? err.message : 'Failed to import environment file.');
+        setErrorMsg(err instanceof Error ? err.message : t('environment.modal.importFailed'));
       }
       return;
     }
@@ -455,7 +459,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
     setSuccessMsg(null);
 
     if (!pastedJson.trim()) {
-      setErrorMsg('Please paste Postman environment JSON or http-client.env.json first.');
+      setErrorMsg(t('environment.modal.pastePromptError'));
       return;
     }
 
@@ -465,7 +469,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
       setPastedJson('');
       await importEnvironmentContent(raw);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Invalid Postman environment or http-client.env.json format.');
+      setErrorMsg(err instanceof Error ? err.message : t('environment.modal.invalidFormatError'));
     }
   };
 
@@ -504,12 +508,12 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
       pendingImportSummaryRef.current.imported += 1;
       pendingImportSummaryRef.current.lastId = newId;
       pendingImportSummaryRef.current.lastName = copyName;
-      setSuccessMsg(`Environment "${copyName}" imported as copy!`);
+      setSuccessMsg(t('environment.modal.importedAsCopy', { name: copyName }));
       setTimeout(() => setSuccessMsg(null), 3000);
       setConflict(null);
       await processPendingEnvQueue();
     } catch (err: unknown) {
-      setConflictErrorMsg(err instanceof Error ? err.message : 'Failed to import environment as copy.');
+      setConflictErrorMsg(err instanceof Error ? err.message : t('environment.modal.copyFailed'));
     } finally {
       setIsResolvingConflict(false);
     }
@@ -526,7 +530,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
       pendingImportSummaryRef.current.imported += 1;
       pendingImportSummaryRef.current.lastId = conflict.existingEnv.id;
       pendingImportSummaryRef.current.lastName = conflict.existingEnv.name;
-      setSuccessMsg(`Environment "${conflict.existingEnv.name}" replaced successfully!`);
+      setSuccessMsg(t('environment.modal.replacedSuccess', { name: conflict.existingEnv.name }));
       setTimeout(() => setSuccessMsg(null), 3000);
       setConflict(null);
       await processPendingEnvQueue();
@@ -535,7 +539,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
         pendingEnvQueueRef.current = [];
         setConflict(null);
       } else {
-        setConflictErrorMsg(err instanceof Error ? err.message : 'Failed to replace environment.');
+        setConflictErrorMsg(err instanceof Error ? err.message : t('environment.modal.replaceFailed'));
       }
     } finally {
       setIsResolvingConflict(false);
@@ -567,11 +571,11 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
               <span className="flex min-w-0 items-center gap-2">
                 <Globe className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-400" />
                 <span className="truncate text-xs font-semibold text-tx-primary">
-                  {currentEnv?.name || 'Environments'}
+                  {currentEnv?.name || t('environment.modal.title')}
                 </span>
                 {currentEnv && currentEnv.id === activeEnvironmentId && (
                   <span className="inline-flex items-center gap-0.5 rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
-                    Active
+                    {t('environment.modal.activeBadge')}
                   </span>
                 )}
               </span>
@@ -590,7 +594,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                   type="button"
                   onClick={handleImportFileClick}
                   className="rounded-lg p-1.5 text-tx-muted hover:bg-hover hover:text-sky-500 transition"
-                  title="Import Postman Environment (.json)"
+                  title={t('environment.modal.importTitle')}
                 >
                   <Upload className="h-3.5 w-3.5" />
                 </button>
@@ -601,7 +605,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                     setIsMobileEnvListOpen(true);
                   }}
                   className="rounded-lg p-1.5 text-tx-muted hover:bg-hover hover:text-tx-primary transition"
-                  title="Create Environment"
+                  title={t('environment.modal.createTitle')}
                 >
                   <Plus className="h-4 w-4" />
                 </button>
@@ -614,7 +618,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
             <div className="flex items-center gap-2">
               <Globe className="h-4 w-4 text-sky-500 dark:text-sky-400" />
               <h2 className="text-xs font-bold uppercase tracking-wider text-tx-secondary">
-                Environments
+                {t('environment.modal.title')}
               </h2>
             </div>
             <div className="flex items-center gap-1">
@@ -623,14 +627,14 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                   <button
                     onClick={handleImportFileClick}
                     className="rounded-lg p-1 text-tx-muted hover:bg-hover hover:text-sky-500 transition"
-                    title="Import Postman Environment (.json)"
+                    title={t('environment.modal.importTitle')}
                   >
                     <Upload className="h-3.5 w-3.5" />
                   </button>
                   <button
                     onClick={() => setIsAddingEnv(true)}
                     className="rounded-lg p-1 text-tx-muted hover:bg-hover hover:text-tx-primary transition"
-                    title="Create Environment"
+                    title={t('environment.modal.createTitle')}
                   >
                     <Plus className="h-4 w-4" />
                   </button>
@@ -652,7 +656,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 value={newEnvName}
                 onChange={(e) => setNewEnvName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleCreateEnv()}
-                placeholder="Environment name..."
+                placeholder={t('environment.modal.namePlaceholder')}
                 autoFocus
                 className="w-full rounded-lg border border-line bg-element px-2 py-1 text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none"
               />
@@ -665,16 +669,16 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                     className="flex items-center justify-between w-full rounded border border-line bg-card px-2 py-1 text-[11px] text-tx-secondary hover:border-line-strong transition"
                   >
                     <span>
-                      Access:{' '}
+                      {t('environment.modal.accessPrefix')}{' '}
                       {newEnvMinRole === 'admin'
-                        ? '🔴 Admin Only'
+                        ? t('environment.permission.roleAdminTitle')
                         : newEnvMinRole === 'maintainer'
-                          ? '🔵 Maintainer+'
+                          ? t('environment.permission.roleMaintainerTitle')
                           : newEnvMinRole === 'contributor'
-                            ? '🟡 Contributor+'
-                            : '🟢 All Members (Reader+)'}
+                            ? t('environment.permission.roleContributorTitle')
+                            : t('environment.permission.roleReaderTitle')}
                     </span>
-                    <span className="text-[10px] text-sky-500 dark:text-sky-400 font-semibold">Change</span>
+                    <span className="text-[10px] text-sky-500 dark:text-sky-400 font-semibold">{t('environment.modal.changeButton')}</span>
                   </button>
                 </div>
               )}
@@ -683,13 +687,13 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                   onClick={() => setIsAddingEnv(false)}
                   className="rounded px-2 py-0.5 text-[11px] text-tx-muted hover:text-tx-primary"
                 >
-                  Cancel
+                  {t('common.actions.cancel')}
                 </button>
                 <button
                   onClick={handleCreateEnv}
                   className="rounded bg-sky-500 px-2.5 py-0.5 text-[11px] font-bold text-white hover:bg-sky-400"
                 >
-                  Create
+                  {t('environment.modal.createButton')}
                 </button>
               </div>
             </div>
@@ -716,27 +720,27 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
 
                   <div className="flex items-center gap-1.5">
                     {env.minRole === 'admin' && (
-                      <span className="flex items-center gap-0.5 text-[9px] text-rose-500 dark:text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/30 font-medium shrink-0" title="Admin only access">
+                      <span className="flex items-center gap-0.5 text-[9px] text-rose-500 dark:text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/30 font-medium shrink-0" title={t('environment.modal.adminTitle')}>
                         <Shield className="h-2.5 w-2.5" />
-                        Admin
+                        {t('environment.modal.adminShort')}
                       </span>
                     )}
                     {env.minRole === 'maintainer' && (
-                      <span className="flex items-center gap-0.5 text-[9px] text-sky-600 dark:text-sky-400 bg-sky-500/10 px-1.5 py-0.5 rounded border border-sky-500/30 font-medium shrink-0" title="Maintainer and Admin access">
+                      <span className="flex items-center gap-0.5 text-[9px] text-sky-600 dark:text-sky-400 bg-sky-500/10 px-1.5 py-0.5 rounded border border-sky-500/30 font-medium shrink-0" title={t('environment.modal.maintainerTitle')}>
                         <Shield className="h-2.5 w-2.5" />
-                        Maintainer
+                        {t('environment.modal.maintainerShort')}
                       </span>
                     )}
                     {env.minRole === 'contributor' && (
-                      <span className="flex items-center gap-0.5 text-[9px] text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/30 font-medium shrink-0" title="Contributor, Maintainer, and Admin access">
+                      <span className="flex items-center gap-0.5 text-[9px] text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/30 font-medium shrink-0" title={t('environment.modal.contributorTitle')}>
                         <Shield className="h-2.5 w-2.5" />
-                        Contrib+
+                        {t('environment.modal.contributorShort')}
                       </span>
                     )}
                     {isActive && (
                       <span className="flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20 shrink-0">
                         <Check className="h-2.5 w-2.5" />
-                        Active
+                        {t('environment.modal.activeBadge')}
                       </span>
                     )}
                     {canModifyEnvironment(env.minRole, activeScope, workspaceMode, effectiveUserRole) && (
@@ -746,8 +750,8 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                           e.stopPropagation();
                           handleRequestDuplicateEnv(env);
                         }}
-                        aria-label={`Duplicate ${env.name}`}
-                        title="Duplicate Environment"
+                        aria-label={t('environment.modal.duplicateAriaLabel', { name: env.name })}
+                        title={t('environment.modal.duplicateTitle')}
                         className="rounded p-1 text-tx-muted opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 hover:bg-card hover:text-sky-500 transition shrink-0"
                       >
                         <Copy className="h-3 w-3" />
@@ -767,7 +771,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 className="flex items-center gap-1.5 text-sky-500 dark:text-sky-400 hover:text-sky-600 dark:hover:text-sky-300 transition"
               >
                 <Upload className="h-3 w-3" />
-                <span>Import File</span>
+                <span>{t('environment.modal.importFileButton')}</span>
               </button>
               <button
                 onClick={() => {
@@ -777,7 +781,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 className="flex items-center gap-1 text-tx-muted hover:text-tx-primary transition"
               >
                 <FileCode className="h-3 w-3" />
-                <span>Paste JSON</span>
+                <span>{t('environment.modal.pasteJsonButton')}</span>
               </button>
             </div>
           )}
@@ -807,7 +811,9 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                       : 'border border-line bg-card text-tx-secondary hover:text-tx-primary hover:bg-hover'
                     }`}
                 >
-                  {activeEnvironmentId === currentEnv.id ? 'Active Environment' : 'Set as Active'}
+                  {activeEnvironmentId === currentEnv.id
+                    ? t('environment.modal.activeEnvironmentButton')
+                    : t('environment.modal.setAsActiveButton')}
                 </button>
 
                 {isProjectScope && (
@@ -818,10 +824,10 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                     className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-[11px] sm:text-xs hover:border-line-strong hover:bg-hover transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shrink-0"
                     title={
                       !canManageEnvPermission
-                        ? 'Maintainer or Admin access required to change access restrictions'
+                        ? t('environment.modal.accessNoPermTitle')
                         : isEnvReadOnly
-                          ? 'Higher permission required to edit this restricted environment'
-                          : 'Change minimum required role'
+                          ? t('environment.modal.accessReadOnlyTitle')
+                          : t('environment.modal.accessChangeTitle')
                     }
                   >
                     <Shield
@@ -834,15 +840,15 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                               : 'text-emerald-500 dark:text-emerald-400'
                         }`}
                     />
-                    <span className="text-tx-muted hidden sm:inline">Access:</span>
+                    <span className="text-tx-muted hidden sm:inline">{t('environment.modal.accessPrefix')}</span>
                     <span className="font-semibold text-tx-secondary">
                       {currentEnv.minRole === 'admin'
-                        ? '🔴 Admin Only'
+                        ? t('environment.permission.roleAdminTitle')
                         : currentEnv.minRole === 'maintainer'
-                          ? '🔵 Maintainer+'
+                          ? t('environment.permission.roleMaintainerTitle')
                           : currentEnv.minRole === 'contributor'
-                            ? '🟡 Contributor+'
-                            : '🟢 All Members (Reader+)'}
+                            ? t('environment.permission.roleContributorTitle')
+                            : t('environment.permission.roleReaderTitle')}
                     </span>
                   </button>
                 )}
@@ -850,12 +856,12 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 {isEnvReadOnly && (
                   <span className="flex items-center gap-1 rounded-md border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400 shrink-0">
                     <Lock className="h-3 w-3" />
-                    Read Only
+                    {t('environment.modal.readOnlyBadge')}
                   </span>
                 )}
               </div>
             ) : (
-              <div className="text-xs text-tx-muted">Select an environment</div>
+              <div className="text-xs text-tx-muted">{t('environment.modal.selectEnvironment')}</div>
             )}
 
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -865,20 +871,20 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                   onClick={() => handleRequestDuplicateEnv(currentEnv)}
                   disabled={isEnvReadOnly}
                   className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-[11px] sm:text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary disabled:opacity-40 disabled:cursor-not-allowed transition"
-                  title={isEnvReadOnly ? 'Higher permission required to duplicate this restricted environment' : 'Duplicate Environment'}
+                  title={isEnvReadOnly ? t('environment.modal.duplicateNoPermTitle') : t('environment.modal.duplicateTitle')}
                 >
                   <Copy className="h-3.5 w-3.5 text-tx-muted" />
-                  <span>Duplicate</span>
+                  <span>{t('environment.modal.duplicateButton')}</span>
                 </button>
               )}
               {currentEnv && (
                 <button
                   onClick={handleExportEnv}
                   className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-[11px] sm:text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                  title="Export Environment (Postman JSON or http-client.env.json)"
+                  title={t('environment.modal.exportTitle')}
                 >
                   <Download className="h-3.5 w-3.5 text-tx-muted" />
-                  <span>Export</span>
+                  <span>{t('environment.modal.exportButton')}</span>
                 </button>
               )}
 
@@ -887,7 +893,13 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                   onClick={() => setShowDeleteConfirm(true)}
                   disabled={isEnvReadOnly || !canDeleteEnv}
                   className="rounded-lg p-1.5 text-tx-muted hover:bg-hover hover:text-rose-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
-                  title={!canDeleteEnv ? 'Insufficient permission to delete environment' : isEnvReadOnly ? 'Higher permission required to delete this restricted environment' : 'Delete Environment'}
+                  title={
+                    !canDeleteEnv
+                      ? t('environment.modal.deleteNoPermTitle')
+                      : isEnvReadOnly
+                        ? t('environment.modal.deleteReadOnlyTitle')
+                        : t('environment.modal.deleteTitle')
+                  }
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -921,13 +933,13 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
             <div className="flex flex-1 flex-col space-y-3 mt-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-tx-secondary">
-                  Paste Postman Environment or http-client.env.json:
+                  {t('environment.modal.pasteModalPrompt')}
                 </span>
                 <button
                   onClick={() => setIsPasteModalOpen(false)}
                   className="text-xs text-tx-muted hover:text-tx-primary"
                 >
-                  Cancel
+                  {t('common.actions.cancel')}
                 </button>
               </div>
               <textarea
@@ -946,14 +958,14 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                   onClick={() => setIsPasteModalOpen(false)}
                   className="rounded-xl px-4 py-2 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary"
                 >
-                  Cancel
+                  {t('common.actions.cancel')}
                 </button>
                 <button
                   onClick={handlePasteImport}
                   className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-sky-500/20 hover:from-sky-400 hover:to-blue-500 active:scale-95 transition"
                 >
                   <Upload className="h-3.5 w-3.5" />
-                  Import Environment
+                  {t('environment.modal.importEnvironmentButton')}
                 </button>
               </div>
             </div>
@@ -975,7 +987,10 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
 
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 mb-2">
                 <p className="text-[11px] text-tx-muted leading-snug">
-                  <span className="text-sky-600 dark:text-sky-300 font-semibold">Initial Value</span> syncs to cloud. <span className="text-amber-600 dark:text-amber-300 font-semibold">Current Value</span> is local to this session (used in requests &amp; scripts, never pushed upstream).
+                  {tRich('environment.modal.valuesLegend', undefined, {
+                    initial: (chunks) => <span className="text-sky-600 dark:text-sky-300 font-semibold">{chunks}</span>,
+                    current: (chunks) => <span className="text-amber-600 dark:text-amber-300 font-semibold">{chunks}</span>,
+                  })}
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5 shrink-0 ml-auto">
                   <button
@@ -984,14 +999,14 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                       setDraftKeys({});
                       setDraftInitialValues({});
                       resetEnvironmentCurrentValues(currentEnv.id);
-                      setSuccessMsg('Reset all current values to initial values');
+                      setSuccessMsg(t('environment.modal.resetAllSuccess'));
                       setTimeout(() => setSuccessMsg(null), 2500);
                     }}
                     className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-[11px] font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition"
-                    title="Reset all current values in this environment to their initial values"
+                    title={t('environment.modal.resetAllTitle')}
                   >
                     <RotateCcw className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-                    <span>Reset All</span>
+                    <span>{t('environment.modal.resetAllButton')}</span>
                   </button>
                   <button
                     type="button"
@@ -1000,24 +1015,24 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                       setDraftKeys({});
                       setDraftInitialValues({});
                       persistEnvironmentCurrentValues(currentEnv.id);
-                      setSuccessMsg('Persisted all current values to initial values and synced to cloud');
+                      setSuccessMsg(t('environment.modal.persistAllSuccess'));
                       setTimeout(() => setSuccessMsg(null), 2500);
                     }}
                     className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-[11px] font-medium text-tx-muted hover:bg-hover hover:text-tx-primary disabled:opacity-40 disabled:cursor-not-allowed transition"
-                    title={isEnvReadOnly ? 'Read only in cloud scope' : 'Copy all current values to initial values and sync to cloud'}
+                    title={isEnvReadOnly ? t('environment.modal.readOnlyCloudTitle') : t('environment.modal.persistAllTitle')}
                   >
                     <UploadCloud className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
-                    <span>Persist All</span>
+                    <span>{t('environment.modal.persistAllButton')}</span>
                   </button>
                   <button
                     type="button"
                     disabled={isEnvReadOnly}
                     onClick={() => addEnvironmentVariable(currentEnv.id)}
                     className="flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-600 dark:text-sky-300 hover:bg-sky-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition"
-                    title={isEnvReadOnly ? 'Read only' : 'Add Variable'}
+                    title={isEnvReadOnly ? t('environment.modal.readOnlyShort') : t('environment.modal.addVariableButton')}
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>Add Variable</span>
+                    <span>{t('environment.modal.addVariableButton')}</span>
                   </button>
                 </div>
               </div>
@@ -1026,21 +1041,21 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 <table className="w-full min-w-[560px] text-left text-xs">
                   <thead className="sticky top-0 z-10 border-b border-line bg-element text-tx-muted">
                     <tr>
-                      <th className="w-10 px-3 py-2 text-center">Use</th>
-                      <th className="w-40 px-3 py-2 font-medium">Variable Name</th>
+                      <th className="w-10 px-3 py-2 text-center">{t('environment.modal.tableUse')}</th>
+                      <th className="w-40 px-3 py-2 font-medium">{t('environment.modal.tableVariableName')}</th>
                       <th className="px-3 py-2 font-medium">
                         <div className="flex items-center gap-1.5">
-                          <span>Initial Value</span>
-                          <span className="rounded bg-sky-500/10 px-1 py-0.5 text-[9px] font-normal text-sky-600 dark:text-sky-400 border border-sky-500/20">Synced to Cloud</span>
+                          <span>{t('environment.modal.tableInitialValue')}</span>
+                          <span className="rounded bg-sky-500/10 px-1 py-0.5 text-[9px] font-normal text-sky-600 dark:text-sky-400 border border-sky-500/20">{t('environment.modal.syncedToCloudBadge')}</span>
                         </div>
                       </th>
                       <th className="px-3 py-2 font-medium">
                         <div className="flex items-center gap-1.5">
-                          <span>Current Value</span>
-                          <span className="rounded bg-amber-500/10 px-1 py-0.5 text-[9px] font-normal text-amber-600 dark:text-amber-300 border border-amber-500/20">Local Session</span>
+                          <span>{t('environment.modal.tableCurrentValue')}</span>
+                          <span className="rounded bg-amber-500/10 px-1 py-0.5 text-[9px] font-normal text-amber-600 dark:text-amber-300 border border-amber-500/20">{t('environment.modal.localSessionBadge')}</span>
                         </div>
                       </th>
-                      <th className="w-20 px-2 py-2 text-center font-medium">Actions</th>
+                      <th className="w-20 px-2 py-2 text-center font-medium">{t('environment.modal.tableActions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
@@ -1101,7 +1116,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                                   handleDiscardRow(v.id);
                                 }
                               }}
-                              placeholder="e.g. baseUrl"
+                              placeholder={t('environment.modal.keyPlaceholder')}
                               className={`w-full rounded bg-transparent px-2 py-1 font-mono text-xs text-sky-600 dark:text-sky-400 placeholder-tx-faint focus:bg-card focus:outline-none focus:ring-1 focus:ring-sky-500/50 disabled:opacity-60 disabled:cursor-not-allowed transition ${
                                 isKeyDirty ? 'ring-1 ring-amber-500/50 border border-amber-500/40 bg-amber-500/5' : ''
                               }`}
@@ -1129,7 +1144,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                                     handleDiscardRow(v.id);
                                   }
                                 }}
-                                placeholder="e.g. https://api.example.com"
+                                placeholder={t('environment.modal.initialPlaceholder')}
                                 className={`flex-1 min-w-0 rounded bg-transparent px-2 py-1 font-mono text-xs text-tx-primary placeholder-tx-faint focus:bg-card focus:outline-none focus:ring-1 focus:ring-sky-500/50 disabled:opacity-60 disabled:cursor-not-allowed transition ${
                                   isInitialDirty ? 'ring-1 ring-amber-500/50 border border-amber-500/40 bg-amber-500/5' : ''
                                 }`}
@@ -1144,8 +1159,8 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                                       ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25 border border-emerald-500/40 cursor-pointer shadow-xs'
                                       : 'text-tx-faint opacity-30 cursor-not-allowed'
                                   }`}
-                                  title={isRowDirty ? "Save variable (syncs to cloud) [Enter]" : "No unsaved changes"}
-                                  aria-label="Save variable"
+                                  title={isRowDirty ? t('environment.modal.saveVarTitle') : t('environment.modal.noUnsavedChangesTitle')}
+                                  aria-label={t('environment.modal.saveVarAriaLabel')}
                                 >
                                   <Check className="h-3.5 w-3.5 stroke-[2.5]" />
                                 </button>
@@ -1158,8 +1173,8 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                                       ? 'bg-rose-500/15 text-rose-500 dark:text-rose-400 hover:bg-rose-500/25 border border-rose-500/40 cursor-pointer shadow-xs'
                                       : 'text-tx-faint opacity-30 cursor-not-allowed'
                                   }`}
-                                  title={isRowDirty ? "Cancel changes [Esc]" : "No unsaved changes"}
-                                  aria-label="Cancel changes"
+                                  title={isRowDirty ? t('environment.modal.cancelChangesTitle') : t('environment.modal.noUnsavedChangesTitle')}
+                                  aria-label={t('environment.modal.cancelChangesAriaLabel')}
                                 >
                                   <X className="h-3.5 w-3.5 stroke-[2.5]" />
                                 </button>
@@ -1168,8 +1183,8 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                             {showInitialSecretWarning && (
                               <div className="mt-1 px-2 text-[10px] leading-snug text-amber-600 dark:text-amber-400">
                                 {inlineLeakLabel
-                                  ? `Hardcoded ${inlineLeakLabel} in Initial Value may sync/export — keep secrets in Current Value.`
-                                  : 'Sensitive key in Team Initial Value syncs with collaborators — keep personal secrets in Current Value.'}
+                                  ? t('environment.modal.hardcodedLeakWarning', { label: inlineLeakLabel })
+                                  : t('environment.modal.sensitiveTeamWarning')}
                               </div>
                             )}
                           </td>
@@ -1182,7 +1197,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                                   currentValue: e.target.value,
                                 })
                               }
-                              placeholder="Local value..."
+                              placeholder={t('environment.modal.currentPlaceholder')}
                               className="w-full rounded bg-transparent px-2 py-1 font-mono text-xs text-amber-600 dark:text-amber-300 placeholder-tx-faint focus:bg-card focus:outline-none focus:ring-1 focus:ring-amber-500/50"
                             />
                           </td>
@@ -1196,7 +1211,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                                   })
                                 }
                                 className="rounded p-1 text-tx-muted hover:bg-hover hover:text-sky-500 transition"
-                                title="Reset Current Value to Initial Value"
+                                title={t('environment.modal.resetRowTitle')}
                               >
                                 <RotateCcw className="h-3 w-3" />
                               </button>
@@ -1220,7 +1235,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                                   });
                                 }}
                                 className="rounded p-1 text-tx-muted hover:bg-hover hover:text-emerald-500 disabled:opacity-20 disabled:cursor-not-allowed transition"
-                                title={isEnvReadOnly ? 'Read only in cloud scope' : 'Persist Current Value to Initial Value (syncs to cloud)'}
+                                title={isEnvReadOnly ? t('environment.modal.readOnlyCloudTitle') : t('environment.modal.persistRowTitle')}
                               >
                                 <UploadCloud className="h-3 w-3" />
                               </button>
@@ -1241,7 +1256,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                                 }}
                                 disabled={isEnvReadOnly}
                                 className="rounded p-1 text-tx-muted opacity-60 hover:bg-hover hover:text-rose-500 group-hover:opacity-100 disabled:opacity-20 disabled:cursor-not-allowed transition"
-                                title={isEnvReadOnly ? 'Read only' : 'Delete variable'}
+                                title={isEnvReadOnly ? t('environment.modal.readOnlyShort') : t('environment.modal.deleteVarTitle')}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -1257,7 +1272,9 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
 
               <div className="mt-2.5 flex shrink-0 items-center justify-between gap-2">
                 <span className="text-[11px] text-tx-faint">
-                  {currentEnv.variables.length} {currentEnv.variables.length === 1 ? 'variable' : 'variables'}
+                  {currentEnv.variables.length === 1
+                    ? t('environment.modal.variableCountSingle', { count: currentEnv.variables.length })
+                    : t('environment.modal.variableCountPlural', { count: currentEnv.variables.length })}
                 </span>
 
                 <button
@@ -1265,7 +1282,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                   onClick={handleRequestClose}
                   className="rounded-xl border border-line bg-element px-4 py-1.5 text-xs font-semibold text-tx-primary hover:bg-hover transition"
                 >
-                  Done
+                  {t('environment.modal.doneButton')}
                 </button>
               </div>
             </div>
@@ -1275,11 +1292,11 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 <Layers className="h-5 w-5" />
               </div>
               <div className="space-y-1">
-                <div className="text-xs font-semibold text-tx-primary">No environments in this workspace</div>
+                <div className="text-xs font-semibold text-tx-primary">{t('environment.modal.emptyTitle')}</div>
                 <p className="text-[11px] text-tx-muted max-w-xs">
                   {isCreateDisabled
-                    ? 'Ask a contributor, maintainer, or admin to add an environment to this project.'
-                    : 'Create a new environment or import a Postman / http-client.env.json file to get started.'}
+                    ? t('environment.modal.emptyReadOnlyHint')
+                    : t('environment.modal.emptyHint')}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1293,7 +1310,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                     className="flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-400 transition"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>New Environment</span>
+                    <span>{t('environment.modal.newEnvironmentButton')}</span>
                   </button>
                 )}
                 <button
@@ -1301,7 +1318,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                   onClick={handleRequestClose}
                   className="rounded-xl border border-line bg-element px-4 py-1.5 text-xs font-semibold text-tx-primary hover:bg-hover transition"
                 >
-                  Done
+                  {t('environment.modal.doneButton')}
                 </button>
               </div>
             </div>
@@ -1327,21 +1344,31 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
 
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-base font-bold text-tx-primary">Unsaved Variable Changes</h3>
+                  <h3 className="text-base font-bold text-tx-primary">{t('environment.modal.unsavedTitle')}</h3>
                   <button
                     type="button"
                     onClick={handleCancelExit}
                     className="rounded-lg p-1 text-tx-muted hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-                    title="Cancel"
+                    title={t('common.actions.cancel')}
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
 
                 <div className="mt-2 text-xs leading-relaxed text-tx-muted">
-                  You have unsaved changes to environment variables in{' '}
-                  <strong className="text-tx-primary font-mono">"{currentEnv?.name}"</strong>.
-                  Do you want to save or discard these changes before {pendingExitAction.type === 'close' ? 'closing' : 'switching environments'}?
+                  {tRich(
+                    'environment.modal.unsavedPrompt',
+                    {
+                      name: currentEnv?.name || '',
+                      action:
+                        pendingExitAction.type === 'close'
+                          ? t('environment.modal.unsavedActionClosing')
+                          : t('environment.modal.unsavedActionSwitching'),
+                    },
+                    {
+                      strong: (chunks) => <strong className="text-tx-primary font-mono">{chunks}</strong>,
+                    },
+                  )}
                 </div>
 
                 <div className="mt-3 max-h-32 overflow-y-auto space-y-1 rounded-xl border border-line bg-card/60 p-2.5">
@@ -1358,7 +1385,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                       const displayI = draftInitialValues[v.id] !== undefined ? draftInitialValues[v.id] : (v.initialValue ?? v.value ?? '');
                       return (
                         <div key={v.id} className="flex items-center justify-between text-[11px] font-mono">
-                          <span className="text-sky-500 truncate max-w-[40%] font-semibold">{displayK || 'Untitled'}</span>
+                          <span className="text-sky-500 truncate max-w-[40%] font-semibold">{displayK || t('environment.modal.untitledVar')}</span>
                           <span className="text-tx-muted truncate max-w-[55%] text-right">{displayI}</span>
                         </div>
                       );
@@ -1373,7 +1400,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 onClick={handleCancelExit}
                 className="rounded-xl border border-line bg-card px-3.5 py-2 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
 
               <button
@@ -1381,7 +1408,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 onClick={handleDiscardAllDraftsAndProceed}
                 className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition cursor-pointer"
               >
-                Discard
+                {t('environment.modal.discardButton')}
               </button>
 
               <button
@@ -1390,7 +1417,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
                 className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-sky-500/20 hover:from-sky-400 hover:to-blue-500 active:scale-95 transition cursor-pointer"
               >
                 <Check className="h-3.5 w-3.5" />
-                <span>Save Changes</span>
+                <span>{t('environment.modal.saveChangesButton')}</span>
               </button>
             </div>
           </div>
@@ -1410,14 +1437,19 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
             setShowDeleteConfirm(false);
           }
         }}
-        title="Delete Environment"
+        title={t('environment.modal.deleteConfirmTitle')}
         message={
           <span>
-            Are you sure you want to delete environment{' '}
-            <strong className="text-tx-primary">"{currentEnv?.name}"</strong>? All variables defined in this environment will be permanently removed.
+            {tRich(
+              'environment.modal.deleteConfirmMessage',
+              { name: currentEnv?.name || '' },
+              {
+                strong: (chunks) => <strong className="text-tx-primary">{chunks}</strong>,
+              },
+            )}
           </span>
         }
-        confirmText="Delete Environment"
+        confirmText={t('environment.modal.deleteConfirmAction')}
         variant="danger"
       />
 
@@ -1459,7 +1491,7 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
       <EnvironmentPermissionModal
         isOpen={isNewEnvPermModalOpen}
         onClose={() => setIsNewEnvPermModalOpen(false)}
-        environmentName={newEnvName.trim() || 'New Environment'}
+        environmentName={newEnvName.trim() || t('environment.modal.newEnvironmentDefaultName')}
         currentRole={newEnvMinRole}
         onSave={(role) => {
           setNewEnvMinRole(role);
@@ -1484,10 +1516,17 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
             setDraftKeys({});
             setDraftInitialValues({});
             setSelectedEnvId(result.createdEnvironmentId);
-            setSuccessMsg(`Environment "${result.name || 'Copy'}" duplicated!`);
+            setSuccessMsg(
+              t('environment.modal.duplicatedSameScope', {
+                name: result.name || t('environment.modal.copyDefaultName'),
+              }),
+            );
           } else {
             setSuccessMsg(
-              `Environment "${result.name || 'Copy'}" duplicated to ${result.targetScope?.name || 'target workspace'}!`,
+              t('environment.modal.duplicatedCrossScope', {
+                name: result.name || t('environment.modal.copyDefaultName'),
+                target: result.targetScope?.name || t('environment.modal.targetWorkspaceFallback'),
+              }),
             );
           }
           setTimeout(() => setSuccessMsg(null), 3000);

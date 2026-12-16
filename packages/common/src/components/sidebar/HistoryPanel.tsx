@@ -2,6 +2,7 @@ import React from 'react';
 import { Clock, Trash2 } from 'lucide-react';
 import type { ApiRequest, ApiResponse, HistoryItem } from '../../types/api';
 import { MethodBadge } from '../MethodBadge';
+import { t } from '../../i18n';
 
 interface HistoryPanelProps {
   historyCount: number;
@@ -29,7 +30,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             className="flex items-center gap-1 text-[11px] text-tx-muted hover:text-rose-500 dark:hover:text-rose-400 transition"
           >
             <Trash2 className="h-3 w-3" />
-            Clear all
+            {t('sidebar.actions.clearAllHistory')}
           </button>
         </div>
       )}
@@ -38,12 +39,12 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
           <Clock className="h-8 w-8 text-tx-faint" />
           <h3 className="mt-3 text-xs font-semibold text-tx-secondary">
-            {historyCount === 0 ? 'No History' : 'No Matching History'}
+            {historyCount === 0 ? t('sidebar.history.emptyTitle') : t('sidebar.history.noMatchTitle')}
           </h3>
           <p className="mt-1 text-[11px] text-tx-muted">
             {historyCount === 0
-              ? 'Requests sent will automatically appear here.'
-              : `No history item matched "${searchQuery}".`}
+              ? t('sidebar.history.emptyDescription')
+              : t('sidebar.history.noMatchDescription', { query: searchQuery })}
           </p>
           {historyCount > 0 && searchQuery && (
             <button
@@ -51,7 +52,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               onClick={onClearSearch}
               className="mt-2 text-[11px] text-sky-500 dark:text-sky-400 hover:underline"
             >
-              Clear search
+              {t('sidebar.search.clear')}
             </button>
           )}
         </div>
@@ -82,14 +83,14 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                           : 'text-rose-600 dark:text-rose-400 bg-rose-500/10'
                       }`}
                     >
-                      {status || 'ERR'}
+                      {status || t('sidebar.history.errorBadge')}
                     </span>
                   )}
                 </div>
 
                 <div className="flex items-center justify-between text-[10px] text-tx-muted font-mono">
                   <span className="truncate flex-1 min-w-0 mr-2">{item.request.url}</span>
-                  <span>{item.response?.timeMs ? `${item.response.timeMs}ms` : ''}</span>
+                  <span>{item.response?.timeMs ? t('sidebar.history.durationMs', { ms: item.response.timeMs }) : ''}</span>
                 </div>
               </div>
             );

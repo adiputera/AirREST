@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight, Settings2 } from 'lucide-react';
+import { t } from '../../i18n';
+import { tRich } from '../../i18n/rich';
 import type {
   FunctionalRunnerConfig,
   FunctionalStopOnErrorMode,
@@ -18,14 +20,23 @@ interface FunctionalConfigPanelProps {
   onValidationChange?: (error: string | null) => void;
 }
 
+type StopOnErrorLabelKey =
+  | 'runner.functional.stopNeverLabel'
+  | 'runner.functional.stopErrorLabel'
+  | 'runner.functional.stopFailedTestLabel';
+type StopOnErrorDescKey =
+  | 'runner.functional.stopNeverDesc'
+  | 'runner.functional.stopErrorDesc'
+  | 'runner.functional.stopFailedTestDesc';
+
 const STOP_ON_ERROR_OPTIONS: Array<{
   value: FunctionalStopOnErrorMode;
-  label: string;
-  desc: string;
+  labelKey: StopOnErrorLabelKey;
+  descKey: StopOnErrorDescKey;
 }> = [
-  { value: 'never', label: 'Never', desc: 'Continue remaining iterations and requests on failures' },
-  { value: 'request_or_script_error', label: 'On request or script error', desc: 'Halt on network timeout or uncaught script exception' },
-  { value: 'failed_test', label: 'On any failed test', desc: 'Halt immediately on any pm.test() assertion failure or error' },
+  { value: 'never', labelKey: 'runner.functional.stopNeverLabel', descKey: 'runner.functional.stopNeverDesc' },
+  { value: 'request_or_script_error', labelKey: 'runner.functional.stopErrorLabel', descKey: 'runner.functional.stopErrorDesc' },
+  { value: 'failed_test', labelKey: 'runner.functional.stopFailedTestLabel', descKey: 'runner.functional.stopFailedTestDesc' },
 ];
 
 export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
@@ -50,10 +61,11 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-tx-primary">Set up functional collection run</h3>
+        <h3 className="text-sm font-semibold text-tx-primary">{t('runner.functional.title')}</h3>
         <p className="mt-0.5 text-xs text-tx-muted">
-          Execute checked requests strictly in sequence with Pre-request &amp; Post-response scripts and{' '}
-          <code className="rounded bg-element px-1 font-mono text-[11px]">pm.test()</code> assertions.
+          {tRich('runner.functional.subtitle', undefined, {
+            testCode: (text) => <code className="rounded bg-element px-1 font-mono text-[11px]">{text}</code>,
+          })}
         </p>
       </div>
 
@@ -61,10 +73,10 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
       <div className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-card p-3.5 sm:grid-cols-2">
         <div>
           <label className="mb-1 flex items-center justify-between text-xs font-medium text-tx-muted">
-            <span>Iterations</span>
+            <span>{t('runner.functional.iterationsLabel')}</span>
             {dataFile && (
               <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-600 dark:text-emerald-300">
-                Dataset: {dataFile.rowCount} rows
+                {t('runner.functional.datasetRowsBadge', { rowCount: dataFile.rowCount })}
               </span>
             )}
           </label>
@@ -73,8 +85,8 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
             min={1}
             max={10000}
             required
-            fieldLabel="Iterations"
-            placeholder="1 - 10,000"
+            fieldLabel={t('runner.functional.iterationsLabel')}
+            placeholder={t('runner.functional.iterationsPlaceholder')}
             onCommit={(iterations) =>
               onChange({
                 ...config,
@@ -91,13 +103,13 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
           {iterationsError && <p className="mt-1 text-[11px] text-rose-500">{iterationsError}</p>}
           {dataFile && config.iterations > dataFile.rowCount && (
             <p className="mt-1 text-[10px] text-tx-muted">
-              Rows wrap around sequentially after iteration {dataFile.rowCount}.
+              {t('runner.functional.iterationsWrapHint', { rowCount: dataFile.rowCount })}
             </p>
           )}
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-tx-muted">Delay between requests (ms)</label>
+          <label className="mb-1 block text-xs font-medium text-tx-muted">{t('runner.functional.delayLabel')}</label>
           <NumericIntegerInput
             value={config.delayMs}
             min={0}
@@ -112,7 +124,7 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
             }
             className="h-9 w-full rounded-lg border border-line-strong bg-element px-2.5 font-mono text-xs text-tx-primary focus:border-emerald-500 focus:outline-none"
           />
-          <p className="mt-1 text-[10px] text-tx-muted">Optional pause between sequential steps (abortable on Stop).</p>
+          <p className="mt-1 text-[10px] text-tx-muted">{t('runner.functional.delayHelp')}</p>
         </div>
       </div>
 
@@ -120,10 +132,9 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
       <div className="space-y-3 rounded-xl border border-line bg-card p-3.5 text-xs">
         <label className="flex items-start justify-between gap-3 cursor-pointer">
           <div>
-            <div className="font-semibold text-tx-primary">Persist responses for a session</div>
+            <div className="font-semibold text-tx-primary">{t('runner.functional.persistResponsesLabel')}</div>
             <div className="mt-0.5 text-[11px] text-tx-muted">
-              Keep resolved request &amp; response headers/bodies in session memory to inspect step details (max 500
-              steps, 128 KiB/body, 16 MiB total; never saved to disk).
+              {t('runner.functional.persistResponsesHelp')}
             </div>
           </div>
           <input
@@ -138,8 +149,11 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
           <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-700 dark:text-amber-300">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              Planned run executes <b>{plannedSteps.toLocaleString()}</b> steps. Capturing stops automatically after 500
-              steps or 16 MiB while test results continue recording.
+              {tRich(
+                'runner.functional.plannedStepsWarning',
+                { count: plannedSteps.toLocaleString() },
+                { countBold: (text) => <b>{text}</b> },
+              )}
             </span>
           </div>
         )}
@@ -147,11 +161,11 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
         <div className="border-t border-line pt-3">
           <label className="flex items-start justify-between gap-3 cursor-pointer">
             <div>
-              <div className="font-semibold text-tx-primary">Keep variable values</div>
+              <div className="font-semibold text-tx-primary">{t('runner.functional.keepVarValuesLabel')}</div>
               <div className="mt-0.5 text-[11px] text-tx-muted">
                 {activeEnvironmentName
-                  ? `Persist pm.environment.set() / unset() mutations back to "${activeEnvironmentName}" currentValue when run finishes (skipped if manually stopped).`
-                  : 'Persist pm.environment.set() updates to active environment (select an active environment first).'}
+                  ? t('runner.functional.keepVarValuesHelpActive', { envName: activeEnvironmentName })
+                  : t('runner.functional.keepVarValuesHelpEmpty')}
               </div>
             </div>
             <input
@@ -166,9 +180,11 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
         <div className="border-t border-line pt-3">
           <label className="flex items-start justify-between gap-3 cursor-pointer">
             <div>
-              <div className="font-semibold text-tx-primary">Fail on HTTP 4xx/5xx</div>
+              <div className="font-semibold text-tx-primary">{t('runner.functional.failOnHttpErrorLabel')}</div>
               <div className="mt-0.5 text-[11px] text-tx-muted">
-                Treat HTTP 4xx/5xx responses as failed steps even when no <code className="rounded bg-element px-1 font-mono text-[10px]">pm.test()</code> assertions fail (default off, matching Postman behavior).
+                {tRich('runner.functional.failOnHttpErrorHelp', undefined, {
+                  testCode: (text) => <code className="rounded bg-element px-1 font-mono text-[10px]">{text}</code>,
+                })}
               </div>
             </div>
             <input
@@ -181,7 +197,7 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
         </div>
 
         <div className="border-t border-line pt-3">
-          <div className="mb-1.5 font-semibold text-tx-primary">Stop run on error</div>
+          <div className="mb-1.5 font-semibold text-tx-primary">{t('runner.functional.stopOnErrorTitle')}</div>
           <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
             {STOP_ON_ERROR_OPTIONS.map((opt) => {
               const active = config.stopOnError === opt.value;
@@ -196,8 +212,8 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
                       : 'border-line bg-element/40 text-tx-muted hover:bg-hover hover:text-tx-primary'
                   }`}
                 >
-                  <div className="text-[11px] font-semibold">{opt.label}</div>
-                  <div className="mt-0.5 text-[10px] opacity-80">{opt.desc}</div>
+                  <div className="text-[11px] font-semibold">{t(opt.labelKey)}</div>
+                  <div className="mt-0.5 text-[10px] opacity-80">{t(opt.descKey)}</div>
                 </button>
               );
             })}
@@ -214,7 +230,7 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
         >
           <span className="flex items-center gap-2">
             <Settings2 className="h-3.5 w-3.5 text-tx-muted" />
-            <span>Advanced Network Settings</span>
+            <span>{t('runner.network.title')}</span>
           </span>
           {advancedOpen ? (
             <ChevronDown className="h-3.5 w-3.5 text-tx-muted" />
@@ -227,8 +243,8 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
           <div className="space-y-3 border-t border-line px-3.5 py-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="font-medium text-tx-primary">Request timeout (ms)</div>
-                <div className="text-[11px] text-tx-muted">Maximum wait per sequential HTTP request (default 60,000 ms).</div>
+                <div className="font-medium text-tx-primary">{t('runner.network.timeoutLabel')}</div>
+                <div className="text-[11px] text-tx-muted">{t('runner.functional.timeoutHelp')}</div>
               </div>
               <NumericIntegerInput
                 value={config.requestTimeoutMs}
@@ -247,8 +263,8 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
 
             <label className="flex items-center justify-between gap-3 cursor-pointer">
               <div>
-                <div className="font-medium text-tx-primary">Follow HTTP redirects</div>
-                <div className="text-[11px] text-tx-muted">Automatically follow 3xx redirect responses.</div>
+                <div className="font-medium text-tx-primary">{t('runner.network.followRedirectsLabel')}</div>
+                <div className="text-[11px] text-tx-muted">{t('runner.network.followRedirectsHelp')}</div>
               </div>
               <input
                 type="checkbox"
@@ -264,11 +280,11 @@ export const FunctionalConfigPanel: React.FC<FunctionalConfigPanelProps> = ({
               }`}
             >
               <div>
-                <div className="font-medium text-tx-primary">Ignore SSL certificate errors</div>
+                <div className="font-medium text-tx-primary">{t('runner.network.ignoreSslLabel')}</div>
                 <div className="text-[11px] text-tx-muted">
                   {limits.supportsIgnoreSslErrors
-                    ? 'Allow self-signed / staging certificates.'
-                    : 'Only supported on AirREST Desktop & Android.'}
+                    ? t('runner.functional.ignoreSslHelp')
+                    : t('runner.network.ignoreSslHelpUnsupported')}
                 </div>
               </div>
               <input

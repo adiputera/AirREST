@@ -457,8 +457,13 @@ test('UI contract: AuthConfigFields displays Beta badge notice for Digest Auth a
     new URL('../packages/common/src/components/AuthConfigFields.tsx', import.meta.url),
     'utf8'
   );
+  const authLocale = fs.readFileSync(
+    new URL('../packages/common/src/i18n/locales/en/auth.ts', import.meta.url),
+    'utf8'
+  );
   assert.match(authFieldsSrc, /activeType === 'digest'/);
-  assert.match(authFieldsSrc, /Digest Auth is currently in beta/);
+  assert.match(authFieldsSrc, /t\('auth\.fields\.betaDigest'\)/);
+  assert.match(authLocale, /'auth\.fields\.betaDigest':\s*\n?\s*'Digest Auth is currently in beta/);
   assert.match(authFieldsSrc, /DigestConfigPanel/);
 
   const respViewerSrc = fs.readFileSync(

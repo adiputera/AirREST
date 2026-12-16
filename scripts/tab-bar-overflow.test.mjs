@@ -75,11 +75,17 @@ test('should connect the tab bar viewport to overflow counts and explicit select
     'utf8'
   );
 
+  const workspaceLocale = fs.readFileSync(
+    new URL('../packages/common/src/i18n/locales/en/workspace.ts', import.meta.url),
+    'utf8'
+  );
   assert.match(source, /tabRevealRevision/);
   assert.match(source, /ref=\{tabViewportRef\}/);
   assert.match(source, /getTabOverflowCounts/);
   assert.match(source, /getTabRevealScrollLeft/);
-  assert.match(source, /more request tab/);
+  assert.match(source, /t\('tabBar\.overflow\.leftAria'/);
+  assert.match(source, /t\('tabBar\.overflow\.rightAria'/);
+  assert.match(workspaceLocale, /more request \{noun\}/);
   assert.match(source, /getCompactTabOverflowLabel/);
   assert.match(source, /sm:hidden/);
   assert.match(source, /addEventListener\('wheel', handleTabWheel, \{ passive: false \}\)/);

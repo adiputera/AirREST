@@ -33,6 +33,7 @@ import {
   MAX_SAVED_EXAMPLE_NAME_RUNES,
   validateSavedExampleName,
 } from '../../lib/examples';
+import { t } from '../../i18n';
 import { isDescendantOf } from '../../lib/treeHelper';
 import { calculateOpenUpward, type DraggedItemState } from './sidebarUtils';
 
@@ -106,7 +107,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
   onReorderItem,
   canEdit = true,
   canExport = true,
-  exportDisabledReason = 'Export is disabled by Hub policy',
+  exportDisabledReason = t('sidebar.policy.exportGenericDisabled'),
 }) => {
   const isOpen = isSearching ? true : !!openFolders[item.id];
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -294,7 +295,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
     e.stopPropagation();
     setIsMenuOpen(false);
     onOpenFolder(item.id);
-    createRequestInCollection(collectionId, item.id, 'New Request');
+    createRequestInCollection(collectionId, item.id, t('sidebar.defaults.newRequest'));
   };
 
   const handleStartCreateSubfolder = (e: React.MouseEvent) => {
@@ -306,7 +307,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
   };
 
   const handleConfirmCreateSubfolder = () => {
-    const trimmed = subfolderName.trim() || 'New Folder';
+    const trimmed = subfolderName.trim() || t('sidebar.defaults.newFolder');
     createFolder(collectionId, item.id, trimmed);
     setIsCreatingSubfolder(false);
     setSubfolderName('');
@@ -344,7 +345,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
               type="button"
               onClick={handleConfirmRename}
               className="p-1 text-emerald-500 dark:text-emerald-400 hover:text-emerald-600 dark:hover:text-emerald-300 transition"
-              title="Save name"
+              title={t('sidebar.actions.saveName')}
             >
               <Check className="h-3.5 w-3.5" />
             </button>
@@ -355,7 +356,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                 setIsEditing(false);
               }}
               className="p-1 text-tx-muted hover:text-tx-primary transition"
-              title="Cancel"
+              title={t('common.actions.cancel')}
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -401,8 +402,12 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                 e.stopPropagation();
                 onToggleFolder(item.id, item);
               }}
-              aria-label={isOpen ? `Collapse ${item.name}` : `Expand ${item.name}`}
-              title={isOpen ? 'Collapse folder' : 'Expand folder'}
+              aria-label={
+                isOpen
+                  ? t('sidebar.collections.collapseAria', { name: item.name })
+                  : t('sidebar.collections.expandAria', { name: item.name })
+              }
+              title={isOpen ? t('sidebar.collections.collapseFolderTitle') : t('sidebar.collections.expandFolderTitle')}
               className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-tx-muted hover:bg-element hover:text-tx-primary transition cursor-pointer"
             >
               {isOpen ? (
@@ -418,7 +423,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
             )}
             <span
               className="truncate flex-1 text-tx-primary"
-              title={canEdit ? `${item.name} (Double-click to rename)` : item.name}
+              title={canEdit ? t('sidebar.collections.doubleClickRename', { name: item.name }) : item.name}
               onDoubleClick={(e) => {
                 e.stopPropagation();
                 if (!canEdit) return;
@@ -450,7 +455,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                     setIsMenuOpen(!isMenuOpen);
                   }}
                   className="rounded p-0.5 text-tx-muted hover:text-sky-500 hover:bg-hover transition"
-                  title="Folder options"
+                  title={t('sidebar.folder.optionsTitle')}
                 >
                   <MoreVertical className="h-3.5 w-3.5" />
                 </button>
@@ -484,7 +489,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                             className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition"
                           >
                             <Pencil className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                            <span>Rename Folder</span>
+                            <span>{t('sidebar.menu.renameFolder')}</span>
                           </button>
                           <button
                             type="button"
@@ -496,7 +501,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                             className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-amber-500 transition"
                           >
                             <FolderInput className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
-                            <span>Move Folder</span>
+                            <span>{t('sidebar.menu.moveFolder')}</span>
                           </button>
                           <button
                             type="button"
@@ -508,7 +513,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                             className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition"
                           >
                             <Copy className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                            <span>Duplicate Folder</span>
+                            <span>{t('sidebar.menu.duplicateFolder')}</span>
                           </button>
                           <button
                             type="button"
@@ -516,7 +521,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                             className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition"
                           >
                             <FileCode className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                            <span>New Request</span>
+                            <span>{t('sidebar.menu.newRequest')}</span>
                           </button>
                           <button
                             type="button"
@@ -524,7 +529,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                             className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-amber-500 transition"
                           >
                             <FolderPlus className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
-                            <span>New Subfolder</span>
+                            <span>{t('sidebar.menu.newSubfolder')}</span>
                           </button>
                           <div className="my-1 border-t border-line" />
                         </>
@@ -539,7 +544,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                         className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-emerald-500 transition"
                       >
                         <Play className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />
-                        <span>Run Folder</span>
+                        <span>{t('sidebar.menu.runFolder')}</span>
                       </button>
                       <button
                         type="button"
@@ -551,7 +556,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                         className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-violet-500 transition"
                       >
                         <Link2 className="h-3.5 w-3.5 text-violet-500 dark:text-violet-400" />
-                        <span>Chained Run</span>
+                        <span>{t('sidebar.menu.chainedRun')}</span>
                       </button>
                       <button
                         type="button"
@@ -563,7 +568,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                         className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-amber-500 transition"
                       >
                         <Flame className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
-                        <span>Performance Test</span>
+                        <span>{t('sidebar.menu.performanceTest')}</span>
                       </button>
                       <button
                         type="button"
@@ -578,7 +583,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                         className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         <Download className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                        <span>Export Folder</span>
+                        <span>{t('sidebar.menu.exportFolder')}</span>
                       </button>
                       <button
                         type="button"
@@ -590,7 +595,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                         className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
                       >
                         <ChevronsUpDown className="h-3.5 w-3.5 text-tx-muted" />
-                        <span>Expand All</span>
+                        <span>{t('sidebar.menu.expandAll')}</span>
                       </button>
                       <button
                         type="button"
@@ -602,7 +607,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                         className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
                       >
                         <ChevronsDownUp className="h-3.5 w-3.5 text-tx-muted" />
-                        <span>Collapse All</span>
+                        <span>{t('sidebar.menu.collapseAll')}</span>
                       </button>
                       {canEdit && (
                         <>
@@ -617,7 +622,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                             className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-rose-500 dark:text-rose-400 hover:bg-rose-500/10 transition"
                           >
                             <Trash2 className="h-3.5 w-3.5 text-rose-500 dark:text-rose-400" />
-                            <span>Delete Folder</span>
+                            <span>{t('sidebar.menu.deleteFolder')}</span>
                           </button>
                         </>
                       )}
@@ -646,7 +651,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                 if (e.key === 'Enter') handleConfirmCreateSubfolder();
                 else if (e.key === 'Escape') setIsCreatingSubfolder(false);
               }}
-              placeholder="Folder name (Enter)"
+              placeholder={t('sidebar.inputs.folderPlaceholder')}
               className="w-full rounded bg-card border border-sky-500/50 px-2 py-0.5 text-xs text-tx-primary placeholder-tx-faint focus:outline-none"
             />
             <button
@@ -654,7 +659,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
               onClick={handleConfirmCreateSubfolder}
               className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/30"
             >
-              Add
+              {t('sidebar.actions.addCollection')}
             </button>
             <button
               type="button"
@@ -697,7 +702,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
             }}
             className="ml-3.5 mt-0.5 border-l border-line pl-3 py-1 text-[10px] text-tx-faint hover:text-sky-500 hover:bg-sky-500/10 rounded transition select-none"
           >
-            Empty folder (drop here)
+            {t('sidebar.collections.emptyFolderDropHere')}
           </div>
         )}
 
@@ -774,7 +779,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
           type="button"
           onClick={handleConfirmRename}
           className="p-1 text-emerald-500 dark:text-emerald-400 hover:text-emerald-600 dark:hover:text-emerald-300 transition"
-          title="Save name"
+          title={t('sidebar.actions.saveName')}
         >
           <Check className="h-3.5 w-3.5" />
         </button>
@@ -785,7 +790,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
             setIsEditing(false);
           }}
           className="p-1 text-tx-muted hover:text-tx-primary transition"
-          title="Cancel"
+          title={t('common.actions.cancel')}
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -819,7 +824,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
         onSelectRequest({
           ...item.request!,
           id: resolvedId,
-          name: item.name || item.request?.name || 'Untitled Request',
+          name: item.name || item.request?.name || t('sidebar.defaults.untitledRequest'),
         });
       }}
       className={`group relative flex items-center gap-1.5 py-1.5 px-2 rounded-md transition text-xs ${
@@ -849,8 +854,11 @@ export const FolderItem: React.FC<FolderItemProps> = ({
             onToggleExampleItem?.(collectionId, item);
           }}
           className="rounded p-0.5 text-tx-faint hover:bg-hover hover:text-tx-primary transition shrink-0"
-          aria-label={isExamplesExpanded ? 'Collapse saved examples' : 'Expand saved examples'}
-          title={`${exampleCount} saved example${exampleCount === 1 ? '' : 's'}`}
+          aria-label={isExamplesExpanded ? t('sidebar.examples.collapseAria') : t('sidebar.examples.expandAria')}
+          title={t('sidebar.examples.countTitle', {
+            count: exampleCount,
+            noun: exampleCount === 1 ? t('sidebar.examples.exampleSingular') : t('sidebar.examples.examplePlural'),
+          })}
         >
           {isExamplesExpanded ? (
             <ChevronDown className="h-3 w-3" />
@@ -862,7 +870,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
       <MethodBadge method={item.request.method} size="sm" />
       <span
         className="truncate flex-1 group-hover:text-tx-primary"
-        title={canEdit ? `${item.name} (Double-click to rename)` : item.name}
+        title={canEdit ? t('sidebar.collections.doubleClickRename', { name: item.name }) : item.name}
         onDoubleClick={(e) => {
           e.stopPropagation();
           if (!canEdit) return;
@@ -890,7 +898,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
               setIsMenuOpen(!isMenuOpen);
             }}
             className="rounded p-0.5 text-tx-muted hover:text-sky-500 hover:bg-hover transition"
-            title="Request options"
+            title={t('sidebar.request.optionsTitle')}
           >
             <MoreVertical className="h-3 w-3" />
           </button>
@@ -924,7 +932,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition"
                     >
                       <Pencil className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                      <span>Rename Request</span>
+                      <span>{t('sidebar.menu.renameRequest')}</span>
                     </button>
                     <button
                       type="button"
@@ -936,7 +944,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-amber-500 transition"
                     >
                       <FolderInput className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
-                      <span>Move Request</span>
+                      <span>{t('sidebar.menu.moveRequest')}</span>
                     </button>
                     <button
                       type="button"
@@ -948,7 +956,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition"
                     >
                       <Copy className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                      <span>Duplicate Request</span>
+                      <span>{t('sidebar.menu.duplicateRequest')}</span>
                     </button>
                   </>
                 )}
@@ -965,7 +973,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                   className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-tx-secondary hover:bg-hover hover:text-sky-500 transition disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Download className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                  <span>Export Request</span>
+                  <span>{t('sidebar.menu.exportRequest')}</span>
                 </button>
                 {canEdit && (
                   <>
@@ -980,7 +988,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-rose-500 hover:bg-rose-500/10 transition"
                     >
                       <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-                      <span>Delete Request</span>
+                      <span>{t('sidebar.menu.deleteRequest')}</span>
                     </button>
                   </>
                 )}
@@ -1012,7 +1020,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
       >
         {displaySummaries.length === 0 ? (
           <div className="px-2 py-1 text-[10px] text-tx-muted italic" style={{ paddingLeft: `${Math.max((level + 1) * 12, 12)}px` }}>
-            Loading saved examples...
+            {t('sidebar.examples.loading')}
           </div>
         ) : (
           displaySummaries.map((ex) => {
@@ -1046,7 +1054,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                     type="button"
                     onClick={() => void handleConfirmRenameExample(ex.id, ex.name)}
                     className="p-0.5 text-emerald-500"
-                    title="Save name"
+                    title={t('sidebar.actions.saveName')}
                   >
                     <Check className="h-3 w-3" />
                   </button>
@@ -1054,7 +1062,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                     type="button"
                     onClick={() => setEditingExampleId(null)}
                     className="p-0.5 text-tx-muted hover:text-tx-primary"
-                    title="Cancel"
+                    title={t('common.actions.cancel')}
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -1079,7 +1087,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                     : 'text-tx-muted hover:bg-hover hover:text-tx-primary'
                 }`}
                 style={{ paddingLeft: `${Math.max((level + 1) * 12, 10)}px` }}
-                title={`${ex.code} ${ex.status} — ${ex.name}`}
+                title={t('sidebar.examples.rowTitle', { code: ex.code, status: ex.status, name: ex.name })}
               >
                 <BookOpen className="h-3 w-3 shrink-0 text-sky-500/80" />
                 <span className="font-mono text-[10px] text-tx-faint shrink-0">{ex.code}</span>
@@ -1104,7 +1112,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                         setEditingExampleName(ex.name);
                       }}
                       className="rounded p-0.5 text-tx-muted hover:text-sky-500"
-                      title="Rename example"
+                      title={t('sidebar.examples.renameTitle')}
                     >
                       <Pencil className="h-2.5 w-2.5" />
                     </button>
@@ -1115,7 +1123,7 @@ export const FolderItem: React.FC<FolderItemProps> = ({
                         onDeleteExample?.(collectionId, item.id, ex.id, ex.name);
                       }}
                       className="rounded p-0.5 text-tx-muted hover:text-rose-500"
-                      title="Delete example"
+                      title={t('sidebar.examples.deleteTitle')}
                     >
                       <Trash2 className="h-2.5 w-2.5" />
                     </button>

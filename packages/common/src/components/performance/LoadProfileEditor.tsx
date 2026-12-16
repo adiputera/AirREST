@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Info, RotateCcw } from 'lucide-react';
+import { t } from '../../i18n';
+import { tRich } from '../../i18n/rich';
 import type {
   LoadProfileConfig,
   LoadProfileType,
@@ -36,12 +38,19 @@ interface LoadProfileEditorProps {
   onValidationChange?: (error: string | null) => void;
 }
 
-const PROFILE_OPTIONS: Array<{ value: LoadProfileType; label: string }> = [
-  { value: 'fixed', label: 'Fixed' },
-  { value: 'ramp_up', label: 'Ramp up' },
-  { value: 'spike', label: 'Spike' },
-  { value: 'peak', label: 'Peak' },
-  { value: 'staircase', label: 'Staircase (Stepping)' },
+type LoadProfileLabelKey =
+  | 'runner.loadProfile.profileFixed'
+  | 'runner.loadProfile.profileRampUp'
+  | 'runner.loadProfile.profileSpike'
+  | 'runner.loadProfile.profilePeak'
+  | 'runner.loadProfile.profileStaircase';
+
+const PROFILE_OPTIONS: Array<{ value: LoadProfileType; labelKey: LoadProfileLabelKey }> = [
+  { value: 'fixed', labelKey: 'runner.loadProfile.profileFixed' },
+  { value: 'ramp_up', labelKey: 'runner.loadProfile.profileRampUp' },
+  { value: 'spike', labelKey: 'runner.loadProfile.profileSpike' },
+  { value: 'peak', labelKey: 'runner.loadProfile.profilePeak' },
+  { value: 'staircase', labelKey: 'runner.loadProfile.profileStaircase' },
 ];
 
 const SVG_W = 680;
@@ -340,9 +349,9 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-tx-primary">Set up your performance test</h3>
+        <h3 className="text-sm font-semibold text-tx-primary">{t('runner.loadProfile.title')}</h3>
         <p className="mt-0.5 text-xs text-tx-muted">
-          Simulate concurrent traffic from your machine and observe real-time latency, throughput, and errors.
+          {t('runner.loadProfile.subtitle')}
         </p>
       </div>
 
@@ -353,8 +362,8 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
         <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <span className="font-semibold">High Resource Usage ({peakVu.toLocaleString()} VUs):</span>{' '}
-            Higher virtual users will consume significant CPU, memory, and OS sockets. Ensure your machine and target host can sustain this concurrency.
+            <span className="font-semibold">{t('runner.loadProfile.strongWarnTitle', { vus: peakVu.toLocaleString() })}</span>{' '}
+            {t('runner.loadProfile.strongWarnBody')}
           </div>
         </div>
       )}
@@ -363,7 +372,11 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
         <div className="flex items-start gap-2.5 rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-xs text-tx-secondary">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-500" />
           <div>
-            Running <span className="font-mono font-semibold">{peakVu.toLocaleString()} VUs</span> on AirREST Desktop. Higher VUs consume more system resources.
+            {tRich(
+              'runner.loadProfile.moderateWarn',
+              { vus: peakVu.toLocaleString() },
+              { vuCode: (text) => <span className="font-mono font-semibold">{text}</span> },
+            )}
           </div>
         </div>
       )}
@@ -371,7 +384,7 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
       {/* Primary Controls Row */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div>
-          <label className="mb-1 block text-xs font-medium text-tx-muted">Load profile</label>
+          <label className="mb-1 block text-xs font-medium text-tx-muted">{t('runner.loadProfile.profileLabel')}</label>
           <select
             value={loadProfile.profile}
             onChange={(e) => updateProfileType(e.target.value as LoadProfileType)}
@@ -379,7 +392,7 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
           >
             {PROFILE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
-                {opt.label}
+                {t(opt.labelKey)}
               </option>
             ))}
           </select>
@@ -387,8 +400,8 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
 
         <div>
           <label className="mb-1 flex items-center justify-between text-xs font-medium text-tx-muted">
-            <span>Virtual users</span>
-            <span className="font-mono text-[10px] text-tx-faint">max {limits.maxVUs.toLocaleString()}</span>
+            <span>{t('runner.loadProfile.virtualUsersLabel')}</span>
+            <span className="font-mono text-[10px] text-tx-faint">{t('runner.loadProfile.maxVusHint', { max: limits.maxVUs.toLocaleString() })}</span>
           </label>
           <input
             type="text"
@@ -422,7 +435,7 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-tx-muted">Test duration</label>
+          <label className="mb-1 block text-xs font-medium text-tx-muted">{t('runner.loadProfile.testDurationLabel')}</label>
           <div
             className={`flex h-9 overflow-hidden rounded-lg border bg-card ${
               inputValidation.durationError
@@ -491,8 +504,8 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
               }}
               className="border-l border-line bg-element px-2 text-xs text-tx-secondary focus:outline-none"
             >
-              <option value="seconds">secs</option>
-              <option value="minutes">mins</option>
+              <option value="seconds">{t('runner.stress.unitSecs')}</option>
+              <option value="minutes">{t('runner.sequence.unitMins')}</option>
             </select>
           </div>
           {inputValidation.durationError && (
@@ -508,10 +521,10 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
             <span className="inline-block h-2 w-2 rounded-full bg-sky-500" />
             <span>
               {isStaircase
-                ? 'Drag plateaus vertically for VUs & dashed dividers horizontally for timing (min 5s/step)'
+                ? t('runner.loadProfile.staircaseHint')
                 : normalizedHandles.length > 0
-                  ? 'Drag the blue phase markers to adjust traffic transitions'
-                  : 'Constant load across the full test duration'}
+                  ? t('runner.loadProfile.handlesHint')
+                  : t('runner.loadProfile.constantHint')}
             </span>
           </div>
           {(normalizedHandles.length > 0 || isStaircase) && (
@@ -519,10 +532,10 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
               type="button"
               onClick={resetHandles}
               className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition"
-              title="Reset phase handles to default"
+              title={t('runner.loadProfile.resetCurveTitle')}
             >
               <RotateCcw className="h-3 w-3" />
-              <span>Reset curve</span>
+              <span>{t('runner.loadProfile.resetCurve')}</span>
             </button>
           )}
         </div>
@@ -567,7 +580,7 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
               fill="currentColor"
               className="fill-tx-muted font-mono"
             >
-              {peakVu} VUs
+              {t('runner.loadProfile.vusAxis', { count: peakVu })}
             </text>
             {loadProfile.profile !== 'fixed' && baseVu > 0 && (
               <text
@@ -659,7 +672,7 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
                           fill="#f8fafc"
                           className="font-mono font-semibold"
                         >
-                          {step.virtualUsers} VU
+                          {t('runner.loadProfile.vuPill', { count: step.virtualUsers })}
                         </text>
                       </g>
                     )}
@@ -776,9 +789,9 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
           {isStaircase && (
             <div className="w-48">
               <label className="mb-1 flex items-center justify-between text-xs font-medium text-tx-muted">
-                <span>Steps</span>
+                <span>{t('runner.loadProfile.stepsLabel')}</span>
                 <span className="font-mono text-[10px] text-tx-faint">
-                  min {MIN_STAIRCASE_STEP_SECONDS}s/step • max {maxStaircaseSteps}
+                  {t('runner.loadProfile.stepsHint', { minSec: MIN_STAIRCASE_STEP_SECONDS, maxSteps: maxStaircaseSteps })}
                 </span>
               </label>
               <input
@@ -810,7 +823,7 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
 
           {loadProfile.profile !== 'fixed' && (
             <div className="w-36">
-              <label className="mb-1 block text-xs font-medium text-tx-muted">Base load (VUs)</label>
+              <label className="mb-1 block text-xs font-medium text-tx-muted">{t('runner.loadProfile.baseLoadLabel')}</label>
               <input
                 type="text"
                 inputMode="numeric"
@@ -845,7 +858,7 @@ export const LoadProfileEditor: React.FC<LoadProfileEditorProps> = ({
           )}
 
           <div className="w-44">
-            <label className="mb-1 block text-xs font-medium text-tx-muted">Think time / delay (ms)</label>
+            <label className="mb-1 block text-xs font-medium text-tx-muted">{t('runner.stress.thinkTimeLabel')}</label>
             <input
               type="text"
               inputMode="numeric"

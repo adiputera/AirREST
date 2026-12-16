@@ -1,8 +1,41 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
 import vm from 'node:vm';
+
+function loadCommonI18n() {
+  const i18nDir = path.resolve(new URL('../packages/common/src/i18n', import.meta.url).pathname);
+  const cache = new Map();
+  function load(absPath) {
+    if (cache.has(absPath)) return cache.get(absPath);
+    const compiled = ts.transpileModule(fs.readFileSync(absPath, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const module = { exports: {} };
+    cache.set(absPath, module.exports);
+    vm.runInNewContext(
+      compiled,
+      {
+        exports: module.exports,
+        module,
+        require: (specifier) => {
+          const base = path.resolve(path.dirname(absPath), specifier);
+          for (const candidate of [base, `${base}.ts`, path.join(base, 'index.ts')]) {
+            if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return load(candidate);
+          }
+          return {};
+        },
+        Object,
+      },
+      { filename: absPath },
+    );
+    cache.set(absPath, module.exports);
+    return module.exports;
+  }
+  return load(path.join(i18nDir, 'index.ts'));
+}
 
 function loadProductPolicy() {
   const source = fs.readFileSync(new URL('../packages/common/src/productPolicy.ts', import.meta.url), 'utf8');
@@ -75,10 +108,16 @@ test('workspace chooser renders only modes allowed by the active product', () =>
   } }).outputText;
   const react = { __esModule: true, default: { createElement: (type, props, ...children) => ({ type, props, children }) } };
   const { createProductPolicy } = loadProductPolicy();
+  const commonI18n = loadCommonI18n();
   const render = (edition) => {
-    const modules = { react, 'lucide-react': {}, '../context': { useProductPolicy: () => createProductPolicy(edition) },
+    const modules = {
+      react,
+      'lucide-react': {},
+      '../context': { useProductPolicy: () => createProductPolicy(edition) },
       '../store/useApiStore': { useApiStore: (selector) => selector({ workspaceMode: edition === 'offline' ? 'offline' : 'cloud', setWorkspaceMode() {} }) },
-      '../lib/backNavigation': { useBackHandler() {} } };
+      '../lib/backNavigation': { useBackHandler() {} },
+      '../i18n': commonI18n,
+    };
     const exports = {};
     vm.runInNewContext(compiled, { exports, require: (id) => modules[id] || {} });
     return JSON.stringify(exports.ModeSelectorModal({ isOpen: true, onClose() {}, onSelectCloud() {} }));

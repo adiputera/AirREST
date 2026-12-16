@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Copy, Terminal } from 'lucide-react';
 import type { ScriptConsoleEntry, ScriptConsoleLevel } from '../types/platform';
+import { t } from '../i18n';
 
 export interface ScriptConsolePanelProps {
   logs?: ScriptConsoleEntry[];
@@ -56,27 +57,27 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = ({ logs, co
         <div className="flex items-center gap-2">
           <Terminal className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
           <span className="font-semibold text-tx-primary">
-            Console Output ({logs.length})
+            {t('response.console.heading', { count: logs.length })}
           </span>
           <span className="text-[11px] text-tx-muted">
-            Session-only (not persisted)
+            {t('response.console.sessionOnly')}
           </span>
         </div>
         <button
           type="button"
           onClick={handleCopyAll}
           className="flex items-center gap-1 rounded-lg border border-line bg-surface px-2 py-1 text-[11px] text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-          title="Copy console output"
+          title={t('response.console.copyTitle')}
         >
           {copied ? (
             <>
               <Check className="h-3 w-3 text-emerald-500" />
-              <span className="text-emerald-600 dark:text-emerald-400">Copied</span>
+              <span className="text-emerald-600 dark:text-emerald-400">{t('response.console.copied')}</span>
             </>
           ) : (
             <>
               <Copy className="h-3 w-3 text-tx-muted" />
-              <span>Copy</span>
+              <span>{t('response.console.copy')}</span>
             </>
           )}
         </button>
@@ -90,7 +91,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = ({ logs, co
             </span>
             {entry.stage && (
               <span className="shrink-0 rounded bg-element px-1.5 py-0.5 text-[10px] font-semibold uppercase text-tx-muted">
-                {entry.stage === 'pre-request' ? 'pre' : 'post'}
+                {entry.stage === 'pre-request'
+                  ? t('response.console.stagePre')
+                  : t('response.console.stagePost')}
               </span>
             )}
             <span

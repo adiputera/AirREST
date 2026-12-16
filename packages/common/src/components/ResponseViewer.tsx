@@ -32,6 +32,8 @@ import { requestHostPermission } from '../lib/hostPermissions';
 import { usePlatformAdapter } from '../context';
 import { getTrackedBlob, getTrackedRawBody } from '../lib/blobManager';
 import { parseSetCookieString } from '../lib/cookieJar';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 import { ScriptConsolePanel } from './ScriptConsolePanel';
 import { useBackHandler } from '../lib/backNavigation';
 import { CodeEditor, CodeEditorHandle } from './editor/CodeEditor';
@@ -84,7 +86,7 @@ export const ResponseViewer: React.FC = () => {
   const cloudConfig = useApiStore((state) => state.cloudConfig);
   const saveResponseAsExample = useApiStore((state) => state.saveResponseAsExample);
   const selectSavedExample = useApiStore((state) => state.selectSavedExample);
-  const activeTabRequest = useApiStore((state) => state.tabs.find((t) => t.id === state.activeTabId));
+  const activeTabRequest = useApiStore((state) => state.tabs.find((tab) => tab.id === state.activeTabId));
 
   const targetUrl = activeResponse?.requestUrl || activeTabRequest?.url || '';
   const isSafeTargetUrl = Boolean(targetUrl && /^https?:\/\//i.test(targetUrl));
@@ -173,18 +175,18 @@ export const ResponseViewer: React.FC = () => {
     cloudConfig.user?.role,
   );
   const saveExampleDisabledReason: string | null = (() => {
-    if (!activeResponse || !exampleEligibility) return 'Send a request first';
+    if (!activeResponse || !exampleEligibility) return t('response.exampleSave.sendFirst');
     if (!exampleEligibility.eligible) return exampleEligibility.reason;
     if (savedInfo && !activeTabRequest?.deletedFromCollection) {
-      if (savedInfo.collection.isPartial) return 'Wait for collection details to finish loading before saving examples.';
-      if (savedInfo.collection._needsMoveReconciliation) return 'Sync workspace to confirm previous move before saving examples.';
+      if (savedInfo.collection.isPartial) return t('response.exampleSave.waitColDetails');
+      if (savedInfo.collection._needsMoveReconciliation) return t('response.exampleSave.syncWorkspaceMove');
       if (!canModifyCollection(savedInfo.collection.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)) {
-        return `Collection "${savedInfo.collection.name}" is read-only for your role.`;
+        return t('response.exampleSave.colReadOnly', { name: savedInfo.collection.name });
       }
       return null;
     }
     if (!canWriteScope) {
-      return 'Write permission (collection:write) is required to save examples.';
+      return t('response.exampleSave.writePermRequired');
     }
     return null;
   })();
@@ -218,7 +220,7 @@ export const ResponseViewer: React.FC = () => {
           fallbackRequest: snapshotRequest,
         });
         if (!res.success && !res.reconcilePending) {
-          setExampleSaveError(res.error || 'Failed to save response as example.');
+          setExampleSaveError(res.error || t('response.exampleSave.failed'));
           return;
         }
         setIsExampleNameModalOpen(false);
@@ -237,7 +239,7 @@ export const ResponseViewer: React.FC = () => {
     }
 
     if (!snapshotRequest) {
-      setExampleSaveError('Missing request snapshot to save.');
+      setExampleSaveError(t('response.exampleSave.missingSnapshot'));
       return;
     }
     pendingExampleDraftRef.current = {
@@ -412,9 +414,7 @@ export const ResponseViewer: React.FC = () => {
 
       if (!bytes) {
         if (latestResponseRef.current === targetResponse) {
-          setDownloadError(
-            'Original response body is no longer available in memory. Please re-run the request to download the original file.'
-          );
+          setDownloadError(t('response.download.bodyUnavailable'));
         }
         return;
       }
@@ -442,7 +442,7 @@ export const ResponseViewer: React.FC = () => {
     } catch (err: unknown) {
       console.error('Failed to download response:', err);
       if (latestResponseRef.current === targetResponse) {
-        setDownloadError(err instanceof Error ? err.message : 'Failed to save file.');
+        setDownloadError(err instanceof Error ? err.message : t('response.download.saveFailed'));
       }
     } finally {
       isDownloadingRef.current = false;
@@ -455,7 +455,7 @@ export const ResponseViewer: React.FC = () => {
       setPermissionMessage(null);
       sendRequest();
     } else {
-      setPermissionMessage('Chrome did not grant access to this host. Check the extension site-access setting and try again.');
+      setPermissionMessage(t('response.permissions.hostDenied'));
     }
   };
 
@@ -471,7 +471,7 @@ export const ResponseViewer: React.FC = () => {
       method,
       bodyType: body ? 'json' : 'none',
       bodyContent: body,
-      name: `Sample: ${method} ${path}`,
+      name: t('response.sample.tabNamePrefix', { method, path }),
     });
     setTimeout(() => {
       sendRequest();
@@ -484,7 +484,7 @@ export const ResponseViewer: React.FC = () => {
       return (
         <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 font-mono text-xs font-bold text-sky-600 dark:text-sky-400">
           <span className="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
-          Skipped
+          {t('response.status.skipped')}
         </span>
       );
     }
@@ -515,7 +515,7 @@ export const ResponseViewer: React.FC = () => {
     return (
       <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 font-mono text-xs font-bold text-rose-600 dark:text-rose-400">
         <span className="h-1.5 w-1.5 rounded-full bg-rose-500"></span>
-        {status || 'ERR'} {statusText}
+        {status || t('response.status.error')} {statusText}
       </span>
     );
   };
@@ -552,7 +552,7 @@ export const ResponseViewer: React.FC = () => {
       {/* Response Header Bar */}
       <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2">
         <div className="flex flex-wrap items-center gap-3 md:gap-4">
-          <span className="text-xs font-bold uppercase tracking-wider text-tx-muted">Response</span>
+          <span className="text-xs font-bold uppercase tracking-wider text-tx-muted">{t('response.header.title')}</span>
 
           {activeResponse && !isLoading && (
             <div className="flex items-center gap-3">
@@ -560,7 +560,7 @@ export const ResponseViewer: React.FC = () => {
 
               <div className="flex items-center gap-1 whitespace-nowrap font-mono text-xs text-tx-muted">
                 <Clock className="h-3.5 w-3.5 text-tx-faint" />
-                <span>{activeResponse.timeMs} ms</span>
+                <span>{t('response.tests.durationMs', { ms: activeResponse.timeMs })}</span>
               </div>
 
               <div className="flex items-center gap-1 whitespace-nowrap font-mono text-xs text-tx-muted">
@@ -576,17 +576,17 @@ export const ResponseViewer: React.FC = () => {
             <button
               onClick={handleCopy}
               className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-card px-2 sm:px-2.5 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-              title="Copy to clipboard"
+              title={t('response.header.copyTitle')}
             >
               {copied ? (
                 <>
                   <Check className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />
-                  <span className="text-emerald-600 dark:text-emerald-400">Copied</span>
+                  <span className="text-emerald-600 dark:text-emerald-400">{t('response.console.copied')}</span>
                 </>
               ) : (
                 <>
                   <Copy className="h-3.5 w-3.5 text-tx-muted" />
-                  <span>Copy</span>
+                  <span>{t('response.console.copy')}</span>
                 </>
               )}
             </button>
@@ -606,10 +606,10 @@ export const ResponseViewer: React.FC = () => {
                   }`}
                 >
                   {activeResponse.scriptError && <AlertCircle className="h-3.5 w-3.5" />}
-                  <span>Scripts</span>
+                  <span>{t('response.tabs.scripts')}</span>
                   {activeResponse.scriptError ? (
                     <span className="rounded-full border border-rose-500/20 bg-rose-500/10 px-1.5 text-[10px] text-rose-600 dark:text-rose-300">
-                      failed
+                      {t('response.tabs.scriptsFailedBadge')}
                     </span>
                   ) : totalActivityCount > 0 ? (
                     <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-1.5 text-[10px] text-sky-600 dark:text-sky-300">
@@ -617,7 +617,7 @@ export const ResponseViewer: React.FC = () => {
                     </span>
                   ) : (
                     <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-1.5 text-[10px] text-sky-600 dark:text-sky-300">
-                      auth
+                      {t('response.tabs.scriptsAuthBadge')}
                     </span>
                   )}
                 </button>
@@ -630,10 +630,10 @@ export const ResponseViewer: React.FC = () => {
                 onClick={handleOpenSaveExample}
                 disabled={Boolean(saveExampleDisabledReason) || isSavingExample}
                 className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-card px-2 sm:px-2.5 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-tx-secondary"
-                title={saveExampleDisabledReason || 'Save this response as a reusable Postman example'}
+                title={saveExampleDisabledReason || t('response.exampleSave.title')}
               >
                 <BookmarkPlus className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                <span>Save as Example</span>
+                <span>{t('response.exampleSave.button')}</span>
               </button>
             )}
 
@@ -642,20 +642,20 @@ export const ResponseViewer: React.FC = () => {
               onClick={handleDownload}
               disabled={isSyntheticError}
               className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-card px-2 sm:px-2.5 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-tx-secondary"
-              title={isSyntheticError ? 'No server response body to download' : 'Download response'}
+              title={isSyntheticError ? t('response.download.disabledTitle') : t('response.download.title')}
             >
               <Download className="h-3.5 w-3.5 text-tx-muted" />
-              <span>Download</span>
+              <span>{t('response.download.button')}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setIsExpandedModalOpen(true)}
               className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-card px-2 sm:px-2.5 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-              title="Maximize response in modal pop-up"
+              title={t('response.header.maximizeTitle')}
             >
               <Maximize2 className="h-3.5 w-3.5 text-tx-muted hover:text-sky-500" />
-              <span>Maximize</span>
+              <span>{t('response.header.maximizeButton')}</span>
             </button>
           </div>
         )}
@@ -693,15 +693,15 @@ export const ResponseViewer: React.FC = () => {
               }`}
             >
               <Code2 className="h-3.5 w-3.5" />
-              <span>Body</span>
+              <span>{t('response.tabs.body')}</span>
               {activeResponse.isImage && (
                 <span className="rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 px-1.5 text-[10px]">
-                  image
+                  {t('response.tabs.imageBadge')}
                 </span>
               )}
               {activeResponse.isBinary && !activeResponse.isImage && (
                 <span className="rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 px-1.5 text-[10px]">
-                  binary
+                  {t('response.tabs.binaryBadge')}
                 </span>
               )}
             </button>
@@ -715,7 +715,7 @@ export const ResponseViewer: React.FC = () => {
               }`}
             >
               <FileText className="h-3.5 w-3.5" />
-              <span>Headers</span>
+              <span>{t('response.tabs.headers')}</span>
               <span className="rounded-full bg-element px-1.5 text-[10px] text-tx-muted">
                 {Object.keys(activeResponse.headers || {}).length}
               </span>
@@ -731,7 +731,7 @@ export const ResponseViewer: React.FC = () => {
                 }`}
               >
                 <Cookie className="h-3.5 w-3.5" />
-                <span>Cookies</span>
+                <span>{t('response.tabs.cookies')}</span>
                 <span className="rounded-full bg-element px-1.5 text-[10px] text-tx-muted">
                   {parsedSetCookies.length}
                 </span>
@@ -739,7 +739,7 @@ export const ResponseViewer: React.FC = () => {
             )}
 
             {activeResponse.testResults && activeResponse.testResults.length > 0 && (() => {
-              const passed = activeResponse.testResults.filter((t) => t.passed).length;
+              const passed = activeResponse.testResults.filter((result) => result.passed).length;
               const total = activeResponse.testResults.length;
               const allPassed = passed === total;
               return (
@@ -752,7 +752,7 @@ export const ResponseViewer: React.FC = () => {
                   }`}
                 >
                   <FlaskConical className="h-3.5 w-3.5" />
-                  <span>Test Results</span>
+                  <span>{t('response.tabs.testResults')}</span>
                   <span
                     className={`rounded-full px-1.5 text-[10px] font-semibold ${
                       allPassed
@@ -782,7 +782,7 @@ export const ResponseViewer: React.FC = () => {
                         : 'text-tx-muted hover:text-tx-primary'
                     }`}
                   >
-                    Pretty
+                    {t('response.example.viewPretty')}
                   </button>
                   <button
                     onClick={() => {
@@ -795,7 +795,7 @@ export const ResponseViewer: React.FC = () => {
                         : 'text-tx-muted hover:text-tx-primary'
                     }`}
                   >
-                    Raw
+                    {t('response.example.viewRaw')}
                   </button>
                 </div>
               )}
@@ -803,20 +803,20 @@ export const ResponseViewer: React.FC = () => {
                 type="button"
                 onClick={handleToggleBodyFold}
                 className="flex items-center gap-1 whitespace-nowrap rounded-md border border-line bg-card px-2 py-0.5 text-xs text-tx-muted hover:text-tx-primary hover:bg-hover transition cursor-pointer"
-                title={isBodyFolded ? 'Expand all objects and lists' : 'Collapse all objects and lists'}
-                aria-label={isBodyFolded ? 'Expand All' : 'Collapse All'}
+                title={isBodyFolded ? t('response.fold.expandTitle') : t('response.fold.collapseTitle')}
+                aria-label={isBodyFolded ? t('response.fold.expandAll') : t('response.fold.collapseAll')}
               >
                 {isBodyFolded ? (
                   <>
                     <Maximize2 className="h-3 w-3 shrink-0" />
-                    <span className="hidden sm:inline">Expand All</span>
-                    <span className="sm:hidden">Expand</span>
+                    <span className="hidden sm:inline">{t('response.fold.expandAll')}</span>
+                    <span className="sm:hidden">{t('response.example.expand')}</span>
                   </>
                 ) : (
                   <>
                     <Minimize2 className="h-3 w-3 shrink-0" />
-                    <span className="hidden sm:inline">Collapse All</span>
-                    <span className="sm:hidden">Collapse</span>
+                    <span className="hidden sm:inline">{t('response.fold.collapseAll')}</span>
+                    <span className="sm:hidden">{t('response.example.collapse')}</span>
                   </>
                 )}
               </button>
@@ -831,7 +831,7 @@ export const ResponseViewer: React.FC = () => {
           <div className="mb-4 flex shrink-0 items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-600 dark:text-emerald-300">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500 dark:text-emerald-400" />
             <div>
-              <span className="font-semibold">Environment Variables Updated: </span>
+              <span className="font-semibold">{t('response.notices.envVarsUpdated')}</span>
               <span className="font-mono">
                 {activeResponse.updatedEnvVars.map((k) => `{{${k}}}`).join(', ')}
               </span>
@@ -842,7 +842,7 @@ export const ResponseViewer: React.FC = () => {
           <div className="mb-4 flex shrink-0 items-center gap-2.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-indigo-600 dark:text-indigo-300">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-indigo-500 dark:text-indigo-400" />
             <div>
-              <span className="font-semibold">Collection Variables Updated: </span>
+              <span className="font-semibold">{t('response.notices.colVarsUpdated')}</span>
               <span className="font-mono">
                 {activeResponse.updatedCollectionVars.map((k) => `{{${k}}}`).join(', ')}
               </span>
@@ -854,17 +854,19 @@ export const ResponseViewer: React.FC = () => {
             <div className="mb-4 flex shrink-0 items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" />
               <div className="space-y-1">
-                <div className="font-semibold">Digest Auth challenge blocked by browser CORS</div>
+                <div className="font-semibold">{t('response.digest.corsBlockedTitle')}</div>
                 <p className="leading-relaxed">
-                  The server returned <code className="font-mono">401</code> without exposing{' '}
-                  <code className="font-mono">WWW-Authenticate</code>. In Web mode, the target server must include{' '}
-                  <code className="font-mono">Access-Control-Expose-Headers: WWW-Authenticate</code>, or run this request in AirREST Extension / Desktop.
+                  {tRich('response.digest.corsBlockedDescription', undefined, {
+                    code1: (chunks) => <code className="font-mono">{chunks}</code>,
+                    code2: (chunks) => <code className="font-mono">{chunks}</code>,
+                    code3: (chunks) => <code className="font-mono">{chunks}</code>,
+                  })}
                 </p>
               </div>
             </div>
           ) : (
             <div className="mb-4 flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-sky-500/25 bg-sky-500/5 px-3 py-2 text-[11px] text-tx-secondary">
-              <span className="font-semibold text-sky-600 dark:text-sky-400">Digest Auth</span>
+              <span className="font-semibold text-sky-600 dark:text-sky-400">{t('response.digest.badge')}</span>
               <span className="rounded bg-element px-1.5 py-0.5 font-mono text-[10px]">
                 {activeResponse.signedAuthMeta.digest.algorithm}
               </span>
@@ -892,9 +894,9 @@ export const ResponseViewer: React.FC = () => {
               >
                 {activeResponse.signedAuthMeta.digest.retriedOn401
                   ? activeResponse.signedAuthMeta.digest.stale
-                    ? '401 stale re-challenged'
-                    : '401 challenge retried'
-                  : 'cached / pre-signed nonce'}
+                    ? t('response.digest.staleRetried')
+                    : t('response.digest.retried')
+                  : t('response.digest.cachedNonce')}
               </span>
             </div>
           )
@@ -926,8 +928,9 @@ export const ResponseViewer: React.FC = () => {
               <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-700 dark:text-sky-300">
                 <div className="space-y-0.5 min-w-0">
                   <div className="font-semibold">
-                    Server requested authentication via{' '}
-                    <code className="font-mono">WWW-Authenticate</code>
+                    {tRich('response.authChallenge.title', undefined, {
+                      code1: (chunks) => <code className="font-mono">{chunks}</code>,
+                    })}
                   </div>
                   <div className="text-[11px] opacity-90 flex flex-wrap gap-x-2">
                     {suggestions.map((s) => (
@@ -949,7 +952,7 @@ export const ResponseViewer: React.FC = () => {
                       onClick={() => handleApplyChallenge(s)}
                       className="rounded-lg border border-sky-500/40 bg-sky-500/20 px-2.5 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-200 hover:bg-sky-500/30 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
                     >
-                      Configure {s.scheme} Auth
+                      {t('response.authChallenge.configureButton', { scheme: s.scheme })}
                     </button>
                   ))}
                 </div>
@@ -961,7 +964,7 @@ export const ResponseViewer: React.FC = () => {
           <div className="my-auto flex shrink-0 flex-col items-center justify-center space-y-3 py-6 text-center">
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
             <p className="text-xs text-tx-muted font-mono animate-pulse">
-              Dispatching request...
+              {t('response.loading.dispatching')}
             </p>
           </div>
         ) : !activeResponse ? (
@@ -970,9 +973,13 @@ export const ResponseViewer: React.FC = () => {
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-sky-500/10 to-indigo-500/10 border border-sky-500/20 text-sky-500 dark:text-sky-400 shadow-xl">
               <Sparkles className="h-6 w-6" />
             </div>
-            <h3 className="mt-4 text-sm font-semibold text-tx-primary">Ready to Test APIs</h3>
+            <h3 className="mt-4 text-sm font-semibold text-tx-primary">{t('response.empty.title')}</h3>
             <p className="mt-1.5 text-xs text-tx-muted leading-relaxed">
-              Enter an endpoint above and click <span className="text-sky-500 dark:text-sky-400 font-semibold">Send</span>, or try one of these instant test endpoints:
+              {tRich('response.empty.subtitle', undefined, {
+                accent: (content) => (
+                  <span className="text-sky-500 dark:text-sky-400 font-semibold">{content}</span>
+                ),
+              })}
             </p>
 
             <div className="mt-6 w-full space-y-2">
@@ -988,7 +995,7 @@ export const ResponseViewer: React.FC = () => {
                   </span>
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-tx-primary">
-                      JSONPlaceholder Todo
+                      {t('response.empty.sample.todo')}
                     </div>
                     <div className="text-[11px] font-mono text-tx-muted break-all">
                       https://jsonplaceholder.typicode.com/todos/1
@@ -1010,7 +1017,7 @@ export const ResponseViewer: React.FC = () => {
                   </span>
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-tx-primary">
-                      HTTPBin Echo Query
+                      {t('response.empty.sample.echo')}
                     </div>
                     <div className="text-[11px] font-mono text-tx-muted break-all">
                       https://httpbin.org/get?user=tester&tag=api
@@ -1036,7 +1043,7 @@ export const ResponseViewer: React.FC = () => {
                   </span>
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-tx-primary">
-                      Create Post Payload
+                      {t('response.empty.sample.createPost')}
                     </div>
                     <div className="text-[11px] font-mono text-tx-muted break-all">
                       https://jsonplaceholder.typicode.com/posts
@@ -1056,11 +1063,11 @@ export const ResponseViewer: React.FC = () => {
                   <div className="min-w-0 space-y-2">
                     <p className="font-semibold text-rose-700 dark:text-rose-200">
                       {activeResponse.scriptErrorStage === 'pre-request'
-                        ? 'Pre-request Script Failed — Request not sent'
-                        : 'Post-response Script Failed'}
+                        ? t('response.scripts.preFailedTitle')
+                        : t('response.scripts.postFailedTitle')}
                     </p>
                     <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-rose-500/20 bg-card p-3 font-mono text-[11px] leading-relaxed text-rose-800 dark:text-rose-100">
-                      {activeResponse.scriptError || 'No script error details were provided.'}
+                      {activeResponse.scriptError || t('response.scripts.noDetails')}
                     </pre>
                   </div>
                 </div>
@@ -1069,7 +1076,9 @@ export const ResponseViewer: React.FC = () => {
 
             {activeResponse.scriptAuthOverridden && (
               <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-700 dark:text-sky-200">
-                Pre-request script dynamically overrode <span className="font-mono font-semibold">pm.request.auth</span> for this execution (saved request auth unchanged).
+                {tRich('response.scripts.authOverridden', undefined, {
+                  code1: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
+                })}
               </div>
             )}
 
@@ -1079,10 +1088,12 @@ export const ResponseViewer: React.FC = () => {
               <div className="rounded-xl border border-line bg-card p-4 text-xs shadow-sm space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-tx-primary">
-                    Script Sub-Requests (<span className="font-mono">pm.sendRequest</span>)
+                    {tRich('response.scripts.subRequestsTitle', undefined, {
+                      code1: (chunks) => <span className="font-mono">{chunks}</span>,
+                    })}
                   </span>
                   <span className="text-[11px] text-tx-muted">
-                    Headers &amp; bodies redacted for safety
+                    {t('response.scripts.subRequestsRedactedHint')}
                   </span>
                 </div>
                 <div className="divide-y divide-line rounded-lg border border-line overflow-hidden">
@@ -1110,10 +1121,10 @@ export const ResponseViewer: React.FC = () => {
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${statusBadgeClass}`}>
-                              {sub.status > 0 ? `${sub.status} ${sub.statusText}`.trim() : 'Error'}
+                              {sub.status > 0 ? `${sub.status} ${sub.statusText}`.trim() : t('response.scripts.subRequestError')}
                             </span>
                             <span className="font-mono text-[11px] text-tx-muted">
-                              {sub.timeMs} ms
+                              {t('response.tests.durationMs', { ms: sub.timeMs })}
                             </span>
                           </div>
                         </div>
@@ -1141,10 +1152,12 @@ export const ResponseViewer: React.FC = () => {
               <div className="mb-4 shrink-0 rounded-xl border border-sky-500/30 bg-sky-500/10 p-4 text-xs text-sky-800 dark:text-sky-200 shadow-sm">
                 <div className="flex items-center gap-2 font-semibold text-sky-700 dark:text-sky-300">
                   <AlertCircle className="h-4 w-4 shrink-0 text-sky-500 dark:text-sky-400" />
-                  <span>Request skipped by pre-request script</span>
+                  <span>{t('response.skipped.title')}</span>
                 </div>
                 <p className="mt-1.5 leading-relaxed text-sky-800/90 dark:text-sky-200/90">
-                  The pre-request script called <code className="font-mono font-semibold">pm.execution.skipRequest()</code>, so HTTP dispatch and post-response execution were bypassed without error.
+                  {tRich('response.skipped.description', undefined, {
+                    code1: (chunks) => <code className="font-mono font-semibold">{chunks}</code>,
+                  })}
                 </p>
               </div>
             )}
@@ -1164,7 +1177,7 @@ export const ResponseViewer: React.FC = () => {
                           className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
                         >
                           <RotateCw className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-                          <span>Retry Request</span>
+                          <span>{t('response.errors.retryButton')}</span>
                         </button>
                       )}
                       {activeResponse.failureKind === 'host_permission' && (
@@ -1174,7 +1187,7 @@ export const ResponseViewer: React.FC = () => {
                           className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-100 hover:bg-sky-500/25 transition"
                         >
                           <ShieldAlert className="h-3 w-3" />
-                          <span>Request Host Permission</span>
+                          <span>{t('response.errors.requestHostPermButton')}</span>
                         </button>
                       )}
                     </div>
@@ -1187,7 +1200,7 @@ export const ResponseViewer: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/20 pb-3">
                       <div className="flex items-center gap-2 font-semibold text-amber-700 dark:text-amber-300">
                         <ShieldAlert className="h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" />
-                        <span>Untrusted SSL / Self-Signed Certificate Detected</span>
+                        <span>{t('response.errors.sslTitle')}</span>
                         {netCode && (
                           <span className="rounded bg-amber-500/20 border border-amber-500/30 px-1.5 py-0.5 font-mono text-[10px] text-amber-700 dark:text-amber-300">
                             {netCode}
@@ -1201,43 +1214,51 @@ export const ResponseViewer: React.FC = () => {
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-100 hover:bg-amber-500/30 hover:text-amber-900 dark:hover:text-white transition shadow-sm"
-                            title="Open URL in new browser tab"
+                            title={t('response.errors.openUrlTitle')}
                           >
-                            <span>Open URL in New Tab</span>
+                            <span>{t('response.errors.openUrlNewTab')}</span>
                             <ExternalLink className="h-3 w-3" />
                           </a>
                           <button
                             type="button"
                             onClick={() => sendRequest()}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                            title="Retry sending this request"
+                            title={t('response.errors.retryTitle')}
                           >
                             <RotateCw className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-                            <span>Retry Request</span>
+                            <span>{t('response.errors.retryButton')}</span>
                           </button>
                         </div>
                       )}
                     </div>
                     <div className="mt-3 space-y-2.5">
                       <p className="text-amber-800/90 dark:text-amber-200/90 leading-relaxed font-sans">
-                        Chrome blocked this HTTPS request because the server certificate is self-signed, invalid, or expired.
+                        {t('response.errors.sslBlockedDesc')}
                       </p>
                       <div className="rounded-lg bg-black/10 dark:bg-black/25 p-3 border border-amber-500/20">
-                        <div className="font-semibold text-amber-800 dark:text-amber-300 mb-1.5">To allow this endpoint:</div>
+                        <div className="font-semibold text-amber-800 dark:text-amber-300 mb-1.5">{t('response.errors.sslAllowHeading')}</div>
                         <ol className="list-decimal list-inside space-y-1.5 text-amber-800/90 dark:text-amber-100/90 font-sans text-[11px] leading-relaxed">
                           <li>
-                            Click <strong className="text-amber-700 dark:text-amber-300">Open URL in New Tab</strong> above to open the endpoint in a new Chrome tab.
+                            {tRich('response.errors.sslStep1', undefined, {
+                              bold: (chunks) => <strong className="text-amber-700 dark:text-amber-300">{chunks}</strong>,
+                            })}
                           </li>
                           <li>
-                            On Chrome's security warning page, click <strong className="text-tx-primary underline underline-offset-2">Advanced</strong> (or <em>Lanjutan</em>) and select <strong className="text-tx-primary underline underline-offset-2">Proceed to ... (unsafe)</strong>.
+                            {tRich('response.errors.sslStep2', undefined, {
+                              bold: (chunks) => <strong className="text-tx-primary underline underline-offset-2">{chunks}</strong>,
+                              emTag: (chunks) => <em>{chunks}</em>,
+                            })}
                           </li>
                           <li>
-                            Once authorized in that tab, return here and click <strong className="text-sky-600 dark:text-sky-300">Retry Request</strong> (or <strong>Send</strong>).
+                            {tRich('response.errors.sslStep3', undefined, {
+                              retryBold: (chunks) => <strong className="text-sky-600 dark:text-sky-300">{chunks}</strong>,
+                              sendBold: (chunks) => <strong>{chunks}</strong>,
+                            })}
                           </li>
                         </ol>
                       </div>
                       <div className="text-[11px] text-amber-800/70 dark:text-amber-200/70 font-sans flex flex-wrap items-center gap-1.5 pt-1">
-                        <span>Target endpoint:</span>
+                        <span>{t('response.errors.targetEndpointLabel')}</span>
                         <code className="text-tx-primary bg-element px-1.5 py-0.5 rounded font-mono break-all">{targetUrl}</code>
                       </div>
                     </div>
@@ -1248,7 +1269,7 @@ export const ResponseViewer: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-500/20 pb-3">
                       <div className="flex items-center gap-2 font-semibold text-rose-700 dark:text-rose-300">
                         <ServerOff className="h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" />
-                        <span>Server Offline / Connection Refused</span>
+                        <span>{t('response.errors.connRefusedTitle')}</span>
                         <span className="rounded bg-rose-500/20 border border-rose-500/30 px-1.5 py-0.5 font-mono text-[10px] text-rose-700 dark:text-rose-300">
                           {netCode || 'net::ERR_CONNECTION_REFUSED'}
                         </span>
@@ -1257,22 +1278,43 @@ export const ResponseViewer: React.FC = () => {
                         type="button"
                         onClick={() => sendRequest()}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                        title="Retry sending this request"
+                        title={t('response.errors.retryTitle')}
                       >
                         <RotateCw className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-                        <span>Retry Request</span>
+                        <span>{t('response.errors.retryButton')}</span>
                       </button>
                     </div>
                     <div className="mt-3 space-y-2">
                       <p className="text-rose-800/90 dark:text-rose-200/90 leading-relaxed font-sans">
-                        No active server is listening on port <span className="font-mono text-tx-primary font-semibold">{targetPort || 'specified'}</span> at <span className="font-mono text-tx-primary font-semibold">{targetHost}</span>.
+                        {tRich(
+                          'response.errors.connRefusedDesc',
+                          {
+                            port: targetPort || t('response.errors.connRefusedPortDefault'),
+                            host: targetHost,
+                          },
+                          {
+                            port: (chunks) => <span className="font-mono text-tx-primary font-semibold">{chunks}</span>,
+                            host: (chunks) => <span className="font-mono text-tx-primary font-semibold">{chunks}</span>,
+                          }
+                        )}
                       </p>
                       <ul className="mt-2 list-disc list-inside space-y-1 text-rose-700/80 dark:text-rose-300/80 font-mono text-[11px]">
-                        <li>Make sure your backend server process has been started (e.g. <span className="text-tx-primary">npm run dev</span>, <span className="text-tx-primary">go run</span>, Docker).</li>
-                        <li>Verify that port <span className="text-tx-primary font-semibold">{targetPort}</span> matches your server's listening port.</li>
+                        <li>
+                          {tRich('response.errors.connRefusedTip1', undefined, {
+                            c1: (chunks) => <span className="text-tx-primary">{chunks}</span>,
+                            c2: (chunks) => <span className="text-tx-primary">{chunks}</span>,
+                          })}
+                        </li>
+                        <li>
+                          {tRich(
+                            'response.errors.connRefusedTip2',
+                            { port: targetPort },
+                            { port: (chunks) => <span className="text-tx-primary font-semibold">{chunks}</span> }
+                          )}
+                        </li>
                       </ul>
                       <div className="text-[11px] text-rose-700/70 dark:text-rose-300/70 font-sans flex flex-wrap items-center gap-1.5 pt-1">
-                        <span>Target:</span>
+                        <span>{t('response.errors.targetLabel')}</span>
                         <code className="text-tx-primary bg-element px-1.5 py-0.5 rounded font-mono break-all">{targetUrl}</code>
                       </div>
                     </div>
@@ -1283,7 +1325,7 @@ export const ResponseViewer: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-500/20 pb-3">
                       <div className="flex items-center gap-2 font-semibold text-rose-700 dark:text-rose-300">
                         <Globe className="h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" />
-                        <span>Hostname Not Found / DNS Error</span>
+                        <span>{t('response.errors.dnsTitle')}</span>
                         <span className="rounded bg-rose-500/20 border border-rose-500/30 px-1.5 py-0.5 font-mono text-[10px] text-rose-700 dark:text-rose-300">
                           {netCode || 'net::ERR_NAME_NOT_RESOLVED'}
                         </span>
@@ -1292,22 +1334,30 @@ export const ResponseViewer: React.FC = () => {
                         type="button"
                         onClick={() => sendRequest()}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                        title="Retry sending this request"
+                        title={t('response.errors.retryTitle')}
                       >
                         <RotateCw className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-                        <span>Retry Request</span>
+                        <span>{t('response.errors.retryButton')}</span>
                       </button>
                     </div>
                     <div className="mt-3 space-y-2">
                       <p className="text-rose-800/90 dark:text-rose-200/90 leading-relaxed font-sans">
-                        The host <span className="font-mono text-tx-primary font-semibold">{targetHost}</span> could not be resolved by your DNS server.
+                        {tRich(
+                          'response.errors.dnsDesc',
+                          { host: targetHost },
+                          { host: (chunks) => <span className="font-mono text-tx-primary font-semibold">{chunks}</span> }
+                        )}
                       </p>
                       <ul className="mt-2 list-disc list-inside space-y-1 text-rose-700/80 dark:text-rose-300/80 font-mono text-[11px]">
-                        <li>Check for typos in the hostname or domain name.</li>
-                        <li>Verify if you need to connect to an internal VPN or configure your local <code className="text-tx-primary">/etc/hosts</code> file.</li>
+                        <li>{t('response.errors.dnsTip1')}</li>
+                        <li>
+                          {tRich('response.errors.dnsTip2', undefined, {
+                            code1: (chunks) => <code className="text-tx-primary">{chunks}</code>,
+                          })}
+                        </li>
                       </ul>
                       <div className="text-[11px] text-rose-700/70 dark:text-rose-300/70 font-sans flex flex-wrap items-center gap-1.5 pt-1">
-                        <span>Target:</span>
+                        <span>{t('response.errors.targetLabel')}</span>
                         <code className="text-tx-primary bg-element px-1.5 py-0.5 rounded font-mono break-all">{targetUrl}</code>
                       </div>
                     </div>
@@ -1318,7 +1368,7 @@ export const ResponseViewer: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/20 pb-3">
                       <div className="flex items-center gap-2 font-semibold text-amber-700 dark:text-amber-300">
                         <Clock className="h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" />
-                        <span>Connection Timed Out</span>
+                        <span>{t('response.errors.timeoutTitle')}</span>
                         <span className="rounded bg-amber-500/20 border border-amber-500/30 px-1.5 py-0.5 font-mono text-[10px] text-amber-700 dark:text-amber-300">
                           {netCode || 'net::ERR_TIMED_OUT'}
                         </span>
@@ -1327,18 +1377,22 @@ export const ResponseViewer: React.FC = () => {
                         type="button"
                         onClick={() => sendRequest()}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                        title="Retry sending this request"
+                        title={t('response.errors.retryTitle')}
                       >
                         <RotateCw className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-                        <span>Retry Request</span>
+                        <span>{t('response.errors.retryButton')}</span>
                       </button>
                     </div>
                     <div className="mt-3 space-y-2">
                       <p className="text-amber-800/90 dark:text-amber-200/90 leading-relaxed font-sans">
-                        The server at <span className="font-mono text-tx-primary font-semibold">{targetHost}</span> took too long to respond.
+                        {tRich(
+                          'response.errors.timeoutDesc',
+                          { host: targetHost },
+                          { host: (chunks) => <span className="font-mono text-tx-primary font-semibold">{chunks}</span> }
+                        )}
                       </p>
                       <ul className="mt-2 list-disc list-inside space-y-1 text-amber-800/80 dark:text-amber-200/80 font-mono text-[11px]">
-                        <li>Verify if the server process is hanging, overloaded, or blocked by a network firewall.</li>
+                        <li>{t('response.errors.timeoutTip1')}</li>
                       </ul>
                     </div>
                   </div>
@@ -1348,7 +1402,7 @@ export const ResponseViewer: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-500/20 pb-3">
                       <div className="flex items-center gap-2 font-semibold text-rose-700 dark:text-rose-300">
                         <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" />
-                        <span>Connection / Network Failure</span>
+                        <span>{t('response.errors.fallbackTitle')}</span>
                         {netCode && (
                           <span className="rounded bg-rose-500/20 border border-rose-500/30 px-1.5 py-0.5 font-mono text-[10px] text-rose-700 dark:text-rose-300">
                             {netCode}
@@ -1362,9 +1416,9 @@ export const ResponseViewer: React.FC = () => {
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-800 dark:text-rose-100 hover:bg-rose-500/30 hover:text-white transition shadow-sm"
-                            title="Open URL in new browser tab to check SSL or certificate"
+                            title={t('response.errors.openSslTabTitle')}
                           >
-                            <span>Open in Tab</span>
+                            <span>{t('response.errors.openInTab')}</span>
                             <ExternalLink className="h-3 w-3" />
                           </a>
                         )}
@@ -1372,24 +1426,38 @@ export const ResponseViewer: React.FC = () => {
                           type="button"
                           onClick={() => sendRequest()}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                          title="Retry sending this request"
+                          title={t('response.errors.retryTitle')}
                         >
                           <RotateCw className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-                          <span>Retry Request</span>
+                          <span>{t('response.errors.retryButton')}</span>
                         </button>
                       </div>
                     </div>
                     <p className="mt-2 text-rose-800/90 dark:text-rose-200/90 leading-relaxed font-sans">
-                      The request could not reach the server or was terminated by browser network security policy.
+                      {t('response.errors.fallbackDesc')}
                     </p>
                     <ul className="mt-2 list-disc list-inside space-y-1 text-rose-700/80 dark:text-rose-300/80 font-mono text-[11px]">
-                      <li>Ensure your server is actively running on port <span className="text-tx-primary font-mono">{targetPort}</span>.</li>
+                      <li>
+                        {tRich(
+                          'response.errors.fallbackTipPort',
+                          { port: targetPort },
+                          { port: (chunks) => <span className="text-tx-primary font-mono">{chunks}</span> }
+                        )}
+                      </li>
                       {isHttps && (
-                        <li>If testing local HTTPS: the certificate might be self-signed (click <span className="text-tx-primary">Open in Tab</span> to verify).</li>
+                        <li>
+                          {tRich('response.errors.fallbackTipHttps', undefined, {
+                            open: (chunks) => <span className="text-tx-primary">{chunks}</span>,
+                          })}
+                        </li>
                       )}
                       {targetUrl && (
                         <li className="break-all font-sans">
-                          Target endpoint: <span className="font-mono text-tx-primary">{targetUrl}</span>
+                          {tRich(
+                            'response.errors.fallbackTipTarget',
+                            { url: targetUrl },
+                            { url: (chunks) => <span className="font-mono text-tx-primary">{chunks}</span> }
+                          )}
                         </li>
                       )}
                     </ul>
@@ -1408,14 +1476,17 @@ export const ResponseViewer: React.FC = () => {
                       <div className="flex items-center gap-2">
                         <span className="flex items-center gap-1.5 rounded-lg bg-sky-500/10 border border-sky-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-sky-600 dark:text-sky-400">
                           <ImageIcon className="h-3.5 w-3.5" />
-                          <span>{activeResponse.contentType || 'image'}</span>
+                          <span>{activeResponse.contentType || t('response.image.fallbackLabel')}</span>
                         </span>
                         <span className="text-[11px] text-tx-muted font-mono">
                           {formatBytes(activeResponse.sizeBytes)}
                         </span>
                         {imgDimensions && (
                           <span className="rounded bg-element px-1.5 py-0.5 text-[10px] text-tx-muted font-mono">
-                            {imgDimensions.width} × {imgDimensions.height} px
+                            {t('response.image.dimensions', {
+                              width: imgDimensions.width,
+                              height: imgDimensions.height,
+                            })}
                           </span>
                         )}
                       </div>
@@ -1427,10 +1498,10 @@ export const ResponseViewer: React.FC = () => {
                             target="_blank"
                             rel="noopener noreferrer"
                             className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                            title="Open full-resolution image in new browser tab"
+                            title={t('response.image.openNewTabTitle')}
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
-                            <span>Open in New Tab</span>
+                            <span>{t('response.image.openNewTab')}</span>
                           </a>
                         )}
 
@@ -1438,10 +1509,10 @@ export const ResponseViewer: React.FC = () => {
                           type="button"
                           onClick={handleDownload}
                           className="flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-600 dark:text-sky-300 hover:bg-sky-500/20 transition"
-                          title="Download image file"
+                          title={t('response.image.downloadTitle')}
                         >
                           <Download className="h-3.5 w-3.5" />
-                          <span>Download Image</span>
+                          <span>{t('response.image.downloadButton')}</span>
                         </button>
                       </div>
                     </div>
@@ -1449,7 +1520,7 @@ export const ResponseViewer: React.FC = () => {
                     <div className="flex min-h-[300px] max-h-[620px] items-center justify-center overflow-auto rounded-xl border border-line bg-card/60 p-6 [background-image:radial-gradient(var(--border-subtle)_1px,transparent_1px)] [background-size:16px_16px]">
                       <img
                         src={imagePreviewSrc}
-                        alt="Response Preview"
+                        alt={t('response.image.alt')}
                         onLoad={(e) => {
                           const img = e.currentTarget;
                           setImgDimensions({ width: img.naturalWidth, height: img.naturalHeight });
@@ -1468,12 +1539,19 @@ export const ResponseViewer: React.FC = () => {
                       <FileDown className="h-7 w-7" />
                     </div>
                     <h3 className="mt-4 text-sm font-semibold text-tx-primary">
-                      binary file
+                      {t('response.binary.title')}
                     </h3>
                     <p className="mt-1 text-xs text-tx-muted max-w-sm">
-                      The server returned binary content (
-                      <code className="text-tx-secondary font-mono">{activeResponse.contentType || 'application/octet-stream'}</code>
-                      , {formatBytes(activeResponse.sizeBytes)}).
+                      {tRich(
+                        'response.binary.description',
+                        {
+                          contentType: activeResponse.contentType || 'application/octet-stream',
+                          size: formatBytes(activeResponse.sizeBytes),
+                        },
+                        {
+                          ct: (chunks) => <code className="text-tx-secondary font-mono">{chunks}</code>,
+                        }
+                      )}
                     </p>
 
                     <button
@@ -1482,7 +1560,7 @@ export const ResponseViewer: React.FC = () => {
                       className="mt-5 flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-5 py-2.5 font-semibold text-xs text-white shadow-lg shadow-sky-500/20 hover:from-sky-400 hover:to-blue-500 active:scale-95 transition"
                     >
                       <Download className="h-4 w-4" />
-                      <span>Download</span>
+                      <span>{t('response.download.button')}</span>
                     </button>
                   </div>
                 );
@@ -1518,12 +1596,12 @@ export const ResponseViewer: React.FC = () => {
                       }
                     }}
                     className="flex md:hidden items-center justify-center py-1 cursor-row-resize hover:bg-hover/60 rounded-md transition select-none group"
-                    title="Drag up/down to resize response height (Double-click to reset)"
+                    title={t('response.resize.title')}
                   >
                     <div className="flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-element/50 group-hover:bg-element border border-transparent group-hover:border-line transition">
                       <GripHorizontal className="h-3.5 w-3.5 text-tx-muted group-hover:text-sky-500 transition" />
                       <span className="text-[10px] font-mono text-tx-muted group-hover:text-tx-secondary hidden group-hover:inline">
-                        {responseHeight}px (Drag to resize)
+                        {t('response.resize.label', { height: responseHeight })}
                       </span>
                     </div>
                   </div>
@@ -1549,12 +1627,12 @@ export const ResponseViewer: React.FC = () => {
             {/* Modal Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3 bg-element/40 shrink-0">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="text-sm font-bold uppercase tracking-wider text-tx-primary">Response</span>
+                <span className="text-sm font-bold uppercase tracking-wider text-tx-primary">{t('response.header.title')}</span>
                 {getStatusBadge(activeResponse.status, activeResponse.statusText)}
 
                 <div className="flex items-center gap-1 whitespace-nowrap font-mono text-xs text-tx-muted">
                   <Clock className="h-3.5 w-3.5 text-tx-faint" />
-                  <span>{activeResponse.timeMs} ms</span>
+                  <span>{t('response.tests.durationMs', { ms: activeResponse.timeMs })}</span>
                 </div>
 
                 <div className="flex items-center gap-1 whitespace-nowrap font-mono text-xs text-tx-muted">
@@ -1574,7 +1652,7 @@ export const ResponseViewer: React.FC = () => {
                     }`}
                   >
                     <Code2 className="h-3.5 w-3.5" />
-                    <span>Body</span>
+                    <span>{t('response.tabs.body')}</span>
                   </button>
                   <button
                     type="button"
@@ -1586,7 +1664,7 @@ export const ResponseViewer: React.FC = () => {
                     }`}
                   >
                     <FileText className="h-3.5 w-3.5" />
-                    <span>Headers</span>
+                    <span>{t('response.tabs.headers')}</span>
                     <span className="rounded-full bg-element px-1 text-[10px] text-tx-muted">
                       {Object.keys(activeResponse.headers || {}).length}
                     </span>
@@ -1602,7 +1680,7 @@ export const ResponseViewer: React.FC = () => {
                       }`}
                     >
                       <Cookie className="h-3.5 w-3.5" />
-                      <span>Cookies</span>
+                      <span>{t('response.tabs.cookies')}</span>
                       <span className="rounded-full bg-element px-1 text-[10px] text-tx-muted">
                         {parsedSetCookies.length}
                       </span>
@@ -1618,11 +1696,11 @@ export const ResponseViewer: React.FC = () => {
                           : 'border-transparent text-tx-muted hover:text-tx-secondary'
                       }`}
                     >
-                      <span>Scripts</span>
+                      <span>{t('response.tabs.scripts')}</span>
                     </button>
                   )}
                   {activeResponse.testResults && activeResponse.testResults.length > 0 && (() => {
-                    const passed = activeResponse.testResults.filter((t) => t.passed).length;
+                    const passed = activeResponse.testResults.filter((result) => result.passed).length;
                     const total = activeResponse.testResults.length;
                     const allPassed = passed === total;
                     return (
@@ -1636,7 +1714,7 @@ export const ResponseViewer: React.FC = () => {
                         }`}
                       >
                         <FlaskConical className="h-3.5 w-3.5" />
-                        <span>Test Results</span>
+                        <span>{t('response.tabs.testResults')}</span>
                         <span
                           className={`rounded-full px-1 text-[10px] font-semibold ${
                             allPassed
@@ -1662,7 +1740,7 @@ export const ResponseViewer: React.FC = () => {
                           : 'text-tx-muted hover:text-tx-primary'
                       }`}
                     >
-                      Pretty
+                      {t('response.example.viewPretty')}
                     </button>
                     <button
                       type="button"
@@ -1673,7 +1751,7 @@ export const ResponseViewer: React.FC = () => {
                           : 'text-tx-muted hover:text-tx-primary'
                       }`}
                     >
-                      Raw
+                      {t('response.example.viewRaw')}
                     </button>
                   </div>
                 )}
@@ -1685,17 +1763,17 @@ export const ResponseViewer: React.FC = () => {
                   type="button"
                   onClick={handleCopy}
                   className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-                  title="Copy to clipboard"
+                  title={t('response.header.copyTitle')}
                 >
                   {copied ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />
-                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Copied</span>
+                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{t('response.console.copied')}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5 text-tx-muted" />
-                      <span>Copy</span>
+                      <span>{t('response.console.copy')}</span>
                     </>
                   )}
                 </button>
@@ -1706,10 +1784,10 @@ export const ResponseViewer: React.FC = () => {
                     onClick={handleOpenSaveExample}
                     disabled={Boolean(saveExampleDisabledReason) || isSavingExample}
                     className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-tx-secondary"
-                    title={saveExampleDisabledReason || 'Save this response as a reusable Postman example'}
+                    title={saveExampleDisabledReason || t('response.exampleSave.title')}
                   >
                     <BookmarkPlus className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                    <span>Save as Example</span>
+                    <span>{t('response.exampleSave.button')}</span>
                   </button>
                 )}
 
@@ -1718,20 +1796,20 @@ export const ResponseViewer: React.FC = () => {
                   onClick={handleDownload}
                   disabled={isSyntheticError}
                   className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-tx-secondary"
-                  title={isSyntheticError ? 'No server response body to download' : 'Download response'}
+                  title={isSyntheticError ? t('response.download.disabledTitle') : t('response.download.title')}
                 >
                   <Download className="h-3.5 w-3.5 text-tx-muted" />
-                  <span>Download</span>
+                  <span>{t('response.download.button')}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setIsExpandedModalOpen(false)}
                   className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-semibold text-tx-primary hover:bg-hover transition cursor-pointer ml-1"
-                  title="Minimize modal (Esc)"
+                  title={t('response.modal.minimizeTitle')}
                 >
                   <Minimize2 className="h-3.5 w-3.5 text-tx-muted" />
-                  <span>Minimize</span>
+                  <span>{t('response.modal.minimizeButton')}</span>
                 </button>
               </div>
             </div>
@@ -1761,7 +1839,7 @@ export const ResponseViewer: React.FC = () => {
                       <div className="flex min-h-[400px] h-full items-center justify-center overflow-auto rounded-xl border border-line bg-card/60 p-6">
                         <img
                           src={modalImageSrc}
-                          alt="Response Preview"
+                          alt={t('response.image.alt')}
                           className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
                         />
                       </div>
@@ -1771,14 +1849,16 @@ export const ResponseViewer: React.FC = () => {
                     return (
                       <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-line bg-card/40 p-8 text-center">
                         <FileDown className="h-10 w-10 text-amber-500" />
-                        <p className="mt-3 text-sm font-semibold">Binary response data ({formatBytes(activeResponse.sizeBytes)})</p>
+                        <p className="mt-3 text-sm font-semibold">
+                          {t('response.binary.modalSummary', { size: formatBytes(activeResponse.sizeBytes) })}
+                        </p>
                         <button
                           type="button"
                           onClick={handleDownload}
                           className="mt-4 flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 font-semibold text-xs text-white"
                         >
                           <Download className="h-4 w-4" />
-                          <span>Download File</span>
+                          <span>{t('response.binary.downloadFile')}</span>
                         </button>
                       </div>
                     );
@@ -1814,13 +1894,22 @@ export const ResponseViewer: React.FC = () => {
 
             {/* Modal Footer */}
             <div className="flex items-center justify-between border-t border-line px-5 py-2.5 bg-element/30 text-xs text-tx-muted shrink-0">
-              <span className="text-[11px]">Press <kbd className="rounded border border-line bg-card px-1.5 py-0.5 font-mono text-[10px] text-tx-primary">Esc</kbd> or click <b>Collapse</b> to return to workspace.</span>
+              <span className="text-[11px]">
+                {tRich('response.modal.footerHint', undefined, {
+                  kbd: (chunks) => (
+                    <kbd className="rounded border border-line bg-card px-1.5 py-0.5 font-mono text-[10px] text-tx-primary">
+                      {chunks}
+                    </kbd>
+                  ),
+                  b: (chunks) => <b>{chunks}</b>,
+                })}
+              </span>
               <button
                 type="button"
                 onClick={() => setIsExpandedModalOpen(false)}
                 className="rounded-lg bg-sky-500 hover:bg-sky-600 text-white font-medium px-4 py-1 text-xs transition shadow-sm cursor-pointer"
               >
-                Collapse
+                {t('response.example.collapse')}
               </button>
             </div>
           </div>
@@ -1838,7 +1927,7 @@ export const ResponseViewer: React.FC = () => {
             <div className="flex items-center justify-between border-b border-line pb-3">
               <div className="flex items-center gap-2">
                 <BookmarkPlus className="h-4 w-4 text-sky-500" />
-                <h3 className="text-sm font-semibold text-tx-primary">Save as Example</h3>
+                <h3 className="text-sm font-semibold text-tx-primary">{t('response.exampleModal.title')}</h3>
               </div>
               <button
                 type="button"
@@ -1850,7 +1939,7 @@ export const ResponseViewer: React.FC = () => {
             </div>
             <div className="mt-4 space-y-3">
               <label className="block text-xs font-medium text-tx-secondary">
-                Example Name
+                {t('response.exampleModal.nameLabel')}
               </label>
               <input
                 type="text"
@@ -1865,7 +1954,7 @@ export const ResponseViewer: React.FC = () => {
                     setIsExampleNameModalOpen(false);
                   }
                 }}
-                placeholder="e.g. 200 OK"
+                placeholder={t('response.exampleModal.namePlaceholder')}
                 className="w-full rounded-lg border border-line bg-card px-3 py-2 text-xs text-tx-primary focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
               />
               {exampleSaveError && (
@@ -1880,7 +1969,7 @@ export const ResponseViewer: React.FC = () => {
                 onClick={() => setIsExampleNameModalOpen(false)}
                 className="rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover transition"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
               <button
                 type="button"
@@ -1889,7 +1978,7 @@ export const ResponseViewer: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-600 transition disabled:opacity-50"
               >
                 {isSavingExample && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>Save Example</span>
+                <span>{t('response.exampleModal.saveButton')}</span>
               </button>
             </div>
           </div>

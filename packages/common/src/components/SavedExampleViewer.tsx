@@ -37,6 +37,7 @@ import { useBackHandler } from '../lib/backNavigation';
 import { CodeEditor, CodeEditorHandle } from './editor/CodeEditor';
 import { MethodBadge } from './MethodBadge';
 import { ConfirmModal } from './ConfirmModal';
+import { t } from '../i18n';
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -198,7 +199,7 @@ export const SavedExampleViewer: React.FC = () => {
     void loadItemExamples(selectedExample.collectionId, selectedExample.itemId).then((res) => {
       setIsLoadingItem(false);
       if (!res.success) {
-        setLoadError(res.error || 'Item unavailable.');
+        setLoadError(res.error || t('response.example.itemUnavailable'));
       }
     });
   }, [collection, fullExample, hasSnapshotBodyContent, item, loadItemExamples, selectedExample]);
@@ -209,16 +210,16 @@ export const SavedExampleViewer: React.FC = () => {
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-8 text-center bg-app">
         <AlertCircle className="h-8 w-8 text-tx-faint mb-3" />
-        <p className="text-sm font-medium text-tx-primary">Saved example unavailable</p>
+        <p className="text-sm font-medium text-tx-primary">{t('response.example.unavailableTitle')}</p>
         <p className="mt-1 text-xs text-tx-muted">
-          This saved example or its parent request could not be found in the current workspace.
+          {t('response.example.unavailableSubtitle')}
         </p>
         <button
           type="button"
           onClick={handleCloseViewer}
           className="mt-4 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
         >
-          Close Viewer
+          {t('response.example.closeViewer')}
         </button>
       </div>
     );
@@ -233,7 +234,7 @@ export const SavedExampleViewer: React.FC = () => {
 
   const codeNumber = fullExample?.code ?? summary?.code ?? 200;
   const statusText = fullExample?.status ?? summary?.status ?? '';
-  const exampleName = fullExample?.name ?? summary?.name ?? 'Saved Example';
+  const exampleName = fullExample?.name ?? summary?.name ?? t('response.example.defaultName');
 
   // HTML must ALWAYS be rendered strictly as read-only source code/text (never rendered/executed in DOM).
   const editorLanguage: 'json' | 'xml' | 'text' =
@@ -276,7 +277,7 @@ export const SavedExampleViewer: React.FC = () => {
       name: check.name,
     });
     if (!res.success) {
-      setActionError(res.error || 'Failed to rename saved example.');
+      setActionError(res.error || t('response.example.renameFailed'));
       return;
     }
     setIsRenaming(false);
@@ -290,7 +291,7 @@ export const SavedExampleViewer: React.FC = () => {
       exampleId: selectedExample.exampleId,
     });
     if (!res.success) {
-      setActionError(res.error || 'Failed to delete saved example.');
+      setActionError(res.error || t('response.example.deleteFailed'));
     }
     setIsDeleteConfirmOpen(false);
   };
@@ -306,7 +307,7 @@ export const SavedExampleViewer: React.FC = () => {
           <MethodBadge method={origMethod as HttpMethod} size="sm" />
           <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">
             <BookOpen className="h-3 w-3" />
-            <span>Example (Read-Only)</span>
+            <span>{t('response.example.readOnlyBadge')}</span>
           </span>
           {isRenaming ? (
             <div className="flex items-center gap-1.5">
@@ -329,7 +330,7 @@ export const SavedExampleViewer: React.FC = () => {
                 type="button"
                 onClick={() => void handleCommitRename()}
                 className="rounded p-1 text-emerald-500 hover:bg-hover transition"
-                title="Confirm rename"
+                title={t('response.example.confirmRenameTitle')}
               >
                 <Check className="h-3.5 w-3.5" />
               </button>
@@ -340,7 +341,7 @@ export const SavedExampleViewer: React.FC = () => {
                   setActionError(null);
                 }}
                 className="rounded p-1 text-tx-muted hover:bg-hover hover:text-tx-primary transition"
-                title="Cancel rename"
+                title={t('response.example.cancelRenameTitle')}
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -361,10 +362,10 @@ export const SavedExampleViewer: React.FC = () => {
               type="button"
               onClick={() => openRequestInTab(item.request!)}
               className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-              title="Open parent request in its tab"
+              title={t('response.example.openParentTitle')}
             >
               <ExternalLink className="h-3 w-3 text-tx-muted" />
-              <span className="hidden sm:inline">Open Request</span>
+              <span className="hidden sm:inline">{t('response.example.openRequestButton')}</span>
             </button>
           )}
           {canEdit && !isRenaming && (
@@ -377,19 +378,19 @@ export const SavedExampleViewer: React.FC = () => {
                   setIsRenaming(true);
                 }}
                 className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                title="Rename saved example"
+                title={t('response.example.renameTitle')}
               >
                 <Pencil className="h-3 w-3 text-tx-muted" />
-                <span className="hidden sm:inline">Rename</span>
+                <span className="hidden sm:inline">{t('response.example.renameButton')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setIsDeleteConfirmOpen(true)}
                 className="flex items-center gap-1 rounded-lg border border-line bg-card px-2 py-1 text-xs text-rose-500 hover:bg-rose-500/10 transition"
-                title="Delete saved example"
+                title={t('response.example.deleteTitle')}
               >
                 <Trash2 className="h-3 w-3" />
-                <span className="hidden sm:inline">Delete</span>
+                <span className="hidden sm:inline">{t('response.example.deleteButton')}</span>
               </button>
             </>
           )}
@@ -397,10 +398,10 @@ export const SavedExampleViewer: React.FC = () => {
             type="button"
             onClick={handleCloseViewer}
             className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-            title="Close example tab (Ctrl/Alt+W)"
+            title={t('response.example.closeShortcutTitle')}
           >
             <X className="h-3.5 w-3.5" />
-            <span>Close</span>
+            <span>{t('response.example.closeButton')}</span>
           </button>
         </div>
       </div>
@@ -442,7 +443,7 @@ export const SavedExampleViewer: React.FC = () => {
                 }`}
             >
               <Code2 className="h-3 w-3" />
-              <span>Example Response</span>
+              <span>{t('response.example.subtabResponse')}</span>
             </button>
             <button
               type="button"
@@ -453,7 +454,7 @@ export const SavedExampleViewer: React.FC = () => {
                 }`}
             >
               <Send className="h-3 w-3" />
-              <span>Request Snapshot</span>
+              <span>{t('response.example.subtabRequest')}</span>
             </button>
           </div>
           {showCopyBodyButton && (
@@ -470,12 +471,12 @@ export const SavedExampleViewer: React.FC = () => {
               {copiedTarget === 'body' ? (
                 <>
                   <Check className="h-3 w-3 text-emerald-500" />
-                  <span className="text-emerald-600 dark:text-emerald-400">Copied</span>
+                  <span className="text-emerald-600 dark:text-emerald-400">{t('response.console.copied')}</span>
                 </>
               ) : (
                 <>
                   <Copy className="h-3 w-3 text-tx-muted" />
-                  <span>Copy</span>
+                  <span>{t('response.console.copy')}</span>
                 </>
               )}
             </button>
@@ -497,16 +498,16 @@ export const SavedExampleViewer: React.FC = () => {
         {isLoadingItem ? (
           <div className="flex flex-1 items-center justify-center text-xs text-tx-muted gap-2">
             <Loader2 className="h-4 w-4 animate-spin text-sky-500" />
-            <span>Loading saved example body...</span>
+            <span>{t('response.example.loadingBody')}</span>
           </div>
         ) : loadError ? (
           <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-600 dark:text-rose-300">
-            <p className="font-semibold">Unable to load saved example</p>
+            <p className="font-semibold">{t('response.example.loadErrorTitle')}</p>
             <p className="mt-1">{loadError}</p>
           </div>
         ) : !fullExample ? (
           <div className="rounded-xl border border-line bg-card p-4 text-xs text-tx-muted">
-            Full saved example payload is not loaded yet.
+            {t('response.example.payloadNotLoaded')}
           </div>
         ) : activeSubTab === 'response' ? (
           <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -521,7 +522,7 @@ export const SavedExampleViewer: React.FC = () => {
                     }`}
                 >
                   <Code2 className="h-3.5 w-3.5" />
-                  <span>Body</span>
+                  <span>{t('response.example.sectionBody')}</span>
                 </button>
                 <button
                   type="button"
@@ -532,7 +533,7 @@ export const SavedExampleViewer: React.FC = () => {
                     }`}
                 >
                   <FileText className="h-3.5 w-3.5" />
-                  <span>Headers ({fullExample.header?.length || 0})</span>
+                  <span>{t('response.example.sectionHeaders', { count: fullExample.header?.length || 0 })}</span>
                 </button>
               </div>
 
@@ -545,14 +546,14 @@ export const SavedExampleViewer: React.FC = () => {
                         onClick={() => setViewMode('pretty')}
                         className={`rounded px-2 py-0.5 ${viewMode === 'pretty' ? 'bg-card text-sky-500 font-semibold' : 'text-tx-muted'}`}
                       >
-                        Pretty
+                        {t('response.example.viewPretty')}
                       </button>
                       <button
                         type="button"
                         onClick={() => setViewMode('raw')}
                         className={`rounded px-2 py-0.5 ${viewMode === 'raw' ? 'bg-card text-sky-500 font-semibold' : 'text-tx-muted'}`}
                       >
-                        Raw
+                        {t('response.example.viewRaw')}
                       </button>
                     </div>
                   )}
@@ -562,7 +563,7 @@ export const SavedExampleViewer: React.FC = () => {
                     className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-tx-muted hover:text-tx-primary hover:bg-hover transition"
                   >
                     <Minimize2 className="h-3 w-3" />
-                    <span>Collapse</span>
+                    <span>{t('response.example.collapse')}</span>
                   </button>
                   <button
                     type="button"
@@ -570,7 +571,7 @@ export const SavedExampleViewer: React.FC = () => {
                     className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-tx-muted hover:text-tx-primary hover:bg-hover transition"
                   >
                     <Maximize2 className="h-3 w-3" />
-                    <span>Expand</span>
+                    <span>{t('response.example.expand')}</span>
                   </button>
                 </div>
               )}
@@ -590,13 +591,13 @@ export const SavedExampleViewer: React.FC = () => {
             ) : (
               <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-line bg-card">
                 {(fullExample.header || []).length === 0 ? (
-                  <p className="p-4 text-xs text-tx-muted italic">No headers recorded.</p>
+                  <p className="p-4 text-xs text-tx-muted italic">{t('response.example.noHeadersRecorded')}</p>
                 ) : (
                   <table className="w-full text-left text-xs font-mono">
                     <thead className="sticky top-0 border-b border-line bg-element text-tx-muted">
                       <tr>
-                        <th className="px-3 py-2 font-semibold">Header</th>
-                        <th className="px-3 py-2 font-semibold">Value</th>
+                        <th className="px-3 py-2 font-semibold">{t('response.example.colHeader')}</th>
+                        <th className="px-3 py-2 font-semibold">{t('response.example.colValue')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
@@ -618,24 +619,24 @@ export const SavedExampleViewer: React.FC = () => {
             <div className="flex items-center justify-between gap-2 rounded-lg border border-line bg-card px-3 py-2 text-xs shrink-0">
               <div className="flex min-w-0 flex-1 items-center gap-2 font-mono">
                 <MethodBadge method={origMethod as HttpMethod} size="sm" />
-                <span className="min-w-0 break-all text-tx-primary">{origUrl || '(no URL recorded)'}</span>
+                <span className="min-w-0 break-all text-tx-primary">{origUrl || t('response.example.noUrlRecorded')}</span>
               </div>
               {origUrl && (
                 <button
                   type="button"
                   onClick={() => handleCopyText(origUrl, 'url')}
                   className="flex shrink-0 items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] text-tx-muted hover:text-tx-primary hover:bg-hover transition"
-                  title="Copy captured request URL"
+                  title={t('response.example.copyUrlTitle')}
                 >
                   {copiedTarget === 'url' ? (
                     <>
                       <Check className="h-3 w-3 text-emerald-500" />
-                      <span className="text-emerald-600 dark:text-emerald-400">Copied</span>
+                      <span className="text-emerald-600 dark:text-emerald-400">{t('response.console.copied')}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="h-3 w-3" />
-                      <span className="hidden sm:inline">Copy URL</span>
+                      <span className="hidden sm:inline">{t('response.example.copyUrlButton')}</span>
                     </>
                   )}
                 </button>
@@ -654,7 +655,7 @@ export const SavedExampleViewer: React.FC = () => {
                     }`}
                 >
                   <Code2 className="h-3.5 w-3.5" />
-                  <span>Body</span>
+                  <span>{t('response.example.sectionBody')}</span>
                 </button>
                 <button
                   type="button"
@@ -665,7 +666,7 @@ export const SavedExampleViewer: React.FC = () => {
                     }`}
                 >
                   <FileText className="h-3.5 w-3.5" />
-                  <span>Headers ({snapshotHeaders.length})</span>
+                  <span>{t('response.example.sectionHeaders', { count: snapshotHeaders.length })}</span>
                 </button>
               </div>
 
@@ -678,14 +679,14 @@ export const SavedExampleViewer: React.FC = () => {
                         onClick={() => setRequestViewMode('pretty')}
                         className={`rounded px-2 py-0.5 ${requestViewMode === 'pretty' ? 'bg-card text-sky-500 font-semibold' : 'text-tx-muted'}`}
                       >
-                        Pretty
+                        {t('response.example.viewPretty')}
                       </button>
                       <button
                         type="button"
                         onClick={() => setRequestViewMode('raw')}
                         className={`rounded px-2 py-0.5 ${requestViewMode === 'raw' ? 'bg-card text-sky-500 font-semibold' : 'text-tx-muted'}`}
                       >
-                        Raw
+                        {t('response.example.viewRaw')}
                       </button>
                     </div>
                   )}
@@ -697,7 +698,7 @@ export const SavedExampleViewer: React.FC = () => {
                         className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-tx-muted hover:text-tx-primary hover:bg-hover transition"
                       >
                         <Minimize2 className="h-3 w-3" />
-                        <span>Collapse</span>
+                        <span>{t('response.example.collapse')}</span>
                       </button>
                       <button
                         type="button"
@@ -705,7 +706,7 @@ export const SavedExampleViewer: React.FC = () => {
                         className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-tx-muted hover:text-tx-primary hover:bg-hover transition"
                       >
                         <Maximize2 className="h-3 w-3" />
-                        <span>Expand</span>
+                        <span>{t('response.example.expand')}</span>
                       </button>
                     </>
                   )}
@@ -716,16 +717,16 @@ export const SavedExampleViewer: React.FC = () => {
             {requestSection === 'body' ? (
               !hasSnapshotBodyContent ? (
                 <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-line bg-card/40 p-6 text-xs text-tx-muted italic">
-                  No request body was captured for this example.
+                  {t('response.example.noRequestBodyCaptured')}
                 </div>
               ) : snapshotBody.isStructuredTable ? (
                 <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-line bg-card">
                   <table className="w-full text-left text-xs font-mono">
                     <thead className="sticky top-0 border-b border-line bg-element text-tx-muted">
                       <tr>
-                        <th className="px-3 py-2 font-semibold">Key</th>
-                        <th className="px-3 py-2 font-semibold">Value</th>
-                        <th className="px-3 py-2 font-semibold w-24">Type</th>
+                        <th className="px-3 py-2 font-semibold">{t('response.example.colKey')}</th>
+                        <th className="px-3 py-2 font-semibold">{t('response.example.colValue')}</th>
+                        <th className="px-3 py-2 font-semibold w-24">{t('response.example.colType')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
@@ -735,7 +736,7 @@ export const SavedExampleViewer: React.FC = () => {
                             <span>{row.key}</span>
                             {row.disabled && (
                               <span className="ml-1.5 rounded bg-element px-1 py-0.5 text-[10px] text-tx-muted">
-                                Disabled
+                                {t('response.example.disabledBadge')}
                               </span>
                             )}
                           </td>
@@ -761,13 +762,13 @@ export const SavedExampleViewer: React.FC = () => {
             ) : (
               <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-line bg-card">
                 {snapshotHeaders.length === 0 ? (
-                  <p className="p-4 text-xs text-tx-muted italic">No snapshot headers recorded.</p>
+                  <p className="p-4 text-xs text-tx-muted italic">{t('response.example.noSnapshotHeaders')}</p>
                 ) : (
                   <table className="w-full text-left text-xs font-mono">
                     <thead className="sticky top-0 border-b border-line bg-element text-tx-muted">
                       <tr>
-                        <th className="px-3 py-2 font-semibold">Header</th>
-                        <th className="px-3 py-2 font-semibold">Value</th>
+                        <th className="px-3 py-2 font-semibold">{t('response.example.colHeader')}</th>
+                        <th className="px-3 py-2 font-semibold">{t('response.example.colValue')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
@@ -778,14 +779,18 @@ export const SavedExampleViewer: React.FC = () => {
                             {h.autoSource && (
                               <span
                                 className="ml-1.5 inline-flex items-center rounded border border-sky-500/25 bg-sky-500/10 px-1 py-0 text-[10px] font-sans font-medium text-sky-600 dark:text-sky-300"
-                                title={h.autoSource === 'body' ? 'Auto-added from request body type' : 'Auto-added from request auth'}
+                                title={
+                                  h.autoSource === 'body'
+                                    ? t('response.example.autoAddedFromBody')
+                                    : t('response.example.autoAddedFromAuth')
+                                }
                               >
-                                Auto
+                                {t('response.example.autoBadge')}
                               </span>
                             )}
                             {h.disabled && (
                               <span className="ml-1.5 rounded bg-element px-1 py-0 text-[10px] font-sans text-tx-muted">
-                                Disabled
+                                {t('response.example.disabledBadge')}
                               </span>
                             )}
                           </td>
@@ -805,9 +810,9 @@ export const SavedExampleViewer: React.FC = () => {
         isOpen={isDeleteConfirmOpen}
         onClose={() => setIsDeleteConfirmOpen(false)}
         onConfirm={handleConfirmDelete}
-        title="Delete Saved Example"
-        message={`Are you sure you want to delete saved example "${exampleName}"?`}
-        confirmText="Delete"
+        title={t('response.example.confirmDeleteTitle')}
+        message={t('response.example.confirmDeleteMessage', { name: exampleName })}
+        confirmText={t('response.example.deleteButton')}
       />
     </div>
   );

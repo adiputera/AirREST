@@ -7,6 +7,7 @@ import { updateUserProfile } from '../lib/cloudApi';
 import { useBackHandler } from '../lib/backNavigation';
 import { useCloudClient } from '../context';
 import { useStoreContext } from '../store/storeContext';
+import { t } from '../i18n';
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -57,12 +58,12 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ isOpen, onCl
 
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setErrorMsg('Display name is required.');
+      setErrorMsg(t('account.editProfile.displayNameRequired'));
       return;
     }
 
     if (!isCloudSessionActive(cloudConfig)) {
-      setErrorMsg('Not authenticated. Please sign in again.');
+      setErrorMsg(t('account.auth.notAuthenticatedError'));
       return;
     }
 
@@ -84,7 +85,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ isOpen, onCl
 
       onClose();
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to update profile.');
+      setErrorMsg(err.message || t('account.editProfile.updateFailed'));
     } finally {
       setIsLoading(false);
     }
@@ -110,7 +111,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ isOpen, onCl
           onClick={onClose}
           disabled={isLoading}
           className="absolute right-4 top-4 rounded-lg p-1.5 text-tx-muted hover:bg-hover hover:text-tx-primary transition disabled:opacity-50"
-          title="Close"
+          title={t('account.cloudAuth.closeAriaLabel')}
         >
           <X className="h-4 w-4" />
         </button>
@@ -121,8 +122,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ isOpen, onCl
             <User className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="text-base font-semibold text-tx-primary">Edit Profile</h3>
-            <p className="text-xs text-tx-muted">Update your account display name.</p>
+            <h3 className="text-base font-semibold text-tx-primary">{t('account.editProfile.title')}</h3>
+            <p className="text-xs text-tx-muted">{t('account.editProfile.subtitle')}</p>
           </div>
         </div>
 
@@ -139,7 +140,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ isOpen, onCl
           {/* Email (Read-Only) */}
           <div>
             <label className="block text-xs font-medium text-tx-secondary mb-1.5">
-              Email Address
+              {t('account.cloudAuth.emailLabel')}
             </label>
             <div className="relative">
               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-tx-muted">
@@ -156,14 +157,14 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ isOpen, onCl
               </div>
             </div>
             <p className="mt-1 text-[11px] text-tx-faint">
-              Email address cannot be changed.
+              {t('account.editProfile.emailImmutable')}
             </p>
           </div>
 
           {/* Display Name */}
           <div>
             <label className="block text-xs font-medium text-tx-secondary mb-1.5">
-              Display Name
+              {t('account.editProfile.displayNameLabel')}
             </label>
             <div className="relative">
               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-tx-muted">
@@ -173,7 +174,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ isOpen, onCl
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Enter display name"
+                placeholder={t('account.editProfile.displayNamePlaceholder')}
                 disabled={isLoading}
                 maxLength={100}
                 className="w-full rounded-xl border border-line bg-element pl-9 pr-3 py-2.5 text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 transition disabled:opacity-50"
@@ -191,7 +192,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ isOpen, onCl
               disabled={isLoading}
               className="rounded-xl border border-line px-4 py-2 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition disabled:opacity-50"
             >
-              Cancel
+              {t('common.actions.cancel')}
             </button>
             <button
               type="submit"
@@ -201,10 +202,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ isOpen, onCl
               {isLoading ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>Saving...</span>
+                  <span>{t('account.actions.saving')}</span>
                 </>
               ) : (
-                <span>Save Changes</span>
+                <span>{t('account.actions.saveChanges')}</span>
               )}
             </button>
           </div>

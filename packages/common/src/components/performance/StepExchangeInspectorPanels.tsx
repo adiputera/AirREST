@@ -1,5 +1,6 @@
 import React from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
+import { t } from '../../i18n';
 import { tryPrettyBody } from './reportFormatHelpers';
 
 export interface StepTestAssertionResult {
@@ -33,19 +34,19 @@ export const StepTestsInspectorPanel: React.FC<StepTestsInspectorPanelProps> = (
         {testResults.length === 0 ? (
           <div className="text-[11px] text-tx-muted">{emptyMessage}</div>
         ) : (
-          testResults.map((t, idx) => (
+          testResults.map((item, idx) => (
             <div
-              key={`${t.name}-${idx}`}
+              key={`${item.name}-${idx}`}
               className="flex items-start gap-2 rounded-lg border border-line bg-element/40 px-2.5 py-1.5"
             >
-              {t.passed ? (
+              {item.passed ? (
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
               ) : (
                 <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
               )}
               <div className="min-w-0 flex-1">
-                <div className="font-medium text-tx-primary">{t.name}</div>
-                {t.error && <div className="font-mono text-[10px] text-rose-500">{t.error}</div>}
+                <div className="font-medium text-tx-primary">{item.name}</div>
+                {item.error && <div className="font-mono text-[10px] text-rose-500">{item.error}</div>}
               </div>
             </div>
           ))
@@ -67,30 +68,30 @@ export const StepTestsInspectorPanel: React.FC<StepTestsInspectorPanelProps> = (
         </div>
       ) : (
         <div className="space-y-2">
-          {testResults.map((t, idx) => (
+          {testResults.map((item, idx) => (
             <div
               key={idx}
               className={`rounded-lg border p-2.5 ${
-                t.passed
+                item.passed
                   ? 'border-emerald-500/25 bg-emerald-500/5'
                   : 'border-rose-500/30 bg-rose-500/5'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-tx-primary">{t.name}</span>
+                <span className="font-semibold text-tx-primary">{item.name}</span>
                 <span
                   className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                    t.passed
+                    item.passed
                       ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                       : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
                   }`}
                 >
-                  {t.passed ? 'PASS' : 'FAIL'}
+                  {item.passed ? t('runner.reports.step.passBadge') : t('runner.reports.step.failBadge')}
                 </span>
               </div>
-              {!t.passed && t.error && (
+              {!item.passed && item.error && (
                 <div className="mt-1 font-mono text-[11px] text-rose-600 dark:text-rose-300">
-                  {t.error}
+                  {item.error}
                 </div>
               )}
             </div>
@@ -184,10 +185,10 @@ export const StepBodyBlock: React.FC<StepBodyBlockProps> = ({
     <div>
       <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-tx-muted">
         <span>{title}</span>
-        {truncated && <span className="text-amber-500">Truncated (128 KiB limit)</span>}
+        {truncated && <span className="text-amber-500">{t('runner.reports.step.truncatedCap')}</span>}
       </div>
       <pre className="max-h-96 overflow-auto rounded-lg border border-line bg-card p-2.5 font-mono text-[11px] text-tx-primary whitespace-pre-wrap break-all">
-        {tryPrettyBody(body) || '(empty body)'}
+        {tryPrettyBody(body) || t('runner.reports.step.emptyBody')}
       </pre>
     </div>
   );

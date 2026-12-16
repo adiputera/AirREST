@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { AndroidManualUpdateCheckResult } from '@airrest/common/platform';
+import { t } from '@airrest/common/i18n';
 import {
   CHECK_INTERVAL_MS,
   DISMISSED_VERSION_KEY,
@@ -30,15 +31,15 @@ async function downloadRelease(targetRelease: AndroidRelease): Promise<{ message
   return {
     message:
       result.target === 'apk'
-        ? 'Opened the APK download in your browser. Once finished, open the file from Downloads to install.'
-        : 'Opened the release page in your browser because no direct APK matched this device.',
+        ? t('updates.android.feedback.openedApk')
+        : t('updates.android.feedback.noMatchingApk'),
   };
 }
 
 async function browseRelease(targetRelease: AndroidRelease): Promise<{ message: string }> {
   await nativeAndroidUpdater.browse(targetRelease);
   return {
-    message: 'Opened the release page in your browser.',
+    message: t('updates.android.feedback.openedReleasePage'),
   };
 }
 
@@ -113,7 +114,7 @@ export function AndroidUpdateBanner({
       options: { manual: boolean },
     ): Promise<AndroidManualUpdateCheckResult> => {
       if (!sourceKey) {
-        return { status: 'error', message: 'Android update source is not configured.' };
+        return { status: 'error', message: t('updates.android.sourceNotConfigured') };
       }
 
       if (sourceMode === 'endpoint' && activeEndpoint) {
@@ -123,7 +124,10 @@ export function AndroidUpdateBanner({
         });
         if (!response.ok) {
           if (options.manual) {
-            return { status: 'error', message: `Could not check for updates (HTTP ${response.status}).` };
+            return {
+              status: 'error',
+              message: t('updates.android.errors.httpCheckFailed', { status: response.status }),
+            };
           }
           return { status: 'up_to_date' };
         }
@@ -131,7 +135,7 @@ export function AndroidUpdateBanner({
         if (!mounted) return { status: 'up_to_date' };
         if (!parsed) {
           return options.manual
-            ? { status: 'error', message: 'Received an invalid release manifest.' }
+            ? { status: 'error', message: t('updates.android.errors.invalidManifest') }
             : { status: 'up_to_date' };
         }
         if (parsed.kind === 'empty') {
@@ -159,14 +163,17 @@ export function AndroidUpdateBanner({
       if (!response.ok) {
         // Offline/rate-limited startup checks leave the cached update available.
         return options.manual
-          ? { status: 'error', message: `Could not check for updates (HTTP ${response.status}).` }
+          ? {
+              status: 'error',
+              message: t('updates.android.errors.httpCheckFailed', { status: response.status }),
+            }
           : { status: 'up_to_date' };
       }
       const candidate = parseRelease(await response.json());
       if (!mounted) return { status: 'up_to_date' };
       if (!candidate) {
         return options.manual
-          ? { status: 'error', message: 'No valid APK release metadata was found.' }
+          ? { status: 'error', message: t('updates.android.errors.noValidApkMetadata') }
           : { status: 'up_to_date' };
       }
       const newer = showRelease(candidate, { manual: options.manual });
@@ -182,7 +189,7 @@ export function AndroidUpdateBanner({
     const unregister = registerAndroidUpdateActionHandlers({
       checkForUpdates: async () => {
         if (!sourceKey) {
-          return { status: 'error', message: 'Android update source is not configured.' };
+          return { status: 'error', message: t('updates.android.sourceNotConfigured') };
         }
         const abort = new AbortController();
         manualAborts.add(abort);
@@ -205,7 +212,7 @@ export function AndroidUpdateBanner({
           return result;
         } catch (error) {
           const errMessage = abort.signal.aborted
-            ? 'Update check timed out. Please try again.'
+            ? t('updates.android.errors.timeout')
             : updateError(error);
           if (mounted) {
             publishAndroidUpdaterStatus({
@@ -223,13 +230,13 @@ export function AndroidUpdateBanner({
       },
       downloadUpdate: async () => {
         if (!releaseRef.current) {
-          throw new Error('No Android update is currently available.');
+          throw new Error(t('updates.android.errors.noAvailableUpdate'));
         }
         return downloadRelease(releaseRef.current);
       },
       openReleasePage: async () => {
         if (!releaseRef.current) {
-          throw new Error('No Android update is currently available.');
+          throw new Error(t('updates.android.errors.noAvailableUpdate'));
         }
         return browseRelease(releaseRef.current);
       },
@@ -248,7 +255,9 @@ export function AndroidUpdateBanner({
       } catch (error) {
         if (mounted && !startupAbort.signal.aborted) {
           // Keep the cached release visible; a failed background check must not disrupt the app.
-          setMessage(`Could not check for a newer release. ${updateError(error)}`);
+          setMessage(
+            t('updates.android.errors.backgroundCheckFailed', { reason: updateError(error) }),
+          );
         }
       } finally {
         clearTimeout(startupTimeout);
@@ -322,20 +331,20 @@ export function AndroidUpdateBanner({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <span className="font-semibold text-cyan-300">AirREST {release.tag_name}</span>
-          <span className="ml-2">Update available</span>
+          <span className="ml-2">{t('updates.android.banner.available')}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={buttonClass} disabled={busy} onClick={downloadInBrowser}>
-            {busy ? 'Opening…' : 'Download APK'}
+            {busy ? t('updates.android.actions.opening') : t('updates.android.actions.downloadApk')}
           </button>
           <button type="button" disabled={busy} onClick={openReleasePage} className="px-2 py-1 underline disabled:opacity-50">
-            Release page
+            {t('updates.android.actions.releasePage')}
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={dismiss}
-            aria-label="Close update notification"
+            aria-label={t('updates.android.banner.closeLabel')}
             className="px-2 py-1 disabled:opacity-50"
           >
             ✕

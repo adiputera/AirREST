@@ -19,6 +19,8 @@ import type {
   FunctionalStepResult,
   FunctionalStepStatus,
 } from '../../types/api';
+import { t } from '../../i18n';
+import { tRich } from '../../i18n/rich';
 import { getFunctionalCapturedExchange } from '../../lib/functionalSessionStore';
 import { formatDateTimeOrFallback } from '../../lib/dateFormat';
 import { MethodBadge } from '../MethodBadge';
@@ -119,7 +121,7 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
       if (statusFilter !== 'all' && s.status !== statusFilter) return false;
       if (iterFilter !== 'all' && s.iteration !== iterFilter) return false;
       if (q) {
-        const hay = `${s.name} ${s.url} ${s.method} ${s.testResults.map((t) => t.name).join(' ')}`.toLowerCase();
+        const hay = `${s.name} ${s.url} ${s.method} ${s.testResults.map((testItem) => testItem.name).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -148,30 +150,30 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
   const statusBadge = (() => {
     if (isRunning) {
       return {
-        label: 'Running',
+        label: t('runner.reports.status.running'),
         cls: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
       };
     }
     if (report.status === 'stopped') {
       return {
-        label: 'Stopped',
+        label: t('runner.reports.status.stopped'),
         cls: 'border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300',
       };
     }
     if (hasFailures || report.status === 'failed') {
       return {
-        label: 'Failed',
+        label: t('runner.reports.status.failed'),
         cls: 'border-rose-500/35 bg-rose-500/15 text-rose-600 dark:text-rose-300',
       };
     }
     if ((report.requestsWarned ?? 0) > 0) {
       return {
-        label: 'Passed (Warnings)',
+        label: t('runner.reports.status.passedWarnings'),
         cls: 'border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300',
       };
     }
     return {
-      label: 'All Passed',
+      label: t('runner.reports.status.allPassed'),
       cls: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
     };
   })();
@@ -197,17 +199,21 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                   className="rounded-md border border-violet-500/35 bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-violet-600 dark:text-violet-300"
                   title={
                     report.importedFilename
-                      ? `Imported from ${report.importedFilename}`
-                      : 'Imported report'
+                      ? t('runner.reports.common.importedFrom', { filename: report.importedFilename })
+                      : t('runner.reports.common.importedReportTitle')
                   }
                 >
-                  Imported
+                  {t('runner.reports.cloud.originImported')}
                 </span>
               )}
             </div>
             <p className="text-[11px] text-tx-muted">
-              {report.completedIterations}/{report.plannedIterations} iterations •{' '}
-              {(report.durationMs / 1000).toFixed(2)}s • {formatDateTimeOrFallback(report.startedAt, '')}
+              {t('runner.reports.functional.subtitle', {
+                completed: report.completedIterations,
+                planned: report.plannedIterations,
+                sec: (report.durationMs / 1000).toFixed(2),
+                startedAt: formatDateTimeOrFallback(report.startedAt, ''),
+              })}
             </p>
           </div>
         </div>
@@ -220,7 +226,7 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
               className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white hover:bg-rose-500 transition"
             >
               <Square className="h-3 w-3 fill-current" />
-              <span>Stop Run</span>
+              <span>{t('runner.reports.common.stopRun')}</span>
             </button>
           ) : (
             <>
@@ -240,13 +246,13 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                   }
                   title={
                     isSessionOnlyImported
-                      ? 'Attach this report to a collection to enable re-running requests'
+                      ? t('runner.reports.functional.attachToRerunTitle')
                       : undefined
                   }
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 text-xs font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/20 disabled:opacity-45 disabled:cursor-not-allowed transition"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Re-run Failed ({report.failedItemIds.length})</span>
+                  <span>{t('runner.reports.functional.rerunFailed', { count: report.failedItemIds.length })}</span>
                 </button>
               )}
 
@@ -256,13 +262,13 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                 onClick={onRunAgain}
                 title={
                   isSessionOnlyImported
-                    ? 'Attach this report to a collection to enable running again'
+                    ? t('runner.reports.functional.attachToRunAgainTitle')
                     : undefined
                 }
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 px-3 text-xs font-semibold text-white shadow-sm hover:from-emerald-400 hover:to-teal-500 disabled:opacity-45 disabled:cursor-not-allowed transition"
               >
                 <Play className="h-3 w-3 fill-current" />
-                <span>Run Again</span>
+                <span>{t('runner.reports.common.runAgain')}</span>
               </button>
 
               <button
@@ -271,13 +277,13 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                 onClick={onBackToSetup}
                 title={
                   isSessionOnlyImported
-                    ? 'Attach this report to a collection to edit runner configuration'
+                    ? t('runner.reports.functional.attachToConfigureTitle')
                     : undefined
                 }
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary disabled:opacity-45 disabled:cursor-not-allowed transition"
               >
                 <Settings className="h-3.5 w-3.5" />
-                <span>Configure</span>
+                <span>{t('runner.reports.common.configure')}</span>
               </button>
 
               {cloudSync && (
@@ -308,12 +314,14 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                   setExportOpen(false);
                 }}
                 onClose={() => setHistoryOpen(false)}
-                buttonLabel={`Runs (${cloudSync ? cloudSync.historyItems.length : recentReports.length})`}
+                buttonLabel={t('runner.reports.common.runsCount', {
+                  count: cloudSync ? cloudSync.historyItems.length : recentReports.length,
+                })}
                 historyIconClass="h-3.5 w-3.5 text-sky-500"
-                dropdownTitle="Saved Functional Runs"
+                dropdownTitle={t('runner.reports.functional.historyHeading')}
                 accentBgClass="bg-emerald-500/15 text-tx-primary"
                 localRowActiveClass="bg-emerald-500/15 text-tx-primary"
-                localSectionHeading="Saved Functional Runs"
+                localSectionHeading={t('runner.reports.functional.historyHeading')}
                 cloudSync={cloudSync}
                 recentReports={recentReports}
                 activeReportId={report.id}
@@ -336,9 +344,13 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                   );
                 }}
                 renderCloudSubtitle={(item) => {
-                  const passed = item.localReport?.testsPassed ?? item.cloudMeta?.summary_json?.testsPassed ?? 0;
-                  const total = item.localReport?.totalTests ?? item.cloudMeta?.summary_json?.totalTests ?? 0;
-                  return `${passed}/${total} tests • ${formatDateTimeOrFallback(item.startedAt, '')}`;
+                  const passed = Number(item.localReport?.testsPassed ?? item.cloudMeta?.summary_json?.testsPassed ?? 0);
+                  const total = Number(item.localReport?.totalTests ?? item.cloudMeta?.summary_json?.totalTests ?? 0);
+                  return t('runner.reports.functional.historySubtitle', {
+                    passed,
+                    total,
+                    startedAt: formatDateTimeOrFallback(item.startedAt, ''),
+                  });
                 }}
                 renderLocalRowBody={(r) => {
                   const ok = r.requestsFailed === 0 && r.requestsErrored === 0 && r.testsFailed === 0;
@@ -351,12 +363,16 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                         <span className="truncate">{r.title}</span>
                         {r.imported && (
                           <span className="shrink-0 rounded border border-violet-500/30 bg-violet-500/10 px-1 py-px text-[9px] font-semibold text-violet-600 dark:text-violet-300">
-                            Imported
+                            {t('runner.reports.cloud.originImported')}
                           </span>
                         )}
                       </div>
                       <div className="text-[10px] text-tx-muted">
-                        {r.testsPassed}/{r.totalTests} tests • {formatDateTimeOrFallback(r.startedAt, '')}
+                        {t('runner.reports.functional.historySubtitle', {
+                          passed: r.testsPassed,
+                          total: r.totalTests,
+                          startedAt: formatDateTimeOrFallback(r.startedAt, ''),
+                        })}
                       </div>
                     </>
                   );
@@ -413,8 +429,10 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
           <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             <span>
-              Showing {report.steps.length.toLocaleString()} prioritized steps out of{' '}
-              {(report.totalStepsRecorded ?? report.totalRequestsExecuted).toLocaleString()} total steps (all failed, errored, and warning steps kept first; summary totals reflect all steps).
+              {t('runner.reports.functional.stepsTruncated', {
+                shown: report.steps.length.toLocaleString(),
+                total: (report.totalStepsRecorded ?? report.totalRequestsExecuted).toLocaleString(),
+              })}
             </span>
           </div>
         )}
@@ -422,9 +440,7 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
         {report.captureBudgetExhausted && (
           <div className="flex items-center gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-[11px] text-sky-700 dark:text-sky-300">
             <Info className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              Session body capture cap (500 steps / 16 MiB) was reached. Later steps kept test results without storing full response bodies.
-            </span>
+            <span>{t('runner.reports.functional.captureCapBanner')}</span>
           </div>
         )}
 
@@ -432,36 +448,36 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
           updatedEnvVars={report.updatedEnvVars}
           updatedCollectionVars={report.updatedCollectionVars}
           formatTemplateNames
-          envLabel="Updated Environment Variables"
-          collectionLabel="Updated Collection Variables"
+          envLabel={t('runner.reports.functional.updatedEnvLabel')}
+          collectionLabel={t('runner.reports.functional.updatedColLabel')}
         />
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
           <div className="rounded-xl border border-line bg-card px-3 py-2">
-            <div className="text-[10px] uppercase tracking-wide text-tx-muted">Iterations</div>
+            <div className="text-[10px] uppercase tracking-wide text-tx-muted">{t('runner.reports.functional.kpiIterations')}</div>
             <div className="mt-0.5 font-mono text-base font-bold text-tx-primary">
               {report.completedIterations}/{report.plannedIterations}
             </div>
           </div>
           <div className="rounded-xl border border-line bg-card px-3 py-2">
-            <div className="text-[10px] uppercase tracking-wide text-tx-muted">Executed</div>
+            <div className="text-[10px] uppercase tracking-wide text-tx-muted">{t('runner.reports.functional.kpiExecuted')}</div>
             <div className="mt-0.5 font-mono text-base font-bold text-tx-primary">
               {report.totalRequestsExecuted}
               {report.requestsSkipped > 0 && (
                 <span className="ml-1 text-[11px] font-normal text-tx-muted">
-                  ({report.requestsSkipped} skip)
+                  {t('runner.reports.functional.kpiSkippedInline', { count: report.requestsSkipped })}
                 </span>
               )}
             </div>
           </div>
           <div className="rounded-xl border border-line bg-card px-3 py-2">
-            <div className="text-[10px] uppercase tracking-wide text-tx-muted">Tests Passed</div>
+            <div className="text-[10px] uppercase tracking-wide text-tx-muted">{t('runner.reports.functional.kpiTestsPassed')}</div>
             <div className="mt-0.5 font-mono text-base font-bold text-emerald-500">
               {report.testsPassed}
             </div>
           </div>
           <div className="rounded-xl border border-line bg-card px-3 py-2">
-            <div className="text-[10px] uppercase tracking-wide text-tx-muted">Tests Failed</div>
+            <div className="text-[10px] uppercase tracking-wide text-tx-muted">{t('runner.reports.functional.kpiTestsFailed')}</div>
             <div
               className={`mt-0.5 font-mono text-base font-bold ${
                 report.testsFailed > 0 ? 'text-rose-500' : 'text-tx-primary'
@@ -471,7 +487,7 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
             </div>
           </div>
           <div className="rounded-xl border border-line bg-card px-3 py-2">
-            <div className="text-[10px] uppercase tracking-wide text-tx-muted">Req Errors</div>
+            <div className="text-[10px] uppercase tracking-wide text-tx-muted">{t('runner.reports.functional.kpiReqErrors')}</div>
             <div
               className={`mt-0.5 font-mono text-base font-bold ${
                 report.requestsErrored > 0 ? 'text-rose-500' : 'text-tx-primary'
@@ -481,9 +497,9 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
             </div>
           </div>
           <div className="rounded-xl border border-line bg-card px-3 py-2">
-            <div className="text-[10px] uppercase tracking-wide text-tx-muted">Avg Latency</div>
+            <div className="text-[10px] uppercase tracking-wide text-tx-muted">{t('runner.reports.functional.kpiAvgLatency')}</div>
             <div className="mt-0.5 font-mono text-base font-bold text-sky-500">
-              {report.avgResponseTimeMs} ms
+              {t('runner.reports.functional.msValue', { ms: report.avgResponseTimeMs })}
             </div>
           </div>
         </div>
@@ -493,14 +509,14 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
           <div className="flex flex-wrap items-center gap-1 text-xs">
             {(
               [
-                { id: 'all', label: `All (${report.steps.length})` },
-                { id: 'passed', label: `Passed (${report.requestsPassed})` },
+                { id: 'all', label: t('runner.reports.functional.filterAll', { count: report.steps.length }) },
+                { id: 'passed', label: t('runner.reports.functional.filterPassed', { count: report.requestsPassed }) },
                 ...((report.requestsWarned ?? 0) > 0
-                  ? [{ id: 'warning' as StepFilter, label: `Warning (${report.requestsWarned ?? 0})` }]
+                  ? [{ id: 'warning' as StepFilter, label: t('runner.reports.functional.filterWarning', { count: report.requestsWarned ?? 0 }) }]
                   : []),
-                { id: 'failed', label: `Failed (${report.requestsFailed})` },
-                { id: 'error', label: `Error (${report.requestsErrored})` },
-                { id: 'skipped', label: `Skipped (${report.requestsSkipped})` },
+                { id: 'failed', label: t('runner.reports.functional.filterFailed', { count: report.requestsFailed }) },
+                { id: 'error', label: t('runner.reports.functional.filterError', { count: report.requestsErrored }) },
+                { id: 'skipped', label: t('runner.reports.functional.filterSkipped', { count: report.requestsSkipped }) },
               ] as Array<{ id: StepFilter; label: string }>
             ).map((f) => (
               <button
@@ -527,10 +543,12 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                 }
                 className="h-7 rounded-lg border border-line bg-card px-2 text-xs text-tx-secondary focus:border-emerald-500 focus:outline-none"
               >
-                <option value="all">All Iterations ({iterationNumbers.length})</option>
+                <option value="all">
+                  {t('runner.reports.functional.allIterationsCount', { count: iterationNumbers.length })}
+                </option>
                 {iterationNumbers.map((n) => (
                   <option key={n} value={n}>
-                    Iteration {n}
+                    {t('runner.reports.common.iterationNum', { n })}
                   </option>
                 ))}
               </select>
@@ -542,7 +560,7 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter requests or tests..."
+                placeholder={t('runner.reports.functional.searchPlaceholder')}
                 className="h-7 w-48 rounded-lg border border-line bg-card pl-7 pr-2 text-xs text-tx-primary focus:border-emerald-500 focus:outline-none"
               />
             </div>
@@ -555,17 +573,24 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
         <div className="min-w-0 flex-1 overflow-y-auto p-4 space-y-4">
           {groupedByIteration.length === 0 ? (
             <div className="rounded-xl border border-dashed border-line p-8 text-center text-xs text-tx-muted">
-              {isRunning ? 'Starting functional run...' : 'No steps match the active filter.'}
+              {isRunning
+                ? t('runner.reports.functional.startingRun')
+                : t('runner.reports.functional.noMatchingSteps')}
             </div>
           ) : (
             groupedByIteration.map(([iterNum, iterSteps]) => (
               <div key={iterNum} className="overflow-hidden rounded-xl border border-line bg-surface">
                 <div className="flex items-center justify-between border-b border-line bg-element/60 px-3.5 py-2 text-xs">
-                  <span className="font-semibold text-tx-primary">Iteration {iterNum}</span>
+                  <span className="font-semibold text-tx-primary">
+                    {t('runner.reports.common.iterationNum', { n: iterNum })}
+                  </span>
                   <span className="font-mono text-[11px] text-tx-muted">
-                    {iterSteps.length} step{iterSteps.length === 1 ? '' : 's'}
+                    {t('runner.reports.functional.stepCount', {
+                      count: iterSteps.length,
+                      noun: t(iterSteps.length === 1 ? 'runner.stress.stepSingular' : 'runner.stress.stepPlural'),
+                    })}
                     {iterSteps[0]?.dataRowIndex !== undefined
-                      ? ` • Row #${iterSteps[0].dataRowIndex + 1}`
+                      ? t('runner.reports.functional.rowIndexSuffix', { row: iterSteps[0].dataRowIndex + 1 })
                       : ''}
                   </span>
                 </div>
@@ -611,7 +636,10 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                                     : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
                                 }`}
                               >
-                                {step.testsPassed}/{step.testsPassed + step.testsFailed} tests
+                                {t('runner.reports.functional.stepTestsRatio', {
+                                  passed: step.testsPassed,
+                                  total: step.testsPassed + step.testsFailed,
+                                })}
                               </span>
                             )}
                             {step.httpStatus > 0 && (
@@ -627,7 +655,9 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                                 {step.httpStatus} {step.statusText}
                               </span>
                             )}
-                            <span className="text-tx-muted">{step.timeMs} ms</span>
+                            <span className="text-tx-muted">
+                              {t('runner.reports.functional.msValue', { ms: step.timeMs })}
+                            </span>
                             {step.sizeBytes > 0 && (
                               <span className="hidden text-tx-faint md:inline">
                                 {formatReportBytes(step.sizeBytes)}
@@ -650,22 +680,22 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
 
                         {step.testResults.length > 0 && (
                           <div className="mt-2 ml-6 space-y-1">
-                            {step.testResults.map((t, tIdx) => (
+                            {step.testResults.map((testItem, tIdx) => (
                               <div key={`${step.id}-t-${tIdx}`} className="flex items-start gap-1.5 text-[11px]">
                                 <span
                                   className={`mt-0.5 shrink-0 rounded px-1 font-mono text-[9px] font-bold ${
-                                    t.passed
+                                    testItem.passed
                                       ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                                       : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
                                   }`}
                                 >
-                                  {t.passed ? 'PASS' : 'FAIL'}
+                                  {t(testItem.passed ? 'runner.reports.step.passBadge' : 'runner.reports.step.failBadge')}
                                 </span>
                                 <div className="min-w-0">
-                                  <span className="text-tx-secondary">{t.name}</span>
-                                  {!t.passed && t.error && (
+                                  <span className="text-tx-secondary">{testItem.name}</span>
+                                  {!testItem.passed && testItem.error && (
                                     <span className="ml-2 font-mono text-[10px] text-rose-500">
-                                      — {t.error}
+                                      — {testItem.error}
                                     </span>
                                   )}
                                 </div>
@@ -694,14 +724,17 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                   </span>
                 </div>
                 <div className="truncate font-mono text-[10px] text-tx-muted">
-                  Iteration {selectedStep.iteration} • {selectedStep.url}
+                  {t('runner.reports.functional.inspectorSubtitle', {
+                    iteration: selectedStep.iteration,
+                    url: selectedStep.url,
+                  })}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedStepId(null)}
                 className="rounded p-1 text-tx-muted hover:bg-hover hover:text-tx-primary"
-                title="Close step inspector"
+                title={t('runner.reports.functional.closeInspectorTitle')}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -710,14 +743,14 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
             <div className="flex gap-3 border-b border-line px-3.5 text-xs">
               {(
                 [
-                  { id: 'tests', label: `Tests (${selectedStep.testResults.length})` },
-                  { id: 'response', label: 'Response' },
-                  { id: 'request', label: 'Request' },
+                  { id: 'tests', label: t('runner.reports.functional.tabTests', { count: selectedStep.testResults.length }) },
+                  { id: 'response', label: t('runner.reports.functional.tabResponse') },
+                  { id: 'request', label: t('runner.reports.functional.tabRequest') },
                   ...(capturedExchange?.scriptLogs && capturedExchange.scriptLogs.length > 0
-                    ? [{ id: 'console' as InspectorTab, label: `Console (${capturedExchange.scriptLogs.length})` }]
+                    ? [{ id: 'console' as InspectorTab, label: t('runner.reports.functional.tabConsole', { count: capturedExchange.scriptLogs.length }) }]
                     : []),
                   ...(selectedStep.dataRowIndex !== undefined
-                    ? [{ id: 'data' as InspectorTab, label: 'Data Row' }]
+                    ? [{ id: 'data' as InspectorTab, label: t('runner.reports.functional.tabDataRow') }]
                     : []),
                 ] as Array<{ id: InspectorTab; label: string }>
               ).map((tabItem) => {
@@ -747,11 +780,9 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                 <StepTestsInspectorPanel
                   scriptErrorText={selectedStep.scriptError || selectedStep.errorMessage}
                   testResults={selectedStep.testResults}
-                  emptyMessage={
-                    <>
-                      No <code className="font-mono">pm.test()</code> assertions ran on this step.
-                    </>
-                  }
+                  emptyMessage={tRich('runner.reports.functional.noAssertions', undefined, {
+                    pmCode: (content) => <code className="font-mono">{content}</code>,
+                  })}
                   variant="functional"
                 />
               )}
@@ -761,29 +792,30 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                   {!capturedExchange ? (
                     <div className="rounded-lg border border-dashed border-line p-5 text-center text-tx-muted">
                       {selectedStep.captureSkippedReason === 'disabled'
-                        ? 'Response capture was disabled for this run.'
+                        ? t('runner.reports.functional.captureDisabled')
                         : selectedStep.captureSkippedReason === 'step_limit' ||
                             selectedStep.captureSkippedReason === 'memory_budget'
-                          ? 'Response body was not captured because the session safety cap (500 steps / 16 MiB) was reached.'
-                          : 'Response details are only available during this session (not saved across reloads).'}
+                          ? t('runner.reports.functional.captureCapReached')
+                          : t('runner.reports.functional.captureSessionOnly')}
                     </div>
                   ) : (
                     <>
                       <div className="flex items-center justify-between rounded-lg border border-line bg-card px-2.5 py-1.5 font-mono text-[11px]">
                         <span>
-                          Status: <b>{selectedStep.httpStatus} {selectedStep.statusText}</b>
+                          {t('runner.reports.functional.statusLabel')}
+                          <b>{selectedStep.httpStatus} {selectedStep.statusText}</b>
                         </span>
                         <span className="text-tx-muted">
-                          {selectedStep.timeMs} ms • {formatReportBytes(selectedStep.sizeBytes)}
+                          {t('runner.reports.functional.msValue', { ms: selectedStep.timeMs })} • {formatReportBytes(selectedStep.sizeBytes)}
                         </span>
                       </div>
                       <StepHeadersBlock
-                        title="Response Headers"
+                        title={t('runner.reports.common.responseHeadersTitle')}
                         headers={capturedExchange.responseHeaders}
                         layout="table"
                       />
                       <StepBodyBlock
-                        title="Response Body"
+                        title={t('runner.reports.common.responseBodyTitle')}
                         body={capturedExchange.responseBody}
                         truncated={capturedExchange.responseBodyTruncated}
                         variant="table"
@@ -797,7 +829,7 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                 <>
                   {!capturedExchange ? (
                     <div className="rounded-lg border border-dashed border-line p-5 text-center text-tx-muted">
-                      Resolved request details were not retained in session memory for this step.
+                      {t('runner.reports.functional.requestNotRetained')}
                     </div>
                   ) : (
                     <>
@@ -805,13 +837,13 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                         <b>{capturedExchange.requestMethod}</b> {capturedExchange.requestUrl}
                       </div>
                       <StepHeadersBlock
-                        title="Request Headers"
+                        title={t('runner.reports.common.requestHeadersTitle')}
                         headers={capturedExchange.requestHeaders}
                         layout="table"
                       />
                       {capturedExchange.requestBody !== undefined && (
                         <StepBodyBlock
-                          title="Request Body"
+                          title={t('runner.reports.common.requestBodyTitle')}
                           body={capturedExchange.requestBody}
                           truncated={capturedExchange.requestBodyTruncated}
                           variant="table"
@@ -833,8 +865,10 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                       <table className="w-full text-left font-mono text-[11px]">
                         <thead className="border-b border-line bg-element/60 text-tx-muted">
                           <tr>
-                            <th className="px-2.5 py-1.5">Column</th>
-                            <th className="px-2.5 py-1.5">Value (Row #{(selectedStep.dataRowIndex ?? 0) + 1})</th>
+                            <th className="px-2.5 py-1.5">{t('runner.reports.functional.dataColHeader')}</th>
+                            <th className="px-2.5 py-1.5">
+                              {t('runner.reports.functional.dataValHeader', { row: (selectedStep.dataRowIndex ?? 0) + 1 })}
+                            </th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-line">
@@ -849,7 +883,7 @@ export const FunctionalReportView: React.FC<FunctionalReportViewProps> = ({
                     </div>
                   ) : (
                     <div className="rounded-lg border border-dashed border-line p-5 text-center text-tx-muted">
-                      Row #{(selectedStep.dataRowIndex ?? 0) + 1} snapshot is only retained in session memory.
+                      {t('runner.reports.functional.dataSessionOnly', { row: (selectedStep.dataRowIndex ?? 0) + 1 })}
                     </div>
                   )}
                 </>

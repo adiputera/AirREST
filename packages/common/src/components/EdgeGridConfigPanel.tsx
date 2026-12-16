@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, KeyRound, Sliders } from 'lucide-react';
 import type { AuthConfig, EdgeGridConfig } from '../types/api';
 import { VariableInput } from './VariableInput';
+import { t } from '../i18n';
 
 export interface EdgeGridConfigPanelProps {
   auth: AuthConfig;
@@ -42,7 +43,7 @@ export const EdgeGridConfigPanel: React.FC<EdgeGridConfigPanelProps> = ({
         <div className="space-y-1">
           <label className="flex items-center gap-1.5 text-[11px] font-medium text-tx-secondary">
             <KeyRound className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-            <span>Access Token</span>
+            <span>{t('auth.edgegrid.accessTokenLabel')}</span>
           </label>
           <VariableInput
             key={`${maskResetKey}:edgegrid:access-token`}
@@ -56,7 +57,7 @@ export const EdgeGridConfigPanel: React.FC<EdgeGridConfigPanelProps> = ({
         </div>
 
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Client Token</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.edgegrid.clientTokenLabel')}</label>
           <VariableInput
             value={edgegrid.clientToken || ''}
             onChange={(clientToken) => updateEdgeGrid({ clientToken })}
@@ -65,7 +66,7 @@ export const EdgeGridConfigPanel: React.FC<EdgeGridConfigPanelProps> = ({
         </div>
 
         <div className="space-y-1">
-          <label className="text-[11px] font-medium text-tx-secondary">Client Secret</label>
+          <label className="text-[11px] font-medium text-tx-secondary">{t('auth.edgegrid.clientSecretLabel')}</label>
           <VariableInput
             key={`${maskResetKey}:edgegrid:client-secret`}
             type="password"
@@ -86,49 +87,49 @@ export const EdgeGridConfigPanel: React.FC<EdgeGridConfigPanelProps> = ({
         >
           {showAdvanced ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
           <Sliders className="h-3 w-3 text-tx-muted" />
-          <span>Advanced Configuration</span>
+          <span>{t('auth.shared.advancedConfig')}</span>
         </button>
 
         {showAdvanced && (
           <div className="mt-2.5 space-y-3 rounded-lg border border-line bg-card/40 p-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Headers to Sign</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.edgegrid.headersToSignLabel')}</label>
                 <VariableInput
                   value={edgegrid.headersToSign || ''}
                   onChange={(headersToSign) => updateEdgeGrid({ headersToSign })}
-                  placeholder="Comma-separated header names (optional)"
+                  placeholder={t('auth.edgegrid.headersToSignPlaceholder')}
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Base URL (Optional)</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.edgegrid.baseUrlLabel')}</label>
                 <VariableInput
                   value={edgegrid.baseURL || ''}
                   onChange={(baseURL) => updateEdgeGrid({ baseURL })}
-                  placeholder="e.g. https://akab-xxxx.luna.akamaiapis.net"
+                  placeholder={t('auth.edgegrid.baseUrlPlaceholder')}
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Timestamp</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.timestampLabel')}</label>
                 <VariableInput
                   value={edgegrid.timestamp || ''}
                   onChange={(timestamp) => updateEdgeGrid({ timestamp })}
-                  placeholder="Auto (YYYYMMDDTHH:mm:ss+0000)"
+                  placeholder={t('auth.edgegrid.timestampPlaceholder')}
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Nonce</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.shared.nonceLabel')}</label>
                 <VariableInput
                   value={edgegrid.nonce || ''}
                   onChange={(nonce) => updateEdgeGrid({ nonce })}
-                  placeholder="Auto-generated UUID if empty"
+                  placeholder={t('auth.edgegrid.noncePlaceholder')}
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-tx-secondary">Max Body Bytes</label>
+                <label className="text-[11px] font-medium text-tx-secondary">{t('auth.edgegrid.maxBodyLabel')}</label>
                 <input
                   type="number"
                   min={1}
@@ -139,7 +140,7 @@ export const EdgeGridConfigPanel: React.FC<EdgeGridConfigPanelProps> = ({
                     const n = Number.parseInt(e.target.value, 10);
                     updateEdgeGrid({ maxBody: Number.isFinite(n) && n > 0 ? n : undefined });
                   }}
-                  placeholder="131072 (default 128 KiB)"
+                  placeholder={t('auth.edgegrid.maxBodyPlaceholder')}
                   className="w-full rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
                 />
               </div>

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Lock, Plus, Sparkles } from 'lucide-react';
+import { t } from '../../i18n';
 import type { ChainVariableExtractor } from '../../types/api';
 import {
   formatJsonPathSegments,
@@ -35,12 +36,12 @@ export const JsonPathPicker: React.FC<JsonPathPickerProps> = ({ rawJson, onAddEx
 
   const parsed = useMemo(() => {
     const trimmed = (rawJson || '').trim();
-    if (!trimmed) return { ok: false as const, error: 'Response body is empty.' };
+    if (!trimmed) return { ok: false as const, error: t('runner.jsonPath.emptyBody') };
     try {
       const value = JSON.parse(trimmed);
       return { ok: true as const, value };
     } catch {
-      return { ok: false as const, error: 'Response body is not valid JSON. Switch to Raw view to inspect.' };
+      return { ok: false as const, error: t('runner.jsonPath.invalidJson') };
     }
   }, [rawJson]);
 
@@ -71,7 +72,12 @@ export const JsonPathPicker: React.FC<JsonPathPickerProps> = ({ rawJson, onAddEx
       isSecret,
       ...(saveToEnvironment ? { saveToEnvironment: true } : {}),
     });
-    setAddedFeedback(`Added extractor {{${targetVar.trim()}}} ← ${selectedPath}`);
+    setAddedFeedback(
+      t('runner.jsonPath.addedFeedback', {
+        token: `{{${targetVar.trim()}}}`,
+        path: selectedPath,
+      }),
+    );
   };
 
   if (!parsed.ok) {
@@ -121,7 +127,7 @@ export const JsonPathPicker: React.FC<JsonPathPickerProps> = ({ rawJson, onAddEx
               ? 'bg-violet-500/20 text-tx-primary ring-1 ring-violet-500/40'
               : 'hover:bg-hover'
           }`}
-          title={`Click to extract ${pathKey}`}
+          title={t('runner.jsonPath.extractNodeTitle', { path: pathKey })}
         >
           {label !== undefined && (
             <span className="text-violet-600 dark:text-violet-300 shrink-0">
@@ -131,7 +137,7 @@ export const JsonPathPicker: React.FC<JsonPathPickerProps> = ({ rawJson, onAddEx
           <span className={`truncate ${valueColor}`}>{formatPrimitivePreview(value)}</span>
           <span className="ml-auto hidden shrink-0 rounded bg-violet-500/15 px-1.5 py-0.2 text-[9px] font-semibold text-violet-600 dark:text-violet-300 group-hover:inline-flex items-center gap-0.5">
             <Sparkles className="h-2.5 w-2.5" />
-            Extract
+            {t('runner.jsonPath.extract')}
           </span>
         </div>
       );
@@ -163,7 +169,7 @@ export const JsonPathPicker: React.FC<JsonPathPickerProps> = ({ rawJson, onAddEx
             type="button"
             onClick={() => handleSelectNode(segments, value)}
             className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-            title={`Click to extract ${pathKey}`}
+            title={t('runner.jsonPath.extractNodeTitle', { path: pathKey })}
           >
             {label !== undefined && (
               <span className="text-violet-600 dark:text-violet-300 shrink-0">
@@ -186,7 +192,7 @@ export const JsonPathPicker: React.FC<JsonPathPickerProps> = ({ rawJson, onAddEx
       <div className="flex items-center justify-between gap-2 rounded-lg border border-violet-500/25 bg-violet-500/5 px-2.5 py-1.5 text-[11px] text-violet-700 dark:text-violet-300">
         <span className="flex items-center gap-1.5">
           <Sparkles className="h-3.5 w-3.5 shrink-0" />
-          <span>Click any JSON field below to create a Declarative Extractor for this step.</span>
+          <span>{t('runner.jsonPath.bannerHint')}</span>
         </span>
       </div>
 
@@ -194,7 +200,7 @@ export const JsonPathPicker: React.FC<JsonPathPickerProps> = ({ rawJson, onAddEx
         <div className="space-y-2 rounded-lg border border-violet-500/40 bg-card p-2.5 text-xs shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-tx-muted">Selected JSON Path</div>
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-tx-muted">{t('runner.jsonPath.selectedPathLabel')}</div>
               <div className="truncate font-mono text-[11px] font-semibold text-violet-600 dark:text-violet-300">
                 {selectedPath}
               </div>
@@ -215,7 +221,7 @@ export const JsonPathPicker: React.FC<JsonPathPickerProps> = ({ rawJson, onAddEx
                   setTargetVar(next);
                   if (isSensitiveVariableName(next)) setIsSecret(true);
                 }}
-                placeholder="variable_name"
+                placeholder={t('runner.jsonPath.varPlaceholder')}
                 className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-tx-primary focus:outline-none"
               />
               <span className="font-mono text-[11px] text-tx-faint">{'}}'}</span>
@@ -228,7 +234,7 @@ export const JsonPathPicker: React.FC<JsonPathPickerProps> = ({ rawJson, onAddEx
                 onChange={(e) => setRequired(e.target.checked)}
                 className="h-3.5 w-3.5 accent-violet-500"
               />
-              <span>Required</span>
+              <span>{t('runner.jsonPath.required')}</span>
             </label>
 
             <label className="inline-flex items-center gap-1 text-[11px] text-tx-secondary cursor-pointer">
@@ -239,7 +245,7 @@ export const JsonPathPicker: React.FC<JsonPathPickerProps> = ({ rawJson, onAddEx
                 className="h-3.5 w-3.5 accent-violet-500"
               />
               <Lock className="h-3 w-3 text-amber-500" />
-              <span>Secret</span>
+              <span>{t('runner.jsonPath.secret')}</span>
             </label>
 
             <label className="inline-flex items-center gap-1 text-[11px] text-tx-secondary cursor-pointer">
@@ -249,7 +255,7 @@ export const JsonPathPicker: React.FC<JsonPathPickerProps> = ({ rawJson, onAddEx
                 onChange={(e) => setSaveToEnvironment(e.target.checked)}
                 className="h-3.5 w-3.5 accent-violet-500"
               />
-              <span>Save to Env</span>
+              <span>{t('runner.jsonPath.saveToEnv')}</span>
             </label>
 
             <button
@@ -259,7 +265,7 @@ export const JsonPathPicker: React.FC<JsonPathPickerProps> = ({ rawJson, onAddEx
               className="inline-flex h-7 items-center gap-1 rounded-md bg-violet-600 px-2.5 text-[11px] font-semibold text-white hover:bg-violet-500 disabled:opacity-45 transition"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Add Extractor</span>
+              <span>{t('runner.jsonPath.addExtractor')}</span>
             </button>
           </div>
 
@@ -276,7 +282,7 @@ export const JsonPathPicker: React.FC<JsonPathPickerProps> = ({ rawJson, onAddEx
         {renderNode(parsed.value, [])}
         {truncatedTree && (
           <div className="mt-2 rounded bg-amber-500/10 px-2 py-1 text-[10px] text-amber-700 dark:text-amber-300">
-            Tree preview capped at {MAX_RENDERED_NODES} nodes. Enter deeper JSON paths manually in step setup if needed.
+            {t('runner.jsonPath.truncatedTree', { maxNodes: MAX_RENDERED_NODES })}
           </div>
         )}
       </div>

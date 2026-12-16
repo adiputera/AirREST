@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { DuplicateActionResult } from '../../types/api';
 import { useBackHandler } from '../../lib/backNavigation';
+import { t } from '../../i18n';
 
 export interface DuplicateRecoveryNotice {
   kind: 'committed_partial' | 'deleted' | 'uncertain' | 'rejected';
@@ -115,7 +116,7 @@ export function useDuplicateModalLifecycle({
     deletedEntityLabel,
     fallbackError,
     isResume,
-    detailsUnavailableTargetWord = 'details',
+    detailsUnavailableTargetWord = t('collections.duplicate.detailsWordDefault'),
     onCommitted,
   }: ReconcileOutcomeOptions) => {
     if (result.success) {
@@ -124,17 +125,26 @@ export function useDuplicateModalLifecycle({
         setReconcilePending(false);
       }
       if (result.deletedOnServer) {
-        const prefix = isResume ? 'Pending duplicate' : 'Duplicate';
+        const prefix = isResume
+          ? t('collections.duplicate.prefixPendingDuplicate')
+          : t('collections.duplicate.prefixDuplicate');
         setRecoveryNotice({
           kind: 'deleted',
-          message: `${prefix} ${deletedEntityLabel} was already deleted or expired on the server. No new copy was created.`,
+          message: t('collections.duplicate.deletedOnServer', {
+            prefix,
+            entityLabel: deletedEntityLabel,
+          }),
         });
         return;
       }
       if (result.detailsUnavailable) {
         setRecoveryNotice({
           kind: 'committed_partial',
-          message: `Duplicate committed on server (${result.name || entityName}), but ${detailsUnavailableTargetWord} are unavailable (${result.detailsError || 'refresh sync later'}).`,
+          message: t('collections.duplicate.committedPartial', {
+            name: result.name || entityName,
+            targetWord: detailsUnavailableTargetWord,
+            detail: result.detailsError || t('collections.duplicate.refreshSyncLater'),
+          }),
         });
         return;
       }
@@ -147,14 +157,12 @@ export function useDuplicateModalLifecycle({
       if (result.reconcilePending) {
         setRecoveryNotice({
           kind: 'uncertain',
-          message:
-            result.error ||
-            'Duplicate status still uncertain. Resume again safely using the original operation ID.',
+          message: result.error || t('collections.duplicate.uncertainStatus'),
         });
       } else {
         setRecoveryNotice({
           kind: 'rejected',
-          message: result.error || 'Pending duplicate was rejected by the server.',
+          message: result.error || t('collections.duplicate.rejectedOnServer'),
         });
       }
       return;
@@ -162,10 +170,7 @@ export function useDuplicateModalLifecycle({
 
     if (result.reconcilePending) {
       setReconcilePending(true);
-      setErrorMsg(
-        result.error ||
-          'Duplicate status uncertain after network error. Click Retry to safely reconcile.',
-      );
+      setErrorMsg(result.error || t('collections.duplicate.uncertainNetworkError'));
     } else {
       pendingOpIdRef.current = null;
       setReconcilePending(false);

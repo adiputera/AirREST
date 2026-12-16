@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { t } from '../../i18n';
 import type {
   ChainedRunReport,
   Collection,
@@ -335,7 +336,7 @@ export function useReportImporter() {
             kind,
             tabId,
             reportId: existingSaved.id,
-            message: `Opened existing saved report "${existingSaved.title}".`,
+            message: t('runner.reports.importer.openedExisting', { title: existingSaved.title }),
           };
         }
 
@@ -442,7 +443,10 @@ export function useReportImporter() {
         kind,
         tabId,
         reportId: savedId,
-        message: `Attached "${incomingTitle}" to "${target.displayLabel}" and saved to run history.`,
+        message: t('runner.reports.importer.attachedSaved', {
+          title: incomingTitle,
+          label: target.displayLabel,
+        }),
       };
     },
     [activeStore, getCurrentScopeKey, platformId, requestResolveChoice]
@@ -460,7 +464,7 @@ export function useReportImporter() {
       if (parsed.error || !parsed.kind || !parsed.sourceMeta) {
         return {
           ok: false,
-          error: parsed.error || 'Unrecognized AirREST report JSON.',
+          error: parsed.error || t('runner.reports.importer.unrecognizedJson'),
         };
       }
 
@@ -509,7 +513,7 @@ export function useReportImporter() {
           parsed.perfReport?.title ||
           parsed.funcReport?.title ||
           parsed.chainedReport?.title ||
-          'Imported Report';
+          t('runner.reports.importer.defaultTitle');
         const choice = await requestResolveChoice({
           type: 'name_match',
           kind: parsed.kind,
@@ -528,7 +532,7 @@ export function useReportImporter() {
         if (choice === 'session') {
           resolution = {
             tier: 'unmatched',
-            reason: `Opened in session-only preview instead of attaching to "${resolution.displayLabel}".`,
+            reason: t('runner.reports.importer.openedSessionReason', { label: resolution.displayLabel }),
           };
         }
       }
@@ -597,7 +601,7 @@ export function useReportImporter() {
         kind: parsed.kind,
         tabId: sessionTabConfig.id,
         reportId: boundReport.id,
-        message: `Opened "${boundReport.title}" in temporary session-only view (not saved).`,
+        message: t('runner.reports.importer.openedSessionOnly', { title: boundReport.title }),
       };
     },
     [activeStore, getCurrentScopeKey, persistAndOpenAttached, platformId, requestResolveChoice]
@@ -703,14 +707,14 @@ export function useReportImporter() {
   } | null> => {
     if (adapter?.capabilities?.supportsNativeFileSystem && adapter.openFile) {
       const picked = await adapter.openFile({
-        filters: [{ name: 'AirREST Report JSON', extensions: ['json'] }],
+        filters: [{ name: t('runner.reports.importer.nativeFilterName'), extensions: ['json'] }],
       });
       if (!picked) return null;
       if (new TextEncoder().encode(picked.content).byteLength > MAX_IMPORT_FILE_BYTES) {
         return {
           filename: picked.filename,
           content: '',
-          error: 'Selected report file exceeds maximum allowed limit of 16 MB.',
+          error: t('runner.reports.importer.fileTooLarge'),
         };
       }
       return { filename: picked.filename, content: picked.content };
@@ -739,7 +743,7 @@ export function useReportImporter() {
           finish({
             filename: file.name || 'report.airrest-report.json',
             content: '',
-            error: 'Selected report file exceeds maximum allowed limit of 16 MB.',
+            error: t('runner.reports.importer.fileTooLarge'),
           });
           return;
         }

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Calendar, Clock } from 'lucide-react';
+import { t } from '@airrest/common/i18n';
 import { formatAuditTimestamp, resolveAuditActor } from '../lib/audit';
 
 export interface AuditMetadataBannerProps {
@@ -54,11 +55,11 @@ const AuditEntry: React.FC<AuditEntryProps> = ({
       )}
       {actor && (
         <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px] text-zinc-400">
-          <span>by {actor.name}</span>
+          <span>{t('hub.auditBanner.byActor', { name: actor.name })}</span>
           {actor.email && <span className="break-all">[{actor.email}]</span>}
           {actor.inactive && (
             <span className="inline-flex items-center rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0 text-[10px] font-medium text-amber-300">
-              (inactive)
+              {t('hub.auditBanner.inactiveBadge')}
             </span>
           )}
         </div>
@@ -87,7 +88,7 @@ export const AuditMetadataBanner: React.FC<AuditMetadataBannerProps> = ({
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-6 border-t border-zinc-800/80 pt-3">
       <AuditEntry
-        label="Created"
+        label={t('hub.auditBanner.created')}
         icon={<Calendar className="h-3 w-3 text-zinc-500" />}
         timestamp={createdAt}
         actorName={createdByName}
@@ -95,7 +96,7 @@ export const AuditMetadataBanner: React.FC<AuditMetadataBannerProps> = ({
         actorInactive={createdByInactive}
       />
       <AuditEntry
-        label="Last modified"
+        label={t('hub.auditBanner.lastModified')}
         icon={<Clock className="h-3 w-3 text-zinc-500" />}
         timestamp={updatedAt}
         actorName={lastModifiedByName}

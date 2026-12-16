@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -9,6 +10,34 @@ const require = createRequire(import.meta.url);
 const React = require('react');
 const ReactDOMServer = require('react-dom/server');
 const lucideReact = require('lucide-react');
+
+function loadI18nModules() {
+  const i18nDir = path.resolve(new URL('../packages/common/src/i18n', import.meta.url).pathname);
+  const cache = new Map();
+  const load = (absPath) => {
+    if (cache.has(absPath)) return cache.get(absPath);
+    const source = fs.readFileSync(absPath, 'utf8');
+    const compiled = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
+    }).outputText;
+    const mod = { exports: {} };
+    cache.set(absPath, mod.exports);
+    const resolveLocal = (spec) => {
+      const base = path.resolve(path.dirname(absPath), spec);
+      return [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')].find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+    };
+    vm.runInNewContext(compiled, {
+      exports: mod.exports,
+      module: mod,
+      require: (id) => (id === 'react' ? React : load(resolveLocal(id))),
+      Object, Set, Array, RegExp, String,
+    }, { filename: absPath });
+    return mod.exports;
+  };
+  return { i18n: load(path.join(i18nDir, 'index.ts')), rich: load(path.join(i18nDir, 'rich.tsx')) };
+}
+
+const i18nModules = loadI18nModules();
 
 function compileTsModule(relativePath, mockDeps = {}, globals = {}) {
   const fileUrl = new URL(relativePath, import.meta.url);
@@ -95,6 +124,8 @@ function loadUiComponents(envVariables = []) {
     'react-dom': require('react-dom'),
     'lucide-react': lucideReact,
     '../lib/autocomplete': autocomplete,
+    '../i18n': i18nModules.i18n,
+    '../i18n/rich': i18nModules.rich,
   });
 
   const variablesMod = compileTsModule('../packages/common/src/lib/variables.ts', {});
@@ -106,6 +137,8 @@ function loadUiComponents(envVariables = []) {
     '../lib/autocomplete': autocomplete,
     '../lib/variables': variablesMod,
     './AutocompletePortal': AutocompletePortalMod,
+    '../i18n': i18nModules.i18n,
+    '../i18n/rich': i18nModules.rich,
   });
 
   const KeyValueEditorMod = compileTsModule('../packages/common/src/components/KeyValueEditor.tsx', {
@@ -114,6 +147,8 @@ function loadUiComponents(envVariables = []) {
     'lucide-react': lucideReact,
     '../lib/autocomplete': autocomplete,
     './VariableInput': VariableInputMod,
+    '../i18n': i18nModules.i18n,
+    '../i18n/rich': i18nModules.rich,
   });
 
   return { VariableInputMod, KeyValueEditorMod };

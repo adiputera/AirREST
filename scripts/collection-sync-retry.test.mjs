@@ -46,9 +46,11 @@ test('Collection Sync & Retry: ImportModal protects pending collections with con
 
 test('Collection Sync & Retry: Sidebar displays pending sync indicator for un-synced collections', () => {
   const content = fs.readFileSync(new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  const workspaceLocale = fs.readFileSync(new URL('../packages/common/src/i18n/locales/en/workspace.ts', import.meta.url), 'utf8');
 
   assert.match(content, /col\._syncStatus\s*===\s*'pending'/);
-  assert.match(content, /not yet (?:uploaded to the|synced to) cloud/);
+  assert.match(content, /t\('sidebar\.collections\.pendingSyncTitle'\)/);
+  assert.match(workspaceLocale, /not yet (?:uploaded to the|synced to) cloud/);
 });
 
 test('Collection Sync & Retry: Version consistency across workspace packages', () => {

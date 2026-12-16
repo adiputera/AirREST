@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Check, Info, RefreshCw } from 'lucide-react';
+import { t } from '../../i18n';
 import type { AndroidUpdaterAdapter, AndroidUpdaterStatusSnapshot } from '../../types/platform';
 
 export interface SettingsAndroidUpdatesTabProps {
@@ -44,18 +45,20 @@ export const SettingsAndroidUpdatesTab: React.FC<SettingsAndroidUpdatesTabProps>
       if (result.status === 'up_to_date') {
         setFeedback({
           kind: 'success',
-          text: `You are running the latest version${appVersionBadge ? ` (${appVersionBadge})` : ''}.`,
+          text: appVersionBadge
+            ? t('updates.common.upToDateWithVersion', { version: appVersionBadge })
+            : t('updates.common.upToDate'),
         });
       } else if (result.status === 'error') {
         setFeedback({
           kind: 'error',
-          text: result.message || 'Could not check for updates.',
+          text: result.message || t('updates.common.checkFailed'),
         });
       }
     } catch (err) {
       setFeedback({
         kind: 'error',
-        text: err instanceof Error && err.message ? err.message : 'Could not check for updates.',
+        text: err instanceof Error && err.message ? err.message : t('updates.common.checkFailed'),
       });
     } finally {
       setIsChecking(false);
@@ -92,10 +95,10 @@ export const SettingsAndroidUpdatesTab: React.FC<SettingsAndroidUpdatesTabProps>
           <Info className="h-4 w-4 text-sky-500 shrink-0 mt-0.5" />
           <div>
             <div className="font-medium text-tx-primary">
-              Android Application Updates
+              {t('updates.android.title')}
             </div>
             <p className="text-[11px] text-tx-muted mt-0.5 leading-relaxed">
-              Check for new AirREST Android releases and open the APK download or release page in your browser.
+              {t('updates.android.subtitle')}
             </p>
           </div>
         </div>
@@ -110,10 +113,10 @@ export const SettingsAndroidUpdatesTab: React.FC<SettingsAndroidUpdatesTabProps>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5 max-w-md">
             <span className="font-semibold text-tx-primary block">
-              Check for Updates
+              {t('updates.android.manualCheck.label')}
             </span>
             <p className="text-[11px] text-tx-muted">
-              Check immediately for the latest Android release.
+              {t('updates.android.manualCheck.help')}
             </p>
           </div>
           <button
@@ -125,7 +128,9 @@ export const SettingsAndroidUpdatesTab: React.FC<SettingsAndroidUpdatesTabProps>
             <RefreshCw
               className={`h-3.5 w-3.5 text-sky-500 ${isCheckingPhase ? 'animate-spin' : ''}`}
             />
-            <span>{isCheckingPhase ? 'Checking...' : 'Check for Updates'}</span>
+            <span>
+              {isCheckingPhase ? t('updates.common.checking') : t('updates.common.checkForUpdates')}
+            </span>
           </button>
         </div>
 
@@ -135,7 +140,7 @@ export const SettingsAndroidUpdatesTab: React.FC<SettingsAndroidUpdatesTabProps>
               <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0 space-y-2">
                 <p className="leading-relaxed">
-                  AirREST{versionLabel} is available to download.
+                  {t('updates.android.status.available', { versionLabel })}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -144,12 +149,14 @@ export const SettingsAndroidUpdatesTab: React.FC<SettingsAndroidUpdatesTabProps>
                     onClick={() =>
                       void runAction(
                         () => androidUpdater.downloadUpdate(),
-                        'Could not open the APK download.',
+                        t('updates.android.errors.openDownloadFailed'),
                       )
                     }
                     className="rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-1.5 text-xs font-medium text-white shadow-sm disabled:opacity-50 transition cursor-pointer"
                   >
-                    {isRunningAction ? 'Opening…' : 'Download APK'}
+                    {isRunningAction
+                      ? t('updates.android.actions.opening')
+                      : t('updates.android.actions.downloadApk')}
                   </button>
                   <button
                     type="button"
@@ -157,12 +164,12 @@ export const SettingsAndroidUpdatesTab: React.FC<SettingsAndroidUpdatesTabProps>
                     onClick={() =>
                       void runAction(
                         () => androidUpdater.openReleasePage(),
-                        'Could not open the release page.',
+                        t('updates.android.errors.openReleasePageFailed'),
                       )
                     }
                     className="rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover disabled:opacity-50 transition cursor-pointer"
                   >
-                    Release page
+                    {t('updates.android.actions.releasePage')}
                   </button>
                 </div>
               </div>

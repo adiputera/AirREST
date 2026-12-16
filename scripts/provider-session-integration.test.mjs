@@ -52,8 +52,21 @@ function renderLogin(load, globals, runtime) {
   const compiled = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true,
   } }).outputText;
+  const i18nMod = load(path.join(root, 'i18n/index.ts'));
+  const richMod = (() => {
+    const richPath = path.join(root, 'i18n/rich.tsx');
+    const richCompiled = ts.transpileModule(fs.readFileSync(richPath, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
+    }).outputText;
+    const richExports = {};
+    vm.runInNewContext(richCompiled, {
+      ...globals, exports: richExports,
+      require: (id) => (id === 'react' ? react : i18nMod),
+    }, { filename: richPath });
+    return richExports;
+  })();
   const modules = {
-    react, 'lucide-react': {}, '../lib/backNavigation': { useBackHandler: () => {} },
+    react, 'lucide-react': {}, '../i18n': i18nMod, '../i18n/rich': richMod, '../lib/backNavigation': { useBackHandler: () => {} },
     '../store/useApiStore': { useApiStore: selectorStore }, '../store/storeContext': { useStoreContext: () => selectorStore },
     '../lib/cloudApi': load(path.join(root, 'lib/cloudApi.ts')), '../lib/jwt': load(path.join(root, 'lib/jwt.ts')),
     '../workspace/cloudSession': load(path.join(root, 'workspace/cloudSession.ts')),

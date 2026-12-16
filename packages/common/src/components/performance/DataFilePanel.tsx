@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Database, FileSpreadsheet, Trash2, Upload } from 'lucide-react';
+import { t } from '../../i18n';
+import { tRich } from '../../i18n/rich';
 import type { PerformanceDataFileMeta, PerformanceDataFileReadMode, RunnerMode } from '../../types/api';
 import { getDataFileLimits, parsePerformanceDataFile } from '../../lib/perfDataFile';
 
@@ -18,10 +20,19 @@ interface DataFilePanelProps {
   onClearDataFile: () => void;
 }
 
-const READ_MODE_OPTIONS: Array<{ value: PerformanceDataFileReadMode; label: string; desc: string }> = [
-  { value: 'sequential', label: 'Sequential', desc: 'Round-robin across VU iterations' },
-  { value: 'random', label: 'Random', desc: 'Random row per VU iteration' },
-  { value: 'per_vu', label: 'Per-VU Partition', desc: 'Each VU iterates over a unique slice' },
+type ReadModeLabelKey =
+  | 'runner.dataFile.readModeSequentialLabel'
+  | 'runner.dataFile.readModeRandomLabel'
+  | 'runner.dataFile.readModePerVuLabel';
+type ReadModeDescKey =
+  | 'runner.dataFile.readModeSequentialDesc'
+  | 'runner.dataFile.readModeRandomDesc'
+  | 'runner.dataFile.readModePerVuDesc';
+
+const READ_MODE_OPTIONS: Array<{ value: PerformanceDataFileReadMode; labelKey: ReadModeLabelKey; descKey: ReadModeDescKey }> = [
+  { value: 'sequential', labelKey: 'runner.dataFile.readModeSequentialLabel', descKey: 'runner.dataFile.readModeSequentialDesc' },
+  { value: 'random', labelKey: 'runner.dataFile.readModeRandomLabel', descKey: 'runner.dataFile.readModeRandomDesc' },
+  { value: 'per_vu', labelKey: 'runner.dataFile.readModePerVuLabel', descKey: 'runner.dataFile.readModePerVuDesc' },
 ];
 
 export const DataFilePanel: React.FC<DataFilePanelProps> = ({
@@ -86,9 +97,9 @@ export const DataFilePanel: React.FC<DataFilePanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Database className="h-4 w-4 text-sky-500" />
-          <span className="text-xs font-semibold text-tx-primary">Data File (CSV / JSON)</span>
+          <span className="text-xs font-semibold text-tx-primary">{t('runner.dataFile.title')}</span>
           <span className="rounded bg-element px-1.5 py-0.5 text-[10px] text-tx-muted">
-            Max {limits.maxRows.toLocaleString()} rows / {maxMb} MB
+            {t('runner.dataFile.limitsBadge', { rows: limits.maxRows.toLocaleString(), mb: maxMb })}
           </span>
         </div>
 
@@ -101,10 +112,10 @@ export const DataFilePanel: React.FC<DataFilePanelProps> = ({
                 onClearDataFile();
               }}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-element px-2 text-[11px] font-medium text-tx-muted hover:text-rose-500 transition"
-              title="Remove dataset"
+              title={t('runner.dataFile.clearTitle')}
             >
               <Trash2 className="h-3 w-3" />
-              <span>Clear</span>
+              <span>{t('runner.dataFile.clear')}</span>
             </button>
           )}
           <button
@@ -113,7 +124,7 @@ export const DataFilePanel: React.FC<DataFilePanelProps> = ({
             className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-element px-2.5 text-[11px] font-semibold text-tx-primary hover:bg-hover transition"
           >
             <Upload className="h-3 w-3 text-sky-500" />
-            <span>{dataFile ? 'Replace File' : 'Select File'}</span>
+            <span>{dataFile ? t('runner.dataFile.replaceFile') : t('runner.dataFile.selectFile')}</span>
           </button>
         </div>
       </div>
@@ -127,7 +138,10 @@ export const DataFilePanel: React.FC<DataFilePanelProps> = ({
       />
 
       <p className="text-[11px] text-tx-muted">
-        Bind 1 row per VU iteration using <code className="rounded bg-element px-1 font-mono text-[10px]">{'{{column}}'}</code> placeholders or <code className="rounded bg-element px-1 font-mono text-[10px]">pm.iterationData.get(...)</code>.
+        {tRich('runner.dataFile.help', undefined, {
+          colCode: (text) => <code className="rounded bg-element px-1 font-mono text-[10px]">{text}</code>,
+          iterCode: (text) => <code className="rounded bg-element px-1 font-mono text-[10px]">{text}</code>,
+        })}
       </p>
 
       {error && (
@@ -143,7 +157,7 @@ export const DataFilePanel: React.FC<DataFilePanelProps> = ({
               <FileSpreadsheet className="h-4 w-4 shrink-0 text-emerald-500" />
               <span className="truncate font-semibold text-tx-primary">{dataFile.filename}</span>
               <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-600 dark:text-emerald-300">
-                {dataFile.rowCount.toLocaleString()} rows • {dataFile.columns.length} cols
+                {t('runner.dataFile.rowsColsBadge', { rows: dataFile.rowCount.toLocaleString(), cols: dataFile.columns.length })}
               </span>
             </div>
 
@@ -153,13 +167,13 @@ export const DataFilePanel: React.FC<DataFilePanelProps> = ({
               className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-500 hover:text-sky-400"
             >
               {previewExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-              <span>{previewExpanded ? 'Hide preview' : 'Preview rows'}</span>
+              <span>{previewExpanded ? t('runner.dataFile.hidePreview') : t('runner.dataFile.previewRows')}</span>
             </button>
           </div>
 
           {!hasRowsInMemory && (
             <div className="rounded border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-300">
-              Dataset rows cleared from session memory. Re-select the file before starting a run.
+              {t('runner.dataFile.memoryCleared')}
             </div>
           )}
 
@@ -179,15 +193,15 @@ export const DataFilePanel: React.FC<DataFilePanelProps> = ({
                       : 'border-line bg-card text-tx-muted hover:bg-hover hover:text-tx-primary'
                   }`}
                 >
-                  <div className="text-[11px] font-semibold">{opt.label}</div>
-                  <div className="text-[10px] opacity-80">{opt.desc}</div>
+                  <div className="text-[11px] font-semibold">{t(opt.labelKey)}</div>
+                  <div className="text-[10px] opacity-80">{t(opt.descKey)}</div>
                 </button>
               );
             })}
           </div>
           ) : (
             <div className="rounded-md border border-emerald-500/20 bg-emerald-500/5 px-2.5 py-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
-              Sequential iteration binding: Iteration 1..N reads Row 1..N (wraps around if Iterations exceeds {dataFile.rowCount} rows).
+              {t('runner.dataFile.sequentialBindingHint', { rowCount: dataFile.rowCount })}
             </div>
           )}
 
@@ -202,7 +216,7 @@ export const DataFilePanel: React.FC<DataFilePanelProps> = ({
               </span>
             ))}
             {dataFile.columns.length > 12 && (
-              <span className="px-1 text-[10px] text-tx-muted">+{dataFile.columns.length - 12} more</span>
+              <span className="px-1 text-[10px] text-tx-muted">{t('runner.dataFile.moreColumns', { count: dataFile.columns.length - 12 })}</span>
             )}
           </div>
 

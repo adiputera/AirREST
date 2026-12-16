@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, Copy, Download, Link2, Pencil, Trash2 } from 'lucide-react';
 import type { SavedChain } from '../../types/api';
+import { t } from '../../i18n';
 
 interface ChainsPanelProps {
   savedChains: SavedChain[];
@@ -44,10 +45,10 @@ export const ChainsPanel: React.FC<ChainsPanelProps> = ({
             <Link2 className="h-5 w-5" />
           </div>
           <h3 className="mt-3 text-xs font-semibold text-tx-secondary">
-            {(savedChains || []).length === 0 ? 'No Saved Chains Yet' : 'No Matching Chains'}
+            {(savedChains || []).length === 0 ? t('sidebar.chains.emptyTitle') : t('sidebar.chains.noMatchTitle')}
           </h3>
           <p className="mt-1 text-[11px] text-tx-muted leading-relaxed">
-            Create a chain to pass tokens or response values sequentially across requests from any collection.
+            {t('sidebar.chains.emptyDescription')}
           </p>
         </div>
       </div>
@@ -115,7 +116,12 @@ export const ChainsPanel: React.FC<ChainsPanelProps> = ({
                         {chain.name}
                       </div>
                       <div className="text-[10px] text-tx-muted">
-                        {chain.steps.length} {chain.steps.length === 1 ? 'step' : 'steps'}
+                        {t('sidebar.chains.stepCount', {
+                          count: chain.steps.length,
+                          noun: chain.steps.length === 1
+                            ? t('sidebar.chains.stepSingular')
+                            : t('sidebar.chains.stepPlural'),
+                        })}
                       </div>
                     </div>
                   </button>
@@ -127,7 +133,7 @@ export const ChainsPanel: React.FC<ChainsPanelProps> = ({
                         setEditingChainName(chain.name);
                       }}
                       className="rounded p-1 text-tx-muted hover:bg-hover hover:text-tx-primary"
-                      title="Rename chain"
+                      title={t('sidebar.chains.renameChain')}
                     >
                       <Pencil className="h-3 w-3" />
                     </button>
@@ -135,7 +141,7 @@ export const ChainsPanel: React.FC<ChainsPanelProps> = ({
                       type="button"
                       onClick={() => void onDuplicateSavedChain(chainScopeKey, chain.id)}
                       className="rounded p-1 text-tx-muted hover:bg-hover hover:text-tx-primary"
-                      title="Duplicate chain"
+                      title={t('sidebar.chains.duplicateChain')}
                     >
                       <Copy className="h-3 w-3" />
                     </button>
@@ -143,7 +149,7 @@ export const ChainsPanel: React.FC<ChainsPanelProps> = ({
                       type="button"
                       onClick={() => void onExportSavedChain(chain)}
                       className="rounded p-1 text-tx-muted hover:bg-hover hover:text-sky-500"
-                      title="Export Chain JSON"
+                      title={t('sidebar.chains.exportChainJson')}
                     >
                       <Download className="h-3 w-3" />
                     </button>
@@ -151,7 +157,7 @@ export const ChainsPanel: React.FC<ChainsPanelProps> = ({
                       type="button"
                       onClick={() => onRequestDeleteChain(chain)}
                       className="rounded p-1 text-tx-muted hover:bg-hover hover:text-rose-500"
-                      title="Delete chain"
+                      title={t('sidebar.chains.deleteChain')}
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>

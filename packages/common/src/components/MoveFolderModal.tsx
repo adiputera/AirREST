@@ -12,6 +12,7 @@ import { findSavedFolderInCollections } from '../lib/requestDiff';
 import { isDescendantOf } from '../lib/treeHelper';
 import { canModifyCollection } from '../lib/jwt';
 import { useBackHandler } from '../lib/backNavigation';
+import { t } from '../i18n';
 
 interface MoveFolderModalProps {
   isOpen: boolean;
@@ -76,7 +77,7 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
 
   // Extract human-readable path of the current parent folder
   const currentParentFolderName = useMemo(() => {
-    if (!sourceCollection || !currentParentFolderId) return 'Root of Collection';
+    if (!sourceCollection || !currentParentFolderId) return t('collections.moveItem.rootOfCollection');
     let found = '';
     const findFolder = (items: CollectionItem[], prefix = '') => {
       for (const it of items) {
@@ -91,7 +92,7 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
       }
     };
     findFolder(sourceCollection.items || []);
-    return found || 'Folder';
+    return found || t('collections.moveItem.folderFallback');
   }, [sourceCollection, currentParentFolderId]);
 
   // Reset state when modal opens
@@ -142,7 +143,7 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
         if (cancelled) return;
         const failed = results.find((r) => !r.success);
         if (failed) {
-          setErrorMsg(failed.error || 'Failed to load full collection details.');
+          setErrorMsg(failed.error || t('collections.moveItem.loadDetailsFailed'));
         }
       })
       .finally(() => {
@@ -195,15 +196,15 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
 
   const handleMove = async () => {
     if (isSourcePartial || isTargetPartial || isLoadingDetails) {
-      setErrorMsg('Cannot move folder while source or target collection is only partially loaded.');
+      setErrorMsg(t('collections.moveItem.partialFolderMoveError'));
       return;
     }
     if (!canEditSource) {
-      setErrorMsg('Cannot move folder: source collection is read-only for your role.');
+      setErrorMsg(t('collections.moveItem.sourceFolderReadOnlyError'));
       return;
     }
     if (!canEditTarget) {
-      setErrorMsg('Cannot move folder: target collection is read-only for your role.');
+      setErrorMsg(t('collections.moveItem.targetFolderReadOnlyError'));
       return;
     }
     if (isSameLocation || isSubmitting) return;
@@ -220,7 +221,7 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
     if (!isMountedRef.current || contextGenRef.current !== submitGen) return;
 
     if (res && !res.success) {
-      setErrorMsg(res.error || 'Failed to move folder');
+      setErrorMsg(res.error || t('collections.moveItem.moveFolderFailed'));
       setIsSubmitting(false);
       return;
     }
@@ -249,8 +250,8 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
               <FolderInput className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-tx-primary">Move Folder</h2>
-              <p className="text-xs text-tx-muted">Move folder to another folder or collection</p>
+              <h2 className="text-base font-semibold text-tx-primary">{t('collections.moveItem.moveFolderTitle')}</h2>
+              <p className="text-xs text-tx-muted">{t('collections.moveItem.moveFolderSubtitle')}</p>
             </div>
           </div>
           <button
@@ -270,14 +271,17 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
               {item.name}
             </span>
             <span className="text-[10px] text-tx-muted font-mono bg-element px-1.5 py-0.5 rounded border border-line">
-              {childCount} {childCount === 1 ? 'item' : 'items'}
+              {childCount}{' '}
+              {childCount === 1
+                ? t('collections.duplicateItem.itemSingle')
+                : t('collections.duplicateItem.itemPlural')}
             </span>
           </div>
           <div className="flex items-center gap-1.5 text-[11px] text-tx-muted truncate">
             <Folder className="h-3 w-3 text-amber-400/80 shrink-0" />
-            <span className="text-tx-muted">Current:</span>
+            <span className="text-tx-muted">{t('collections.moveItem.currentLabel')}</span>
             <span className="text-tx-secondary truncate font-mono">
-              {sourceCollection?.name || 'Collection'} / {currentParentFolderName}
+              {sourceCollection?.name || t('collections.duplicateItem.collectionFallback')} / {currentParentFolderName}
             </span>
           </div>
         </div>
@@ -287,7 +291,7 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
           {/* Target Collection */}
           <div>
             <label className="block text-xs font-semibold text-tx-secondary mb-1.5">
-              Target Collection
+              {t('collections.duplicateItem.targetCollectionLabel')}
             </label>
             <select
               value={selectedCollectionId}
@@ -302,7 +306,10 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
                 const isTargetEditable = canModifyCollection(col.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role);
                 return (
                   <option key={col.id} value={col.id} disabled={!isTargetEditable}>
-                    {col.name} {col.id === sourceCollectionId ? '(Current Collection)' : ''} {col.isPartial ? '(Partially loaded)' : ''} {!isTargetEditable ? '(Read-only)' : ''}
+                    {col.name}{' '}
+                    {col.id === sourceCollectionId ? t('collections.duplicateItem.currentCollectionTag') : ''}{' '}
+                    {col.isPartial ? t('collections.moveItem.partiallyLoadedTag') : ''}{' '}
+                    {!isTargetEditable ? t('collections.duplicateItem.readOnlyTag') : ''}
                   </option>
                 );
               })}
@@ -312,7 +319,7 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
           {/* Target Folder */}
           <div>
             <label className="block text-xs font-semibold text-tx-secondary mb-1.5">
-              Target Folder
+              {t('collections.duplicateItem.targetFolderLabel')}
             </label>
             <select
               value={selectedFolderId}
@@ -320,13 +327,13 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
               disabled={isSubmitting}
               className="w-full rounded-xl border border-line bg-card p-2.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none cursor-pointer"
             >
-              <option value="">(Root of Collection / No Folder)</option>
+              <option value="">{t('collections.duplicateItem.rootOfCollectionOption')}</option>
               {availableFolders.map((folder) => {
                 const isCurrent =
                   selectedCollectionId === sourceCollectionId && folder.id === currentParentFolderId;
                 return (
                   <option key={folder.id} value={folder.id}>
-                    {folder.name} {isCurrent ? '(Current Location)' : ''}
+                    {folder.name} {isCurrent ? t('collections.moveItem.currentLocationTag') : ''}
                   </option>
                 );
               })}
@@ -342,8 +349,8 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
               )}
               <span>
                 {isLoadingDetails
-                  ? 'Loading full collection folders before moving...'
-                  : 'Source or target collection is only partially loaded. Sync before moving.'}
+                  ? t('collections.moveItem.loadingFoldersBeforeMove')
+                  : t('collections.moveItem.partiallyLoadedBanner')}
               </span>
             </div>
           )}
@@ -352,7 +359,7 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
           {!canEditSource && (
             <div className="flex items-center gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-300 animate-in fade-in">
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-              <span>Source collection is read-only for your role. Folders cannot be moved out of it.</span>
+              <span>{t('collections.moveItem.readOnlyFolderNotice')}</span>
             </div>
           )}
 
@@ -373,7 +380,7 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
             disabled={isSubmitting}
             className="rounded-xl border border-line px-4 py-2 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition"
           >
-            Cancel
+            {t('common.actions.cancel')}
           </button>
           <button
             type="button"
@@ -384,14 +391,14 @@ export const MoveFolderModal: React.FC<MoveFolderModalProps> = ({
             {isSubmitting ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>Moving...</span>
+                <span>{t('collections.moveCol.moving')}</span>
               </>
             ) : isSameLocation ? (
-              <span>Already in this location</span>
+              <span>{t('collections.moveItem.alreadyInLocation')}</span>
             ) : (
               <>
                 <FolderInput className="h-3.5 w-3.5" />
-                <span>Move Folder</span>
+                <span>{t('collections.moveItem.moveFolderButton')}</span>
               </>
             )}
           </button>

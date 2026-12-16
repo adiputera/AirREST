@@ -5,6 +5,40 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 
+function loadCommonI18n() {
+  const i18nDir = path.resolve(new URL('../packages/common/src/i18n', import.meta.url).pathname);
+  const cache = new Map();
+  function load(absPath) {
+    if (cache.has(absPath)) return cache.get(absPath);
+    const compiled = ts.transpileModule(fs.readFileSync(absPath, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const module = { exports: {} };
+    cache.set(absPath, module.exports);
+    vm.runInNewContext(
+      compiled,
+      {
+        exports: module.exports,
+        module,
+        require: (specifier) => {
+          const base = path.resolve(path.dirname(absPath), specifier);
+          for (const candidate of [base, `${base}.ts`, path.join(base, 'index.ts')]) {
+            if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return load(candidate);
+          }
+          return {};
+        },
+        Object,
+      },
+      { filename: absPath },
+    );
+    cache.set(absPath, module.exports);
+    return module.exports;
+  }
+  return load(path.join(i18nDir, 'index.ts'));
+}
+
+const commonI18n = loadCommonI18n();
+
 function loadDesktopUpdateModule() {
   const srcPath = new URL('../apps/native/src/components/DesktopUpdateBanner.tsx', import.meta.url);
   const src = fs.readFileSync(srcPath, 'utf8');
@@ -45,6 +79,9 @@ function loadDesktopUpdateModule() {
             registerDesktopUpdateActionHandlers: () => () => {},
             subscribeDesktopAutoUpdateChange: () => () => {},
           };
+        }
+        if (id === '@airrest/common/i18n') {
+          return commonI18n;
         }
         return {};
       },
@@ -331,8 +368,10 @@ test('T-UPDATER-8: Desktop update banner preserves compact floating toast layout
   assert.ok(bannerSrc.includes('role="status"'));
   assert.ok(bannerSrc.includes('!h-auto'));
   assert.ok(bannerSrc.includes('!flex-none'));
-  assert.ok(bannerSrc.includes('AirREST Updated'));
-  assert.ok(bannerSrc.includes('View changelog'));
+  assert.ok(bannerSrc.includes("t('updates.desktop.banner.headingUpdated')"));
+  assert.ok(bannerSrc.includes("t('updates.desktop.actions.viewChangelog')"));
+  assert.equal(commonI18n.t('updates.desktop.banner.headingUpdated'), 'AirREST Updated');
+  assert.equal(commonI18n.t('updates.desktop.actions.viewChangelog'), 'View changelog');
   assert.ok(bannerSrc.includes('openUrl'));
   // Root CSS selector must never stretch fixed overlays or toasts
   assert.ok(indexCss.includes('#root > div:not(.fixed)'));
@@ -564,6 +603,9 @@ function loadDesktopUpdaterBridge() {
             },
           };
         }
+        if (id === '@airrest/common/i18n') {
+          return commonI18n;
+        }
         return {};
       },
       window: { localStorage: null },
@@ -617,6 +659,7 @@ function createSettingsUpdatesTabHarness(initialProps = {}) {
       module,
       require: (id) => {
         if (id === 'react') return react;
+        if (id === '../../i18n') return commonI18n;
         if (id === 'lucide-react') {
           return {
             AlertTriangle: iconStub('AlertTriangle'),

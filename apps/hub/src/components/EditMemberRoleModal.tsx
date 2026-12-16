@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertCircle, Loader2, Shield } from 'lucide-react';
+import { t } from '@airrest/common/i18n';
 import { renderHubModal } from './HubModal';
 
 export interface RoleOption<TRole extends string = string> {
@@ -98,7 +99,7 @@ export function renderEditMemberRoleModal<TRole extends string = string>({
                   onChange={(e) => onSelfDemoteConfirmChange(e.target.checked)}
                   className="h-3.5 w-3.5 rounded border-amber-500/50 bg-zinc-900 text-amber-500 focus:ring-amber-500"
                 />
-                <span>I understand and want to change my own role</span>
+                <span>{t('hub.editRole.selfDemoteConfirm')}</span>
               </label>
             </div>
           )}
@@ -109,14 +110,14 @@ export function renderEditMemberRoleModal<TRole extends string = string>({
               onClick={onClose}
               className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
             >
-              Cancel
+              {t('common.actions.cancel')}
             </button>
             <button
               type="submit"
               disabled={isUpdating || (showSelfDemoteWarning && !selfDemoteConfirmed)}
               className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
             >
-              {isUpdating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Changes'}
+              {isUpdating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('account.actions.saveChanges')}
             </button>
           </div>
         </form>

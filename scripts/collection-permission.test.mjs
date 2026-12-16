@@ -33,11 +33,17 @@ test('Collection Permission: Modal exists and renders expected role options', ()
     assert.match(content, /role:\s*'maintainer'/);
     assert.match(content, /role:\s*'admin'/);
 
-    // Verify clean titles without production or restricted descriptions
-    assert.match(content, /🔵 Maintainer\+/);
-    assert.match(content, /🔴 Admin Only/);
-    assert.doesNotMatch(content, /Production \/ Release/);
-    assert.doesNotMatch(content, /Admin Only \(Restricted\)/);
+    // Verify clean titles via catalog without production or restricted descriptions
+    assert.match(content, /titleKey:\s*'environment\.permission\.roleMaintainerTitle'/);
+    assert.match(content, /titleKey:\s*'environment\.permission\.roleAdminTitle'/);
+    const envLocaleSrc = fs.readFileSync(
+      new URL('../packages/common/src/i18n/locales/en/environment.ts', import.meta.url),
+      'utf8'
+    );
+    assert.match(envLocaleSrc, /🔵 Maintainer\+/);
+    assert.match(envLocaleSrc, /🔴 Admin Only/);
+    assert.doesNotMatch(envLocaleSrc, /Production \/ Release/);
+    assert.doesNotMatch(envLocaleSrc, /Admin Only \(Restricted\)/);
 
     // Verify updateCollectionPermission is invoked
     assert.match(content, /updateCollectionPermission\(collection\.id,\s*selectedRole\)/);
@@ -54,9 +60,14 @@ test('Collection Permission: Sidebar integrates Permission option in 3-dots menu
     assert.match(content, /canManageCollectionPermission\s*=\s*isProjectScope\s*&&\s*\(isProjectAdmin\s*\|\|\s*isProjectMaintainer\)/);
 
     // Verify 3-dots menu has Permission option
+    const workspaceLocale = fs.readFileSync(
+      new URL('../packages/common/src/i18n/locales/en/workspace.ts', import.meta.url),
+      'utf8',
+    );
     assert.match(content, /canManageCollectionPermission\s*&&/);
     assert.match(content, /setCollectionForPermission\(col\)/);
-    assert.match(content, /<span>Permission<\/span>/);
+    assert.match(content, /<span>\{t\('sidebar\.menu\.permission'\)\}<\/span>/);
+    assert.match(workspaceLocale, /'sidebar\.menu\.permission':\s*'Permission'/);
 
     // Verify CollectionPermissionModal is rendered
     assert.match(content, /<CollectionPermissionModal[\s\S]*?collection=\{collectionForPermission\}/);
@@ -98,11 +109,17 @@ test('Environment Permission: Modal exists and replaces plain dropdown in Enviro
     assert.match(content, /role:\s*'maintainer'/);
     assert.match(content, /role:\s*'admin'/);
 
-    // Verify clean titles without production or restricted descriptions
-    assert.match(content, /🔵 Maintainer\+/);
-    assert.match(content, /🔴 Admin Only/);
-    assert.doesNotMatch(content, /Production \/ Release/);
-    assert.doesNotMatch(content, /Admin Only \(Restricted\)/);
+    // Verify clean titles via catalog without production or restricted descriptions
+    assert.match(content, /titleKey:\s*'environment\.permission\.roleMaintainerTitle'/);
+    assert.match(content, /titleKey:\s*'environment\.permission\.roleAdminTitle'/);
+    const envLocaleSrc = fs.readFileSync(
+      new URL('../packages/common/src/i18n/locales/en/environment.ts', import.meta.url),
+      'utf8'
+    );
+    assert.match(envLocaleSrc, /🔵 Maintainer\+/);
+    assert.match(envLocaleSrc, /🔴 Admin Only/);
+    assert.doesNotMatch(envLocaleSrc, /Production \/ Release/);
+    assert.doesNotMatch(envLocaleSrc, /Admin Only \(Restricted\)/);
   }
 
   for (const filePath of [

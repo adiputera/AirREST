@@ -27,16 +27,18 @@ import { ActiveScope, OfflineWorkspace, CloudWorkspace, CloudProject } from '../
 import { getRoleFromJwt } from '../lib/jwt';
 import { useAuthProvider, useProductPolicy } from '../context';
 import { ConfirmModal } from './ConfirmModal';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 function formatTimeAgo(timestamp: number): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
-  if (diffSec < 60) return 'just now';
+  if (diffSec < 60) return t('account.scopeSwitcher.justNow');
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
+  if (diffMin < 60) return t('account.scopeSwitcher.minutesAgo', { minutes: diffMin });
   const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour}h ago`;
+  if (diffHour < 24) return t('account.scopeSwitcher.hoursAgo', { hours: diffHour });
   const diffDay = Math.floor(diffHour / 24);
-  return `${diffDay}d ago`;
+  return t('account.scopeSwitcher.daysAgo', { days: diffDay });
 }
 
 interface ScopeSwitcherProps {
@@ -248,7 +250,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
       setIsCreatingCloudWs(false);
       setIsOpen(false);
     } else {
-      setCloudWsError(res.error || 'Failed to create cloud workspace');
+      setCloudWsError(res.error || t('account.scopeSwitcher.createCloudWorkspaceFailed'));
     }
   };
 
@@ -263,7 +265,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
       setEditingCloudWsId(null);
       setEditingCloudWsName('');
     } else {
-      setCloudWsError(res.error || 'Failed to rename cloud workspace');
+      setCloudWsError(res.error || t('account.scopeSwitcher.renameCloudWorkspaceFailed'));
     }
   };
 
@@ -275,7 +277,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
     if (res.success) {
       setDeletingCloudWs(null);
     } else {
-      alert(res.error || 'Failed to delete workspace');
+      alert(res.error || t('account.scopeSwitcher.deleteWorkspaceFailed'));
     }
   };
 
@@ -296,12 +298,12 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
   const scopeRole = effectiveUserRole === 'superadmin' ? 'admin' : activeScope?.role;
 
   const scopeLabel = isOffline
-    ? (activeOfflineWs ? activeOfflineWs.name : 'Offline Workspace')
+    ? (activeOfflineWs ? activeOfflineWs.name : t('account.scopeSwitcher.offlineWorkspace'))
     : activeScope
     ? activeScope.type === 'project'
-      ? `${activeScope.teamName || 'Team'} / ${activeScope.name}`
+      ? `${activeScope.teamName || t('account.scopeSwitcher.teamBadge')} / ${activeScope.name}`
       : activeScope.name
-    : 'Select Workspace';
+    : t('account.scopeSwitcher.selectWorkspace');
 
   const searchLower = search.toLowerCase();
 
@@ -383,7 +385,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
               if (next && !isOfflineOnly && isCloudSessionActive(cloudConfig)) loadScopes(false);
             }}
             className="group flex flex-1 min-w-0 items-center justify-between gap-1.5 rounded-lg border border-line bg-card/90 px-2.5 py-1.5 text-xs text-tx-secondary hover:border-line-strong hover:bg-hover hover:text-tx-primary transition shadow-sm"
-            title="Switch Workspace"
+            title={t('account.scopeSwitcher.switchWorkspaceTooltip')}
           >
             <div className="flex items-center gap-2 min-w-0">
               {isOffline ? (
@@ -398,7 +400,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
 
               {isOffline ? (
                 <span className="rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 px-1 py-0.2 text-[9px] font-bold uppercase tracking-wider shrink-0">
-                  Offline
+                  {t('account.scopeSwitcher.offlineBadge')}
                 </span>
               ) : scopeRole ? (
                 <span
@@ -436,36 +438,38 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
               }`}
               title={
                 syncError
-                  ? `Sync Error: ${syncError}. Click to retry.`
+                  ? t('account.scopeSwitcher.syncErrorTooltip', { error: syncError })
                   : syncStatus === 'syncing'
-                  ? 'Synchronizing workspace with cloud...'
-                  : `Synced online (${lastSyncedAt ? formatTimeAgo(lastSyncedAt) : 'cached'}). Click to sync online now.`
+                  ? t('account.scopeSwitcher.syncingTooltip')
+                  : t('account.scopeSwitcher.syncedOnlineTooltip', {
+                      time: lastSyncedAt ? formatTimeAgo(lastSyncedAt) : t('account.scopeSwitcher.cached'),
+                    })
               }
             >
               {syncStatus === 'syncing' ? (
                 <>
                   <RefreshCw className="h-3 w-3 animate-spin text-sky-600 dark:text-sky-400" />
-                  <span className="hidden xl:inline">Syncing</span>
+                  <span className="hidden xl:inline">{t('account.scopeSwitcher.syncingBadge')}</span>
                 </>
               ) : syncStatus === 'error' ? (
                 <>
                   <AlertTriangle className="h-3 w-3 text-rose-600 dark:text-rose-400" />
-                  <span className="hidden xl:inline">Retry</span>
+                  <span className="hidden xl:inline">{t('account.scopeSwitcher.retryBadge')}</span>
                 </>
               ) : (
                 <>
                   <RefreshCw className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                  <span className="hidden xl:inline text-emerald-700 dark:text-emerald-400">Sync Online</span>
+                  <span className="hidden xl:inline text-emerald-700 dark:text-emerald-400">{t('account.scopeSwitcher.syncOnlineTooltip')}</span>
                 </>
               )}
             </button>
           ) : !isOfflineOnly ? (
             <div
               className="flex items-center gap-1.5 rounded-lg border border-amber-500/20 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-700 dark:text-amber-400 select-none"
-              title="Currently in Offline Workspace"
+              title={t('account.scopeSwitcher.offlineTooltip')}
             >
               <span className="h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400"></span>
-              <span className="hidden xl:inline">Offline</span>
+              <span className="hidden xl:inline">{t('account.scopeSwitcher.offlineBadge')}</span>
             </div>
           ) : null}
         </div>
@@ -478,7 +482,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
               <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-tx-muted" />
               <input
                 type="text"
-                placeholder="Search workspaces & projects..."
+                placeholder={t('account.scopeSwitcher.searchPlaceholder')}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full rounded-lg border border-line bg-card pl-8 pr-2.5 py-1.5 text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none"
@@ -492,7 +496,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                 <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
                     <Laptop className="h-3 w-3 text-amber-600 dark:text-amber-400" />
-                    <span>Offline Workspaces</span>
+                    <span>{t('account.scopeSwitcher.offlineWorkspacesSection')}</span>
                     <span className="rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 px-1 py-0.2 text-[9px] font-medium lowercase">
                       {offlineWorkspaces.length}
                     </span>
@@ -504,10 +508,10 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                       setEditingWsId(null);
                     }}
                     className="flex items-center gap-1 text-[10px] font-medium text-amber-700 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-300 hover:bg-amber-500/10 px-1.5 py-0.5 rounded transition"
-                    title="Create new offline workspace"
+                    title={t('account.scopeSwitcher.createOfflineWorkspaceTitle')}
                   >
                     <Plus className="h-3 w-3" />
-                    <span>New</span>
+                    <span>{t('account.scopeSwitcher.newButton')}</span>
                   </button>
                 </div>
 
@@ -515,13 +519,13 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                 {isCreatingWs && (
                   <div className="p-2 my-1 rounded-lg border border-amber-500/30 bg-amber-500/5 dark:bg-amber-950/20 animate-in fade-in duration-100">
                     <div className="text-[10px] text-amber-700 dark:text-amber-400/90 font-medium mb-1">
-                      New Offline Workspace Name
+                      {t('account.scopeSwitcher.newOfflineWorkspaceTitle')}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <input
                         type="text"
                         autoFocus
-                        placeholder="e.g. Project Alpha, Personal APIs..."
+                        placeholder={t('account.scopeSwitcher.newOfflineWorkspacePlaceholder')}
                         value={newWsName}
                         onChange={(e) => setNewWsName(e.target.value)}
                         onKeyDown={(e) => {
@@ -538,7 +542,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                         disabled={!newWsName.trim()}
                         className="rounded-md bg-amber-600 hover:bg-amber-500 dark:bg-amber-500 dark:hover:bg-amber-400 px-2.5 py-1 text-xs font-semibold text-white dark:text-zinc-950 disabled:opacity-40 transition"
                       >
-                        Add
+                        {t('account.scopeSwitcher.addButton')}
                       </button>
                       <button
                         onClick={() => {
@@ -546,7 +550,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                           setNewWsName('');
                         }}
                         className="rounded-md p-1 text-tx-muted hover:text-tx-primary transition"
-                        title="Cancel"
+                        title={t('common.actions.cancel')}
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -580,14 +584,14 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                           <button
                             onClick={() => handleRenameWorkspace(ws.id)}
                             className="p-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition"
-                            title="Save name"
+                            title={t('account.scopeSwitcher.saveNameTitle')}
                           >
                             <Check className="h-3.5 w-3.5" />
                           </button>
                           <button
                             onClick={() => setEditingWsId(null)}
                             className="p-1 text-tx-muted hover:text-tx-primary transition"
-                            title="Cancel"
+                            title={t('common.actions.cancel')}
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -610,7 +614,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                           <span className="truncate">{ws.name}</span>
                           {isSelected && (
                             <span className="rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30 px-1 py-0.2 text-[9px] font-bold uppercase shrink-0">
-                              Active
+                              {t('account.scopeSwitcher.activeBadge')}
                             </span>
                           )}
                         </div>
@@ -625,14 +629,14 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                 setEditingWsName(ws.name);
                               }}
                               className="p-1 rounded text-tx-muted hover:text-tx-primary hover:bg-hover transition"
-                              title="Rename workspace"
+                              title={t('account.scopeSwitcher.renameWorkspaceTitle')}
                             >
                               <Pencil className="h-3 w-3" />
                             </button>
                             <button
                               onClick={(e) => handleDuplicateWorkspace(ws, e)}
                               className="p-1 rounded text-tx-muted hover:text-tx-primary hover:bg-hover transition"
-                              title="Duplicate workspace"
+                              title={t('account.scopeSwitcher.duplicateWorkspaceTitle')}
                             >
                               <Copy className="h-3 w-3" />
                             </button>
@@ -643,7 +647,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                   setDeletingWs(ws);
                                 }}
                                 className="p-1 rounded text-tx-muted hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition"
-                                title="Delete workspace"
+                                title={t('account.scopeSwitcher.deleteWorkspaceTitle')}
                               >
                                 <Trash2 className="h-3 w-3" />
                               </button>
@@ -660,7 +664,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
 
                   {filteredOfflineWorkspaces.length === 0 && (
                     <div className="py-2 text-center text-xs text-tx-muted">
-                      No matching offline workspace found.
+                      {t('account.scopeSwitcher.noOfflineMatch')}
                     </div>
                   )}
                 </div>
@@ -671,7 +675,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
               {!isOfflineOnly && (
                 <div>
                   <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-400 flex items-center justify-between border-t border-line pt-2">
-                    <span>Online Workspaces</span>
+                    <span>{t('account.scopeSwitcher.onlineWorkspacesSection')}</span>
                     {isCloudSessionActive(cloudConfig) && (
                       <button
                         onClick={(e) => {
@@ -679,11 +683,11 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                           loadScopes(true);
                         }}
                         disabled={isLoadingScopes}
-                        title="Refresh teams and personal workspaces list"
+                        title={t('account.scopeSwitcher.refreshTeamsTooltip')}
                         className="flex items-center gap-1 px-1.5 py-0.5 rounded text-sky-700 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-300 hover:bg-sky-500/10 transition"
                       >
                         <RefreshCw className={`h-3 w-3 ${isLoadingScopes ? 'animate-spin' : ''}`} />
-                        <span className="text-[9px] font-semibold uppercase tracking-wider">Refresh Teams</span>
+                        <span className="text-[9px] font-semibold uppercase tracking-wider">{t('account.scopeSwitcher.refreshTeams')}</span>
                       </button>
                     )}
                   </div>
@@ -692,7 +696,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                     isLoadingScopes ? (
                       <div className="flex items-center justify-center py-6 text-xs text-tx-muted gap-2">
                         <Loader2 className="h-4 w-4 animate-spin text-sky-600 dark:text-sky-400" />
-                        <span>Loading online workspaces...</span>
+                        <span>{t('account.scopeSwitcher.loadingOnlineWorkspaces')}</span>
                       </div>
                     ) : (
                       <div className="space-y-3 mt-1">
@@ -700,7 +704,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                         <div>
                           <div className="px-2 py-0.5 text-[10px] font-semibold text-tx-muted flex items-center justify-between">
                             <div className="flex items-center gap-1.5">
-                              <span>Personal</span>
+                              <span>{t('account.scopeSwitcher.personalSection')}</span>
                               <span className="rounded bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/20 px-1 py-0.2 text-[9px] font-medium lowercase">
                                 {workspaces.length}
                               </span>
@@ -713,10 +717,10 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                 setCloudWsError(null);
                               }}
                               className="flex items-center gap-1 text-[10px] font-medium text-sky-700 dark:text-sky-400 hover:text-sky-800 dark:hover:text-sky-300 hover:bg-sky-500/10 px-1.5 py-0.5 rounded transition"
-                              title="Create new online workspace"
+                              title={t('account.scopeSwitcher.createOnlineWorkspaceTitle')}
                             >
                               <Plus className="h-3 w-3" />
-                              <span>New</span>
+                              <span>{t('account.scopeSwitcher.newButton')}</span>
                             </button>
                           </div>
 
@@ -724,13 +728,13 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                           {isCreatingCloudWs && (
                             <div className="p-2 my-1 rounded-lg border border-sky-500/30 bg-sky-500/5 dark:bg-sky-950/20 animate-in fade-in duration-100">
                               <div className="text-[10px] text-sky-700 dark:text-sky-400/90 font-medium mb-1">
-                                New Online Workspace Name
+                                {t('account.scopeSwitcher.newOnlineWorkspaceTitle')}
                               </div>
                               <div className="flex items-center gap-1.5">
                                 <input
                                   type="text"
                                   autoFocus
-                                  placeholder="e.g. Project Beta, Personal Sandbox..."
+                                  placeholder={t('account.scopeSwitcher.newOnlineWorkspacePlaceholder')}
                                   value={newCloudWsName}
                                   onChange={(e) => setNewCloudWsName(e.target.value)}
                                   onKeyDown={(e) => {
@@ -748,7 +752,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                   disabled={!newCloudWsName.trim() || isSubmittingCloudWs}
                                   className="flex items-center gap-1 rounded-md bg-sky-600 hover:bg-sky-500 dark:bg-sky-500 dark:hover:bg-sky-400 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-40 transition"
                                 >
-                                  {isSubmittingCloudWs ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Add'}
+                                  {isSubmittingCloudWs ? <Loader2 className="h-3 w-3 animate-spin" /> : t('account.scopeSwitcher.addButton')}
                                 </button>
                                 <button
                                   onClick={() => {
@@ -757,7 +761,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                     setCloudWsError(null);
                                   }}
                                   className="rounded-md p-1 text-tx-muted hover:text-tx-primary transition"
-                                  title="Cancel"
+                                  title={t('common.actions.cancel')}
                                 >
                                   <X className="h-3.5 w-3.5" />
                                 </button>
@@ -798,14 +802,14 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                       onClick={() => handleRenameCloudWorkspace(ws.id)}
                                       disabled={isSubmittingCloudWs}
                                       className="p-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition"
-                                      title="Save name"
+                                      title={t('account.scopeSwitcher.saveNameTitle')}
                                     >
                                       {isSubmittingCloudWs ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
                                     </button>
                                     <button
                                       onClick={() => setEditingCloudWsId(null)}
                                       className="p-1 text-tx-muted hover:text-tx-primary transition"
-                                      title="Cancel"
+                                      title={t('common.actions.cancel')}
                                     >
                                       <X className="h-3.5 w-3.5" />
                                     </button>
@@ -835,7 +839,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                     <span className="truncate">{ws.name}</span>
                                     {ws.is_default && (
                                       <span className="rounded bg-sky-500/10 text-sky-700 dark:text-sky-400/80 border border-sky-500/20 px-1 py-0.2 text-[8px] font-semibold shrink-0">
-                                        Default
+                                        {t('account.scopeSwitcher.defaultBadge')}
                                       </span>
                                     )}
                                   </div>
@@ -851,7 +855,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                           setCloudWsError(null);
                                         }}
                                         className="p-1 rounded text-tx-muted hover:text-tx-primary hover:bg-hover transition"
-                                        title="Rename workspace"
+                                        title={t('account.scopeSwitcher.renameWorkspaceTitle')}
                                       >
                                         <Pencil className="h-3 w-3" />
                                       </button>
@@ -862,7 +866,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                             setDeletingCloudWs(ws);
                                           }}
                                           className="p-1 rounded text-tx-muted hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition"
-                                          title="Delete workspace"
+                                          title={t('account.scopeSwitcher.deleteWorkspaceTitle')}
                                         >
                                           <Trash2 className="h-3 w-3" />
                                         </button>
@@ -870,7 +874,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                     </div>
 
                                     <span className="rounded bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/20 px-1 py-0.2 text-[9px] uppercase font-bold group-hover:hidden">
-                                      Online
+                                      {t('account.scopeSwitcher.onlineBadge')}
                                     </span>
                                     {isSelected && <Check className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400 shrink-0 group-hover:hidden" />}
                                   </div>
@@ -884,9 +888,9 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                         {filteredTeams.length > 0 && (
                           <div className="space-y-1.5">
                             <div className="px-2 py-0.5 text-[10px] font-semibold text-tx-muted flex items-center justify-between">
-                              <span>Team Projects</span>
+                              <span>{t('account.scopeSwitcher.teamProjectsSection')}</span>
                               <span className="text-[9px] text-tx-faint font-normal">
-                                Click team to expand
+                                {t('account.scopeSwitcher.clickTeamToExpand')}
                               </span>
                             </div>
                             {filteredTeams.map((team) => {
@@ -930,7 +934,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                       {isTeamActive && (
                                         <span
                                           className="h-1.5 w-1.5 rounded-full bg-indigo-500 dark:bg-indigo-400 shrink-0"
-                                          title="Active team scope"
+                                          title={t('account.scopeSwitcher.activeTeamScope')}
                                         />
                                       )}
                                       {isLoadingThisTeam ? (
@@ -941,7 +945,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                             type="button"
                                             onClick={(e) => handleRefreshTeamProjects(team.id, e)}
                                             className="p-1 rounded text-tx-muted hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-hover transition"
-                                            title={`Refresh ${team.name} projects`}
+                                            title={t('account.scopeSwitcher.refreshTeamProjectsTitle', { name: team.name })}
                                           >
                                             <RefreshCw className="h-2.5 w-2.5" />
                                           </button>
@@ -951,7 +955,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                         </div>
                                       ) : (
                                         <span className="rounded bg-element px-1.5 py-0.5 text-[9px] text-tx-secondary font-medium">
-                                          Load
+                                          {t('account.scopeSwitcher.loadButton')}
                                         </span>
                                       )}
                                     </div>
@@ -963,7 +967,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                       {isLoadingThisTeam && (!projs || projs.length === 0) ? (
                                         <div className="flex items-center justify-center py-2.5 text-xs text-tx-muted gap-1.5">
                                           <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600 dark:text-indigo-400" />
-                                          <span>Loading projects...</span>
+                                          <span>{t('account.scopeSwitcher.loadingProjects')}</span>
                                         </div>
                                       ) : !projs && !fetchedTeamsRef.current.has(team.id) ? (
                                         <div className="py-2 text-center text-[11px] text-tx-muted italic">
@@ -972,12 +976,12 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                             onClick={() => handleToggleTeam(team.id)}
                                             className="text-indigo-600 dark:text-indigo-400 hover:underline"
                                           >
-                                            Click to load projects
+                                            {t('account.scopeSwitcher.clickToLoadProjects')}
                                           </button>
                                         </div>
                                       ) : projs && projs.length === 0 ? (
                                         <div className="py-2 text-center text-[11px] text-tx-muted italic">
-                                          No projects in this team.
+                                          {t('account.scopeSwitcher.noProjectsInTeam')}
                                         </div>
                                       ) : projs ? (
                                         projs
@@ -1018,7 +1022,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                                                 </div>
                                                 <div className="flex items-center gap-1.5 shrink-0">
                                                   <span className="rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20 px-1 py-0.2 text-[9px] uppercase font-bold">
-                                                    Online
+                                                    {t('account.scopeSwitcher.onlineBadge')}
                                                   </span>
                                                   {proj.user_role && (
                                                     <span className="rounded bg-element px-1 py-0.2 text-[9px] text-tx-secondary uppercase font-medium">
@@ -1043,7 +1047,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
 
                         {filteredWorkspaces.length === 0 && filteredTeams.length === 0 && (
                           <div className="py-3 text-center text-xs text-tx-muted">
-                            No online workspaces or team projects found.
+                            {t('account.scopeSwitcher.noOnlineWorkspacesOrProjects')}
                           </div>
                         )}
                       </div>
@@ -1054,10 +1058,10 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                         <Cloud className="h-4 w-4" />
                       </div>
                       <div className="text-xs font-semibold text-tx-primary">
-                        Online Cloud Workspaces
+                        {t('account.scopeSwitcher.onlineCloudWorkspacesTitle')}
                       </div>
                       <p className="mt-1 text-[11px] text-tx-muted leading-relaxed">
-                        Connect your account to access synced workspaces &amp; team projects.
+                        {t('account.scopeSwitcher.connectAccountPrompt')}
                       </p>
                       <button
                         onClick={() => {
@@ -1066,7 +1070,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                         }}
                         className="mt-2.5 w-full rounded-lg bg-gradient-to-r from-sky-500 to-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow hover:from-sky-400 hover:to-blue-500 transition"
                       >
-                        Connect Cloud Account
+                        {t('account.scopeSwitcher.connectCloudAccount')}
                       </button>
                     </div>
                   )}
@@ -1103,7 +1107,7 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
                   className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition"
                 >
                   <LogOut className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
-                  <span>Sign Out &amp; Disconnect</span>
+                  <span>{t('account.scopeSwitcher.signOutAndDisconnect')}</span>
                 </button>
               </div>
             )}
@@ -1116,14 +1120,17 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
         isOpen={Boolean(deletingWs)}
         onClose={() => setDeletingWs(null)}
         onConfirm={handleDeleteWorkspace}
-        title="Delete Offline Workspace"
+        title={t('account.scopeSwitcher.deleteOfflineConfirmTitle')}
         message={
           <span>
-            Are you sure you want to delete <strong className="text-tx-primary">{deletingWs?.name}</strong>?
-            All collections, environments, tabs, and history within this workspace will be permanently removed.
+            {tRich(
+              'account.scopeSwitcher.deleteOfflineConfirmMessage',
+              { name: deletingWs?.name || '' },
+              { strong: (content) => <strong className="text-tx-primary">{content}</strong> }
+            )}
           </span>
         }
-        confirmText="Delete Workspace"
+        confirmText={t('account.scopeSwitcher.deleteWorkspaceAction')}
         variant="danger"
       />
 
@@ -1132,14 +1139,17 @@ export const ScopeSwitcher: React.FC<ScopeSwitcherProps> = ({
         isOpen={Boolean(deletingCloudWs)}
         onClose={() => setDeletingCloudWs(null)}
         onConfirm={handleDeleteCloudWorkspace}
-        title="Delete Cloud Workspace"
+        title={t('account.scopeSwitcher.deleteCloudConfirmTitle')}
         message={
           <span>
-            Are you sure you want to delete <strong className="text-tx-primary">{deletingCloudWs?.name}</strong>?
-            All collections and environments inside this cloud workspace will be permanently removed.
+            {tRich(
+              'account.scopeSwitcher.deleteCloudConfirmMessage',
+              { name: deletingCloudWs?.name || '' },
+              { strong: (content) => <strong className="text-tx-primary">{content}</strong> }
+            )}
           </span>
         }
-        confirmText="Delete Workspace"
+        confirmText={t('account.scopeSwitcher.deleteWorkspaceAction')}
         variant="danger"
         isLoading={isSubmittingCloudWs}
       />

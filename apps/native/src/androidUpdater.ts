@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { t } from '@airrest/common/i18n';
 
 export interface GitHubAsset {
   name: string;
@@ -224,7 +225,7 @@ export function updateError(error: unknown): string {
   if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
     return error.message;
   }
-  return 'Could not complete the update action. Please retry.';
+  return t('updates.android.errors.actionFailed');
 }
 
 export const nativeAndroidUpdater = {

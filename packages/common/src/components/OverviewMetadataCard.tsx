@@ -5,6 +5,7 @@ import {
   type OverviewMetadataInput,
   type ResolvedActorInfo,
 } from './overviewMetadata';
+import { t } from '../i18n';
 
 export interface OverviewMetadataCardProps extends OverviewMetadataInput {
   compact?: boolean;
@@ -26,12 +27,12 @@ const OverviewActorLine: React.FC<{ actor: ResolvedActorInfo }> = ({ actor }) =>
     >
       {actor.name && (
         <span className="break-words">
-          {actor.name === '[deleted user]' ? actor.name : `by ${actor.name}`}
+          {actor.name === '[deleted user]' ? actor.name : t('collections.metadata.byActor', { name: actor.name })}
         </span>
       )}
-      {!actor.name && actor.email && <span>by</span>}
+      {!actor.name && actor.email && <span>{t('collections.metadata.byPrefix')}</span>}
       {actor.email && <span className="break-all">[{actor.email}]</span>}
-      {actor.inactive && actor.name !== '[deleted user]' && <span>(inactive)</span>}
+      {actor.inactive && actor.name !== '[deleted user]' && <span>{t('collections.metadata.inactiveSuffix')}</span>}
     </div>
   );
 };
@@ -49,7 +50,7 @@ export const OverviewMetadataCard: React.FC<OverviewMetadataCardProps> = ({
 
   return (
     <section
-      aria-label="Overview details"
+      aria-label={t('collections.metadata.overviewDetailsAria')}
       className={`@container shrink-0 rounded-xl border border-line bg-card/60 ${compact ? 'p-2.5 sm:p-3 mb-2.5' : 'p-3.5 mb-3'}`}
     >
       {collapsible && (
@@ -62,17 +63,17 @@ export const OverviewMetadataCard: React.FC<OverviewMetadataCardProps> = ({
           <span className="flex min-w-0 items-center gap-1.5 truncate">
             <Clock className="h-3 w-3 shrink-0 text-tx-faint" />
             <span className="font-semibold uppercase tracking-wider text-[10px] text-tx-faint shrink-0">
-              Last modified
+              {t('collections.metadata.lastModified')}
             </span>
             <span
               className="truncate text-xs font-medium text-tx-primary"
               title={resolved.updatedAt?.iso || undefined}
             >
-              {resolved.updatedAt ? resolved.updatedAt.display : input.isUnsaved ? 'Not saved yet' : '—'}
+              {resolved.updatedAt ? resolved.updatedAt.display : input.isUnsaved ? t('collections.metadata.notSavedYet') : '—'}
             </span>
           </span>
           <span className="flex items-center gap-1 shrink-0 text-[10px] font-medium text-tx-faint">
-            <span>{isExpanded ? 'Hide' : 'Details'}</span>
+            <span>{isExpanded ? t('collections.metadata.hide') : t('collections.metadata.details')}</span>
             {isExpanded ? (
               <ChevronUp className="h-3.5 w-3.5" />
             ) : (
@@ -94,13 +95,13 @@ export const OverviewMetadataCard: React.FC<OverviewMetadataCardProps> = ({
         <div className="min-w-0 space-y-0.5">
           <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-tx-faint">
             <Calendar className="h-3 w-3 shrink-0" />
-            <span>Created</span>
+            <span>{t('collections.metadata.created')}</span>
           </div>
           <div
             className="text-xs font-medium text-tx-primary break-words"
             title={resolved.createdAt?.iso || undefined}
           >
-            {resolved.createdAt ? resolved.createdAt.display : input.isUnsaved ? 'Not saved yet' : '—'}
+            {resolved.createdAt ? resolved.createdAt.display : input.isUnsaved ? t('collections.metadata.notSavedYet') : '—'}
           </div>
           <OverviewActorLine actor={resolved.createdByActor} />
         </div>
@@ -109,13 +110,13 @@ export const OverviewMetadataCard: React.FC<OverviewMetadataCardProps> = ({
         <div className="min-w-0 space-y-0.5">
           <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-tx-faint">
             <Clock className="h-3 w-3 shrink-0" />
-            <span>Last modified</span>
+            <span>{t('collections.metadata.lastModified')}</span>
           </div>
           <div
             className="text-xs font-medium text-tx-primary break-words"
             title={resolved.updatedAt?.iso || undefined}
           >
-            {resolved.updatedAt ? resolved.updatedAt.display : input.isUnsaved ? 'Not saved yet' : '—'}
+            {resolved.updatedAt ? resolved.updatedAt.display : input.isUnsaved ? t('collections.metadata.notSavedYet') : '—'}
           </div>
           <OverviewActorLine actor={resolved.lastModifiedByActor} />
         </div>
@@ -125,7 +126,7 @@ export const OverviewMetadataCard: React.FC<OverviewMetadataCardProps> = ({
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-tx-faint">
               <Globe className="h-3 w-3 shrink-0" />
-              <span>Scope</span>
+              <span>{t('collections.metadata.scope')}</span>
             </div>
             <div className="text-xs font-medium text-tx-primary break-words">
               {resolved.scopeLabel}
@@ -133,7 +134,7 @@ export const OverviewMetadataCard: React.FC<OverviewMetadataCardProps> = ({
             {resolved.minRoleLabel && (
               <div className="flex items-center gap-1 text-[11px] text-tx-muted break-words" title={resolved.minRoleLabel}>
                 <Shield className="h-3 w-3 shrink-0 text-sky-500/80" />
-                <span>Min role: {resolved.minRoleLabel}</span>
+                <span>{t('collections.metadata.minRole', { role: resolved.minRoleLabel })}</span>
               </div>
             )}
           </div>
@@ -144,26 +145,26 @@ export const OverviewMetadataCard: React.FC<OverviewMetadataCardProps> = ({
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-tx-faint">
               <GitCommit className="h-3 w-3 shrink-0" />
-              <span>Version</span>
+              <span>{t('collections.metadata.version')}</span>
             </div>
             <div className="font-mono text-xs font-semibold text-tx-primary">
               {resolved.versionLabel}
             </div>
             <div className="text-[11px] text-tx-muted">
-              Cloud revision
+              {t('collections.metadata.cloudRevision')}
             </div>
           </div>
         ) : (
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-tx-faint">
               <GitCommit className="h-3 w-3 shrink-0" />
-              <span>Storage</span>
+              <span>{t('collections.metadata.storage')}</span>
             </div>
             <div className="text-xs font-medium text-tx-primary">
-              {input.isUnsaved ? 'In-memory tab' : 'Local storage'}
+              {input.isUnsaved ? t('collections.metadata.inMemoryTab') : t('collections.metadata.localStorage')}
             </div>
             <div className="text-[11px] text-tx-muted">
-              {input.isUnsaved ? 'Save to track history' : 'Synced locally'}
+              {input.isUnsaved ? t('collections.metadata.saveToTrackHistory') : t('collections.metadata.syncedLocally')}
             </div>
           </div>
         ))}

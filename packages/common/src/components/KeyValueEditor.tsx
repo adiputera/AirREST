@@ -4,6 +4,7 @@ import { Plus, Trash2, Lock, AlertTriangle } from 'lucide-react';
 import { KeyValuePair } from '../types/api';
 import { AutocompleteInputMode } from '../lib/autocomplete';
 import { VariableInput } from './VariableInput';
+import { t } from '../i18n';
 
 export interface ReadonlyKeyValueRow {
   id: string;
@@ -43,8 +44,8 @@ export const KeyValueEditor: React.FC<KeyValueEditorProps> = ({
   onUpdate,
   onAdd,
   onRemove,
-  keyPlaceholder = 'Key',
-  valuePlaceholder = 'Value',
+  keyPlaceholder = t('request.kv.defaultKeyPlaceholder'),
+  valuePlaceholder = t('request.kv.defaultValuePlaceholder'),
   keyAutocompleteMode = 'variable-only',
   readonlyRows = [],
   rowWarnings,
@@ -163,9 +164,9 @@ export const KeyValueEditor: React.FC<KeyValueEditorProps> = ({
         <table className="w-full text-left text-xs">
           <thead className="border-b border-line bg-element text-tx-muted">
             <tr>
-              <th className="w-10 px-3 py-2 text-center">Use</th>
-              <th className="px-3 py-2 font-medium">Key</th>
-              <th className="px-3 py-2 font-medium">Value</th>
+              <th className="w-10 px-3 py-2 text-center">{t('request.kv.colUse')}</th>
+              <th className="px-3 py-2 font-medium">{t('request.kv.colKey')}</th>
+              <th className="px-3 py-2 font-medium">{t('request.kv.colValue')}</th>
               <th className="w-10 px-3 py-2 text-center"></th>
             </tr>
           </thead>
@@ -187,13 +188,15 @@ export const KeyValueEditor: React.FC<KeyValueEditorProps> = ({
                           ? 'inline-flex items-center justify-center text-tx-muted'
                           : 'inline-flex items-center justify-center text-sky-500 dark:text-sky-400'
                       }
-                      title={row.overriddenTitle || row.badgeText || 'Read-only'}
+                      title={row.overriddenTitle || row.badgeText || t('request.kv.readOnlyFallback')}
                       aria-label={
                         isOverridden
-                          ? `${row.badgeText || 'Read-only'} overridden`
+                          ? t('request.kv.readOnlyOverriddenAria', {
+                              label: row.badgeText || t('request.kv.readOnlyFallback'),
+                            })
                           : row.badgeText
-                            ? `${row.badgeText} active`
-                            : 'Read-only active'
+                            ? t('request.kv.badgeActiveAria', { label: row.badgeText })
+                            : t('request.kv.readOnlyActiveAria')
                       }
                     >
                       <Lock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -287,7 +290,7 @@ export const KeyValueEditor: React.FC<KeyValueEditorProps> = ({
                           <button
                             type="button"
                             data-duplicate-warning-trigger="true"
-                            aria-label="Duplicate header warning"
+                            aria-label={t('request.kv.duplicateWarningAria')}
                             aria-expanded={isTooltipOpen}
                             aria-describedby={isTooltipOpen ? tooltipId : srDescId}
                             onPointerDown={() => {
@@ -341,7 +344,7 @@ export const KeyValueEditor: React.FC<KeyValueEditorProps> = ({
                       type="button"
                       onClick={() => onRemove(item.id)}
                       className="rounded p-1 text-tx-faint opacity-60 hover:bg-hover hover:text-rose-500 group-hover:opacity-100 transition"
-                      title="Delete row"
+                      title={t('request.kv.deleteRowTitle')}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -387,7 +390,7 @@ export const KeyValueEditor: React.FC<KeyValueEditorProps> = ({
         className="flex items-center gap-1.5 rounded-lg border border-line bg-element px-3 py-1.5 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition"
       >
         <Plus className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-        <span>Add Row</span>
+        <span>{t('request.kv.addRowButton')}</span>
       </button>
     </div>
   );

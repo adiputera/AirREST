@@ -1,11 +1,38 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 
 const require = createRequire(import.meta.url);
+
+function loadI18nModules(reactStub) {
+  const i18nDir = path.resolve(new URL('../packages/common/src/i18n', import.meta.url).pathname);
+  const cache = new Map();
+  const load = (absPath) => {
+    if (cache.has(absPath)) return cache.get(absPath);
+    const source = fs.readFileSync(absPath, 'utf8');
+    const compiled = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
+    }).outputText;
+    const mod = { exports: {} };
+    cache.set(absPath, mod.exports);
+    const resolveLocal = (spec) => {
+      const base = path.resolve(path.dirname(absPath), spec);
+      return [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')].find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+    };
+    vm.runInNewContext(compiled, {
+      exports: mod.exports,
+      module: mod,
+      require: (id) => (id === 'react' ? reactStub : load(resolveLocal(id))),
+      Object, Set, Array, RegExp, String,
+    }, { filename: absPath });
+    return mod.exports;
+  };
+  return { i18n: load(path.join(i18nDir, 'index.ts')), rich: load(path.join(i18nDir, 'rich.tsx')) };
+}
 
 function loadUrlParams() {
   const source = fs.readFileSync(new URL('../packages/common/src/lib/urlParams.ts', import.meta.url), 'utf8');
@@ -439,6 +466,7 @@ function loadDownload(response, blobs, saveFile, rawBodies = new Map(), options 
   const errors = [];
   const stateOverrides = options.stateOverrides || {};
   let stateIndex = 0;
+  const jsx = (type, props) => ({ type, props });
   const react = {
     useState: (initial) => {
       const idx = stateIndex++;
@@ -449,8 +477,12 @@ function loadDownload(response, blobs, saveFile, rawBodies = new Map(), options 
     },
     useEffect: () => {},
     useRef: (initial = null) => ({ current: initial }),
+    createElement: (type, props, ...children) => ({
+      type,
+      props: { ...(props || {}), children: children.length <= 1 ? children[0] : children },
+    }),
+    Fragment: Symbol.for('react.fragment'),
   };
-  const jsx = (type, props) => ({ type, props });
   const examplesSource = fs.readFileSync(new URL('../packages/common/src/lib/examples.ts', import.meta.url), 'utf8');
   const examplesCompiled = ts.transpileModule(examplesSource, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -475,6 +507,7 @@ function loadDownload(response, blobs, saveFile, rawBodies = new Map(), options 
     RegExp,
     Error,
   });
+  const { i18n: i18nMod, rich: i18nRichMod } = loadI18nModules({ ...react, default: react });
   const modules = {
     react: { ...react, default: react },
     'react/jsx-runtime': { jsx, jsxs: jsx },
@@ -512,6 +545,8 @@ function loadDownload(response, blobs, saveFile, rawBodies = new Map(), options 
     '../lib/requestDiff': { findSavedRequestInCollections: () => null },
     '../lib/jwt': { canModifyCollection: () => true, hasScopePermission: () => true },
     '../lib/examples': examplesExports,
+    '../i18n': i18nMod,
+    '../i18n/rich': i18nRichMod,
     './response-viewer/downloadUtils': (() => {
       const duSource = fs.readFileSync(
         new URL('../packages/common/src/components/response-viewer/downloadUtils.ts', import.meta.url),
@@ -547,6 +582,8 @@ function loadDownload(response, blobs, saveFile, rawBodies = new Map(), options 
           if (modId === 'react') return { ...react, default: react };
           if (modId === 'react/jsx-runtime') return { jsx, jsxs: jsx };
           if (modId === 'lucide-react') return new Proxy({}, { get: (_, name) => name });
+          if (modId === '../../i18n') return i18nMod;
+          if (modId === '../../i18n/rich') return i18nRichMod;
           return {};
         },
         Date,
@@ -1172,8 +1209,10 @@ test('WP-2: interpolateVariables resolves all 22 zero-dependency dynamic variabl
 
 test('WP-2 UI contract: ResponseViewer Cookies/Console/Skip & RequestEditor Headers/Params Bulk Edit', () => {
   const rvSrc = fs.readFileSync(new URL('../packages/common/src/components/ResponseViewer.tsx', import.meta.url), 'utf8');
+  const responseLocaleSrc = fs.readFileSync(new URL('../packages/common/src/i18n/locales/en/response.ts', import.meta.url), 'utf8');
   assert.match(rvSrc, /skippedByScript/);
-  assert.match(rvSrc, /Request skipped by pre-request script/);
+  assert.match(rvSrc, /t\('response\.skipped\.title'\)/);
+  assert.match(responseLocaleSrc, /Request skipped by pre-request script/);
   assert.match(rvSrc, /hasCookiesTab/);
   assert.match(rvSrc, /ScriptConsolePanel/);
 

@@ -423,8 +423,15 @@ test('UI contract: AuthConfigFields displays Beta badge notice for OAuth 2.0 and
     new URL('../packages/common/src/components/AuthConfigFields.tsx', import.meta.url),
     'utf8'
   );
+  const authLocale = fs.readFileSync(
+    new URL('../packages/common/src/i18n/locales/en/auth.ts', import.meta.url),
+    'utf8'
+  );
   assert.match(src, /activeType === 'awsv4'/);
-  assert.match(src, /Beta/);
+  assert.match(src, /t\('auth\.shared\.betaBadge'\)/);
+  assert.match(src, /t\('auth\.fields\.betaAwsV4'\)/);
+  assert.match(authLocale, /'auth\.shared\.betaBadge':\s*'Beta'/);
+  assert.match(authLocale, /'auth\.fields\.betaAwsV4':\s*\n?\s*'AWS Signature v4 support is currently in beta/);
   assert.match(src, /AwsV4ConfigPanel/);
 });
 

@@ -1,8 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
+
+function loadCommonI18n() {
+  const i18nDir = path.resolve(new URL('../packages/common/src/i18n', import.meta.url).pathname);
+  const cache = new Map();
+  function load(absPath) {
+    if (cache.has(absPath)) return cache.get(absPath);
+    const compiled = ts.transpileModule(fs.readFileSync(absPath, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const module = { exports: {} };
+    cache.set(absPath, module.exports);
+    vm.runInNewContext(
+      compiled,
+      {
+        exports: module.exports,
+        module,
+        require: (specifier) => {
+          const base = path.resolve(path.dirname(absPath), specifier);
+          for (const candidate of [base, `${base}.ts`, path.join(base, 'index.ts')]) {
+            if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return load(candidate);
+          }
+          return {};
+        },
+        Object,
+      },
+      { filename: absPath },
+    );
+    cache.set(absPath, module.exports);
+    return module.exports;
+  }
+  return load(path.join(i18nDir, 'index.ts'));
+}
+
+const commonI18n = loadCommonI18n();
 
 function loadUpdater(invoke = async () => {}) {
   const source = fs.readFileSync(new URL('../apps/native/src/androidUpdater.ts', import.meta.url), 'utf8');
@@ -14,7 +49,12 @@ function loadUpdater(invoke = async () => {}) {
         target: ts.ScriptTarget.ES2022,
       },
     }).outputText,
-    { exports, require: () => ({ invoke }), console, URL },
+    {
+      exports,
+      require: (id) => (id === '@airrest/common/i18n' ? commonI18n : { invoke }),
+      console,
+      URL,
+    },
   );
   return exports;
 }
@@ -107,7 +147,10 @@ function loadAndroidUpdaterBridge() {
         target: ts.ScriptTarget.ES2022,
       },
     }).outputText,
-    { exports, require: () => ({}) },
+    {
+      exports,
+      require: (id) => (id === '@airrest/common/i18n' ? commonI18n : {}),
+    },
   );
   return exports;
 }
@@ -179,6 +222,7 @@ function bannerHarness({ cached = true, downloadResult, invokeHandler, props = {
         if (name === 'react') return react;
         if (name === '../androidUpdater') return logic;
         if (name === '../androidUpdaterBridge') return bridge;
+        if (name === '@airrest/common/i18n') return commonI18n;
         throw new Error(`Unexpected import: ${name}`);
       },
       localStorage: {
@@ -501,6 +545,7 @@ function createSettingsAndroidUpdatesTabHarness(initialProps = {}) {
       exports,
       require: (name) => {
         if (name === 'react') return react;
+        if (name === '../../i18n') return commonI18n;
         if (name === 'lucide-react') {
           return {
             AlertTriangle: iconStub('AlertTriangle'),

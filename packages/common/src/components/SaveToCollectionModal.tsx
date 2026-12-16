@@ -12,6 +12,8 @@ import {
 import { canModifyCollection, hasScopePermission } from '../lib/jwt';
 import { MethodBadge } from './MethodBadge';
 import { useBackHandler } from '../lib/backNavigation';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 interface SaveToCollectionModalProps {
   isOpen: boolean;
@@ -72,7 +74,7 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
       ? savedInfo.collection.id
       : (writableCollections[0]?.id || collections[0]?.id || '');
 
-  const [requestName, setRequestName] = useState(request.name || 'Untitled Request');
+  const [requestName, setRequestName] = useState(request.name || t('collections.save.untitledRequest'));
   const [selectedCollectionId, setSelectedCollectionId] = useState<string>(defaultCollectionId);
   const [selectedFolderId, setSelectedFolderId] = useState<string>(savedInfo?.folderId || '');
   const [isCreatingCollection, setIsCreatingCollection] = useState(
@@ -80,7 +82,7 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
   );
   const [newCollectionName, setNewCollectionName] = useState('');
   const [isSaved, setIsSaved] = useState(false);
-  const [savedActionText, setSavedActionText] = useState('Saved!');
+  const [savedActionText, setSavedActionText] = useState<'saved' | 'copy' | 'replaced'>('saved');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [conflict, setConflict] = useState<RequestConflictState | null>(null);
   useBackHandler(isOpen, () => {
@@ -90,14 +92,14 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setRequestName(request.name || 'Untitled Request');
+      setRequestName(request.name || t('collections.save.untitledRequest'));
       setSelectedCollectionId(defaultCollectionId);
       setSelectedFolderId(savedInfo?.folderId || '');
       setIsCreatingCollection(canWriteScope && writableCollections.length === 0);
       setNewCollectionName('');
       setErrorMsg(null);
       setIsSaved(false);
-      setSavedActionText('Saved!');
+      setSavedActionText('saved');
       setConflict(null);
     }
   }, [isOpen, request.id, request.name, defaultCollectionId, canWriteScope, writableCollections.length, savedInfo?.folderId]);
@@ -128,7 +130,7 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
     setErrorMsg(null);
 
     if (!canWriteScope) {
-      setErrorMsg('Insufficient permission to save or create collections in this scope (requires collection:write).');
+      setErrorMsg(t('collections.save.noScopePermSave'));
       return;
     }
 
@@ -136,24 +138,24 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
 
     if (isCreatingCollection) {
       if (!hasScopePermission(cloudConfig.activeScope, 'collection:write', workspaceMode, cloudConfig.user?.role)) {
-        setErrorMsg('Insufficient permission to create collection in this scope (requires collection:write).');
+        setErrorMsg(t('collections.save.noScopePermCreate'));
         return;
       }
-      const trimmedName = newCollectionName.trim() || 'New Collection';
+      const trimmedName = newCollectionName.trim() || t('collections.save.newCollectionDefault');
       targetCollectionId = createCollection(trimmedName);
     } else {
       if (currentCollection && !canModifyCollection(currentCollection.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role)) {
-        setErrorMsg(`Cannot save request: collection "${currentCollection.name}" is read-only for your role.`);
+        setErrorMsg(t('collections.save.readOnlyColError', { name: currentCollection.name }));
         return;
       }
     }
 
     if (!targetCollectionId) {
-      setErrorMsg('Failed to select or create a valid target collection.');
+      setErrorMsg(t('collections.save.noValidTargetCol'));
       return;
     }
 
-    const finalName = requestName.trim() || 'Untitled Request';
+    const finalName = requestName.trim() || t('collections.save.untitledRequest');
     const targetFolder = selectedFolderId ? selectedFolderId : null;
     const incomingMethod = (request.method || 'GET').toUpperCase();
 
@@ -214,13 +216,13 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
       request.id,
     );
     if (!result.success) {
-      setErrorMsg(result.error || 'Failed to save the request.');
+      setErrorMsg(result.error || t('collections.save.saveFailed'));
       return;
     }
 
     onSaveCommitted?.(result);
     setIsSaved(true);
-    setSavedActionText('Saved!');
+    setSavedActionText('saved');
     setTimeout(() => {
       setIsSaved(false);
       onSaved?.(result);
@@ -246,13 +248,13 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
       request.id,
     );
     if (!result.success) {
-      setErrorMsg(result.error || 'Failed to save the request copy.');
+      setErrorMsg(result.error || t('collections.save.saveCopyFailed'));
       return;
     }
 
     onSaveCommitted?.(result);
     setIsSaved(true);
-    setSavedActionText('Saved copy!');
+    setSavedActionText('copy');
     setTimeout(() => {
       setIsSaved(false);
       setConflict(null);
@@ -281,13 +283,13 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
       request.id,
     );
     if (!result.success) {
-      setErrorMsg(result.error || 'Failed to replace the request.');
+      setErrorMsg(result.error || t('collections.save.replaceFailed'));
       return;
     }
 
     onSaveCommitted?.(result);
     setIsSaved(true);
-    setSavedActionText('Replaced!');
+    setSavedActionText('replaced');
     setTimeout(() => {
       setIsSaved(false);
       setConflict(null);
@@ -312,17 +314,17 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
             <div>
               <h2 className="text-base font-semibold text-tx-primary">
                 {conflict
-                  ? 'Request Conflict'
+                  ? t('collections.save.conflictTitle')
                   : isSaveAs
-                  ? 'Save Request As'
-                  : 'Save Request'}
+                  ? t('collections.save.saveAsTitle')
+                  : t('collections.save.saveTitle')}
               </h2>
               <p className="text-xs text-tx-muted">
                 {conflict
-                  ? 'A duplicate request was detected in this collection'
+                  ? t('collections.save.conflictSubtitle')
                   : isSaveAs
-                  ? 'Save a copy of this request to a collection'
-                  : 'Save to a collection for organized testing'}
+                  ? t('collections.save.saveAsSubtitle')
+                  : t('collections.save.saveSubtitle')}
               </p>
             </div>
           </div>
@@ -340,18 +342,17 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-700 dark:text-amber-300">
               <div className="flex items-center gap-2 font-semibold text-amber-800 dark:text-amber-200">
                 <AlertTriangle className="h-4 w-4 text-amber-500 dark:text-amber-400 shrink-0" />
-                <span>Request already exists</span>
+                <span>{t('collections.save.alreadyExistsHeading')}</span>
               </div>
               <p className="mt-1 text-[11px] text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
-                A request with the same HTTP method and name already exists in this collection.
-                Do you want to replace it or save it as a copy?
+                {t('collections.save.alreadyExistsDescription')}
               </p>
             </div>
 
             {/* Existing request card */}
             <div className="rounded-xl border border-line bg-card p-3">
               <div className="text-[10px] uppercase tracking-wider font-semibold text-tx-muted mb-1.5">
-                Existing Request
+                {t('collections.save.existingRequestHeading')}
               </div>
               <div className="flex items-center gap-2.5">
                 <MethodBadge method={conflict.existingRequest.method as HttpMethod} />
@@ -361,7 +362,7 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
               </div>
               {conflict.existingRequest.path && (
                 <div className="mt-1.5 text-[11px] text-tx-muted truncate">
-                  Location: {conflict.existingRequest.path}
+                  {t('collections.save.locationPrefix', { path: conflict.existingRequest.path })}
                 </div>
               )}
             </div>
@@ -373,9 +374,13 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
                   <Copy className="h-3.5 w-3.5" />
                 </div>
                 <div>
-                  <div className="font-semibold text-tx-primary">Save Copy</div>
+                  <div className="font-semibold text-tx-primary">{t('collections.save.saveCopyTitle')}</div>
                   <div className="text-[11px] text-tx-muted mt-0.5">
-                    Save as a new request named <span className="font-mono text-sky-600 dark:text-sky-300">"{conflict.suggestedCopyName}"</span>.
+                    {tRich(
+                      'collections.save.saveCopyDesc',
+                      { name: conflict.suggestedCopyName },
+                      { strong: (chunks) => <span className="font-mono text-sky-600 dark:text-sky-300">{chunks}</span> },
+                    )}
                   </div>
                 </div>
               </div>
@@ -385,9 +390,9 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
                   <RefreshCw className="h-3.5 w-3.5" />
                 </div>
                 <div>
-                  <div className="font-semibold text-tx-primary">Replace</div>
+                  <div className="font-semibold text-tx-primary">{t('collections.save.replaceTitle')}</div>
                   <div className="text-[11px] text-tx-muted mt-0.5">
-                    Overwrite the existing request in-place with current settings.
+                    {t('collections.save.replaceDesc')}
                   </div>
                 </div>
               </div>
@@ -400,7 +405,7 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
                 onClick={() => setConflict(null)}
                 className="rounded-xl px-3.5 py-2 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition"
               >
-                Back
+                {t('import.conflict.backButton')}
               </button>
               <div className="flex items-center gap-2">
                 <button
@@ -409,15 +414,15 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
                   disabled={isSaved}
                   className="flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-xs font-semibold text-sky-600 dark:text-sky-300 hover:bg-sky-500/20 active:scale-95 transition disabled:opacity-50"
                 >
-                  {isSaved && savedActionText === 'Saved copy!' ? (
+                  {isSaved && savedActionText === 'copy' ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                      <span>Saved!</span>
+                      <span>{t('collections.save.savedBadge')}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5" />
-                      <span>Save Copy</span>
+                      <span>{t('collections.save.saveCopyTitle')}</span>
                     </>
                   )}
                 </button>
@@ -427,15 +432,15 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
                   disabled={isSaved}
                   className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-600 to-rose-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-amber-600/20 hover:from-amber-500 hover:to-rose-500 active:scale-95 transition disabled:opacity-50"
                 >
-                  {isSaved && savedActionText === 'Replaced!' ? (
+                  {isSaved && savedActionText === 'replaced' ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-white" />
-                      <span>Replaced!</span>
+                      <span>{t('collections.save.replacedBadge')}</span>
                     </>
                   ) : (
                     <>
                       <RefreshCw className="h-3.5 w-3.5" />
-                      <span>Replace</span>
+                      <span>{t('collections.save.replaceTitle')}</span>
                     </>
                   )}
                 </button>
@@ -449,20 +454,20 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
               {!canWriteScope && (
                 <div className="flex items-center gap-2 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-600 dark:text-amber-400">
                   <AlertCircle className="h-4 w-4 shrink-0" />
-                  <span>Project scope is read-only for your role (reader). Saving is disabled.</span>
+                  <span>{t('collections.save.readOnlyScopeBanner')}</span>
                 </div>
               )}
 
               {/* Request Name */}
               <div>
                 <label className="block text-xs font-semibold text-tx-secondary mb-1.5">
-                  Request Name
+                  {t('collections.save.requestNameLabel')}
                 </label>
                 <input
                   type="text"
                   value={requestName}
                   onChange={(e) => setRequestName(e.target.value)}
-                  placeholder="e.g. Authenticate User, Get Todo List"
+                  placeholder={t('collections.save.requestNamePlaceholder')}
                   className="w-full rounded-xl border border-line bg-card p-2.5 font-mono text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none"
                 />
               </div>
@@ -471,7 +476,7 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-xs font-semibold text-tx-secondary">
-                    Collection
+                    {t('collections.save.collectionLabel')}
                   </label>
                   {canWriteScope && collections.length > 0 && (
                     <button
@@ -479,7 +484,9 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
                       onClick={() => setIsCreatingCollection(!isCreatingCollection)}
                       className="text-[11px] text-sky-500 dark:text-sky-400 hover:text-sky-600 dark:hover:text-sky-300 transition flex items-center gap-1"
                     >
-                      {isCreatingCollection ? 'Select Existing' : '+ New Collection'}
+                      {isCreatingCollection
+                        ? t('collections.duplicateItem.selectExisting')
+                        : t('collections.save.newCollectionToggle')}
                     </button>
                   )}
                 </div>
@@ -490,7 +497,7 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
                       type="text"
                       value={newCollectionName}
                       onChange={(e) => setNewCollectionName(e.target.value)}
-                      placeholder="Enter new collection name..."
+                      placeholder={t('collections.duplicateItem.newCollectionPlaceholder')}
                       autoFocus
                       className="w-full rounded-xl border border-line bg-card p-2.5 text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none"
                     />
@@ -509,7 +516,10 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
                       const isWritable = canModifyCollection(col.minRole, cloudConfig.activeScope, workspaceMode, cloudConfig.user?.role);
                       return (
                         <option key={col.id} value={col.id} disabled={!isWritable} className="bg-card text-tx-primary">
-                          {col.name} {isWritable ? `(${(col.items || []).length} items)` : '(Read-only)'}
+                          {col.name}{' '}
+                          {isWritable
+                            ? t('collections.save.colItemsCount', { count: (col.items || []).length })
+                            : t('collections.duplicateItem.readOnlyTag')}
                         </option>
                       );
                     })}
@@ -521,14 +531,14 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
               {!isCreatingCollection && folders.length > 0 && (
                 <div>
                   <label className="block text-xs font-semibold text-tx-secondary mb-1.5">
-                    Target Folder (Optional)
+                    {t('collections.save.targetFolderOptional')}
                   </label>
                   <select
                     value={selectedFolderId}
                     onChange={(e) => setSelectedFolderId(e.target.value)}
                     className="w-full rounded-xl border border-line bg-card p-2.5 text-xs text-tx-primary focus:border-sky-500 focus:outline-none cursor-pointer"
                   >
-                    <option value="">Root (No folder)</option>
+                    <option value="">{t('collections.save.rootNoFolderOption')}</option>
                     {folders.map((f) => (
                       <option key={f.id} value={f.id} className="bg-card text-tx-primary">
                         📁 {f.name}
@@ -553,7 +563,7 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
                 onClick={onClose}
                 className="rounded-xl px-4 py-2 text-xs font-medium text-tx-muted hover:bg-hover hover:text-tx-primary transition"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
               <button
                 type="button"
@@ -564,12 +574,12 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
                 {isSaved ? (
                   <>
                     <Check className="h-3.5 w-3.5 text-white" />
-                    <span>Saved!</span>
+                    <span>{t('collections.save.savedBadge')}</span>
                   </>
                 ) : (
                   <>
                     <Bookmark className="h-3.5 w-3.5" />
-                    <span>{isSaveAs ? 'Save Copy' : 'Save to Collection'}</span>
+                    <span>{isSaveAs ? t('collections.save.saveCopyTitle') : t('collections.save.saveToCollectionButton')}</span>
                   </>
                 )}
               </button>

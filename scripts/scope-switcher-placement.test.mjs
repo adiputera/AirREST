@@ -48,8 +48,17 @@ test('Responsive Header and Sidebar layout parity (Mobile vs Desktop)', () => {
     );
     assert.match(
       headerContent,
-      /<span[^>]*>Import<\/span>/,
+      /<span[^>]*>\{t\('header\.import\.label'\)\}<\/span>/,
       `${header} must preserve Import button in desktop header`
+    );
+    const workspaceLocale = fs.readFileSync(
+      new URL('../packages/common/src/i18n/locales/en/workspace.ts', import.meta.url),
+      'utf8'
+    );
+    assert.match(
+      workspaceLocale,
+      /'header\.import\.label':\s*'Import'/,
+      'workspace locale must define header.import.label as Import'
     );
     assert.match(
       headerContent,
@@ -77,7 +86,7 @@ test('Responsive Header and Sidebar layout parity (Mobile vs Desktop)', () => {
     // 5. Verify Sidebar already contains Import action button
     assert.match(
       sidebarContent,
-      /<span>Import<\/span>/,
+      /<span>\{t\('header\.import\.label'\)\}<\/span>/,
       `${sidebar} must provide Import button`
     );
 

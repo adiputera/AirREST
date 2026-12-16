@@ -8,6 +8,7 @@ import { useStoreContext } from '../store/storeContext';
 import { EditProfileModal } from './EditProfileModal';
 import { ChangePasswordModal } from './ChangePasswordModal';
 import { ConfirmModal } from './ConfirmModal';
+import { t } from '../i18n';
 import { CloudAuthModal } from './CloudAuthModal';
 
 interface UserMenuProps {
@@ -93,8 +94,8 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin, showMobileLabel
               setIsInternalLoginOpen(true);
             }
           }}
-          aria-label="Sign In"
-          title="Sign in to your Account"
+          aria-label={t('account.userMenu.signInButton')}
+          title={t('account.userMenu.signInTooltip')}
           className="group flex items-center gap-1.5 rounded-full border border-line bg-card p-1 pr-2.5 hover:border-sky-500/40 hover:bg-hover transition shadow-sm focus:outline-none focus:ring-1 focus:ring-sky-500"
         >
           {/* Guest / Disconnected Avatar Graphic */}
@@ -109,7 +110,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin, showMobileLabel
               showMobileLabel ? 'inline' : 'hidden lg:inline'
             } text-xs font-medium text-tx-secondary group-hover:text-tx-primary transition whitespace-nowrap`}
           >
-            Sign In
+            {t('account.userMenu.signInButton')}
           </span>
         </button>
 
@@ -129,7 +130,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin, showMobileLabel
 
   const displayName = user?.name || user?.email?.split('@')[0] || 'User';
   const roleName = user?.role || 'member';
-  const roleLabel = roleName === 'access_manager' ? 'Access Manager' : roleName;
+  const roleLabel = roleName === 'access_manager' ? t('account.userMenu.accessManagerRole') : roleName;
 
   const getRoleBadgeStyle = (role?: string | null) => {
     switch (String(role || 'member').toLowerCase()) {
@@ -151,7 +152,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin, showMobileLabel
         <button
           onClick={() => setIsOpen(!isOpen)}
           aria-expanded={isOpen}
-          aria-label="User Profile Menu"
+          aria-label={t('account.userMenu.menuAriaLabel')}
           title={displayName}
           className="group flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-line bg-card/90 p-1 pr-2 hover:border-line-strong hover:bg-hover transition shadow-sm focus:outline-none focus:ring-1 focus:ring-sky-500"
         >
@@ -256,9 +257,9 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin, showMobileLabel
                   </div>
                   <div className="flex-1">
                     <div className="font-medium text-tx-primary">
-                      Edit Profile
+                      {t('account.userMenu.editProfile')}
                     </div>
-                    <div className="text-[10px] text-tx-muted">Update display name</div>
+                    <div className="text-[10px] text-tx-muted">{t('account.userMenu.editProfileSubtitle')}</div>
                   </div>
                 </button>
               )}
@@ -276,9 +277,9 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin, showMobileLabel
                   </div>
                   <div className="flex-1">
                     <div className="font-medium text-tx-primary">
-                      Change Password
+                      {t('account.userMenu.changePassword')}
                     </div>
-                    <div className="text-[10px] text-tx-muted">Update account credentials</div>
+                    <div className="text-[10px] text-tx-muted">{t('account.userMenu.changePasswordSubtitle')}</div>
                   </div>
                 </button>
               )}
@@ -296,9 +297,9 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin, showMobileLabel
                 </div>
                 <div className="flex-1">
                   <div className="font-medium text-rose-600 dark:text-rose-300">
-                    Sign Out
+                    {t('account.userMenu.signOut')}
                   </div>
-                  <div className="text-[10px] text-rose-500/70 dark:text-rose-400/70">Clear all session data</div>
+                  <div className="text-[10px] text-rose-500/70 dark:text-rose-400/70">{t('account.userMenu.signOutSubtitle')}</div>
                 </div>
               </button>
             </div>
@@ -361,7 +362,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin, showMobileLabel
             } catch (error) {
               console.warn('Sign-out could not clear protected credentials:', error);
               if (store.getState().getCloudSessionGeneration() === generation) {
-                store.setState({ syncStatus: 'error', syncError: 'Sign-out could not clear protected credentials. Please try again.' });
+                store.setState({ syncStatus: 'error', syncError: t('account.userMenu.signOutCredentialError') });
               }
             }
           };
@@ -371,9 +372,9 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onOpenLogin, showMobileLabel
               signingOut.current = false;
             });
         }}
-        title="Sign Out"
-        message="Sign out of your account? Cloud credentials will be cleared. Cached data and unsynced changes remain on this device; some older data may require recovery."
-        confirmText="Sign Out"
+        title={t('account.userMenu.signOutConfirmTitle')}
+        message={t('account.userMenu.signOutConfirmMessage')}
+        confirmText={t('account.userMenu.signOutConfirmAction')}
         variant="danger"
       />
     </>

@@ -26,6 +26,8 @@ import type {
   SavedChain,
 } from '../../types/api';
 import { isSensitiveVariableName, REDACTED_SECRET_LABEL } from '../../lib/chainExtractor';
+import { t } from '../../i18n';
+import { tRich } from '../../i18n/rich';
 import { formatDateTimeOrFallback } from '../../lib/dateFormat';
 import { getChainedCapturedExchange, getChainedSessionSecret } from '../../lib/chainSessionStore';
 import { MethodBadge } from '../MethodBadge';
@@ -158,30 +160,30 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
   const statusBadge = (() => {
     if (isRunning) {
       return {
-        label: 'Running',
+        label: t('runner.reports.status.running'),
         cls: 'border-violet-500/35 bg-violet-500/15 text-violet-600 dark:text-violet-300',
       };
     }
     if (report.status === 'stopped') {
       return {
-        label: 'Stopped',
+        label: t('runner.reports.status.stopped'),
         cls: 'border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300',
       };
     }
     if (hasFailures || report.status === 'failed') {
       return {
-        label: 'Failed',
+        label: t('runner.reports.status.failed'),
         cls: 'border-rose-500/35 bg-rose-500/15 text-rose-600 dark:text-rose-300',
       };
     }
     if (report.stepsWarned > 0) {
       return {
-        label: 'Passed (Warnings)',
+        label: t('runner.reports.status.passedWarnings'),
         cls: 'border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300',
       };
     }
     return {
-      label: 'All Passed',
+      label: t('runner.reports.status.allPassed'),
       cls: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
     };
   })();
@@ -205,17 +207,23 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                 {statusBadge.label}
               </span>
               <span className="rounded bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-violet-600 dark:text-violet-300">
-                Chained
+                {t('runner.tab.kindChained')}
               </span>
               {report.runScope && report.runScope.mode !== 'all' && (
                 <span className="rounded bg-element px-1.5 py-0.5 text-[10px] text-tx-muted">
-                  {report.runScope.mode === 'up_to' ? 'Partial: Run up to step' : 'Partial: Run from step'}
+                  {report.runScope.mode === 'up_to'
+                    ? t('runner.reports.chained.partialUpTo')
+                    : t('runner.reports.chained.partialFrom')}
                 </span>
               )}
             </div>
             <p className="text-[11px] text-tx-muted">
-              {report.stepsPassed}/{report.totalStepsExecuted} steps passed •{' '}
-              {(report.durationMs / 1000).toFixed(2)}s • {formatDateTimeOrFallback(report.startedAt, '')}
+              {t('runner.reports.chained.subtitle', {
+                passed: report.stepsPassed,
+                total: report.totalStepsExecuted,
+                sec: (report.durationMs / 1000).toFixed(2),
+                startedAt: formatDateTimeOrFallback(report.startedAt, ''),
+              })}
             </p>
           </div>
         </div>
@@ -228,7 +236,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
               className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white hover:bg-rose-500 transition"
             >
               <Square className="h-3 w-3 fill-current" />
-              <span>Stop Run</span>
+              <span>{t('runner.reports.common.stopRun')}</span>
             </button>
           ) : (
             <>
@@ -238,15 +246,15 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                 onClick={onRunAgain}
                 title={
                   isSessionOnlyImported
-                    ? 'Attach this report to a chain or collection before running again'
+                    ? t('runner.reports.chained.attachToRerunTitle')
                     : isReadOnlyCloudReport
-                      ? 'Viewing a cloud chain report from another saved chain (read-only)'
+                      ? t('runner.reports.chained.readOnlyCloudTitle')
                       : undefined
                 }
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-45 disabled:cursor-not-allowed transition"
               >
                 <Play className="h-3 w-3 fill-current" />
-                <span>Run Again</span>
+                <span>{t('runner.reports.common.runAgain')}</span>
               </button>
 
               <button
@@ -255,15 +263,19 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                 onClick={onBackToSetup}
                 title={
                   isSessionOnlyImported
-                    ? 'Attach this report to edit chain configuration'
+                    ? t('runner.reports.chained.attachToConfigureTitle')
                     : isReadOnlyCloudReport
-                      ? 'Return to your active chain setup'
-                      : 'Return to chain pipeline editor'
+                      ? t('runner.reports.chained.backToActiveChainTitle')
+                      : t('runner.reports.chained.backToEditorTitle')
                 }
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary disabled:opacity-45 disabled:cursor-not-allowed transition"
               >
                 <Settings className="h-3.5 w-3.5" />
-                <span>{isReadOnlyCloudReport ? 'Back to Chain Setup' : 'Edit Chain'}</span>
+                <span>
+                  {isReadOnlyCloudReport
+                    ? t('runner.reports.chained.backToSetup')
+                    : t('runner.reports.chained.editChain')}
+                </span>
               </button>
 
               {cloudSync && !isSessionOnlyImported && (
@@ -291,15 +303,17 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                     setExportOpen(false);
                   }}
                   onClose={() => setHistoryOpen(false)}
-                  buttonLabel={`History (${cloudSync ? cloudSync.historyItems.length : recentReports.length})`}
+                  buttonLabel={t('runner.reports.chained.historyButton', {
+                    count: cloudSync ? cloudSync.historyItems.length : recentReports.length,
+                  })}
                   historyIconClass="h-3.5 w-3.5 text-violet-500"
                   dropdownBgClass="bg-card"
-                  dropdownTitle="Chained Runs"
+                  dropdownTitle={t('runner.reports.chained.historyTitle')}
                   accentBgClass="bg-violet-500/10 text-tx-primary"
                   localRowActiveClass="bg-violet-500/10"
-                  importLabel="Import Report (.json / .airrest-report.json)"
+                  importLabel={t('runner.reports.chained.importLabel')}
                   importButtonClassName="mb-1.5 flex w-full items-center gap-2 rounded-lg border border-dashed border-violet-500/35 bg-violet-500/5 px-2.5 py-2 text-left text-xs font-medium text-violet-600 dark:text-violet-300 hover:bg-violet-500/15 transition"
-                  deleteButtonTitle="Delete history report"
+                  deleteButtonTitle={t('runner.reports.chained.deleteHistoryTitle')}
                   cloudSync={cloudSync}
                   recentReports={recentReports}
                   activeReportId={report.id}
@@ -314,9 +328,14 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                   }}
                   renderCloudSubtitle={(item) => {
                     const summary = item.localReport || item.cloudMeta?.summary_json;
-                    const passed = summary?.stepsPassed ?? 0;
-                    const total = summary?.totalStepsExecuted ?? 0;
-                    return `${item.status.toUpperCase()} • ${passed}/${total} passed • ${formatDateTimeOrFallback(item.startedAt, '')}`;
+                    const passed = Number(summary?.stepsPassed ?? 0);
+                    const total = Number(summary?.totalStepsExecuted ?? 0);
+                    return t('runner.reports.chained.historyCloudSubtitle', {
+                      status: item.status.toUpperCase(),
+                      passed,
+                      total,
+                      startedAt: formatDateTimeOrFallback(item.startedAt, ''),
+                    });
                   }}
                   extraCloudSection={
                     allScopeChainItems
@@ -331,7 +350,11 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                   renderLocalRowBody={(r) => (
                     <>
                       <div className="truncate font-semibold text-tx-primary">
-                        {r.status.toUpperCase()} • {r.stepsPassed}/{r.totalStepsExecuted} passed
+                        {t('runner.reports.chained.historyRowSummary', {
+                          status: r.status.toUpperCase(),
+                          passed: r.stepsPassed,
+                          total: r.totalStepsExecuted,
+                        })}
                       </div>
                       <div className="text-[10px] text-tx-muted">
                         {formatDateTimeOrFallback(r.startedAt, '')}
@@ -395,8 +418,8 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
       <ReportCommittedVarsBanners
         updatedEnvVars={report.updatedEnvVars}
         updatedCollectionVars={report.updatedCollectionVars}
-        envLabel="Committed to Active Environment"
-        collectionLabel="Committed to Collection Variables"
+        envLabel={t('runner.reports.chained.committedEnv')}
+        collectionLabel={t('runner.reports.chained.committedCol')}
         className="mx-4 mt-2 flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[11px] shrink-0"
       />
 
@@ -405,18 +428,26 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
         {/* Left: Step Timeline */}
         <div className="flex flex-col border-b border-line p-3 lg:col-span-5 lg:border-r lg:border-b-0 overflow-hidden">
           <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px]">
-            {(['all', 'passed', 'failed', 'error', 'skipped'] as StepFilter[]).map((f) => (
+            {(
+              [
+                { id: 'all', labelKey: 'runner.reports.chained.filterStatusAll' },
+                { id: 'passed', labelKey: 'runner.reports.chained.filterStatusPassed' },
+                { id: 'failed', labelKey: 'runner.reports.chained.filterStatusFailed' },
+                { id: 'error', labelKey: 'runner.reports.chained.filterStatusError' },
+                { id: 'skipped', labelKey: 'runner.reports.chained.filterStatusSkipped' },
+              ] as const
+            ).map((f) => (
               <button
-                key={f}
+                key={f.id}
                 type="button"
-                onClick={() => setStatusFilter(f)}
-                className={`rounded-md px-2 py-0.5 font-semibold capitalize transition ${
-                  statusFilter === f
+                onClick={() => setStatusFilter(f.id)}
+                className={`rounded-md px-2 py-0.5 font-semibold transition ${
+                  statusFilter === f.id
                     ? 'bg-violet-600 text-white'
                     : 'bg-element text-tx-muted hover:text-tx-primary'
                 }`}
               >
-                {f}
+                {t(f.labelKey)}
               </button>
             ))}
             {iterations.length > 1 && (
@@ -425,10 +456,10 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                 onChange={(e) => setIterFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
                 className="ml-auto h-6 rounded border border-line bg-element px-1.5 text-[11px]"
               >
-                <option value="all">All Iterations</option>
+                <option value="all">{t('runner.reports.common.allIterations')}</option>
                 {iterations.map((n) => (
                   <option key={n} value={n}>
-                    Iter #{n}
+                    {t('runner.reports.chained.iterShort', { n })}
                   </option>
                 ))}
               </select>
@@ -474,12 +505,15 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                         className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-700 dark:text-amber-300 shrink-0"
                         title={
                           step.totalAttemptDurationMs
-                            ? `${step.attempts} attempts • ${(step.totalAttemptDurationMs / 1000).toFixed(2)}s total`
-                            : `${step.attempts} attempts`
+                            ? t('runner.reports.chained.attemptsWithDuration', {
+                                attempts: step.attempts ?? 1,
+                                sec: (step.totalAttemptDurationMs / 1000).toFixed(2),
+                              })
+                            : t('runner.reports.chained.attemptsCount', { attempts: step.attempts ?? 1 })
                         }
                       >
                         <RefreshCw className="h-2.5 w-2.5" />
-                        <span>{step.attempts} attempts</span>
+                        <span>{t('runner.reports.chained.attemptsCount', { attempts: step.attempts ?? 1 })}</span>
                       </span>
                     )}
                     {step.httpStatus > 0 && (
@@ -509,7 +543,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                         >
                           {out.isSecret && <Lock className="h-2.5 w-2.5 text-amber-500" />}
                           <span>
-                            {out.key}={out.matched ? out.value : 'missing'}
+                            {out.key}={out.matched ? out.value : t('runner.reports.chained.missingOutput')}
                           </span>
                         </span>
                       ))}
@@ -534,7 +568,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                         className="inline-flex items-center gap-1 rounded border border-line bg-element px-1.5 py-0.5 text-[10px] font-medium text-tx-secondary hover:border-violet-500/50 hover:text-violet-600 dark:hover:text-violet-300 disabled:opacity-40"
                       >
                         <SkipForward className="h-2.5 w-2.5" />
-                        <span>Run from here</span>
+                        <span>{t('runner.reports.chained.runFromHere')}</span>
                       </button>
                     </div>
                   )}
@@ -548,7 +582,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
         <div className="flex flex-col overflow-hidden p-3 lg:col-span-7">
           {!selectedStep ? (
             <div className="flex h-full items-center justify-center text-xs text-tx-muted">
-              Select a step to inspect variable flow, request, and response.
+              {t('runner.reports.chained.selectStepPrompt')}
             </div>
           ) : (
             <>
@@ -563,18 +597,18 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                 <div className="flex rounded-lg border border-line bg-element p-0.5 text-[11px]">
                   {(
                     [
-                      { id: 'variables', label: 'Variables' },
-                      { id: 'response', label: 'Response' },
-                      { id: 'request', label: 'Request' },
-                      { id: 'tests', label: `Tests (${selectedStep.testResults.length})` },
+                      { id: 'variables', label: t('runner.reports.chained.tabVariables') },
+                      { id: 'response', label: t('runner.reports.functional.tabResponse') },
+                      { id: 'request', label: t('runner.reports.functional.tabRequest') },
+                      { id: 'tests', label: t('runner.reports.functional.tabTests', { count: selectedStep.testResults.length }) },
                       ...(capturedExchange?.scriptLogs && capturedExchange.scriptLogs.length > 0
-                        ? [{ id: 'console' as InspectorTab, label: `Console (${capturedExchange.scriptLogs.length})` }]
+                        ? [{ id: 'console' as InspectorTab, label: t('runner.reports.functional.tabConsole', { count: capturedExchange.scriptLogs.length }) }]
                         : []),
                       ...((selectedStep.attemptHistory?.length ?? 0) > 1
-                        ? [{ id: 'attempts' as InspectorTab, label: `Attempts (${selectedStep.attemptHistory!.length})` }]
+                        ? [{ id: 'attempts' as InspectorTab, label: t('runner.reports.chained.tabAttempts', { count: selectedStep.attemptHistory!.length }) }]
                         : []),
                     ] as Array<{ id: InspectorTab; label: string }>
-                  ).map((t) => {
+                  ).map((tabItem) => {
                     const effectiveTab: InspectorTab =
                       (inspectorTab === 'attempts' && (selectedStep.attemptHistory?.length ?? 0) <= 1) ||
                       (inspectorTab === 'console' && !(capturedExchange?.scriptLogs && capturedExchange.scriptLogs.length > 0))
@@ -582,16 +616,16 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                         : inspectorTab;
                     return (
                       <button
-                        key={t.id}
+                        key={tabItem.id}
                         type="button"
-                        onClick={() => setInspectorTab(t.id)}
+                        onClick={() => setInspectorTab(tabItem.id)}
                         className={`rounded-md px-2.5 py-1 font-semibold transition ${
-                          effectiveTab === t.id
+                          effectiveTab === tabItem.id
                             ? 'bg-card text-tx-primary shadow-xs'
                             : 'text-tx-muted hover:text-tx-primary'
                         }`}
                       >
-                        {t.label}
+                        {tabItem.label}
                       </button>
                     );
                   })}
@@ -605,10 +639,10 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                     {/* Resolved Inputs */}
                     <div className="rounded-xl border border-line bg-card p-3">
                       <div className="mb-2 font-semibold text-tx-primary">
-                        Resolved Inputs ({selectedStep.resolvedInputs.length})
+                        {t('runner.reports.chained.resolvedInputsHeading', { count: selectedStep.resolvedInputs.length })}
                       </div>
                       {selectedStep.resolvedInputs.length === 0 ? (
-                        <div className="text-[11px] text-tx-muted">No template variables referenced by this step.</div>
+                        <div className="text-[11px] text-tx-muted">{t('runner.reports.chained.noResolvedInputs')}</div>
                       ) : (
                         <div className="space-y-1.5">
                           {selectedStep.resolvedInputs.map((inp, idx) => {
@@ -628,7 +662,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                                   {'}}'}
                                 </span>
                                 <span className="rounded bg-card px-1.5 py-0.5 text-[10px] text-tx-muted">
-                                  {inp.unresolved ? 'unresolved' : inp.source}
+                                  {inp.unresolved ? t('runner.reports.chained.unresolvedBadge') : inp.source}
                                 </span>
                                 <span
                                   className={`min-w-0 flex-1 break-all ${
@@ -636,7 +670,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                                   }`}
                                 >
                                   {inp.unresolved
-                                    ? '(unresolved)'
+                                    ? t('runner.reports.chained.unresolvedValue')
                                     : isRevealed
                                       ? rawSecret
                                       : inp.value}
@@ -646,7 +680,11 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                                     type="button"
                                     onClick={() => toggleReveal(revealKey)}
                                     className="rounded p-1 text-tx-muted hover:bg-hover hover:text-tx-primary"
-                                    title={isRevealed ? 'Hide secret' : 'Reveal secret (session only)'}
+                                    title={
+                                      isRevealed
+                                        ? t('runner.reports.chained.hideSecretTitle')
+                                        : t('runner.reports.chained.revealSecretTitle')
+                                    }
                                   >
                                     {isRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                                   </button>
@@ -661,12 +699,14 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                     {/* Extracted Outputs */}
                     <div className="rounded-xl border border-line bg-card p-3">
                       <div className="mb-2 font-semibold text-tx-primary">
-                        Extracted Outputs ({selectedStep.extractedOutputs.length})
+                        {t('runner.reports.chained.extractedOutputsHeading', { count: selectedStep.extractedOutputs.length })}
                       </div>
                       {selectedStep.extractedOutputs.length === 0 ? (
                         <div className="text-[11px] text-tx-muted">
-                          No variables extracted from this step. Open the <strong>Response</strong> tab and click{' '}
-                          <strong>Pick JSON Field</strong> to add one.
+                          {tRich('runner.reports.chained.noExtractedOutputs', undefined, {
+                            resp: (content) => <strong>{content}</strong>,
+                            pick: (content) => <strong>{content}</strong>,
+                          })}
                         </div>
                       ) : (
                         <div className="space-y-1.5">
@@ -701,14 +741,18 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                                     ? isRevealed
                                       ? rawSecret
                                       : out.value
-                                    : out.error || 'Not found'}
+                                    : out.error || t('runner.reports.chained.outputNotFound')}
                                 </span>
                                 {out.isSecret && rawSecret && (
                                   <button
                                     type="button"
                                     onClick={() => toggleReveal(revealKey)}
                                     className="rounded p-1 text-tx-muted hover:bg-hover hover:text-tx-primary"
-                                    title={isRevealed ? 'Hide secret' : 'Reveal secret (session only)'}
+                                    title={
+                                      isRevealed
+                                        ? t('runner.reports.chained.hideSecretTitle')
+                                        : t('runner.reports.chained.revealSecretTitle')
+                                    }
                                   >
                                     {isRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                                   </button>
@@ -726,8 +770,9 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                   <>
                     {!capturedExchange ? (
                       <div className="rounded-xl border border-line bg-card p-4 text-tx-muted">
-                        Response body is only retained in active session memory (never persisted to disk). Re-run with{' '}
-                        <strong>Persist responses for session</strong> enabled to inspect or pick JSON fields.
+                        {tRich('runner.reports.chained.responseNotRetained', undefined, {
+                          persist: (content) => <strong>{content}</strong>,
+                        })}
                       </div>
                     ) : (
                       <div className="space-y-3">
@@ -740,7 +785,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                                 responseSubView === 'pretty' ? 'bg-card text-tx-primary' : 'text-tx-muted'
                               }`}
                             >
-                              Pretty Body
+                              {t('runner.reports.chained.prettyBody')}
                             </button>
                             {onAddExtractorToStep && !isReadOnlyCloudReport && (
                               <button
@@ -753,12 +798,15 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                                 }`}
                               >
                                 <Sparkles className="h-3 w-3" />
-                                <span>Pick JSON Field</span>
+                                <span>{t('runner.reports.chained.pickJsonField')}</span>
                               </button>
                             )}
                           </div>
                           <span className="font-mono text-[11px] text-tx-muted">
-                            HTTP {selectedStep.httpStatus} • {selectedStep.sizeBytes} B
+                            {t('runner.reports.chained.responseMeta', {
+                              status: selectedStep.httpStatus,
+                              bytes: selectedStep.sizeBytes,
+                            })}
                           </span>
                         </div>
 
@@ -769,12 +817,14 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                           />
                         ) : (
                           <pre className="max-h-96 overflow-auto rounded-xl border border-line bg-card p-3 font-mono text-[11px] text-tx-primary whitespace-pre-wrap break-words">
-                            {tryPrettyBody(capturedExchange.responseBody || '(empty response body)')}
+                            {tryPrettyBody(
+                              capturedExchange.responseBody || t('runner.reports.chained.emptyResponseFallback')
+                            )}
                           </pre>
                         )}
 
                         <StepHeadersBlock
-                          title="Response Headers"
+                          title={t('runner.reports.common.responseHeadersTitle')}
                           headers={capturedExchange.responseHeaders || {}}
                           layout="list"
                           formatValue={(k, v) =>
@@ -790,12 +840,12 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                   <>
                     {!capturedExchange ? (
                       <div className="rounded-xl border border-line bg-card p-4 text-tx-muted">
-                        Resolved request details are retained only in active session memory.
+                        {t('runner.reports.chained.requestNotRetained')}
                       </div>
                     ) : (
                       <div className="space-y-3">
                         <StepHeadersBlock
-                          title="Request Headers"
+                          title={t('runner.reports.common.requestHeadersTitle')}
                           headers={capturedExchange.requestHeaders || {}}
                           layout="list"
                           formatValue={(k, v) =>
@@ -804,7 +854,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                         />
                         {capturedExchange.requestBody && (
                           <StepBodyBlock
-                            title="Request Body"
+                            title={t('runner.reports.common.requestBodyTitle')}
                             body={capturedExchange.requestBody}
                             variant="card"
                           />
@@ -822,7 +872,7 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                         : undefined
                     }
                     testResults={selectedStep.testResults}
-                    emptyMessage="No pm.test() assertions executed in this step."
+                    emptyMessage={t('runner.reports.chained.noAssertions')}
                     variant="chained"
                   />
                 )}
@@ -835,11 +885,15 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                   <div className="rounded-xl border border-line bg-card p-3 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-tx-primary">
-                        Attempt History ({selectedStep.attemptHistory.length} attempts)
+                        {t('runner.reports.chained.attemptHistoryTitle', {
+                          count: selectedStep.attemptHistory.length,
+                        })}
                       </span>
                       {selectedStep.totalAttemptDurationMs !== undefined && (
                         <span className="font-mono text-[11px] text-tx-muted">
-                          Total: {(selectedStep.totalAttemptDurationMs / 1000).toFixed(2)}s
+                          {t('runner.reports.chained.attemptHistoryTotal', {
+                            sec: (selectedStep.totalAttemptDurationMs / 1000).toFixed(2),
+                          })}
                         </span>
                       )}
                     </div>
@@ -861,11 +915,13 @@ export const ChainedReportView: React.FC<ChainedReportViewProps> = ({
                               <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${pillCls}`}>
                                 {att.outcome.replace('_', ' ')}
                               </span>
-                              <span className="text-tx-secondary">HTTP {att.httpStatus || '-'}</span>
+                              <span className="text-tx-secondary">
+                                {t('runner.reports.chained.attemptHttp', { status: att.httpStatus || '-' })}
+                              </span>
                               <span className="text-tx-muted">{att.timeMs}ms</span>
                               {att.delayBeforeNextMs !== undefined && (
                                 <span className="ml-auto text-[10px] text-tx-faint">
-                                  waited {att.delayBeforeNextMs}ms before retry
+                                  {t('runner.reports.chained.attemptWaited', { ms: att.delayBeforeNextMs })}
                                 </span>
                               )}
                             </div>

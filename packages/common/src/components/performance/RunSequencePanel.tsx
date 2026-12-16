@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowDown, ArrowUp, CheckSquare, FileCode2, GripVertical, KeyRound, Plus, RefreshCw, RotateCcw, Square, Trash2 } from 'lucide-react';
+import { t } from '../../i18n';
+import { tRich } from '../../i18n/rich';
 import type {
   Collection,
   PerformanceDurationUnit,
@@ -134,7 +136,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
       {/* Execution Mode Toggle (Performance mode only) */}
       {!isFunctional && (
       <div className="border-b border-line pb-3">
-        <div className="mb-1.5 text-xs font-semibold text-tx-primary">Execution &amp; Auth Mode</div>
+        <div className="mb-1.5 text-xs font-semibold text-tx-primary">{t('runner.sequence.executionModeTitle')}</div>
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
           <button
             type="button"
@@ -145,9 +147,9 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                 : 'border-line bg-card text-tx-muted hover:bg-hover hover:text-tx-primary'
             }`}
           >
-            <div className="text-xs font-semibold">Sequential (Per VU)</div>
+            <div className="text-xs font-semibold">{t('runner.sequence.sequentialTitle')}</div>
             <div className="mt-0.5 text-[11px] opacity-80">
-              Every VU runs all checked requests in order on each loop.
+              {t('runner.sequence.sequentialDesc')}
             </div>
           </button>
 
@@ -162,10 +164,10 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
           >
             <div className="flex items-center gap-1.5 text-xs font-semibold">
               <KeyRound className="h-3.5 w-3.5 text-amber-500" />
-              <span>Pre-run Setup (1x)</span>
+              <span>{t('runner.sequence.preRunSetupTitle')}</span>
             </div>
             <div className="mt-0.5 text-[11px] opacity-80">
-              Run selected setup/token request(s) once before load starts.
+              {t('runner.sequence.preRunSetupDesc')}
             </div>
           </button>
         </div>
@@ -177,14 +179,16 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
         <div className="border-b border-line py-3">
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="text-xs font-semibold text-amber-600 dark:text-amber-400">
-              Pre-run Setup Requests ({setupItems.length})
+              {t('runner.sequence.preRunSectionTitle', { count: setupItems.length })}
             </div>
-            <span className="text-[10px] text-tx-muted">Excluded from load metrics • Fail-fast</span>
+            <span className="text-[10px] text-tx-muted">{t('runner.sequence.preRunMeta')}</span>
           </div>
 
           {setupItems.length === 0 ? (
             <div className="rounded-lg border border-dashed border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-              Mark one or more requests below as <span className="font-semibold">Setup 1x</span> (e.g. POST get token), or add one from your collection.
+              {tRich('runner.sequence.preRunEmptyHelp', undefined, {
+                setupBadge: (text) => <span className="font-semibold">{text}</span>,
+              })}
             </div>
           ) : (
             <div className="space-y-1">
@@ -251,7 +255,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                           ? 'border-amber-500/30 bg-amber-500/10 cursor-grab active:cursor-grabbing'
                           : 'border-amber-500/30 bg-amber-500/10'
                     }`}
-                    title={canReorderSetup ? 'Drag or use arrows to reorder Pre-run Setup execution' : item.path}
+                    title={canReorderSetup ? t('runner.sequence.reorderSetupTitle') : item.path}
                   >
                     {dropPos === 'before' && (
                       <div className="pointer-events-none absolute top-0 left-0 right-0 z-20 flex h-0.5 items-center bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]">
@@ -272,7 +276,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                       {item.name}
                     </span>
                     <span className="hidden rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300 sm:inline-block">
-                      SETUP 1x
+                      {t('runner.sequence.setup1xBadge')}
                     </span>
                     {canReorderSetup && (
                       <div className="flex shrink-0 items-center gap-0.5 opacity-70 group-hover:opacity-100">
@@ -281,7 +285,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                           disabled={idx === 0}
                           onClick={() => moveSetupItem(item.id, -1)}
                           className="rounded p-0.5 text-tx-muted hover:bg-hover hover:text-tx-primary disabled:pointer-events-none disabled:opacity-30"
-                          title="Move setup request up"
+                          title={t('runner.sequence.moveSetupUpTitle')}
                         >
                           <ArrowUp className="h-3 w-3" />
                         </button>
@@ -290,7 +294,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                           disabled={idx === setupItems.length - 1}
                           onClick={() => moveSetupItem(item.id, 1)}
                           className="rounded p-0.5 text-tx-muted hover:bg-hover hover:text-tx-primary disabled:pointer-events-none disabled:opacity-30"
-                          title="Move setup request down"
+                          title={t('runner.sequence.moveSetupDownTitle')}
                         >
                           <ArrowDown className="h-3 w-3" />
                         </button>
@@ -300,7 +304,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                       type="button"
                       onClick={() => toggleSetupRole(item.id)}
                       className="rounded p-1 text-tx-muted hover:bg-hover hover:text-rose-500 transition"
-                      title="Remove from Pre-run Setup"
+                      title={t('runner.sequence.removeSetupTitle')}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -317,7 +321,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                 onChange={(e) => setExtraSetupPickerId(e.target.value)}
                 className="h-7 min-w-0 flex-1 rounded-md border border-line bg-element px-2 text-xs text-tx-secondary focus:border-sky-500 focus:outline-none"
               >
-                <option value="">+ Pull setup/token request from collection...</option>
+                <option value="">{t('runner.sequence.pullFromColPlaceholder')}</option>
                 {availableCollectionAdditions.map((req) => (
                   <option key={req.id} value={req.id}>
                     [{req.method}] {req.path}
@@ -331,7 +335,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                 className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-card px-2 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary disabled:opacity-40"
               >
                 <Plus className="h-3 w-3" />
-                <span>Add</span>
+                <span>{t('runner.sequence.add')}</span>
               </button>
             </div>
           )}
@@ -349,7 +353,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
               <div className="mt-2.5 space-y-1.5 rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-2 text-[11px]">
                 <div className="flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-300">
                   <RefreshCw className="h-3 w-3" />
-                  <span>Live Token / Setup Refresh</span>
+                  <span>{t('runner.sequence.liveRefreshTitle')}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-tx-secondary">
                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -359,7 +363,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                       onChange={(e) => onChangeSetupRefresh({ ...refreshCfg, enabled: e.target.checked })}
                       className="h-3.5 w-3.5 accent-amber-500"
                     />
-                    <span>Every</span>
+                    <span>{t('runner.sequence.every')}</span>
                   </label>
                   <NumericIntegerInput
                     disabled={!refreshCfg.enabled}
@@ -392,8 +396,8 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                     }}
                     className="h-6 rounded border border-line bg-card px-1.5 text-[11px] text-tx-primary disabled:opacity-50"
                   >
-                    <option value="minutes">mins</option>
-                    <option value="seconds">secs</option>
+                    <option value="minutes">{t('runner.sequence.unitMins')}</option>
+                    <option value="seconds">{t('runner.stress.unitSecs')}</option>
                   </select>
                 </div>
 
@@ -405,11 +409,11 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                       onChange={(e) => onChangeSetupRefresh({ ...refreshCfg, refreshOn401: e.target.checked })}
                       className="h-3.5 w-3.5 accent-amber-500"
                     />
-                    <span>Also refresh on HTTP 401</span>
+                    <span>{t('runner.sequence.alsoRefreshOn401')}</span>
                   </label>
                   {refreshCfg.refreshOn401 && (
                     <label className="inline-flex items-center gap-1 text-[10px] text-tx-muted">
-                      <span>Cooldown</span>
+                      <span>{t('runner.sequence.cooldown')}</span>
                       <NumericIntegerInput
                         value={refreshCfg.cooldownSec}
                         min={15}
@@ -423,7 +427,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                         }
                         className="h-5 w-12 rounded border border-line bg-card px-1 font-mono text-[10px] text-tx-primary"
                       />
-                      <span>s</span>
+                      <span>{t('runner.thresholds.secondsShort')}</span>
                     </label>
                   )}
                 </div>
@@ -436,7 +440,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
       {/* Run Sequence Header */}
       <div className={`flex items-center justify-between gap-2 pb-2 ${isFunctional ? '' : 'pt-3'}`}>
         <div className="text-xs font-semibold text-tx-primary">
-          Run Sequence ({selectedLoopCount}/{loopItems.length})
+          {t('runner.sequence.header', { selected: selectedLoopCount, total: loopItems.length })}
         </div>
         <div className="flex items-center gap-2 text-[11px]">
           <button
@@ -444,7 +448,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
             onClick={() => toggleAll(false)}
             className="text-tx-muted hover:text-tx-primary transition"
           >
-            Deselect All
+            {t('runner.sequence.deselectAll')}
           </button>
           <span className="text-line-strong">•</span>
           <button
@@ -452,7 +456,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
             onClick={() => toggleAll(true)}
             className="text-tx-muted hover:text-tx-primary transition"
           >
-            Select All
+            {t('runner.sequence.selectAll')}
           </button>
           <span className="text-line-strong">•</span>
           <button
@@ -464,7 +468,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
             className="inline-flex items-center gap-1 text-tx-muted hover:text-tx-primary transition"
           >
             <RotateCcw className="h-3 w-3" />
-            <span>Reset</span>
+            <span>{t('runner.sequence.reset')}</span>
           </button>
         </div>
       </div>
@@ -535,7 +539,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                     ? 'border-line bg-card text-tx-primary cursor-grab active:cursor-grabbing'
                     : 'border-transparent bg-element/40 text-tx-muted opacity-75 cursor-grab active:cursor-grabbing'
               }`}
-              title="Drag to reorder execution sequence"
+              title={t('runner.sequence.dragReorderTitle')}
             >
               {dropPos === 'before' && (
                 <div className="pointer-events-none absolute top-0 left-0 right-0 z-20 flex items-center h-0.5 bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.9)]">
@@ -553,7 +557,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                 type="button"
                 onClick={() => toggleSelect(item.id)}
                 className="shrink-0 text-sky-500 hover:text-sky-400"
-                title={item.selected ? 'Exclude from run' : 'Include in run'}
+                title={item.selected ? t('runner.sequence.excludeFromRunTitle') : t('runner.sequence.includeInRunTitle')}
               >
                 {item.selected ? <CheckSquare className="h-3.5 w-3.5" /> : <Square className="h-3.5 w-3.5 text-tx-faint" />}
               </button>
@@ -569,10 +573,10 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
               {hasScripts && (
                 <span
                   className="inline-flex items-center gap-0.5 rounded bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-medium text-violet-600 dark:text-violet-300"
-                  title="Contains Pre-request / Post-response script"
+                  title={t('runner.sequence.hasScriptsTitle')}
                 >
                   <FileCode2 className="h-2.5 w-2.5" />
-                  <span>JS</span>
+                  <span>{t('runner.sequence.scriptsBadge')}</span>
                 </span>
               )}
               {!isFunctional && executionMode === 'pre_run_setup' && (
@@ -580,9 +584,9 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                   type="button"
                   onClick={() => toggleSetupRole(item.id)}
                   className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300 hover:bg-amber-500/20 transition"
-                  title="Mark this request as Pre-run Setup (1x)"
+                  title={t('runner.sequence.markSetupTitle')}
                 >
-                  Set Setup 1x
+                  {t('runner.sequence.setSetup1x')}
                 </button>
               )}
               <div className="flex shrink-0 items-center gap-0.5 opacity-60 group-hover:opacity-100">
@@ -590,7 +594,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                   type="button"
                   onClick={() => moveItem(item.id, -1)}
                   className="rounded p-0.5 text-tx-muted hover:bg-hover hover:text-tx-primary"
-                  title="Move up"
+                  title={t('runner.sequence.moveUpTitle')}
                 >
                   <ArrowUp className="h-3 w-3" />
                 </button>
@@ -598,7 +602,7 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
                   type="button"
                   onClick={() => moveItem(item.id, 1)}
                   className="rounded p-0.5 text-tx-muted hover:bg-hover hover:text-tx-primary"
-                  title="Move down"
+                  title={t('runner.sequence.moveDownTitle')}
                 >
                   <ArrowDown className="h-3 w-3" />
                 </button>
@@ -613,13 +617,13 @@ export const RunSequencePanel: React.FC<RunSequencePanelProps> = ({
         <div className="mt-3 rounded-lg border border-violet-500/25 bg-violet-500/5 p-2.5 text-xs">
           <label className="flex items-start justify-between gap-2 cursor-pointer">
             <div>
-              <div className="font-semibold text-tx-primary">Run in-loop Pre/Post scripts</div>
+              <div className="font-semibold text-tx-primary">{t('runner.sequence.runScriptsTitle')}</div>
               <div className="mt-0.5 text-[11px] text-tx-muted">
                 {runInLoopScripts
                   ? platformId === 'desktop'
-                    ? 'Active: Runs pre/post scripts per iteration (lower max throughput).'
-                    : 'Active: Scripts run per iteration.'
-                  : 'Disabled: Skips per-iteration scripts for maximum HTTP throughput.'}
+                    ? t('runner.sequence.runScriptsDesktopActive')
+                    : t('runner.sequence.runScriptsActive')
+                  : t('runner.sequence.runScriptsDisabled')}
               </div>
             </div>
             <input

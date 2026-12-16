@@ -4,6 +4,8 @@ import { useApiStore } from '../store/useApiStore';
 import { ProjectRole } from '../types/api';
 import { getUserScopeRank } from '../lib/jwt';
 import { useBackHandler } from '../lib/backNavigation';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 
 interface EnvironmentPermissionModalProps {
   isOpen: boolean;
@@ -13,34 +15,29 @@ interface EnvironmentPermissionModalProps {
   onSave: (role: ProjectRole) => void;
 }
 
-const ROLE_OPTIONS: Array<{
-  role: ProjectRole;
-  title: string;
-  desc: string;
-  badgeClass: string;
-}> = [
+const ROLE_OPTIONS = [
   {
-    role: 'reader',
-    title: '🟢 All Members (Reader+)',
-    desc: 'Accessible to all members assigned to this project.',
+    role: 'reader' as ProjectRole,
+    titleKey: 'environment.permission.roleReaderTitle' as const,
+    descKey: 'environment.permission.roleReaderDesc' as const,
     badgeClass: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
   },
   {
-    role: 'contributor',
-    title: '🟡 Contributor+',
-    desc: 'Restricted to Contributors, Maintainers, and Admins.',
+    role: 'contributor' as ProjectRole,
+    titleKey: 'environment.permission.roleContributorTitle' as const,
+    descKey: 'environment.permission.roleContributorDesc' as const,
     badgeClass: 'bg-amber-500/10 text-amber-400 border border-amber-500/20',
   },
   {
-    role: 'maintainer',
-    title: '🔵 Maintainer+',
-    desc: 'Restricted to Maintainers and Admins.',
+    role: 'maintainer' as ProjectRole,
+    titleKey: 'environment.permission.roleMaintainerTitle' as const,
+    descKey: 'environment.permission.roleMaintainerDesc' as const,
     badgeClass: 'bg-sky-500/10 text-sky-400 border border-sky-500/20',
   },
   {
-    role: 'admin',
-    title: '🔴 Admin Only',
-    desc: 'Restricted strictly to Project Admins and Superadmins.',
+    role: 'admin' as ProjectRole,
+    titleKey: 'environment.permission.roleAdminTitle' as const,
+    descKey: 'environment.permission.roleAdminDesc' as const,
     badgeClass: 'bg-rose-500/10 text-rose-400 border border-rose-500/20',
   },
 ];
@@ -110,7 +107,7 @@ export const EnvironmentPermissionModal: React.FC<EnvironmentPermissionModalProp
         <div className="flex items-center justify-between pb-3 border-b border-line">
           <div className="flex items-center gap-2">
             <Shield className="h-4 w-4 text-sky-400" />
-            <h3 className="text-sm font-bold text-tx-primary">Environment Permission</h3>
+            <h3 className="text-sm font-bold text-tx-primary">{t('environment.permission.title')}</h3>
           </div>
           <button
             type="button"
@@ -122,8 +119,11 @@ export const EnvironmentPermissionModal: React.FC<EnvironmentPermissionModalProp
         </div>
 
         <p className="text-xs text-tx-muted my-4 leading-relaxed">
-          Configure the minimum project role required to view and sync{' '}
-          <strong className="text-tx-secondary">"{environmentName}"</strong>.
+          {tRich(
+            'environment.permission.description',
+            { name: environmentName },
+            { strong: (content) => <strong className="text-tx-secondary">{content}</strong> },
+          )}
         </p>
 
         <form onSubmit={handleSave} className="space-y-4">
@@ -146,7 +146,11 @@ export const EnvironmentPermissionModal: React.FC<EnvironmentPermissionModalProp
                       ? 'border-sky-500/60 bg-sky-500/10 cursor-pointer shadow-sm'
                       : 'border-line bg-element/40 hover:border-line-strong cursor-pointer'
                   }`}
-                  title={isOptionDisabled ? `Higher role required to assign ${opt.role}` : undefined}
+                  title={
+                    isOptionDisabled
+                      ? t('environment.permission.higherRoleTooltip', { role: opt.role })
+                      : undefined
+                  }
                 >
                   <input
                     type="radio"
@@ -159,12 +163,12 @@ export const EnvironmentPermissionModal: React.FC<EnvironmentPermissionModalProp
                   />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-tx-secondary">{opt.title}</span>
+                      <span className="text-xs font-semibold text-tx-secondary">{t(opt.titleKey)}</span>
                       <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${opt.badgeClass}`}>
                         {opt.role}
                       </span>
                     </div>
-                    <p className="text-[11px] text-tx-muted mt-0.5 leading-snug">{opt.desc}</p>
+                    <p className="text-[11px] text-tx-muted mt-0.5 leading-snug">{t(opt.descKey)}</p>
                   </div>
                 </label>
               );
@@ -177,14 +181,14 @@ export const EnvironmentPermissionModal: React.FC<EnvironmentPermissionModalProp
               onClick={onClose}
               className="rounded-xl px-4 py-2 text-xs font-semibold text-tx-muted hover:bg-hover hover:text-tx-primary transition"
             >
-              Cancel
+              {t('common.actions.cancel')}
             </button>
             <button
               type="submit"
               className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-sky-500/20 hover:from-sky-400 hover:to-blue-500 active:scale-95 transition"
             >
               <Check className="h-3.5 w-3.5" />
-              <span>Save Permission</span>
+              <span>{t('environment.permission.saveButton')}</span>
             </button>
           </div>
         </form>

@@ -6,6 +6,7 @@ import { hasSystemCapability } from '../lib/permissions';
 import { formatAuditMetadataEntries, resolveAuditActor } from '../lib/audit';
 import { AuditLogFilterOptions, SecurityAuditLog } from '../types';
 import { formatDateTimeOrFallback } from '@airrest/common/date';
+import { t } from '@airrest/common/i18n';
 
 const AUDIT_PAGE_SIZE = 50;
 const EMPTY_FILTER_OPTIONS: AuditLogFilterOptions = {
@@ -16,20 +17,32 @@ const EMPTY_FILTER_OPTIONS: AuditLogFilterOptions = {
   projects: [],
 };
 
-const TARGET_TYPE_LABELS: Record<string, string> = {
-  user: 'User',
-  team: 'Team',
-  team_member: 'Team Member',
-  project: 'Project',
-  project_member: 'Project Member',
-  collection: 'Collection',
-  environment: 'Environment',
-  feature_policy: 'Feature Policy',
-  retention: 'Retention Cleanup',
+type TargetTypeLabelKey =
+  | 'hub.auditLogs.target.user'
+  | 'hub.auditLogs.target.team'
+  | 'hub.auditLogs.target.teamMember'
+  | 'hub.auditLogs.target.project'
+  | 'hub.auditLogs.target.projectMember'
+  | 'hub.auditLogs.target.collection'
+  | 'hub.auditLogs.target.environment'
+  | 'hub.auditLogs.target.featurePolicy'
+  | 'hub.auditLogs.target.retention';
+
+const TARGET_TYPE_LABEL_KEYS: Record<string, TargetTypeLabelKey> = {
+  user: 'hub.auditLogs.target.user',
+  team: 'hub.auditLogs.target.team',
+  team_member: 'hub.auditLogs.target.teamMember',
+  project: 'hub.auditLogs.target.project',
+  project_member: 'hub.auditLogs.target.projectMember',
+  collection: 'hub.auditLogs.target.collection',
+  environment: 'hub.auditLogs.target.environment',
+  feature_policy: 'hub.auditLogs.target.featurePolicy',
+  retention: 'hub.auditLogs.target.retention',
 };
 
 function formatTargetTypeLabel(targetType: string): string {
-  return TARGET_TYPE_LABELS[targetType] || targetType.replace(/_/g, ' ');
+  const key = TARGET_TYPE_LABEL_KEYS[targetType];
+  return key ? t(key) : targetType.replace(/_/g, ' ');
 }
 
 export const AuditLogsView: React.FC = () => {
@@ -100,7 +113,7 @@ export const AuditLogsView: React.FC = () => {
       setHasMore(data.length >= AUDIT_PAGE_SIZE);
     } catch (err: any) {
       if (seq !== loadSeqRef.current) return;
-      setErrorMsg(err?.message || 'Failed to load security audit logs');
+      setErrorMsg(err?.message || t('hub.auditLogs.loadFailed'));
     } finally {
       if (seq === loadSeqRef.current) {
         setIsLoading(false);
@@ -123,13 +136,13 @@ export const AuditLogsView: React.FC = () => {
   if (!canViewAuditLogs) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-zinc-400">
-        Access Denied: Auditor or Superadmin privileges required.
+        {t('hub.auditLogs.accessDenied')}
       </div>
     );
   }
 
   const hasFilters = Boolean(actionFilter || targetTypeFilter || actorFilter || teamFilter || projectFilter);
-  const teamNameById = new Map(filterOptions.teams.map((t) => [t.id, t.name]));
+  const teamNameById = new Map(filterOptions.teams.map((team) => [team.id, team.name]));
   const visibleProjectOptions = teamFilter
     ? filterOptions.projects.filter((p) => p.team_id === teamFilter)
     : filterOptions.projects;
@@ -167,9 +180,9 @@ export const AuditLogsView: React.FC = () => {
               <ScrollText className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-zinc-100">Security Audit Logs</h1>
+              <h1 className="text-lg font-bold text-zinc-100">{t('hub.auditLogs.title')}</h1>
               <p className="text-xs text-zinc-400 mt-0.5">
-                Append-only administrative timeline covering user lifecycle, team and project CRUD, membership grants, feature controls, retention cleanup, and resource boundary changes.
+                {t('hub.auditLogs.subtitle')}
               </p>
             </div>
           </div>
@@ -181,7 +194,7 @@ export const AuditLogsView: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/90 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 transition disabled:opacity-50 shrink-0 self-start sm:self-auto"
           >
             {isLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
-            <span>Refresh</span>
+            <span>{t('hub.common.refresh')}</span>
           </button>
         </div>
 
@@ -189,12 +202,12 @@ export const AuditLogsView: React.FC = () => {
         <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <select
-              aria-label="Filter by target type"
+              aria-label={t('hub.auditLogs.filterTargetAria')}
               value={targetTypeFilter}
               onChange={(e) => setTargetTypeFilter(e.target.value)}
               className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
             >
-              <option value="">All target types</option>
+              <option value="">{t('hub.auditLogs.allTargets')}</option>
               {filterOptions.target_types.map((targetType) => (
                 <option key={targetType} value={targetType}>
                   {formatTargetTypeLabel(targetType)}
@@ -203,12 +216,12 @@ export const AuditLogsView: React.FC = () => {
             </select>
 
             <select
-              aria-label="Filter by action"
+              aria-label={t('hub.auditLogs.filterActionAria')}
               value={actionFilter}
               onChange={(e) => setActionFilter(e.target.value)}
               className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
             >
-              <option value="">All actions</option>
+              <option value="">{t('hub.auditLogs.allActions')}</option>
               {filterOptions.actions.map((action) => (
                 <option key={action} value={action}>
                   {action}
@@ -217,50 +230,50 @@ export const AuditLogsView: React.FC = () => {
             </select>
 
             <select
-              aria-label="Filter by actor"
+              aria-label={t('hub.auditLogs.filterActorAria')}
               value={actorFilter}
               onChange={(e) => setActorFilter(e.target.value)}
               className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
             >
-              <option value="">All actors</option>
+              <option value="">{t('hub.auditLogs.allActors')}</option>
               {filterOptions.actors.map((actor) => {
                 const label = actor.name ? `${actor.name} (${actor.email})` : actor.email;
                 return (
                   <option key={actor.id} value={actor.id}>
-                    {actor.inactive ? `${label} (inactive)` : label}
+                    {actor.inactive ? `${label}${t('hub.auditLogs.inactiveSuffix')}` : label}
                   </option>
                 );
               })}
             </select>
 
             <select
-              aria-label="Filter by team"
+              aria-label={t('hub.auditLogs.filterTeamAria')}
               value={teamFilter}
               onChange={(e) => handleTeamFilterChange(e.target.value)}
               className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
             >
-              <option value="">All teams</option>
+              <option value="">{t('hub.auditLogs.allTeams')}</option>
               {filterOptions.teams.map((team) => (
                 <option key={team.id} value={team.id}>
-                  {team.deleted ? `${team.name} (deleted)` : team.name}
+                  {team.deleted ? `${team.name}${t('hub.auditLogs.deletedSuffix')}` : team.name}
                 </option>
               ))}
             </select>
 
             <select
-              aria-label="Filter by project"
+              aria-label={t('hub.auditLogs.filterProjectAria')}
               value={projectFilter}
               onChange={(e) => setProjectFilter(e.target.value)}
               className="rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
             >
-              <option value="">All projects</option>
+              <option value="">{t('hub.auditLogs.allProjects')}</option>
               {visibleProjectOptions.map((project) => {
                 const parentTeamName =
                   !teamFilter && project.team_id ? teamNameById.get(project.team_id) : undefined;
                 const baseLabel = parentTeamName ? `${project.name} · ${parentTeamName}` : project.name;
                 return (
                   <option key={project.id} value={project.id}>
-                    {project.deleted ? `${baseLabel} (deleted)` : baseLabel}
+                    {project.deleted ? `${baseLabel}${t('hub.auditLogs.deletedSuffix')}` : baseLabel}
                   </option>
                 );
               })}
@@ -273,7 +286,7 @@ export const AuditLogsView: React.FC = () => {
                   onClick={handleResetFilters}
                   className="rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 transition"
                 >
-                  Reset Filters
+                  {t('hub.auditLogs.resetFilters')}
                 </button>
               )}
             </div>
@@ -293,12 +306,12 @@ export const AuditLogsView: React.FC = () => {
             <table className="w-full min-w-[820px] text-left text-xs">
               <thead className="border-b border-zinc-800 bg-zinc-950/80 text-zinc-400 uppercase text-[10px] font-semibold">
                 <tr>
-                  <th className="px-4 py-3">Time</th>
-                  <th className="px-4 py-3">Actor</th>
-                  <th className="px-4 py-3">Action</th>
-                  <th className="px-4 py-3">Target</th>
-                  <th className="px-4 py-3">Scope</th>
-                  <th className="px-4 py-3">Details</th>
+                  <th className="px-4 py-3">{t('hub.auditLogs.colTime')}</th>
+                  <th className="px-4 py-3">{t('hub.auditLogs.colActor')}</th>
+                  <th className="px-4 py-3">{t('hub.auditLogs.colAction')}</th>
+                  <th className="px-4 py-3">{t('hub.auditLogs.colTarget')}</th>
+                  <th className="px-4 py-3">{t('hub.auditLogs.colScope')}</th>
+                  <th className="px-4 py-3">{t('hub.auditLogs.colDetails')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/60 text-zinc-200">
@@ -306,13 +319,13 @@ export const AuditLogsView: React.FC = () => {
                   <tr>
                     <td colSpan={6} className="px-4 py-10 text-center text-zinc-500">
                       <Loader2 className="mx-auto h-5 w-5 animate-spin mb-2" />
-                      Loading security audit logs...
+                      {t('hub.auditLogs.loading')}
                     </td>
                   </tr>
                 ) : auditLogs.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-10 text-center text-zinc-500">
-                      No security audit events match the selected filters.
+                      {t('hub.auditLogs.empty')}
                     </td>
                   </tr>
                 ) : (
@@ -331,7 +344,9 @@ export const AuditLogsView: React.FC = () => {
                       : log.target?.name || (log.target?.id ? `${log.target.id.slice(0, 8)}…` : '');
                     const targetSecondary =
                       isUserTarget && log.target?.name && log.target?.email ? log.target.email : '';
-                    const targetStatusLabel = isUserTarget ? '(inactive)' : '(deleted)';
+                    const targetStatusLabel = isUserTarget
+                      ? t('hub.auditBanner.inactiveBadge')
+                      : t('hub.auditLogs.deletedBadge');
                     const detailEntries = formatAuditMetadataEntries(log.metadata);
 
                     return (
@@ -342,11 +357,11 @@ export const AuditLogsView: React.FC = () => {
                         <td className="px-4 py-3" title={log.actor?.id || log.actor?.email || undefined}>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-medium text-zinc-200 truncate max-w-[190px]">
-                              {actorDisplay?.name || 'system'}
+                              {actorDisplay?.name || t('hub.auditLogs.systemActor')}
                             </span>
                             {actorDisplay?.inactive && (
                               <span className="inline-flex items-center rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0 text-[9px] font-medium text-amber-300">
-                                (inactive)
+                                {t('hub.auditBanner.inactiveBadge')}
                               </span>
                             )}
                           </div>
@@ -357,7 +372,7 @@ export const AuditLogsView: React.FC = () => {
                           )}
                           <div className="mt-1 flex items-center gap-1.5">
                             <span className="inline-flex rounded px-1.5 py-0.2 text-[9px] font-bold uppercase tracking-wider bg-zinc-800 text-zinc-300 border border-zinc-700/60">
-                              {log.actor?.role || 'system'}
+                              {log.actor?.role || t('hub.auditLogs.systemActor')}
                             </span>
                           </div>
                         </td>
@@ -369,7 +384,7 @@ export const AuditLogsView: React.FC = () => {
                         <td className="px-4 py-3" title={log.target?.id || undefined}>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold bg-zinc-800/90 text-zinc-300 border border-zinc-700/60">
-                              {log.target?.type || 'unknown'}
+                              {log.target?.type || t('hub.auditLogs.unknownTarget')}
                             </span>
                             {log.target?.deleted && (
                               <span className="inline-flex items-center rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0 text-[9px] font-medium text-amber-300">
@@ -391,26 +406,30 @@ export const AuditLogsView: React.FC = () => {
                         <td className="px-4 py-3 text-[11px] text-zinc-300 whitespace-nowrap">
                           {log.scope?.team && (
                             <div className="flex items-center gap-1.5" title={log.scope.team.id}>
-                              <span className="text-[10px] uppercase tracking-wider text-zinc-500">Team</span>
+                              <span className="text-[10px] uppercase tracking-wider text-zinc-500">
+                                {t('hub.auditLogs.scopeTeam')}
+                              </span>
                               <span className="font-medium text-zinc-200 truncate max-w-[160px]">
                                 {log.scope.team.name || `${log.scope.team.id.slice(0, 8)}…`}
                               </span>
                               {log.scope.team.deleted && (
                                 <span className="inline-flex items-center rounded border border-amber-500/25 bg-amber-500/10 px-1 py-0 text-[9px] font-medium text-amber-300">
-                                  (deleted)
+                                  {t('hub.auditLogs.deletedBadge')}
                                 </span>
                               )}
                             </div>
                           )}
                           {log.scope?.project && (
                             <div className="mt-0.5 flex items-center gap-1.5" title={log.scope.project.id}>
-                              <span className="text-[10px] uppercase tracking-wider text-zinc-500">Project</span>
+                              <span className="text-[10px] uppercase tracking-wider text-zinc-500">
+                                {t('hub.auditLogs.scopeProject')}
+                              </span>
                               <span className="font-medium text-zinc-200 truncate max-w-[160px]">
                                 {log.scope.project.name || `${log.scope.project.id.slice(0, 8)}…`}
                               </span>
                               {log.scope.project.deleted && (
                                 <span className="inline-flex items-center rounded border border-amber-500/25 bg-amber-500/10 px-1 py-0 text-[9px] font-medium text-amber-300">
-                                  (deleted)
+                                  {t('hub.auditLogs.deletedBadge')}
                                 </span>
                               )}
                             </div>
@@ -455,7 +474,7 @@ export const AuditLogsView: React.FC = () => {
               onClick={() => void loadAuditLogs(true)}
               className="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white transition disabled:opacity-50"
             >
-              {isLoading ? 'Loading...' : 'Load older logs'}
+              {isLoading ? t('hub.auditLogs.loadingMore') : t('hub.auditLogs.loadOlder')}
             </button>
           </div>
         )}

@@ -86,6 +86,8 @@ import {
   RequestSettingsPanel,
   RequestTestsPanel,
 } from './request-editor/RequestScriptsSettingsPanels';
+import { t } from '../i18n';
+import { tRich } from '../i18n/rich';
 export interface RequestEditorProps {
   onCollapseChange?: (collapsed: boolean) => void;
   mobileScrollContent?: React.ReactNode;
@@ -237,7 +239,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
   useBackHandler(isMethodMenuOpen, () => setIsMethodMenuOpen(false), 20);
   useBackHandler(isActionsMenuOpen, () => setIsActionsMenuOpen(false), 20);
 
-  const currentTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
+  const currentTab = tabs.find((tab) => tab.id === activeTabId) || tabs[0];
   const isDirty = currentTab ? isRequestModified(currentTab, collections) : false;
   const shortcutLabels = getRequestShortcutLabels();
 
@@ -571,13 +573,19 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
       key: authPrev.key,
       value: authPrev.value,
       valueType: authPrev.valueType,
-      badgeText: resolvedRequestAuth.isInherited ? 'Auth · Inherited' : 'From Auth',
+      badgeText: resolvedRequestAuth.isInherited
+        ? t('request.editor.authInheritedBadge')
+        : t('request.editor.fromAuthBadge'),
       actionLabel: resolvedRequestAuth.isInherited
-        ? `Open ${resolvedRequestAuth.source.kind === 'folder' ? 'Folder' : 'Collection'} Auth`
-        : 'Edit in Auth',
+        ? t('request.editor.openParentAuth', {
+            parent: resolvedRequestAuth.source.kind === 'folder'
+              ? t('request.editor.parentFolder')
+              : t('request.editor.parentCollection'),
+          })
+        : t('request.editor.editInAuth'),
       actionTitle: resolvedRequestAuth.isInherited
-        ? 'Open parent Authorization tab to modify this inherited header'
-        : 'Open Auth tab to modify this header',
+        ? t('request.editor.openParentAuthHeaderTitle')
+        : t('request.editor.openAuthHeaderTitle'),
       onActionClick: openAuthOrParentSource,
     });
   }
@@ -608,32 +616,42 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
       key: queryPrev.key,
       value: queryPrev.value,
       valueType: queryPrev.valueType,
-      badgeText: resolvedRequestAuth.isInherited ? 'Auth · Inherited' : 'From Auth',
+      badgeText: resolvedRequestAuth.isInherited
+        ? t('request.editor.authInheritedBadge')
+        : t('request.editor.fromAuthBadge'),
       actionLabel: resolvedRequestAuth.isInherited
-        ? `Open ${resolvedRequestAuth.source.kind === 'folder' ? 'Folder' : 'Collection'} Auth`
-        : 'Edit in Auth',
+        ? t('request.editor.openParentAuth', {
+            parent: resolvedRequestAuth.source.kind === 'folder'
+              ? t('request.editor.parentFolder')
+              : t('request.editor.parentCollection'),
+          })
+        : t('request.editor.editInAuth'),
       actionTitle: resolvedRequestAuth.isInherited
-        ? 'Open parent Authorization tab to modify this inherited Auth query parameter'
-        : 'Open Auth tab to modify this Auth query parameter',
+        ? t('request.editor.openParentAuthQueryTitle')
+        : t('request.editor.openAuthQueryTitle'),
       onActionClick: openAuthOrParentSource,
     });
   }
   if (headersAnalysis.bodyContentTypePreview) {
     const bodyPreview = headersAnalysis.bodyContentTypePreview;
     const overriddenByLabel =
-      bodyPreview.overriddenBy === 'auth' ? 'Auth header' : 'manual Content-Type header';
+      bodyPreview.overriddenBy === 'auth'
+        ? t('request.editor.overriddenByAuthHeader')
+        : t('request.editor.overriddenByManualContentType');
     derivedReadonlyRows.push({
       id: `${bodyPreview.id}:${currentTab?.id || 'no-tab'}:${currentTab?.bodyType || 'none'}:${bodyPreview.value}`,
       key: bodyPreview.key,
       value: bodyPreview.value,
       valueType: 'text',
-      badgeText: bodyPreview.isOverridden ? 'From Body (Overridden)' : 'From Body',
-      actionLabel: 'Edit in Body',
-      actionTitle: 'Open Body tab to modify this Content-Type',
+      badgeText: bodyPreview.isOverridden
+        ? t('request.editor.fromBodyOverriddenBadge')
+        : t('request.editor.fromBodyBadge'),
+      actionLabel: t('request.editor.editInBody'),
+      actionTitle: t('request.editor.openBodyTitle'),
       onActionClick: () => handleTabClick('body'),
       isOverridden: bodyPreview.isOverridden,
       overriddenTitle: bodyPreview.isOverridden
-        ? `Overridden by your active ${overriddenByLabel}`
+        ? t('request.editor.overriddenByTitle', { source: overriddenByLabel })
         : undefined,
     });
   }
@@ -687,7 +705,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
           copiedCurlTimerRef.current = null;
         }, 2000);
       } else {
-        setCopyCurlError('Clipboard unavailable');
+        setCopyCurlError(t('request.editor.clipboardUnavailable'));
         copiedCurlTimerRef.current = setTimeout(() => {
           setCopyCurlError(null);
           copiedCurlTimerRef.current = null;
@@ -695,7 +713,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
       }
     } catch (e) {
       console.error('Failed to generate cURL command', e);
-      setCopyCurlError('Failed to copy cURL');
+      setCopyCurlError(t('request.editor.copyCurlFailed'));
       copiedCurlTimerRef.current = setTimeout(() => {
         setCopyCurlError(null);
         copiedCurlTimerRef.current = null;
@@ -725,7 +743,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
           copiedHttpTimerRef.current = null;
         }, 2000);
       } else {
-        setCopyHttpError('Clipboard unavailable');
+        setCopyHttpError(t('request.editor.clipboardUnavailable'));
         copiedHttpTimerRef.current = setTimeout(() => {
           setCopyHttpError(null);
           copiedHttpTimerRef.current = null;
@@ -733,7 +751,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
       }
     } catch (e) {
       console.error('Failed to generate .http snippet', e);
-      setCopyHttpError('Failed to copy .http');
+      setCopyHttpError(t('request.editor.copyHttpFailed'));
       copiedHttpTimerRef.current = setTimeout(() => {
         setCopyHttpError(null);
         copiedHttpTimerRef.current = null;
@@ -829,7 +847,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
           {/* Request Name and Actions Bar */}
         {currentTab.deletedFromCollection && !savedRequestInfo && (
           <div role="status" className="mb-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-            This request or its collection was deleted during sync. Your open copy is still here. Use Save to choose a collection and save it as a new request.
+            {t('request.editor.deletedSyncNotice')}
           </div>
         )}
         <div className="mb-1.5 flex items-center justify-between gap-2 min-h-[28px] shrink-0">
@@ -840,7 +858,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 type="button"
                 onClick={() => setIsEditingNameOnMobile(false)}
                 className="flex items-center justify-center h-7 w-7 rounded-md border border-line bg-card text-tx-muted hover:text-tx-primary hover:bg-hover transition shrink-0"
-                title="Back to action buttons"
+                title={t('request.editor.backToActionsTitle')}
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -855,13 +873,13 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                       setIsEditingNameOnMobile(false);
                     }
                   }}
-                  placeholder="Untitled Request Name"
+                  placeholder={t('request.editor.namePlaceholder')}
                   className="bg-card border border-line rounded px-2.5 py-1 text-xs text-tx-primary placeholder-tx-faint focus:border-sky-500 focus:outline-none transition w-full pr-6"
                 />
                 {isDirty && (
                   <span
                     className="absolute right-2 h-2 w-2 rounded-full bg-amber-400 shrink-0 shadow-sm shadow-amber-400/50"
-                    title="Unsaved changes"
+                    title={t('request.editor.unsavedChangesTitle')}
                   />
                 )}
               </div>
@@ -869,7 +887,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 type="button"
                 onClick={() => setIsEditingNameOnMobile(false)}
                 className="flex items-center justify-center h-7 w-7 rounded-md bg-sky-600 hover:bg-sky-500 text-white transition shrink-0 shadow-sm"
-                title="Done"
+                title={t('request.editor.doneTitle')}
               >
                 <Check className="h-3.5 w-3.5" />
               </button>
@@ -886,7 +904,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                       setIsEditingNameOnMobile(true);
                     }}
                     className="flex items-center justify-center h-6 w-6 rounded-md border border-line bg-card text-tx-muted hover:text-sky-500 hover:border-line-strong transition shrink-0"
-                    title="Edit request name"
+                    title={t('request.editor.editNameTitle')}
                   >
                     <ChevronRight className="h-3.5 w-3.5 text-sky-500" />
                   </button>
@@ -897,13 +915,13 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                       type="text"
                       value={currentTab.name}
                       onChange={(e) => updateActiveRequest({ name: e.target.value })}
-                      placeholder="Untitled Request Name"
+                      placeholder={t('request.editor.namePlaceholder')}
                       className="bg-transparent font-medium text-xs text-tx-secondary hover:text-tx-primary focus:text-tx-primary focus:outline-none focus:border-b focus:border-sky-500 transition px-1 py-0.5 rounded w-full pr-5"
                     />
                     {isDirty && (
                       <span
                         className="absolute right-1 h-2 w-2 rounded-full bg-amber-400 shrink-0 shadow-sm shadow-amber-400/50"
-                        title="Unsaved changes"
+                        title={t('request.editor.unsavedChangesTitle')}
                       />
                     )}
                   </div>
@@ -915,7 +933,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] bg-card border border-line text-tx-muted min-w-0 shrink truncate ${
                       isNarrowScreen ? 'max-w-[90px]' : 'max-w-[160px]'
                     }`}
-                    title={`Saved in collection: ${savedRequestInfo.collection.name}`}
+                    title={t('request.editor.savedInCollectionTitle', { name: savedRequestInfo.collection.name })}
                   >
                     <Folder className="h-3 w-3 text-amber-500 dark:text-amber-400 shrink-0" />
                     <span className="truncate">{savedRequestInfo.collection.name}</span>
@@ -929,12 +947,12 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                       className="flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium text-tx-muted bg-element cursor-not-allowed select-none"
                       title={
                         isScopeReadOnly
-                          ? "This project is read-only for your role (reader). Modifications cannot be saved."
-                          : "This request belongs to a read-only collection. Use 'Save As' to save a copy."
+                          ? t('request.editor.readOnlyProjectTitle')
+                          : t('request.editor.readOnlyCollectionTitle')
                       }
                     >
                       <Lock className="h-3 w-3 text-tx-muted" />
-                      <span>Read-only</span>
+                      <span>{t('request.editor.readOnlyBadge')}</span>
                     </div>
                   ) : (
                     <button
@@ -945,17 +963,17 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                           ? 'text-amber-600 dark:text-amber-300 hover:bg-amber-500/10'
                           : 'text-tx-secondary hover:bg-hover hover:text-tx-primary'
                       }`}
-                      title={`Save request (${shortcutLabels.save})`}
+                      title={t('request.editor.saveTitle', { shortcut: shortcutLabels.save })}
                     >
                       {justSaved ? (
                         <>
                           <Check className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
-                          <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Saved!</span>
+                          <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{t('request.editor.savedBadge')}</span>
                         </>
                       ) : (
                         <>
                           <Bookmark className={`h-3 w-3 ${isDirty ? 'text-amber-600 dark:text-amber-400' : 'text-tx-muted'}`} />
-                          <span>Save</span>
+                          <span>{t('request.editor.saveButton')}</span>
                           {isDirty && (
                             <span className="h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400 animate-pulse" />
                           )}
@@ -969,7 +987,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                       type="button"
                       onClick={() => setIsSaveMenuOpen((prev) => !prev)}
                       className="border-l border-line px-1 py-1 text-tx-muted hover:bg-hover hover:text-tx-primary transition flex items-center justify-center"
-                      title="Save options"
+                      title={t('request.editor.saveOptionsTitle')}
                     >
                       <ChevronDown className={`h-3 w-3 transition-transform ${isSaveMenuOpen ? 'rotate-180' : ''}`} />
                     </button>
@@ -988,7 +1006,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                           className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
                         >
                           <Bookmark className="h-3.5 w-3.5 text-tx-muted" />
-                          <span>Save</span>
+                          <span>{t('request.editor.saveButton')}</span>
                         </button>
                       )}
                       <button
@@ -1001,7 +1019,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                         className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
                       >
                         <Plus className="h-3.5 w-3.5 text-tx-muted" />
-                        <span>Save As...</span>
+                        <span>{t('request.editor.saveAsButton')}</span>
                       </button>
                     </div>
                   )}
@@ -1016,10 +1034,10 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                   onClick={undoActiveRequest}
                   disabled={!canUndoActiveRequest}
                   className="flex items-center gap-1 rounded-md border border-line bg-card px-1.5 sm:px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary disabled:opacity-30 disabled:cursor-not-allowed transition"
-                  title={`Undo request changes (${shortcutLabels.undo})`}
+                  title={t('request.editor.undoTitle', { shortcut: shortcutLabels.undo })}
                 >
                   <Undo2 className="h-3 w-3 text-tx-muted" />
-                  <span className="hidden sm:inline">Undo</span>
+                  <span className="hidden sm:inline">{t('request.editor.undoButton')}</span>
                 </button>
 
                 {canRedoActiveRequest && (
@@ -1027,10 +1045,10 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     type="button"
                     onClick={redoActiveRequest}
                     className="flex items-center gap-1 rounded-md border border-line bg-card px-1.5 sm:px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition animate-in fade-in duration-100"
-                    title={`Redo request changes (${shortcutLabels.redo})`}
+                    title={t('request.editor.redoTitle', { shortcut: shortcutLabels.redo })}
                   >
                     <Redo2 className="h-3 w-3 text-tx-muted" />
-                    <span className="hidden sm:inline">Redo</span>
+                    <span className="hidden sm:inline">{t('request.editor.redoButton')}</span>
                   </button>
                 )}
 
@@ -1040,10 +1058,10 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     onClick={() => handleOpenRunnerTab('functional')}
                     disabled={!currentTab?.url?.trim()}
                     className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
-                    title="Open Functional Runner for this request"
+                    title={t('request.editor.runTitle')}
                   >
                     <PlayCircle className="h-3 w-3 text-emerald-500" />
-                    <span>Run</span>
+                    <span>{t('request.editor.runButton')}</span>
                   </button>
 
                   <button
@@ -1051,10 +1069,10 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     onClick={() => handleOpenRunnerTab('performance')}
                     disabled={!currentTab?.url?.trim()}
                     className="flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-amber-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
-                    title="Open Performance / Load Test for this request"
+                    title={t('request.editor.loadTestTitle')}
                   >
                     <Flame className="h-3 w-3 text-amber-500" />
-                    <span>Load Test</span>
+                    <span>{t('request.editor.loadTestButton')}</span>
                   </button>
 
                   <button
@@ -1063,12 +1081,12 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                       void handleCopyCurl();
                     }}
                     className="flex items-center gap-1.5 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                    title={copyCurlError || 'Copy active request as cURL command'}
+                    title={copyCurlError || t('request.editor.copyCurlTitle')}
                   >
                     {copiedCurl ? (
                       <>
                         <Check className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
-                        <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
+                        <span className="text-emerald-600 dark:text-emerald-400">{t('request.editor.copiedBadge')}</span>
                       </>
                     ) : copyCurlError ? (
                       <>
@@ -1078,7 +1096,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     ) : (
                       <>
                         <Copy className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-                        <span>cURL</span>
+                        <span>{t('request.editor.curlLabel')}</span>
                       </>
                     )}
                   </button>
@@ -1089,12 +1107,12 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                       void handleCopyHttp();
                     }}
                     className="flex items-center gap-1.5 rounded-md border border-line bg-card px-2 py-0.5 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition"
-                    title={copyHttpError || 'Copy active request as .http snippet'}
+                    title={copyHttpError || t('request.editor.copyHttpTitle')}
                   >
                     {copiedHttp ? (
                       <>
                         <Check className="h-3 w-3 text-emerald-500 dark:text-emerald-400" />
-                        <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
+                        <span className="text-emerald-600 dark:text-emerald-400">{t('request.editor.copiedBadge')}</span>
                       </>
                     ) : copyHttpError ? (
                       <>
@@ -1104,7 +1122,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     ) : (
                       <>
                         <Code2 className="h-3 w-3 text-sky-500 dark:text-sky-400" />
-                        <span>.http</span>
+                        <span>{t('request.editor.httpLabel')}</span>
                       </>
                     )}
                   </button>
@@ -1120,12 +1138,12 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     }`}
                     title={
                       redactCopySecrets
-                        ? 'Redact mode ON: cURL and .http copies replace secrets with <REDACTED>'
-                        : 'Redact mode OFF: click to replace secrets with <REDACTED> when copying cURL or .http'
+                        ? t('request.editor.redactOnTitle')
+                        : t('request.editor.redactOffTitle')
                     }
                   >
                     <Shield className="h-3 w-3" />
-                    <span>Redact</span>
+                    <span>{t('request.editor.redactButton')}</span>
                   </button>
                 </div>
 
@@ -1136,7 +1154,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     onClick={() => setIsActionsMenuOpen((prev) => !prev)}
                     aria-expanded={isActionsMenuOpen}
                     aria-haspopup="menu"
-                    aria-label="More request actions"
+                    aria-label={t('request.editor.moreActionsAria')}
                     className={`relative flex items-center justify-center h-6 w-7 rounded-md border transition ${
                       isActionsMenuOpen
                         ? 'border-sky-500/50 bg-hover text-tx-primary'
@@ -1144,7 +1162,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                           ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300'
                           : 'border-line bg-card text-tx-secondary hover:bg-hover hover:text-tx-primary'
                     }`}
-                    title="More actions (Run, Load Test, cURL, .http, Redact)"
+                    title={t('request.editor.moreActionsTitle')}
                   >
                     <MoreHorizontal className="h-3.5 w-3.5" />
                     {redactCopySecrets && (
@@ -1158,7 +1176,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                   {isActionsMenuOpen && (
                     <div
                       role="menu"
-                      aria-label="Request actions"
+                      aria-label={t('request.editor.actionsMenuAria')}
                       className="absolute right-0 top-full mt-1 z-30 min-w-[190px] rounded-lg border border-line bg-surface/95 py-1 text-xs shadow-xl backdrop-blur-md animate-in fade-in duration-100"
                     >
                       <button
@@ -1172,7 +1190,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                         className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-tx-secondary hover:bg-hover hover:text-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
                       >
                         <PlayCircle className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                        <span>Run</span>
+                        <span>{t('request.editor.runButton')}</span>
                       </button>
 
                       <button
@@ -1186,7 +1204,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                         className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-tx-secondary hover:bg-hover hover:text-amber-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
                       >
                         <Flame className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                        <span>Load Test</span>
+                        <span>{t('request.editor.loadTestButton')}</span>
                       </button>
 
                       <div className="my-1 border-t border-line" />
@@ -1202,7 +1220,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                         {copiedCurl ? (
                           <>
                             <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500 dark:text-emerald-400" />
-                            <span className="text-emerald-600 dark:text-emerald-400 font-medium">Copied cURL!</span>
+                            <span className="text-emerald-600 dark:text-emerald-400 font-medium">{t('request.editor.copiedCurlMobile')}</span>
                           </>
                         ) : copyCurlError ? (
                           <>
@@ -1212,7 +1230,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                         ) : (
                           <>
                             <Copy className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-400" />
-                            <span>Copy as cURL</span>
+                            <span>{t('request.editor.copyCurlMobile')}</span>
                           </>
                         )}
                       </button>
@@ -1228,7 +1246,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                         {copiedHttp ? (
                           <>
                             <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500 dark:text-emerald-400" />
-                            <span className="text-emerald-600 dark:text-emerald-400 font-medium">Copied .http!</span>
+                            <span className="text-emerald-600 dark:text-emerald-400 font-medium">{t('request.editor.copiedHttpMobile')}</span>
                           </>
                         ) : copyHttpError ? (
                           <>
@@ -1238,7 +1256,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                         ) : (
                           <>
                             <Code2 className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-400" />
-                            <span>Copy as .http</span>
+                            <span>{t('request.editor.copyHttpMobile')}</span>
                           </>
                         )}
                       </button>
@@ -1258,7 +1276,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                               redactCopySecrets ? 'text-amber-500 dark:text-amber-400' : 'text-tx-muted'
                             }`}
                           />
-                          <span>Redact secrets</span>
+                          <span>{t('request.editor.redactSecretsLabel')}</span>
                         </span>
                         <span
                           className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
@@ -1267,7 +1285,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                               : 'bg-element text-tx-muted'
                           }`}
                         >
-                          {redactCopySecrets ? 'ON' : 'OFF'}
+                          {redactCopySecrets ? t('request.editor.toggleOn') : t('request.editor.toggleOff')}
                         </span>
                       </button>
                     </div>
@@ -1275,7 +1293,17 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 </div>
 
                 <div className="text-[11px] text-tx-muted font-mono hidden lg:block">
-                  Press <kbd className="rounded border border-line bg-card px-1 py-0.5 text-tx-secondary">{shortcutLabels.send}</kbd> to send
+                  {tRich(
+                    'request.editor.sendShortcutHint',
+                    { shortcut: shortcutLabels.send },
+                    {
+                      kbd: (chunks) => (
+                        <kbd className="rounded border border-line bg-card px-1 py-0.5 text-tx-secondary">
+                          {chunks}
+                        </kbd>
+                      ),
+                    }
+                  )}
                 </div>
               </div>
             </>
@@ -1291,7 +1319,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
               className={`flex h-8 items-center gap-1.5 rounded-md border border-line bg-card px-2.5 font-mono text-xs font-bold ${activeMethodColor} hover:border-line-strong hover:bg-hover focus:outline-none focus:ring-1 focus:ring-sky-500 transition cursor-pointer select-none`}
               aria-expanded={isMethodMenuOpen}
               aria-haspopup="listbox"
-              aria-label="Select HTTP Method"
+              aria-label={t('request.editor.selectMethodAria')}
             >
               <span>{currentTab.method}</span>
               <ChevronDown
@@ -1304,7 +1332,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             {isMethodMenuOpen && (
               <div
                 role="listbox"
-                aria-label="HTTP Methods"
+                aria-label={t('request.editor.httpMethodsAria')}
                 className="absolute left-0 top-full mt-1.5 w-32 rounded-xl border border-line bg-card/95 backdrop-blur-md p-1 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-100"
               >
                 {methods.map((m) => {
@@ -1378,7 +1406,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                   sendRequest();
                 }
               }}
-              placeholder="Enter URL or paste cURL command (e.g. {{baseUrl}}/api/v1/resource or curl -X POST ...)"
+              placeholder={t('request.editor.urlPlaceholder')}
               size="lg"
             />
           </div>
@@ -1392,12 +1420,12 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
             {isLoading ? (
               <>
                 <XCircle className="h-3.5 w-3.5" />
-                <span>Cancel</span>
+                <span>{t('common.actions.cancel')}</span>
               </>
             ) : (
               <>
                 <Send className="h-3.5 w-3.5" />
-                <span>Send</span>
+                <span>{t('request.editor.sendButton')}</span>
               </>
             )}
           </button>
@@ -1406,7 +1434,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
         {/* Resolved URL Preview Banner */}
         {currentTab.url.includes('{{') && (
           <div className="mt-1 flex items-center gap-1.5 rounded-md bg-card/60 border border-line px-2 py-0.5 text-[10.5px] font-mono text-tx-muted leading-tight shrink-0">
-            <span className="text-tx-faint font-semibold shrink-0 text-[9px] uppercase tracking-wider">Resolved</span>
+            <span className="text-tx-faint font-semibold shrink-0 text-[9px] uppercase tracking-wider">{t('request.editor.resolvedLabel')}</span>
             <span className="text-tx-muted shrink-0 text-[10px]">→</span>
             <span className="text-amber-700 dark:text-amber-400 font-medium truncate select-all">
               {interpolateVariables(currentTab.url, envVarsMap)}
@@ -1431,7 +1459,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 }`}
             >
               <FileText className="h-3.5 w-3.5" />
-              <span>Overview</span>
+              <span>{t('request.editor.tabs.overview')}</span>
               {currentTab?.description && currentTab.description.trim() && (
                 <span className="h-1.5 w-1.5 rounded-full bg-sky-400"></span>
               )}
@@ -1446,7 +1474,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 }`}
             >
               <Sliders className="h-3.5 w-3.5" />
-              <span>Params</span>
+              <span>{t('request.editor.tabs.params')}</span>
               {(queryParamsAnalysis.effectiveCount +
                 (Array.isArray(currentTab?.pathVariables) ? currentTab.pathVariables : []).filter((p) => p && p.enabled && p.key?.trim()).length) > 0 && (
                   <span className="rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 px-1.5 text-[10px]">
@@ -1465,7 +1493,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 }`}
             >
               <Code2 className="h-3.5 w-3.5" />
-              <span>Headers</span>
+              <span>{t('request.editor.tabs.headers')}</span>
               {headersAnalysis.effectiveCount > 0 && (
                 <span className="rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 px-1.5 text-[10px]">
                   {headersAnalysis.effectiveCount}
@@ -1482,7 +1510,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 }`}
             >
               <Lock className="h-3.5 w-3.5" />
-              <span>Auth</span>
+              <span>{t('request.editor.tabs.auth')}</span>
               {authHealthReport.hasAttention && (
                 <span
                   className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0"
@@ -1496,8 +1524,8 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     : 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20'
                 }`}>
                   {effectiveRequestAuth.type !== 'none'
-                    ? `inherit · ${effectiveRequestAuth.type}`
-                    : 'inherit'}
+                    ? t('request.editor.tabs.authInheritWithType', { authType: effectiveRequestAuth.type })
+                    : t('request.editor.tabs.authInherit')}
                 </span>
               ) : (currentTab?.auth?.type || 'none') !== 'none' ? (
                 <span className="rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-1.5 text-[10px]">
@@ -1515,11 +1543,11 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 }`}
             >
               <AlignLeft className="h-3.5 w-3.5" />
-              <span>Body</span>
+              <span>{t('request.editor.tabs.body')}</span>
               {currentTab.bodyType !== 'none' && (
                 <span className="rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 px-1.5 text-[10px]">
                   {currentTab.bodyType === 'raw' && currentTab.rawType
-                    ? `raw (${currentTab.rawType})`
+                    ? t('request.editor.tabs.bodyRawWithType', { rawType: currentTab.rawType })
                     : currentTab.bodyType}
                 </span>
               )}
@@ -1534,7 +1562,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 }`}
             >
               <PlayCircle className="h-3.5 w-3.5 text-violet-500 dark:text-violet-400" />
-              <span>Pre-request</span>
+              <span>{t('request.editor.tabs.preRequest')}</span>
               {currentTab.preRequestScript && currentTab.preRequestScript.trim() && (
                 <span className="h-1.5 w-1.5 rounded-full bg-violet-400"></span>
               )}
@@ -1549,7 +1577,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 }`}
             >
               <FlaskConical className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />
-              <span>Tests / Post-response</span>
+              <span>{t('request.editor.tabs.tests')}</span>
               {currentTab.postResponseScript && currentTab.postResponseScript.trim() && (
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
               )}
@@ -1564,7 +1592,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 }`}
             >
               <Settings className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-              <span>Settings</span>
+              <span>{t('request.editor.tabs.settings')}</span>
               {(typeof currentTab.settings?.followRedirects === 'boolean' ||
                 currentTab.settings?.timeoutMs !== undefined ||
                 (supportsIgnoreSslErrors && localIgnoreSsl)) && (
@@ -1579,10 +1607,10 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
               type="button"
               onClick={() => setIsCookieModalOpen(true)}
               className="flex items-center gap-1 pb-1.5 px-2 text-xs text-tx-muted hover:text-tx-primary transition shrink-0 select-none cursor-pointer"
-              title="Manage cookies for this domain"
+              title={t('request.editor.cookiesTitle')}
             >
               <Cookie className="h-3.5 w-3.5 text-amber-500" />
-              <span className="text-[11px] font-medium">Cookies</span>
+              <span className="text-[11px] font-medium">{t('request.editor.cookiesButton')}</span>
               {(localCookies?.length || 0) > 0 && (
                 <span className="rounded-full bg-amber-500/15 px-1.5 py-0.2 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
                   {localCookies.length}
@@ -1594,10 +1622,10 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
               type="button"
               onClick={toggleCollapse}
               className="flex items-center gap-1.5 pb-1.5 px-2 text-xs text-tx-muted hover:text-tx-primary transition shrink-0 select-none group focus:outline-none"
-              title={isConfigCollapsed ? "Expand request configuration (Params, Body, Headers...)" : "Collapse request configuration"}
+              title={isConfigCollapsed ? t('request.editor.expandConfigTitle') : t('request.editor.collapseConfigTitle')}
             >
               <span className="text-[11px] font-medium text-tx-muted group-hover:text-tx-primary">
-                {isConfigCollapsed ? 'Expand' : 'Collapse'}
+                {isConfigCollapsed ? t('request.editor.expandLabel') : t('request.editor.collapseLabel')}
               </span>
               {isConfigCollapsed ? (
                 <ChevronDown className="h-3.5 w-3.5 text-tx-muted group-hover:text-tx-primary" />
@@ -1631,7 +1659,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
               return (
                 <div className="space-y-3 pb-2">
                   {breadcrumbs.length > 0 ? (
-                    <nav aria-label="Request location breadcrumb" className="flex flex-wrap items-center gap-1 text-[11px] text-tx-muted">
+                    <nav aria-label={t('request.editor.breadcrumbAria')} className="flex flex-wrap items-center gap-1 text-[11px] text-tx-muted">
                       {breadcrumbs.map((seg, idx) => (
                         <React.Fragment key={`${seg.kind}-${seg.id}`}>
                           {idx > 0 && <ChevronRight className="h-3 w-3 text-tx-faint" />}
@@ -1654,15 +1682,15 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                       ))}
                       <ChevronRight className="h-3 w-3 text-tx-faint" />
                       <span className="font-medium text-tx-secondary truncate max-w-[200px]">
-                        {currentTab.name || 'Untitled Request'}
+                        {currentTab.name || t('sidebar.defaults.untitledRequest')}
                       </span>
                     </nav>
                   ) : (
                     <div className="flex items-center gap-1.5 text-[11px] text-tx-muted">
                       <span className="rounded-full border border-line bg-element px-2 py-0.5 text-[10px]">
-                        Unsaved Request
+                        {t('request.editor.unsavedRequestBadge')}
                       </span>
-                      <span>Save to a collection to persist this overview &amp; history.</span>
+                      <span>{t('request.editor.unsavedOverviewHint')}</span>
                     </div>
                   )}
 
@@ -1686,7 +1714,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                     saveMode="live"
                     compact
                     onChange={(nextValue) => setRequestDescription(nextValue)}
-                    emptyPlaceholder="Document this request in Markdown — purpose, expected headers/body, response codes, or examples."
+                    emptyPlaceholder={t('request.editor.descriptionPlaceholder')}
                   />
                 </div>
               );
@@ -1731,7 +1759,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                   'awsv4', 'jwt', 'digest', 'hawk', 'edgegrid', 'asap', 'ntlm',
                 ]}
                 disabledTypes={!savedRequestInfo ? ['inherit'] : []}
-                disabledTypeReason="Save this request to a collection first to inherit authorization from its parent folder or collection."
+                disabledTypeReason={t('request.editor.inheritDisabledReason')}
                 onChange={(updates) => updateAuth(updates)}
                 maskResetKey={currentTab?.id || 'no-tab'}
                 entityKind="request"
@@ -1743,7 +1771,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({ onCollapseChange, 
                 isTeamScope={isTeamScope}
                 detachedNotice={
                   !savedRequestInfo && currentTab?.auth?.type === 'inherit'
-                    ? 'This request is not saved in a collection. Save it to a collection to inherit parent authorization, or choose Bearer, Basic, API Key, OAuth 2.0, AWS Signature, JWT Bearer, Digest Auth, or No Auth above.'
+                    ? t('request.editor.inheritDetachedNotice')
                     : undefined
                 }
                 onOpenInheritSource={

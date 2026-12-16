@@ -11,6 +11,7 @@ import { useApiStore } from '../store/useApiStore';
 import { useProductPolicy } from '../context';
 import { DuplicateActionResult, PendingDuplicateIntent } from '../types/api';
 import { getOwnedPendingDuplicateIntents, getPendingDuplicateOwnerKey } from '../lib/duplicate';
+import { t } from '../i18n';
 
 interface RecoveryOutcome {
   ownerKey: string | null;
@@ -24,18 +25,22 @@ function describeIntentLabel(intent: PendingDuplicateIntent): string {
   if (intent.sourceName) return intent.sourceName;
   if (intent.sanitizedPayload?.name) return intent.sanitizedPayload.name;
   if (intent.sanitizedEnvPayload?.name) return intent.sanitizedEnvPayload.name;
-  if (intent.kind === 'item') return intent.sourceItemId || 'Saved item';
+  if (intent.kind === 'item') return intent.sourceItemId || t('collections.recovery.savedItemFallback');
   if (intent.kind === 'environment' || intent.kind === 'import_duplicate_env') {
-    return intent.sourceEnvironmentId || 'Environment';
+    return intent.sourceEnvironmentId || t('environment.conflict.defaultName');
   }
-  return intent.sourceCollectionId || 'Collection';
+  return intent.sourceCollectionId || t('collections.duplicateItem.collectionFallback');
 }
 
 function describeIntentTarget(intent: PendingDuplicateIntent): string {
   if (intent.kind === 'item') {
-    return intent.targetCollectionName || intent.targetCollectionId || 'Target collection';
+    return (
+      intent.targetCollectionName ||
+      intent.targetCollectionId ||
+      t('collections.recovery.targetCollectionFallback')
+    );
   }
-  return intent.targetScope?.name || 'Cloud workspace';
+  return intent.targetScope?.name || t('collections.duplicate.cloudWorkspaceFallback');
 }
 
 function mapRecoveryOutcome(
@@ -51,7 +56,7 @@ function mapRecoveryOutcome(
         operationId: intent.operationId,
         kind: 'deleted',
         label,
-        detail: 'Deleted or expired on server; no extra copy created.',
+        detail: t('collections.recovery.deletedDetail'),
       };
     }
     if (res.detailsUnavailable) {
@@ -60,7 +65,9 @@ function mapRecoveryOutcome(
         operationId: intent.operationId,
         kind: 'committed_partial',
         label,
-        detail: `Committed on server, but details are unavailable (${res.detailsError || 'sync to load'}).`,
+        detail: t('collections.recovery.committedPartialDetail', {
+          reason: res.detailsError || t('collections.recovery.syncToLoad'),
+        }),
       };
     }
     return {
@@ -68,7 +75,7 @@ function mapRecoveryOutcome(
       operationId: intent.operationId,
       kind: 'committed',
       label,
-      detail: 'Committed and synced.',
+      detail: t('collections.recovery.committedDetail'),
     };
   }
   if (res.reconcilePending) {
@@ -77,7 +84,7 @@ function mapRecoveryOutcome(
       operationId: intent.operationId,
       kind: 'uncertain',
       label,
-      detail: res.error || 'Status still uncertain; resume again safely.',
+      detail: res.error || t('collections.recovery.uncertainDetail'),
     };
   }
   return {
@@ -85,7 +92,7 @@ function mapRecoveryOutcome(
     operationId: intent.operationId,
     kind: 'rejected',
     label,
-    detail: res.error || 'Rejected or expired by server.',
+    detail: res.error || t('collections.recovery.rejectedDetail'),
   };
 }
 
@@ -197,7 +204,7 @@ export const PendingDuplicateRecovery: React.FC = () => {
   return (
     <div
       role="region"
-      aria-label="Pending duplicate recovery"
+      aria-label={t('collections.recovery.regionAriaLabel')}
       className="mx-2 mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 space-y-2"
     >
       {ownedIntents.length > 0 && (
@@ -205,10 +212,12 @@ export const PendingDuplicateRecovery: React.FC = () => {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              <span>Pending Duplicates ({ownedIntents.length})</span>
+              <span>{t('collections.recovery.headingCount', { count: ownedIntents.length })}</span>
             </div>
             <span className="text-[10px] text-amber-700/80 dark:text-amber-300/80">
-              {hasAnyActiveOp ? 'In Progress' : 'Needs Recovery'}
+              {hasAnyActiveOp
+                ? t('collections.recovery.inProgress')
+                : t('collections.recovery.needsRecovery')}
             </span>
           </div>
 
@@ -222,20 +231,20 @@ export const PendingDuplicateRecovery: React.FC = () => {
               const kindLabel =
                 intent.kind === 'item'
                   ? intent.sourceItemType === 'folder'
-                    ? 'Folder'
-                    : 'Request'
+                    ? t('collections.recovery.kindFolder')
+                    : t('collections.recovery.kindRequest')
                   : intent.kind === 'import_duplicate'
-                    ? 'Upload'
+                    ? t('collections.recovery.kindUpload')
                     : intent.kind === 'environment'
-                      ? 'Environment'
+                      ? t('environment.conflict.defaultName')
                       : intent.kind === 'import_duplicate_env'
-                        ? 'Env Upload'
-                        : 'Collection';
+                        ? t('collections.recovery.kindEnvUpload')
+                        : t('collections.duplicateItem.collectionFallback');
               const statusLabel = isInFlight
-                ? 'In Progress'
+                ? t('collections.recovery.inProgress')
                 : intent.status === 'pending'
-                  ? 'Pending'
-                  : 'Uncertain';
+                  ? t('collections.recovery.statusPending')
+                  : t('collections.duplicate.uncertainBadge');
 
               return (
                 <div
@@ -253,7 +262,7 @@ export const PendingDuplicateRecovery: React.FC = () => {
                         </span>
                       </div>
                       <div className="text-[10px] text-tx-muted truncate mt-0.5">
-                        Target: {targetLabel}
+                        {t('collections.duplicate.targetPrefix', { target: targetLabel })}
                       </div>
                       {intent.lastError && (
                         <div className="text-[10px] text-rose-500 dark:text-rose-400 truncate mt-0.5">
@@ -276,7 +285,7 @@ export const PendingDuplicateRecovery: React.FC = () => {
                       }}
                       className="rounded-md px-2 py-1 text-[10px] font-medium text-tx-muted hover:bg-hover hover:text-tx-primary disabled:opacity-50 transition"
                     >
-                      Dismiss
+                      {t('common.actions.dismiss')}
                     </button>
                     <button
                       type="button"
@@ -287,12 +296,12 @@ export const PendingDuplicateRecovery: React.FC = () => {
                       {isInFlight ? (
                         <>
                           <Loader2 className="h-3 w-3 animate-spin" />
-                          <span>Resuming...</span>
+                          <span>{t('collections.duplicate.resuming')}</span>
                         </>
                       ) : (
                         <>
                           <RefreshCw className="h-3 w-3" />
-                          <span>Resume</span>
+                          <span>{t('collections.recovery.resumeButton')}</span>
                         </>
                       )}
                     </button>
@@ -328,21 +337,27 @@ export const PendingDuplicateRecovery: React.FC = () => {
             <div className="min-w-0">
               <div className="font-semibold truncate">
                 {visibleOutcome.kind === 'committed'
-                  ? `Committed: ${visibleOutcome.label}`
+                  ? t('collections.recovery.outcomeCommitted', { label: visibleOutcome.label })
                   : visibleOutcome.kind === 'committed_partial'
-                    ? `Committed (Details Unavailable): ${visibleOutcome.label}`
+                    ? t('collections.recovery.outcomeCommittedPartial', {
+                        label: visibleOutcome.label,
+                      })
                     : visibleOutcome.kind === 'deleted'
-                      ? `Deleted / Expired: ${visibleOutcome.label}`
+                      ? t('collections.recovery.outcomeDeleted', { label: visibleOutcome.label })
                       : visibleOutcome.kind === 'uncertain'
-                        ? `Uncertain: ${visibleOutcome.label}`
-                        : `Rejected: ${visibleOutcome.label}`}
+                        ? t('collections.recovery.outcomeUncertain', {
+                            label: visibleOutcome.label,
+                          })
+                        : t('collections.recovery.outcomeRejected', {
+                            label: visibleOutcome.label,
+                          })}
               </div>
               <div className="text-[10px] opacity-90">{visibleOutcome.detail}</div>
             </div>
           </div>
           <button
             type="button"
-            aria-label="Dismiss recovery status"
+            aria-label={t('collections.recovery.dismissAriaLabel')}
             onClick={() => setOutcome(null)}
             className="rounded p-0.5 opacity-70 hover:opacity-100 transition shrink-0"
           >

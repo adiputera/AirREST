@@ -1,5 +1,6 @@
 import React from 'react';
 import { Loader2, Search, Shield, X } from 'lucide-react';
+import { t } from '@airrest/common/i18n';
 
 export interface MemberPickerItem {
   id: string;
@@ -169,7 +170,7 @@ export function renderMemberMultiSelectPicker({
       <div>
         <div className="flex items-center justify-between mb-1.5">
           <label className="text-xs font-semibold text-zinc-300">
-            Selected Members ({selectedChips.length})
+            {t('hub.memberPicker.selectedCount', { count: selectedChips.length })}
           </label>
           {selectedChips.length > 0 && (
             <button
@@ -177,7 +178,7 @@ export function renderMemberMultiSelectPicker({
               onClick={onClearSelected}
               className="text-[11px] text-zinc-400 hover:text-red-400 transition"
             >
-              Clear all
+              {t('hub.memberPicker.clearAll')}
             </button>
           )}
         </div>

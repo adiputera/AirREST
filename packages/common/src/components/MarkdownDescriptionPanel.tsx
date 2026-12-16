@@ -31,6 +31,7 @@ import {
   applySafeMarkdownLink,
   type MarkdownToolbarAction,
 } from '../lib/markdownToolbar';
+import { t } from '../i18n';
 
 export interface MarkdownDescriptionPanelProps {
   /** Current description value (either saved value in live mode, or active draft in explicit-save mode). */
@@ -65,8 +66,8 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
   onSave,
   onCancel,
   isDirty = false,
-  emptyPlaceholder = 'Add Markdown documentation for this item — endpoints, auth requirements, payload notes, or usage examples.',
-  readOnlyLabel = 'Read-only',
+  emptyPlaceholder = t('collections.markdown.defaultEmptyPlaceholder'),
+  readOnlyLabel = t('collections.markdown.defaultReadOnlyLabel'),
   scopeKey,
   compact = false,
 }) => {
@@ -154,7 +155,7 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
       const { start, end } = linkSelectionRef.current;
       const res = applySafeMarkdownLink(value, start, end, linkUrlInput, linkLabelInput);
       if (!res.ok || !res.result) {
-        setLinkError(res.error || 'Invalid URL.');
+        setLinkError(res.error || t('collections.markdown.invalidUrlError'));
         return;
       }
       onChange(res.result.nextValue);
@@ -168,7 +169,7 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
   const handleExplicitSave = useCallback(() => {
     const check = validateDescriptionSafety(value);
     if (!check.valid) {
-      setValidationError(check.error || 'Description contains unsafe HTML or script content.');
+      setValidationError(check.error || t('collections.markdown.unsafeContentError'));
       return;
     }
     setValidationError(null);
@@ -191,7 +192,7 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
   const handleDoneLiveEdit = useCallback(() => {
     const check = validateDescriptionSafety(value);
     if (!check.valid) {
-      setValidationError(check.error || 'Description contains unsafe HTML or script content.');
+      setValidationError(check.error || t('collections.markdown.unsafeContentError'));
       return;
     }
     setValidationError(null);
@@ -231,7 +232,7 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-tx-muted">
                 <FileText className="h-3.5 w-3.5 text-sky-500/80" />
-                <span>Markdown Documentation</span>
+                <span>{t('collections.markdown.heading')}</span>
                 {!canEdit && (
                   <span className="rounded-full border border-line bg-element px-2 py-0.5 text-[10px] text-tx-muted">
                     {readOnlyLabel}
@@ -249,7 +250,7 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
                   className="inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:border-sky-500/40 hover:bg-hover hover:text-tx-primary transition cursor-pointer"
                 >
                   <Edit3 className="h-3.5 w-3.5" />
-                  <span>Edit</span>
+                  <span>{t('collections.markdown.editButton')}</span>
                 </button>
               )}
             </div>
@@ -261,7 +262,7 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
               >
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
-                  {safetyStatus.error} Edit and remove unsafe tags/URIs before saving.
+                  {t('collections.markdown.unsafeSaveWarning', { error: safetyStatus.error || '' })}
                 </span>
               </div>
             )}
@@ -301,15 +302,15 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
               <FileText className="h-4 w-4" />
             </div>
             <p className="text-xs font-medium text-tx-primary">
-              {canEdit ? 'No description yet' : 'No description provided'}
+              {canEdit ? t('collections.markdown.noDescriptionYet') : t('collections.markdown.noDescriptionProvided')}
             </p>
             <p className="mt-1 max-w-md text-[11.5px] leading-relaxed text-tx-muted">
-              {canEdit ? emptyPlaceholder : 'You have read-only access to this item.'}
+              {canEdit ? emptyPlaceholder : t('collections.markdown.readOnlyAccessHint')}
             </p>
             {canEdit && (
               <span className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-600 dark:text-sky-400">
                 <Edit3 className="h-3.5 w-3.5" />
-                <span>Add Description</span>
+                <span>{t('collections.markdown.addDescriptionButton')}</span>
               </span>
             )}
           </div>
@@ -333,7 +334,7 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
             }`}
           >
             <Edit3 className="h-3 w-3" />
-            <span>Write</span>
+            <span>{t('collections.markdown.tabWrite')}</span>
           </button>
           <button
             type="button"
@@ -348,7 +349,7 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
             }`}
           >
             <Eye className="h-3 w-3" />
-            <span>Preview</span>
+            <span>{t('collections.markdown.tabPreview')}</span>
           </button>
         </div>
 
@@ -361,17 +362,17 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
                 className="inline-flex items-center gap-1 rounded-md border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
               >
                 <RotateCcw className="h-3 w-3" />
-                <span>Cancel</span>
+                <span>{t('common.actions.cancel')}</span>
               </button>
               <button
                 type="button"
                 onClick={handleExplicitSave}
                 disabled={!isDirty && Boolean(safetyStatus.valid)}
                 className="inline-flex items-center gap-1.5 rounded-md bg-sky-500 px-3 py-1 text-xs font-semibold text-white shadow-xs hover:bg-sky-400 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
-                title="Save description (Ctrl+S)"
+                title={t('collections.markdown.saveDescriptionButton')}
               >
                 <Save className="h-3 w-3" />
-                <span>Save</span>
+                <span>{t('collections.markdown.saveButton')}</span>
               </button>
             </>
           ) : (
@@ -381,7 +382,7 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
               className="inline-flex items-center gap-1 rounded-md border border-line bg-card px-2.5 py-1 text-xs font-medium text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
             >
               <Check className="h-3.5 w-3.5 text-emerald-500" />
-              <span>Done</span>
+              <span>{t('collections.markdown.doneButton')}</span>
             </button>
           )}
         </div>
@@ -403,33 +404,33 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
         {editorTab === 'write' && (
           <div
             role="toolbar"
-            aria-label="Markdown formatting toolbar"
+            aria-label={t('collections.markdown.toolbarAria')}
             className="flex flex-wrap items-center gap-0.5 border-b border-line bg-card/70 px-2 py-1.5"
           >
-            <ToolbarButton icon={<Heading1 className="h-3.5 w-3.5" />} label="Heading 1" onClick={() => handleToolbarAction('h1')} />
-            <ToolbarButton icon={<Heading2 className="h-3.5 w-3.5" />} label="Heading 2" onClick={() => handleToolbarAction('h2')} />
-            <ToolbarButton icon={<Heading3 className="h-3.5 w-3.5" />} label="Heading 3" onClick={() => handleToolbarAction('h3')} />
+            <ToolbarButton icon={<Heading1 className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarHeading1')} onClick={() => handleToolbarAction('h1')} />
+            <ToolbarButton icon={<Heading2 className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarHeading2')} onClick={() => handleToolbarAction('h2')} />
+            <ToolbarButton icon={<Heading3 className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarHeading3')} onClick={() => handleToolbarAction('h3')} />
             <ToolbarDivider />
-            <ToolbarButton icon={<Bold className="h-3.5 w-3.5" />} label="Bold (Ctrl+B)" onClick={() => handleToolbarAction('bold')} />
-            <ToolbarButton icon={<Italic className="h-3.5 w-3.5" />} label="Italic (Ctrl+I)" onClick={() => handleToolbarAction('italic')} />
-            <ToolbarButton icon={<Strikethrough className="h-3.5 w-3.5" />} label="Strikethrough" onClick={() => handleToolbarAction('strike')} />
+            <ToolbarButton icon={<Bold className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarBold')} onClick={() => handleToolbarAction('bold')} />
+            <ToolbarButton icon={<Italic className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarItalic')} onClick={() => handleToolbarAction('italic')} />
+            <ToolbarButton icon={<Strikethrough className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarStrikethrough')} onClick={() => handleToolbarAction('strike')} />
             <ToolbarDivider />
-            <ToolbarButton icon={<Code className="h-3.5 w-3.5" />} label="Inline Code" onClick={() => handleToolbarAction('inlineCode')} />
-            <ToolbarButton icon={<FileCode2 className="h-3.5 w-3.5" />} label="Code Block" onClick={() => handleToolbarAction('codeBlock')} />
+            <ToolbarButton icon={<Code className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarInlineCode')} onClick={() => handleToolbarAction('inlineCode')} />
+            <ToolbarButton icon={<FileCode2 className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarCodeBlock')} onClick={() => handleToolbarAction('codeBlock')} />
             <ToolbarButton
               icon={<Link2 className="h-3.5 w-3.5" />}
-              label="Insert Safe Link (Ctrl+K)"
+              label={t('collections.markdown.toolbarInsertLink')}
               active={linkPopoverOpen}
               onClick={handleOpenLinkPopover}
             />
             <ToolbarDivider />
-            <ToolbarButton icon={<List className="h-3.5 w-3.5" />} label="Bullet List" onClick={() => handleToolbarAction('ul')} />
-            <ToolbarButton icon={<ListOrdered className="h-3.5 w-3.5" />} label="Numbered List" onClick={() => handleToolbarAction('ol')} />
-            <ToolbarButton icon={<ListChecks className="h-3.5 w-3.5" />} label="Task List" onClick={() => handleToolbarAction('task')} />
+            <ToolbarButton icon={<List className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarBulletList')} onClick={() => handleToolbarAction('ul')} />
+            <ToolbarButton icon={<ListOrdered className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarNumberedList')} onClick={() => handleToolbarAction('ol')} />
+            <ToolbarButton icon={<ListChecks className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarTaskList')} onClick={() => handleToolbarAction('task')} />
             <ToolbarDivider />
-            <ToolbarButton icon={<Quote className="h-3.5 w-3.5" />} label="Blockquote" onClick={() => handleToolbarAction('quote')} />
-            <ToolbarButton icon={<Table2 className="h-3.5 w-3.5" />} label="Insert Table" onClick={() => handleToolbarAction('table')} />
-            <ToolbarButton icon={<Minus className="h-3.5 w-3.5" />} label="Horizontal Rule" onClick={() => handleToolbarAction('hr')} />
+            <ToolbarButton icon={<Quote className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarBlockquote')} onClick={() => handleToolbarAction('quote')} />
+            <ToolbarButton icon={<Table2 className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarInsertTable')} onClick={() => handleToolbarAction('table')} />
+            <ToolbarButton icon={<Minus className="h-3.5 w-3.5" />} label={t('collections.markdown.toolbarHorizontalRule')} onClick={() => handleToolbarAction('hr')} />
           </div>
         )}
 
@@ -440,18 +441,18 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
             className="flex flex-wrap items-end gap-2 border-b border-line bg-card px-3 py-2 text-xs"
           >
             <div className="min-w-[140px] flex-1">
-              <label className="mb-0.5 block text-[10.5px] font-medium text-tx-muted">Link Text</label>
+              <label className="mb-0.5 block text-[10.5px] font-medium text-tx-muted">{t('collections.markdown.linkTextLabel')}</label>
               <input
                 type="text"
                 value={linkLabelInput}
                 onChange={(e) => setLinkLabelInput(e.target.value)}
-                placeholder="API Docs"
+                placeholder={t('collections.markdown.linkTextPlaceholder')}
                 className="w-full rounded-md border border-line bg-surface px-2 py-1 text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
               />
             </div>
             <div className="min-w-[200px] flex-[2]">
               <label className="mb-0.5 block text-[10.5px] font-medium text-tx-muted">
-                URL (https://, http://, or mailto:)
+                {t('collections.markdown.linkUrlLabel')}
               </label>
               <input
                 type="text"
@@ -460,7 +461,7 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
                   setLinkUrlInput(e.target.value);
                   if (linkError) setLinkError(null);
                 }}
-                placeholder="https://example.com/docs"
+                placeholder={t('collections.markdown.linkUrlPlaceholder')}
                 autoFocus
                 className="w-full rounded-md border border-line bg-surface px-2 py-1 font-mono text-xs text-tx-primary focus:border-sky-500 focus:outline-none"
               />
@@ -470,7 +471,7 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
                 type="submit"
                 className="rounded-md bg-sky-500 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-400 transition cursor-pointer"
               >
-                Insert
+                {t('collections.markdown.insertLinkButton')}
               </button>
               <button
                 type="button"
@@ -479,7 +480,7 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
                   setLinkError(null);
                 }}
                 className="rounded-md p-1 text-tx-muted hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-                aria-label="Close link form"
+                aria-label={t('collections.markdown.closeLinkFormAria')}
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -508,16 +509,16 @@ export const MarkdownDescriptionPanel: React.FC<MarkdownDescriptionPanelProps> =
             {trimmedValue ? (
               <SafeMarkdown content={value} />
             ) : (
-              <p className="text-xs italic text-tx-muted">Nothing to preview yet.</p>
+              <p className="text-xs italic text-tx-muted">{t('collections.markdown.previewEmpty')}</p>
             )}
           </div>
         )}
       </div>
 
       <div className="flex items-center justify-between text-[10.5px] text-tx-faint">
-        <span>Supports GitHub-Flavored Markdown (headings, tables, task lists, code blocks, safe links). Raw HTML tags are disallowed.</span>
+        <span>{t('collections.markdown.footerGfmHint')}</span>
         {saveMode === 'live' && (
-          <span>Saved together with request (Ctrl+S)</span>
+          <span>{t('collections.markdown.footerAutoDraftHint')}</span>
         )}
       </div>
     </div>

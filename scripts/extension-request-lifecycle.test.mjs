@@ -955,6 +955,8 @@ function loadResponseViewerHelpers(filePath) {
     'prismjs': {},
     '@/lib/utils': { cn: (...args) => args.join(' ') },
     '../lib/utils': { cn: (...args) => args.join(' ') },
+    '../i18n': { t: (key) => key },
+    '../i18n/rich': { tRich: (key) => [key] },
   };
   const sandbox = {
     require: (id) => {

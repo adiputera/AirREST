@@ -22,6 +22,8 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { useHubStore } from '../store/useHubStore';
+import { t } from '@airrest/common/i18n';
+import { tRich } from '@airrest/common/i18n/rich';
 import { hasSystemCapability, sortMembersByRoleAndName } from '../lib/permissions';
 import {
   apiListTeams,
@@ -163,7 +165,7 @@ export const ProjectsView: React.FC = () => {
         }
       } catch (err) {
         if (!cancelled && seq === teamsSeqRef.current) {
-          setErrorMsg(err instanceof Error ? err.message : 'Failed to load teams');
+          setErrorMsg(err instanceof Error ? err.message : t('hub.teams.loadTeamsFailed'));
         }
       }
     };
@@ -201,7 +203,7 @@ export const ProjectsView: React.FC = () => {
           setSelectedProjectId(null);
         }
       } catch (err: unknown) {
-        if (!cancelled && seq === projectsSeqRef.current) setErrorMsg(toErrorMessage(err, 'Failed to load projects'));
+        if (!cancelled && seq === projectsSeqRef.current) setErrorMsg(toErrorMessage(err, t('hub.projects.loadFailed')));
       } finally {
         if (!cancelled && seq === projectsSeqRef.current) setIsLoadingProjects(false);
       }
@@ -227,7 +229,7 @@ export const ProjectsView: React.FC = () => {
         setProjectMembers(data);
       } catch (err) {
         if (!cancelled && seq === membersSeqRef.current) {
-          setErrorMsg(err instanceof Error ? err.message : 'Failed to load project members');
+          setErrorMsg(err instanceof Error ? err.message : t('hub.projects.loadMembersFailed'));
         }
       } finally {
         if (!cancelled && seq === membersSeqRef.current) setIsLoadingMembers(false);
@@ -284,7 +286,7 @@ export const ProjectsView: React.FC = () => {
           if (status === 403 && isRestrictedNonBypass) {
             setWorkspaceAccessRestricted(true);
           } else {
-            setErrorMsg(err instanceof Error ? err.message : 'Failed to load project resources');
+            setErrorMsg(err instanceof Error ? err.message : t('hub.projects.loadResourcesFailed'));
           }
         }
       } finally {
@@ -327,7 +329,7 @@ export const ProjectsView: React.FC = () => {
       if (status === 403 && isRestrictedNonBypass) {
         setWorkspaceAccessRestricted(true);
       } else {
-        setErrorMsg(err instanceof Error ? err.message : 'Failed to load project resources');
+        setErrorMsg(err instanceof Error ? err.message : t('hub.projects.loadResourcesFailed'));
       }
     }
   };
@@ -359,7 +361,7 @@ export const ProjectsView: React.FC = () => {
   }, [apiUrl, token]);
 
   const activeProject = projects.find((p) => p.id === selectedProjectId);
-  const activeTeam = teams.find((t) => t.id === selectedTeamId);
+  const activeTeam = teams.find((team) => team.id === selectedTeamId);
   const isGlobalProjectAdmin = hasSystemCapability(user, 'projects:manage_all');
   const hasWorkspaceBypass = hasSystemCapability(user, 'workspace:bypass');
   const isExplicitTeamAdmin = activeTeam?.user_role === 'admin';
@@ -427,10 +429,10 @@ export const ProjectsView: React.FC = () => {
         await refreshResources();
       }
     } catch (err: unknown) {
-      const msg = toErrorMessage(err, 'Failed to move collection');
+      const msg = toErrorMessage(err, t('hub.projects.moveFailed'));
       if (getErrorCode(err) === 'FEATURE_DISABLED' || msg.includes('FEATURE_DISABLED')) {
         await refreshFeaturePolicy();
-        setErrorMsg('This feature has been disabled by an administrator.');
+        setErrorMsg(t('hub.projects.featureDisabledError'));
       } else {
         setErrorMsg(msg);
       }
@@ -513,9 +515,9 @@ export const ProjectsView: React.FC = () => {
             prev.map((env) => (env.id === permModalItem.id ? { ...env, version: newVersion } : env))
           );
         }
-        setErrorMsg(`Conflict: Modified by another user. Version updated to ${newVersion}. Please review and click Save again.`);
+        setErrorMsg(t('hub.projects.permissionConflictError', { version: newVersion }));
       } else {
-        setErrorMsg(toErrorMessage(err, 'Failed to update permission'));
+        setErrorMsg(toErrorMessage(err, t('hub.projects.updatePermissionFailed')));
       }
     } finally {
       setIsUpdatingPerm(false);
@@ -550,23 +552,23 @@ export const ProjectsView: React.FC = () => {
     switch (role) {
       case 'admin':
         return {
-          label: 'Admin Only',
+          label: t('hub.projects.minRoleAdminOnly'),
           badgeClass: 'bg-rose-500/10 text-rose-400 border border-rose-500/20',
         };
       case 'maintainer':
         return {
-          label: 'Maintainer+',
+          label: t('hub.projects.minRoleMaintainer'),
           badgeClass: 'bg-amber-500/10 text-amber-400 border border-amber-500/20',
         };
       case 'contributor':
         return {
-          label: 'Contributor+',
+          label: t('hub.projects.minRoleContributor'),
           badgeClass: 'bg-sky-500/10 text-sky-400 border border-sky-500/20',
         };
       case 'reader':
       default:
         return {
-          label: 'Reader (All)',
+          label: t('hub.projects.minRoleReader'),
           badgeClass: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
         };
     }
@@ -577,7 +579,7 @@ export const ProjectsView: React.FC = () => {
     if (activeItems.length === 0) {
       return (
         <div className="py-6 text-center text-xs text-zinc-500">
-          No requests in this collection yet.
+          {t('hub.projects.noRequestsInCollection')}
         </div>
       );
     }
@@ -589,7 +591,7 @@ export const ProjectsView: React.FC = () => {
     if (rootItems.length === 0 && activeItems.length > 0) {
       return (
         <div className="px-3 py-2 text-xs text-amber-400">
-          Folder hierarchy cannot be displayed: cycle or excessive depth.
+          {t('hub.projects.cycleHierarchyError')}
         </div>
       );
     }
@@ -607,7 +609,7 @@ export const ProjectsView: React.FC = () => {
 
     const renderItem = (item: CollectionItem, depth = 0, ancestors = new Set<string>()): React.ReactNode => {
       if (ancestors.has(item.id) || depth >= 32) {
-        return <div key={item.id} className="px-3 py-2 text-xs text-amber-400">Folder hierarchy cannot be displayed: cycle or excessive depth.</div>;
+        return <div key={item.id} className="px-3 py-2 text-xs text-amber-400">{t('hub.projects.cycleHierarchyError')}</div>;
       }
       const path = new Set(ancestors);
       path.add(item.id);
@@ -624,7 +626,10 @@ export const ProjectsView: React.FC = () => {
               <Folder className="h-3.5 w-3.5 text-amber-400 shrink-0" />
               <span className="truncate">{item.name}</span>
               <span className="text-[10px] text-zinc-500 font-normal">
-                ({children.length} {children.length === 1 ? 'item' : 'items'})
+                {t('hub.projects.itemCount', {
+                  count: children.length,
+                  noun: t(children.length === 1 ? 'hub.projects.itemSingular' : 'hub.projects.itemPlural'),
+                })}
               </span>
             </div>
             {children.length > 0 && (
@@ -709,7 +714,7 @@ export const ProjectsView: React.FC = () => {
       setProjects((previous) => previous.map((p) => (p.id === selectedProjectId ? { ...p, ...updated } : p)));
       handleCloseEditProject();
     } catch (err: unknown) {
-      setErrorMsg(toErrorMessage(err, 'Failed to update project'));
+      setErrorMsg(toErrorMessage(err, t('hub.projects.updateFailed')));
     } finally {
       setIsUpdatingProj(false);
     }
@@ -736,7 +741,7 @@ export const ProjectsView: React.FC = () => {
     e.preventDefault();
     if (!token) return;
     if (!selectedTeamId) {
-      setErrorMsg('A team must be selected before creating a project.');
+      setErrorMsg(t('hub.projects.selectTeamFirst'));
       return;
     }
     setIsCreatingProj(true);
@@ -756,7 +761,7 @@ export const ProjectsView: React.FC = () => {
       setMobileView('detail');
       handleCloseCreateProj();
     } catch (err: unknown) {
-      setErrorMsg(toErrorMessage(err, 'Failed to create project'));
+      setErrorMsg(toErrorMessage(err, t('hub.projects.createFailed')));
     } finally {
       setIsCreatingProj(false);
     }
@@ -832,7 +837,7 @@ export const ProjectsView: React.FC = () => {
         } else {
           failedAssignments.push({
             userId: uid,
-            error: res.reason?.message || 'Failed to assign member',
+            error: res.reason?.message || t('hub.projects.assignMemberItemFailed'),
           });
         }
       });
@@ -855,11 +860,17 @@ export const ProjectsView: React.FC = () => {
             return `${name}: ${f.error}`;
           })
           .join('\n');
-        const prefix = successfulIds.size > 0 ? `Successfully assigned ${successfulIds.size} member(s). ` : '';
-        setAssignMemberError(`${prefix}Failed to assign ${failedAssignments.length} member(s):\n${errorList}`);
+        const prefix = successfulIds.size > 0 ? t('hub.projects.assignedPrefix', { count: successfulIds.size }) : '';
+        setAssignMemberError(
+          t('hub.projects.assignMembersBatchFailed', {
+            prefix,
+            count: failedAssignments.length,
+            details: errorList,
+          })
+        );
       }
     } catch (err: unknown) {
-      setAssignMemberError(toErrorMessage(err, 'Failed to assign project member'));
+      setAssignMemberError(toErrorMessage(err, t('hub.projects.assignMemberFailed')));
     } finally {
       setIsAssigningMember(false);
     }
@@ -887,7 +898,7 @@ export const ProjectsView: React.FC = () => {
       setMemberToRemove(null);
       setConfirmError(null);
     } catch (err: unknown) {
-      setConfirmError(toErrorMessage(err, 'Failed to unassign member'));
+      setConfirmError(toErrorMessage(err, t('hub.projects.unassignFailed')));
     } finally {
       setIsRemovingMember(false);
     }
@@ -913,7 +924,7 @@ export const ProjectsView: React.FC = () => {
       setProjectToDelete(null);
       setConfirmError(null);
     } catch (err: unknown) {
-      setConfirmError(toErrorMessage(err, 'Failed to delete project'));
+      setConfirmError(toErrorMessage(err, t('hub.projects.deleteFailed')));
     } finally {
       setIsDeletingProject(false);
     }
@@ -931,10 +942,10 @@ export const ProjectsView: React.FC = () => {
       setCollectionToDelete(null);
       setConfirmError(null);
     } catch (err: unknown) {
-      const msg = toErrorMessage(err, 'Failed to delete collection');
+      const msg = toErrorMessage(err, t('hub.projects.deleteCollectionFailed'));
       if (getErrorCode(err) === 'FEATURE_DISABLED' || msg.includes('FEATURE_DISABLED')) {
         await refreshFeaturePolicy();
-        setConfirmError('This feature has been disabled by an administrator.');
+        setConfirmError(t('hub.projects.featureDisabledError'));
       } else {
         setConfirmError(msg);
       }
@@ -954,7 +965,7 @@ export const ProjectsView: React.FC = () => {
       setEnvironmentToDelete(null);
       setConfirmError(null);
     } catch (err: unknown) {
-      setConfirmError(toErrorMessage(err, 'Failed to delete environment'));
+      setConfirmError(toErrorMessage(err, t('hub.projects.deleteEnvFailed')));
     } finally {
       setIsDeletingEnvironment(false);
     }
@@ -1021,7 +1032,7 @@ export const ProjectsView: React.FC = () => {
       }
       handleCloseEditMember();
     } catch (err: unknown) {
-      setErrorMsg(toErrorMessage(err, 'Failed to update project member role'));
+      setErrorMsg(toErrorMessage(err, t('hub.projects.updateRoleFailed')));
     } finally {
       setIsUpdatingRole(false);
     }
@@ -1066,7 +1077,7 @@ export const ProjectsView: React.FC = () => {
           {/* Team Switcher */}
           <div>
             <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
-              Active Team
+              {t('hub.projects.activeTeamLabel')}
             </label>
             <div className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5">
               <Users className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
@@ -1081,12 +1092,12 @@ export const ProjectsView: React.FC = () => {
               >
                 {teams.length === 0 ? (
                   <option value="" disabled className="bg-zinc-900 text-zinc-400">
-                    -- No Teams Available --
+                    {t('hub.projects.noTeamsAvailable')}
                   </option>
                 ) : (
-                  teams.map((t) => (
-                    <option key={t.id} value={t.id} className="bg-zinc-900 text-zinc-200">
-                      {t.name}
+                  teams.map((team) => (
+                    <option key={team.id} value={team.id} className="bg-zinc-900 text-zinc-200">
+                      {team.name}
                     </option>
                   ))
                 )}
@@ -1097,7 +1108,7 @@ export const ProjectsView: React.FC = () => {
           <div className="flex items-center justify-between pt-1">
             <h2 className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
               <FolderGit2 className="h-3.5 w-3.5 text-sky-400" />
-              <span>Projects ({projects.length})</span>
+              <span>{t('hub.projects.listTitle', { count: projects.length })}</span>
             </h2>
             {isTeamAdmin && selectedTeamId && (
               <button
@@ -1105,7 +1116,7 @@ export const ProjectsView: React.FC = () => {
                 className="flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-sm"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>New Project</span>
+                <span>{t('hub.projects.newProjectButton')}</span>
               </button>
             )}
           </div>
@@ -1114,7 +1125,7 @@ export const ProjectsView: React.FC = () => {
             <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
             <input
               type="text"
-              placeholder="Search projects..."
+              placeholder={t('hub.projects.searchPlaceholder')}
               value={searchProject}
               onChange={(e) => setSearchProject(e.target.value)}
               className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-8 pr-3 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 focus:border-sky-500 focus:outline-none"
@@ -1127,11 +1138,11 @@ export const ProjectsView: React.FC = () => {
           {isLoadingProjects ? (
             <div className="flex items-center justify-center py-10 text-xs text-zinc-500 gap-2">
               <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
-              <span>Loading projects...</span>
+              <span>{t('hub.teams.loadingProjects')}</span>
             </div>
           ) : filteredProjects.length === 0 ? (
             <div className="py-10 text-center text-xs text-zinc-500">
-              No projects in this team yet.
+              {t('hub.teams.emptyTeamProjectsDefault')}
             </div>
           ) : (
             filteredProjects.map((proj) => {
@@ -1183,7 +1194,7 @@ export const ProjectsView: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/90 px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white transition shadow-sm"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Back to Projects</span>
+                <span>{t('hub.projects.backToProjects')}</span>
               </button>
               {activeTeam && (
                 <span className="text-[11px] text-zinc-400 truncate max-w-[140px]">
@@ -1212,11 +1223,11 @@ export const ProjectsView: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-xs font-semibold text-sky-400 shrink-0">
                       <Users className="h-3 w-3" />
-                      Team: {activeTeam?.name}
+                      {t('hub.projects.teamBadge', { name: activeTeam?.name || '' })}
                     </span>
                   </div>
                   <p className="text-xs text-zinc-400 leading-relaxed max-w-2xl">
-                    {activeProject.description || 'No description provided for this project.'}
+                    {activeProject.description || t('hub.projects.noDescription')}
                   </p>
                 </div>
 
@@ -1228,7 +1239,7 @@ export const ProjectsView: React.FC = () => {
                         className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800/80 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700 hover:text-white transition shadow-sm whitespace-nowrap"
                       >
                         <Pencil className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>Edit Project</span>
+                        <span>{t('hub.projects.editProject')}</span>
                       </button>
                       <button
                         onClick={() => {
@@ -1236,10 +1247,10 @@ export const ProjectsView: React.FC = () => {
                           setProjectToDelete(activeProject);
                         }}
                         className="flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition shadow-sm whitespace-nowrap"
-                        title="Delete Project"
+                        title={t('hub.projects.deleteProject')}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        <span>Delete Project</span>
+                        <span>{t('hub.projects.deleteProject')}</span>
                       </button>
                     </>
                   )}
@@ -1247,13 +1258,13 @@ export const ProjectsView: React.FC = () => {
                     <div className="flex items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2 text-xs shrink-0 whitespace-nowrap">
                       <Shield className="h-4 w-4 text-indigo-400" />
                       <span className="font-semibold text-indigo-300">
-                        {isGlobalProjectAdmin ? 'Access Manager (UAM)' : 'Read-Only Compliance (Auditor)'}
+                        {isGlobalProjectAdmin ? t('hub.projects.uamBadge') : t('hub.projects.auditorBadge')}
                       </span>
                     </div>
                   ) : activeProject.user_role ? (
                     <div className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs shrink-0 whitespace-nowrap">
                       <Shield className="h-4 w-4 text-sky-400" />
-                      <span className="text-zinc-400">Your Role:</span>
+                      <span className="text-zinc-400">{t('hub.projects.yourRoleLabel')}</span>
                       <span className="font-bold text-zinc-100 uppercase">{activeProject.user_role}</span>
                     </div>
                   ) : null}
@@ -1276,9 +1287,8 @@ export const ProjectsView: React.FC = () => {
             <div className="flex items-start gap-3 rounded-xl border border-sky-500/20 bg-sky-500/5 p-4 text-xs text-sky-300">
               <Info className="h-4 w-4 shrink-0 text-sky-400 mt-0.5" />
               <div>
-                <strong className="font-semibold text-sky-200">Strict Project Isolation:</strong>{' '}
-                Team members only see and synchronize projects to which they are explicitly assigned below.
-                Unassigned team members cannot view, pull, or modify endpoints in this project.
+                <strong className="font-semibold text-sky-200">{t('hub.projects.isolationTitle')}</strong>{' '}
+                {t('hub.projects.isolationBody')}
               </div>
             </div>
 
@@ -1294,7 +1304,7 @@ export const ProjectsView: React.FC = () => {
                 }`}
               >
                 <Users className="h-3.5 w-3.5 text-indigo-400" />
-                <span>Members</span>
+                <span>{t('hub.projects.tabMembers')}</span>
                 <span className="rounded-full bg-zinc-700/60 px-2 py-0.5 text-[10px] font-bold text-zinc-300">
                   {projectMembers.length}
                 </span>
@@ -1310,7 +1320,7 @@ export const ProjectsView: React.FC = () => {
                 }`}
               >
                 <Folder className="h-3.5 w-3.5 text-amber-400" />
-                <span>Collections</span>
+                <span>{t('hub.projects.tabCollections')}</span>
                 <span className="rounded-full bg-zinc-700/60 px-2 py-0.5 text-[10px] font-bold text-zinc-300">
                   {collections.length}
                 </span>
@@ -1326,7 +1336,7 @@ export const ProjectsView: React.FC = () => {
                 }`}
               >
                 <Layers className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Environments</span>
+                <span>{t('hub.projects.tabEnvironments')}</span>
                 <span className="rounded-full bg-zinc-700/60 px-2 py-0.5 text-[10px] font-bold text-zinc-300">
                   {environments.length}
                 </span>
@@ -1339,17 +1349,22 @@ export const ProjectsView: React.FC = () => {
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                   <div className="space-y-1 min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <h3 className="text-base font-bold text-zinc-100">Assigned Project Members</h3>
+                      <h3 className="text-base font-bold text-zinc-100">{t('hub.projects.assignedMembersHeading')}</h3>
                       <span className="rounded-full bg-zinc-800/80 px-2 py-0.5 text-[10px] font-semibold text-zinc-400 border border-zinc-700/50">
-                        {projectMembers.length} {projectMembers.length === 1 ? 'member' : 'members'}
+                        {t('hub.teams.membersCountBadge', {
+                          count: projectMembers.length,
+                          noun: t(
+                            projectMembers.length === 1
+                              ? 'hub.teams.memberSingular'
+                              : 'hub.teams.memberPlural'
+                          ),
+                        })}
                       </span>
                     </div>
                     <p className="text-xs text-zinc-400 leading-relaxed">
-                      Granular RBAC:{' '}
-                      <span className="text-zinc-300 font-medium">Admin</span> (full),{' '}
-                      <span className="text-zinc-300 font-medium">Maintainer</span> (move, delete &amp; manage collections),{' '}
-                      <span className="text-zinc-300 font-medium">Contributor</span> (read &amp; write collections),{' '}
-                      <span className="text-zinc-300 font-medium">Reader</span> (read-only)
+                      {tRich('hub.projects.rbacSummary', undefined, {
+                        role: (content) => <span className="text-zinc-300 font-medium">{content}</span>,
+                      })}
                     </p>
                   </div>
 
@@ -1359,7 +1374,7 @@ export const ProjectsView: React.FC = () => {
                       className="flex items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2 text-xs font-semibold text-sky-400 hover:bg-sky-500/20 transition shadow-sm shrink-0 whitespace-nowrap self-start sm:self-auto"
                     >
                       <UserCheck className="h-4 w-4" />
-                      <span>Assign Team Members</span>
+                      <span>{t('hub.projects.assignTeamMembersButton')}</span>
                     </button>
                   )}
                 </div>
@@ -1370,10 +1385,10 @@ export const ProjectsView: React.FC = () => {
                     <table className="w-full min-w-[540px] sm:min-w-full text-left text-xs">
                       <thead className="border-b border-zinc-800 bg-zinc-950/80 text-zinc-400 uppercase text-[10px] font-semibold">
                         <tr>
-                          <th className="px-4 py-3">Member</th>
-                          <th className="px-4 py-3">Email</th>
-                          <th className="px-4 py-3">Access Level (RBAC)</th>
-                          {canEditProject && <th className="px-4 py-3 text-right">Actions</th>}
+                          <th className="px-4 py-3">{t('hub.teams.colMember')}</th>
+                          <th className="px-4 py-3">{t('hub.teams.colEmail')}</th>
+                          <th className="px-4 py-3">{t('hub.projects.accessLevelCol')}</th>
+                          {canEditProject && <th className="px-4 py-3 text-right">{t('hub.users.colActions')}</th>}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-800/60 text-zinc-200">
@@ -1381,18 +1396,18 @@ export const ProjectsView: React.FC = () => {
                           <tr>
                             <td colSpan={canEditProject ? 4 : 3} className="py-8 text-center text-zinc-500">
                               <Loader2 className="h-4 w-4 animate-spin inline mr-2 text-sky-400" />
-                              Loading project members...
+                              {t('hub.projects.loadingMembers')}
                             </td>
                           </tr>
                         ) : projectMembers.length === 0 ? (
                           <tr>
                             <td colSpan={canEditProject ? 4 : 3} className="py-8 text-center text-zinc-500">
-                              No members assigned to this project yet. Assign team members to grant access.
+                              {t('hub.projects.noMembersYet')}
                             </td>
                           </tr>
                         ) : (
                           sortMembersByRoleAndName(projectMembers).map((member) => {
-                            const mName = member.user?.name || member.name || 'Member';
+                            const mName = member.user?.name || member.name || t('hub.teams.fallbackMemberName');
                             const mEmail = member.user?.email || member.email || '';
                             const isSuper = member.user?.role === 'superadmin';
                             const isUamPeerBlocked =
@@ -1411,7 +1426,7 @@ export const ProjectsView: React.FC = () => {
                                   {isSuper ? (
                                     <span className="rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1">
                                       <Shield className="h-3 w-3" />
-                                      Superadmin
+                                      {t('hub.roles.superadmin')}
                                     </span>
                                   ) : (
                                     <span
@@ -1432,8 +1447,8 @@ export const ProjectsView: React.FC = () => {
                                 {canEditProject && (
                                   <td className="px-4 py-3 text-right">
                                     {isSuper ? (
-                                      <span className="text-[10px] text-zinc-500 italic pr-1" title="Superadmin permissions are system-wide and cannot be modified">
-                                        Permanent
+                                      <span className="text-[10px] text-zinc-500 italic pr-1" title={t('hub.teams.permanentTitle')}>
+                                        {t('hub.teams.permanentBadge')}
                                       </span>
                                     ) : (
                                       <div className="flex items-center justify-end gap-1">
@@ -1444,8 +1459,8 @@ export const ProjectsView: React.FC = () => {
                                           className="rounded p-1 text-zinc-500 hover:bg-sky-500/10 hover:text-sky-400 transition disabled:opacity-40 disabled:cursor-not-allowed"
                                           title={
                                             isUamPeerBlocked
-                                              ? 'Access Managers cannot modify self or peer Access Manager memberships without explicit Project Admin access'
-                                              : 'Edit Role'
+                                              ? t('hub.projects.editRoleTitleBlocked')
+                                              : t('hub.teams.editRoleTitle')
                                           }
                                         >
                                           <Pencil className="h-3.5 w-3.5" />
@@ -1461,8 +1476,8 @@ export const ProjectsView: React.FC = () => {
                                             className="rounded p-1 text-zinc-500 hover:bg-rose-500/10 hover:text-rose-400 transition disabled:opacity-40 disabled:cursor-not-allowed"
                                             title={
                                               isUamPeerBlocked
-                                                ? 'Access Managers cannot unassign peer Access Managers without explicit Project Admin access'
-                                                : 'Unassign Member'
+                                                ? t('hub.projects.unassignTitleBlocked')
+                                                : t('hub.projects.unassignTitle')
                                             }
                                           >
                                             <Trash2 className="h-3.5 w-3.5" />
@@ -1490,10 +1505,10 @@ export const ProjectsView: React.FC = () => {
                   <div>
                     <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
                       <Folder className="h-4 w-4 text-amber-400" />
-                      <span>Project Collections ({filteredCollections.length})</span>
+                      <span>{t('hub.projects.collectionsHeading', { count: filteredCollections.length })}</span>
                     </h3>
                     <p className="text-xs text-zinc-400">
-                      Listing all request titles. Detail editing is handled in the AirREST Extension.
+                      {t('hub.projects.collectionsSubtitle')}
                     </p>
                   </div>
 
@@ -1501,7 +1516,7 @@ export const ProjectsView: React.FC = () => {
                     <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
                     <input
                       type="text"
-                      placeholder="Filter collections or requests..."
+                      placeholder={t('hub.projects.filterCollectionsPlaceholder')}
                       value={searchCollection}
                       onChange={(e) => setSearchCollection(e.target.value)}
                       className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-8 pr-3 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 focus:border-sky-500 focus:outline-none"
@@ -1512,39 +1527,39 @@ export const ProjectsView: React.FC = () => {
                 {isPolicyFetchError && canModifyProjectData && !workspaceAccessRestricted && (
                   <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
                     <AlertCircle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
-                    <span>Unable to verify feature policy with the server. Collection Move and Delete actions are temporarily locked.</span>
+                    <span>{t('hub.projects.policyFetchWarning')}</span>
                   </div>
                 )}
 
                 {isLoadingCollections ? (
                   <div className="py-12 text-center text-xs text-zinc-500">
                     <Loader2 className="h-5 w-5 animate-spin inline mr-2 text-sky-400" />
-                    Loading project collections...
+                    {t('hub.projects.loadingCollections')}
                   </div>
                 ) : workspaceAccessRestricted ? (
                   <div className="rounded-2xl border border-indigo-500/20 bg-indigo-500/5 p-8 text-center text-xs text-zinc-400">
                     <Shield className="h-8 w-8 mx-auto text-indigo-400 mb-2" />
                     <div className="font-semibold text-indigo-200 mb-1">
-                      {isGlobalProjectAdmin ? 'Access Management Only' : 'Read-Only Compliance View'}
+                      {isGlobalProjectAdmin
+                        ? t('hub.teams.accessManagementOnly')
+                        : t('hub.projects.complianceViewTitle')}
                     </div>
                     <p className="max-w-md mx-auto text-zinc-400 leading-relaxed">
-                      {isGlobalProjectAdmin ? (
-                        <>
-                          Your <span className="font-semibold text-indigo-300">Access Manager</span> role manages team and project membership without workspace data access. Assign your account as a Team Admin or Project Member to view or modify collections in this project.
-                        </>
-                      ) : (
-                        <>
-                          Your <span className="font-semibold text-emerald-300">Auditor</span> role reviews project metadata and audit logs without workspace payload access. Assign your account as a Project Member to view collections in this project.
-                        </>
-                      )}
+                      {isGlobalProjectAdmin
+                        ? tRich('hub.projects.uamRestrictedNotice', undefined, {
+                            role: (content) => <span className="font-semibold text-indigo-300">{content}</span>,
+                          })
+                        : tRich('hub.projects.auditorRestrictedNotice', undefined, {
+                            role: (content) => <span className="font-semibold text-emerald-300">{content}</span>,
+                          })}
                     </p>
                   </div>
                 ) : filteredCollections.length === 0 ? (
                   <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/30 p-10 text-center text-xs text-zinc-500">
                     <Folder className="h-8 w-8 mx-auto text-zinc-600 mb-2" />
-                    <div className="font-semibold text-zinc-400 mb-1">No collections found</div>
+                    <div className="font-semibold text-zinc-400 mb-1">{t('hub.projects.noCollectionsTitle')}</div>
                     <p className="max-w-xs mx-auto text-zinc-500">
-                      No collections match your criteria. Create or sync collections from the AirREST extension.
+                      {t('hub.projects.noCollectionsDesc')}
                     </p>
                   </div>
                 ) : (
@@ -1581,7 +1596,14 @@ export const ProjectsView: React.FC = () => {
                                       {col.name}
                                     </span>
                                     <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400 font-semibold">
-                                      {reqCount} {reqCount === 1 ? 'request' : 'requests'}
+                                      {t('hub.projects.countNoun', {
+                                        count: reqCount,
+                                        noun: t(
+                                          reqCount === 1
+                                            ? 'hub.projects.requestSingular'
+                                            : 'hub.projects.requestPlural'
+                                        ),
+                                      })}
                                     </span>
                                   </div>
                                   {col.description && (
@@ -1595,7 +1617,7 @@ export const ProjectsView: React.FC = () => {
                               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 self-start sm:self-auto">
                                 <span
                                   className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${roleBadge.badgeClass}`}
-                                  title={`Minimum role required: ${minRole}`}
+                                  title={t('hub.projects.minRoleTooltip', { role: minRole })}
                                 >
                                   {roleBadge.label}
                                 </span>
@@ -1608,20 +1630,20 @@ export const ProjectsView: React.FC = () => {
                                         handleOpenPermModal('collection', col.id, col.name, minRole, col.version)
                                       }
                                       className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-700 transition"
-                                      title="Change Collection Permission"
+                                      title={t('hub.projects.changeCollectionPermTitle')}
                                     >
                                       <Shield className="h-3 w-3 text-sky-400" />
-                                      <span>Permission</span>
+                                      <span>{t('hub.projects.permissionButton')}</span>
                                     </button>
                                     {canMoveCollection && (
                                       <button
                                         type="button"
                                         onClick={() => handleOpenMoveCollection({ id: col.id, name: col.name, min_role: minRole })}
                                         className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-700 transition"
-                                        title="Move Collection to Another Project"
+                                        title={t('hub.projects.moveCollectionTitle')}
                                       >
                                         <FolderInput className="h-3 w-3 text-amber-400" />
-                                        <span>Move</span>
+                                        <span>{t('hub.projects.moveButton')}</span>
                                       </button>
                                     )}
                                     {canDeleteCollection && (
@@ -1633,10 +1655,14 @@ export const ProjectsView: React.FC = () => {
                                           setCollectionToDelete(col);
                                         }}
                                         className="flex items-center gap-1 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-400 hover:text-red-300 hover:bg-red-500/20 transition disabled:opacity-50"
-                                        title={col.detailsLoadFailed ? 'Cannot delete collection while details failed to load' : 'Delete Collection'}
+                                        title={
+                                          col.detailsLoadFailed
+                                            ? t('hub.projects.deleteCollectionDisabledTitle')
+                                            : t('hub.projects.deleteCollectionTitle')
+                                        }
                                       >
                                         <Trash2 className="h-3 w-3" />
-                                        <span>Delete</span>
+                                        <span>{t('hub.projects.deleteButton')}</span>
                                       </button>
                                     )}
                                   </>
@@ -1659,7 +1685,7 @@ export const ProjectsView: React.FC = () => {
                           {col.detailsLoadFailed ? (
                             <div className="flex items-center gap-2 p-3 text-xs text-amber-400 bg-amber-500/10 rounded-xl border border-amber-500/20 m-3">
                               <AlertCircle className="h-4 w-4 shrink-0" />
-                              <span>Failed to load requests for this collection.</span>
+                              <span>{t('hub.projects.loadCollectionItemsFailed')}</span>
                               <button
                                 type="button"
                                 onClick={async () => {
@@ -1667,12 +1693,12 @@ export const ProjectsView: React.FC = () => {
                                     const detailed = await apiGetCollection(apiUrl, token!, col.id, refreshToken || undefined);
                                     setCollections((prev) => prev.map((item) => (item.id === col.id ? detailed : item)));
                                   } catch (err: unknown) {
-                                    setErrorMsg(toErrorMessage(err, 'Retry failed to load collection'));
+                                    setErrorMsg(toErrorMessage(err, t('hub.projects.retryLoadCollectionFailed')));
                                   }
                                 }}
                                 className="ml-auto underline font-semibold hover:text-amber-300"
                               >
-                                Retry
+                                {t('hub.projects.retryButton')}
                               </button>
                             </div>
                           ) : (
@@ -1693,10 +1719,10 @@ export const ProjectsView: React.FC = () => {
                   <div>
                     <h3 className="text-base font-bold text-zinc-100 flex items-center gap-2">
                       <Layers className="h-4 w-4 text-emerald-400" />
-                      <span>Project Environments ({filteredEnvironments.length})</span>
+                      <span>{t('hub.projects.environmentsHeading', { count: filteredEnvironments.length })}</span>
                     </h3>
                     <p className="text-xs text-zinc-400">
-                      Showing synchronized environment variables. Access is protected by minimum role.
+                      {t('hub.projects.environmentsSubtitle')}
                     </p>
                   </div>
 
@@ -1704,7 +1730,7 @@ export const ProjectsView: React.FC = () => {
                     <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
                     <input
                       type="text"
-                      placeholder="Filter environments or variables..."
+                      placeholder={t('hub.projects.filterEnvironmentsPlaceholder')}
                       value={searchEnvironment}
                       onChange={(e) => setSearchEnvironment(e.target.value)}
                       className="w-full rounded-lg border border-zinc-800 bg-zinc-900 pl-8 pr-3 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 focus:border-sky-500 focus:outline-none"
@@ -1715,32 +1741,32 @@ export const ProjectsView: React.FC = () => {
                 {isLoadingEnvironments ? (
                   <div className="py-12 text-center text-xs text-zinc-500">
                     <Loader2 className="h-5 w-5 animate-spin inline mr-2 text-sky-400" />
-                    Loading project environments...
+                    {t('hub.projects.loadingEnvironments')}
                   </div>
                 ) : workspaceAccessRestricted ? (
                   <div className="rounded-2xl border border-indigo-500/20 bg-indigo-500/5 p-8 text-center text-xs text-zinc-400">
                     <Shield className="h-8 w-8 mx-auto text-indigo-400 mb-2" />
                     <div className="font-semibold text-indigo-200 mb-1">
-                      {isGlobalProjectAdmin ? 'Access Management Only' : 'Read-Only Compliance View'}
+                      {isGlobalProjectAdmin
+                        ? t('hub.teams.accessManagementOnly')
+                        : t('hub.projects.complianceViewTitle')}
                     </div>
                     <p className="max-w-md mx-auto text-zinc-400 leading-relaxed">
-                      {isGlobalProjectAdmin ? (
-                        <>
-                          Your <span className="font-semibold text-indigo-300">Access Manager</span> role manages team and project membership without workspace data access. Assign your account as a Team Admin or Project Member to view or modify environments in this project.
-                        </>
-                      ) : (
-                        <>
-                          Your <span className="font-semibold text-emerald-300">Auditor</span> role reviews project metadata and audit logs without workspace payload access. Assign your account as a Project Member to view environments in this project.
-                        </>
-                      )}
+                      {isGlobalProjectAdmin
+                        ? tRich('hub.projects.uamEnvRestrictedNotice', undefined, {
+                            role: (content) => <span className="font-semibold text-indigo-300">{content}</span>,
+                          })
+                        : tRich('hub.projects.auditorEnvRestrictedNotice', undefined, {
+                            role: (content) => <span className="font-semibold text-emerald-300">{content}</span>,
+                          })}
                     </p>
                   </div>
                 ) : filteredEnvironments.length === 0 ? (
                   <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/30 p-10 text-center text-xs text-zinc-500">
                     <Layers className="h-8 w-8 mx-auto text-zinc-600 mb-2" />
-                    <div className="font-semibold text-zinc-400 mb-1">No environments found</div>
+                    <div className="font-semibold text-zinc-400 mb-1">{t('hub.projects.noEnvironmentsTitle')}</div>
                     <p className="max-w-xs mx-auto text-zinc-500">
-                      No environments match your criteria. Create or sync environments from the AirREST extension.
+                      {t('hub.projects.noEnvironmentsDesc')}
                     </p>
                   </div>
                 ) : (
@@ -1765,7 +1791,14 @@ export const ProjectsView: React.FC = () => {
                                   <div className="flex items-center gap-2">
                                     <span className="font-bold text-xs text-zinc-100">{env.name}</span>
                                     <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400 font-semibold">
-                                      {rawVars.length} {rawVars.length === 1 ? 'variable' : 'variables'}
+                                      {t('hub.projects.countNoun', {
+                                        count: rawVars.length,
+                                        noun: t(
+                                          rawVars.length === 1
+                                            ? 'hub.projects.variableSingular'
+                                            : 'hub.projects.variablePlural'
+                                        ),
+                                      })}
                                     </span>
                                   </div>
                                 </div>
@@ -1774,7 +1807,7 @@ export const ProjectsView: React.FC = () => {
                               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 self-start sm:self-auto">
                                 <span
                                   className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${roleBadge.badgeClass}`}
-                                  title={`Minimum role required: ${minRole}`}
+                                  title={t('hub.projects.minRoleTooltip', { role: minRole })}
                                 >
                                   {roleBadge.label}
                                 </span>
@@ -1787,10 +1820,10 @@ export const ProjectsView: React.FC = () => {
                                         handleOpenPermModal('environment', env.id, env.name, minRole, env.version)
                                       }
                                       className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-zinc-700 transition"
-                                      title="Change Environment Permission"
+                                      title={t('hub.projects.changeEnvPermTitle')}
                                     >
                                       <Shield className="h-3 w-3 text-sky-400" />
-                                      <span>Permission</span>
+                                      <span>{t('hub.projects.permissionButton')}</span>
                                     </button>
                                     <button
                                       type="button"
@@ -1799,10 +1832,10 @@ export const ProjectsView: React.FC = () => {
                                         setEnvironmentToDelete(env);
                                       }}
                                       className="flex items-center gap-1 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-400 hover:text-red-300 hover:bg-red-500/20 transition"
-                                      title="Delete Environment"
+                                      title={t('hub.projects.deleteEnvTitle')}
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
-                                      <span>Delete</span>
+                                      <span>{t('hub.projects.deleteButton')}</span>
                                     </button>
                                   </>
                                 )}
@@ -1826,16 +1859,16 @@ export const ProjectsView: React.FC = () => {
                             <table className="w-full min-w-[460px] sm:min-w-full text-left text-xs">
                               <thead className="border-b border-zinc-800 bg-zinc-950 text-zinc-400 uppercase text-[10px] font-semibold">
                                 <tr>
-                                  <th className="px-4 py-2.5 w-1/3">Variable Key</th>
-                                  <th className="px-4 py-2.5 w-1/2">Value</th>
-                                  <th className="px-4 py-2.5 text-right">Status</th>
+                                  <th className="px-4 py-2.5 w-1/3">{t('hub.projects.colVarKey')}</th>
+                                  <th className="px-4 py-2.5 w-1/2">{t('hub.projects.colVarValue')}</th>
+                                  <th className="px-4 py-2.5 text-right">{t('hub.projects.colVarStatus')}</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-zinc-800/40 text-zinc-200">
                                 {rawVars.length === 0 ? (
                                   <tr>
                                     <td colSpan={3} className="py-6 text-center text-xs text-zinc-500">
-                                      No variables configured in this environment.
+                                      {t('hub.projects.noVariables')}
                                     </td>
                                   </tr>
                                 ) : (
@@ -1847,7 +1880,7 @@ export const ProjectsView: React.FC = () => {
                                       return (
                                         <tr key={v.id || v.key || idx} className="hover:bg-zinc-800/20 transition">
                                           <td className="px-4 py-2.5 font-mono text-xs text-zinc-200 font-semibold">
-                                            {v.key || <span className="text-zinc-500 italic">unnamed</span>}
+                                            {v.key || <span className="text-zinc-500 italic">{t('hub.projects.unnamedVar')}</span>}
                                           </td>
                                           <td className="px-4 py-2.5 font-mono text-xs text-zinc-300">
                                             <div className="flex items-center gap-2">
@@ -1864,8 +1897,8 @@ export const ProjectsView: React.FC = () => {
                                                     }))
                                                   }
                                                   className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 transition"
-                                                  title={isRevealed ? 'Hide variable value' : 'Reveal variable value'}
-                                                  aria-label={isRevealed ? 'Hide variable value' : 'Reveal variable value'}
+                                                  title={isRevealed ? t('hub.projects.hideVarValue') : t('hub.projects.revealVarValue')}
+                                                  aria-label={isRevealed ? t('hub.projects.hideVarValue') : t('hub.projects.revealVarValue')}
                                                 >
                                                   {isRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                                                 </button>
@@ -1885,7 +1918,9 @@ export const ProjectsView: React.FC = () => {
                                                 isEnabled ? 'bg-emerald-400' : 'bg-zinc-500'
                                               }`}
                                             />
-                                            <span>{isEnabled ? 'Active' : 'Disabled'}</span>
+                                            <span>
+                                              {isEnabled ? t('hub.projects.statusActive') : t('hub.projects.statusDisabled')}
+                                            </span>
                                           </span>
                                         </td>
                                       </tr>
@@ -1905,7 +1940,7 @@ export const ProjectsView: React.FC = () => {
           </div>
         ) : (
           <div className="flex h-full items-center justify-center text-xs text-zinc-500">
-            Select a project from the list to view settings and manage member access.
+            {t('hub.projects.selectProjectPrompt')}
           </div>
         )}
       </div>
@@ -1915,7 +1950,7 @@ export const ProjectsView: React.FC = () => {
         isOpen: isCreateProjOpen,
         onClose: handleCloseCreateProj,
         disableBackdropClose: isCreatingProj,
-        title: 'Create New Project',
+        title: t('hub.projects.createModalTitle'),
         icon: <FolderGit2 className="h-5 w-5 text-sky-400" />,
         children: (
           <form onSubmit={handleCreateProject} className="space-y-4">
@@ -1926,11 +1961,13 @@ export const ProjectsView: React.FC = () => {
               </div>
             )}
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">Project Name</label>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                {t('hub.projects.projectNameLabel')}
+              </label>
               <input
                 type="text"
                 required
-                placeholder="e.g. Payment Gateway APIs"
+                placeholder={t('hub.projects.createNamePlaceholder')}
                 value={newProjName}
                 onChange={(e) => setNewProjName(e.target.value)}
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
@@ -1938,9 +1975,11 @@ export const ProjectsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">Description (Optional)</label>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                {t('hub.teams.descriptionOptionalLabel')}
+              </label>
               <textarea
-                placeholder="Project purpose and endpoint scopes"
+                placeholder={t('hub.projects.createDescPlaceholder')}
                 rows={3}
                 value={newProjDesc}
                 onChange={(e) => setNewProjDesc(e.target.value)}
@@ -1954,14 +1993,14 @@ export const ProjectsView: React.FC = () => {
                 onClick={handleCloseCreateProj}
                 className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={isCreatingProj}
                 className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
               >
-                {isCreatingProj ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Create Project'}
+                {isCreatingProj ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('hub.projects.createSubmit')}
               </button>
             </div>
           </form>
@@ -1975,7 +2014,7 @@ export const ProjectsView: React.FC = () => {
         maxWidthClass: 'max-w-lg',
         bodyClassName: 'p-4 sm:p-6 flex flex-col max-h-[90dvh]',
         disableBackdropClose: isAssigningMember,
-        title: 'Assign Members to Project',
+        title: t('hub.projects.assignModalTitle'),
         icon: <UserCheck className="h-5 w-5 text-sky-400" />,
         error: assignMemberError,
         onDismissError: () => setAssignMemberError(null),
@@ -2007,12 +2046,12 @@ export const ProjectsView: React.FC = () => {
                 eligibleList.every((tm) => selectedUserIdsToAssign.includes(tm.user_id));
 
               return renderMemberMultiSelectPicker({
-                searchLabel: 'Search Team Members',
-                searchPlaceholder: 'Filter by name or email...',
+                searchLabel: t('hub.projects.searchTeamMembersLabel'),
+                searchPlaceholder: t('hub.projects.searchTeamMembersPlaceholder'),
                 searchValue: memberFilterQuery,
                 onSearchChange: setMemberFilterQuery,
                 listItems: filteredTeamMembers.map((tm) => {
-                  const tmName = tm.user?.name || tm.name || 'Member';
+                  const tmName = tm.user?.name || tm.name || t('hub.teams.fallbackMemberName');
                   const tmEmail = tm.user?.email || tm.email || '';
                   const isSuper = tm.user?.role === 'superadmin' || tm.user_role === 'superadmin';
                   const isUamRestricted =
@@ -2027,14 +2066,14 @@ export const ProjectsView: React.FC = () => {
                     checked: selectedUserIdsToAssign.includes(tm.user_id),
                     badge: isSuper
                       ? {
-                          label: 'Superadmin',
+                          label: t('hub.roles.superadmin'),
                           tone: 'superadmin',
-                          title: 'Superadmin automatically has permanent admin access to all projects',
+                          title: t('hub.projects.superadminAllProjectsTitle'),
                         }
                       : isUamRestricted
-                      ? { label: 'UAM Restricted', tone: 'uam' }
+                      ? { label: t('hub.teams.uamRestrictedBadge'), tone: 'uam' }
                       : isAlreadyAssigned
-                      ? { label: 'In Project', tone: 'assigned' }
+                      ? { label: t('hub.projects.inProjectBadge'), tone: 'assigned' }
                       : undefined,
                     subtitleBadge: tm.role,
                   };
@@ -2042,32 +2081,37 @@ export const ProjectsView: React.FC = () => {
                 eligibleCount: eligibleList.length,
                 allEligibleSelected,
                 onToggleSelectAll: () => handleSelectAllTeamMembers(eligibleList),
-                selectAllLabel: 'Select All Available',
-                deselectAllLabel: 'Deselect All',
-                unavailableCountLabel: `${eligibleList.length} available · ${filteredTeamMembers.length - eligibleList.length} assigned / superadmin`,
-                emptyListMessage: `No team members found matching "${memberFilterQuery}"`,
+                selectAllLabel: t('hub.projects.selectAllAvailable'),
+                deselectAllLabel: t('hub.projects.deselectAll'),
+                unavailableCountLabel: t('hub.projects.availabilityCount', {
+                  available: eligibleList.length,
+                  unavailable: filteredTeamMembers.length - eligibleList.length,
+                }),
+                emptyListMessage: t('hub.projects.noTeamMembersMatch', { query: memberFilterQuery }),
                 onToggleItem: toggleSelectTeamMember,
                 selectedChips: selectedUserIdsToAssign.map((userId) => {
                   const tm = teamMembers.find((m) => m.user_id === userId);
-                  return { id: userId, name: tm?.user?.name || tm?.name || 'Member' };
+                  return { id: userId, name: tm?.user?.name || tm?.name || t('hub.teams.fallbackMemberName') };
                 }),
                 onRemoveChip: toggleSelectTeamMember,
                 onClearSelected: () => setSelectedUserIdsToAssign([]),
-                emptySelectionMessage: 'No members selected yet. Choose one or more members above.',
+                emptySelectionMessage: t('hub.projects.emptyAssignSelection'),
               });
             })()}
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">Project Role (RBAC)</label>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                {t('hub.projects.projectRoleLabel')}
+              </label>
               <select
                 value={assignedRole}
                 onChange={(e) => setAssignedRole(e.target.value as ProjectRole)}
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
               >
-                <option value="reader">Reader (Read-Only Collections)</option>
-                <option value="contributor">Contributor (Read &amp; Write Collections)</option>
-                <option value="maintainer">Maintainer (Move, Delete &amp; Manage Collections)</option>
-                <option value="admin">Admin (Manage Project &amp; Assign Members)</option>
+                <option value="reader">{t('hub.projects.roleOptionReader')}</option>
+                <option value="contributor">{t('hub.projects.roleOptionContributor')}</option>
+                <option value="maintainer">{t('hub.projects.roleOptionMaintainer')}</option>
+                <option value="admin">{t('hub.projects.roleOptionAdmin')}</option>
               </select>
             </div>
 
@@ -2077,7 +2121,7 @@ export const ProjectsView: React.FC = () => {
                 onClick={handleCloseAssignMember}
                 className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
               <button
                 type="submit"
@@ -2086,10 +2130,17 @@ export const ProjectsView: React.FC = () => {
               >
                 {isAssigningMember ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : selectedUserIdsToAssign.length > 0 ? (
+                  t('hub.projects.confirmAssignCount', {
+                    count: selectedUserIdsToAssign.length,
+                    noun: t(
+                      selectedUserIdsToAssign.length === 1
+                        ? 'hub.teams.memberSingular'
+                        : 'hub.teams.memberPlural'
+                    ),
+                  })
                 ) : (
-                  `Confirm Assign ${selectedUserIdsToAssign.length > 0 ? `${selectedUserIdsToAssign.length} ` : ''}Member${
-                    selectedUserIdsToAssign.length > 1 ? 's' : ''
-                  }`
+                  t('hub.projects.confirmAssignZero')
                 )}
               </button>
             </div>
@@ -2100,21 +2151,24 @@ export const ProjectsView: React.FC = () => {
       {/* Modal: Edit Project Member Role */}
       {renderEditMemberRoleModal<ProjectRole>({
         isOpen: !!editingMember,
-        title: 'Edit Project Role (RBAC)',
-        roleLabel: 'Project Role (RBAC)',
-        memberName: editingMember?.user?.name || editingMember?.name || 'Member',
+        title: t('hub.projects.editRoleModalTitle'),
+        roleLabel: t('hub.projects.projectRoleLabel'),
+        memberName: editingMember?.user?.name || editingMember?.name || t('hub.teams.fallbackMemberName'),
         memberEmail: editingMember?.user?.email || editingMember?.email,
         currentRole: editingMember?.role || 'reader',
         selectedRole: editRole,
         roleOptions: [
-          { value: 'reader', label: 'Reader (Read-Only Collections)' },
-          { value: 'contributor', label: 'Contributor (Read & Write Collections)' },
-          { value: 'maintainer', label: 'Maintainer (Move, Delete & Manage Collections)' },
-          { value: 'admin', label: 'Admin (Manage Project & Assign Members)' },
+          { value: 'reader', label: t('hub.projects.roleOptionReader') },
+          { value: 'contributor', label: t('hub.projects.roleOptionContributor') },
+          { value: 'maintainer', label: t('hub.projects.roleOptionMaintainer') },
+          { value: 'admin', label: t('hub.projects.roleOptionAdmin') },
         ],
         isSelfTarget: editingMember?.user_id === user?.id,
         selfDemoteConfirmed,
-        selfDemoteWarning: `Changing your own project role from ${editingMember?.role || ''} to ${editRole} may immediately revoke your administrative access.`,
+        selfDemoteWarning: t('hub.projects.selfDemoteWarning', {
+          fromRole: editingMember?.role || '',
+          toRole: editRole,
+        }),
         isUpdating: isUpdatingRole,
         error: errorMsg,
         onSelectRole: setEditRole,
@@ -2128,17 +2182,19 @@ export const ProjectsView: React.FC = () => {
         isOpen: isEditProjOpen,
         onClose: handleCloseEditProject,
         disableBackdropClose: isUpdatingProj,
-        title: 'Edit Project',
+        title: t('hub.projects.editProject'),
         icon: <Pencil className="h-5 w-5 text-sky-400" />,
         error: errorMsg,
         children: (
           <form onSubmit={handleUpdateProject} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">Project Name</label>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                {t('hub.projects.projectNameLabel')}
+              </label>
               <input
                 type="text"
                 required
-                placeholder="e.g. Payments Microservice"
+                placeholder={t('hub.projects.editNamePlaceholder')}
                 value={editProjName}
                 onChange={(e) => setEditProjName(e.target.value)}
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
@@ -2146,9 +2202,11 @@ export const ProjectsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">Description (Optional)</label>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                {t('hub.teams.descriptionOptionalLabel')}
+              </label>
               <textarea
-                placeholder="Project scope or documentation details"
+                placeholder={t('hub.projects.editDescPlaceholder')}
                 rows={3}
                 value={editProjDesc}
                 onChange={(e) => setEditProjDesc(e.target.value)}
@@ -2162,14 +2220,14 @@ export const ProjectsView: React.FC = () => {
                 onClick={handleCloseEditProject}
                 className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={isUpdatingProj || !editProjName.trim()}
                 className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
               >
-                {isUpdatingProj ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Changes'}
+                {isUpdatingProj ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('account.actions.saveChanges')}
               </button>
             </div>
           </form>
@@ -2186,17 +2244,17 @@ export const ProjectsView: React.FC = () => {
         onConfirm={confirmRemoveMember}
         isLoading={isRemovingMember}
         error={confirmError}
-        title="Unassign Project Member"
+        title={t('hub.projects.unassignModalTitle')}
         message={
           <span>
-            Are you sure you want to unassign{' '}
-            <strong className="text-zinc-200">
-              {memberToRemove?.name || memberToRemove?.email || 'this member'}
-            </strong>{' '}
-            from the project? They will no longer have access to this project's collections and environments.
+            {tRich(
+              'hub.projects.unassignConfirm',
+              { target: memberToRemove?.name || memberToRemove?.email || t('hub.teams.thisMember') },
+              { target: (content) => <strong className="text-zinc-200">{content}</strong> }
+            )}
           </span>
         }
-        confirmText="Unassign Member"
+        confirmText={t('hub.projects.unassignTitle')}
         variant="danger"
       />
 
@@ -2210,14 +2268,17 @@ export const ProjectsView: React.FC = () => {
         onConfirm={confirmDeleteProject}
         isLoading={isDeletingProject}
         error={confirmError}
-        title="Delete Project"
+        title={t('hub.projects.deleteProject')}
         message={
           <span>
-            Are you sure you want to remove project{' '}
-            <strong className="text-zinc-200">"{projectToDelete?.name}"</strong> from active directories? Collections, environments, and reports inside it will no longer be accessible while historical audit records remain preserved.
+            {tRich(
+              'hub.projects.deleteProjectConfirm',
+              { name: projectToDelete?.name || '' },
+              { target: (content) => <strong className="text-zinc-200">{content}</strong> }
+            )}
           </span>
         }
-        confirmText="Delete Project"
+        confirmText={t('hub.projects.deleteProject')}
         variant="danger"
       />
 
@@ -2231,14 +2292,17 @@ export const ProjectsView: React.FC = () => {
         onConfirm={confirmDeleteCollection}
         isLoading={isDeletingCollection}
         error={confirmError}
-        title="Delete Collection"
+        title={t('hub.projects.deleteCollectionTitle')}
         message={
           <span>
-            Are you sure you want to delete collection{' '}
-            <strong className="text-zinc-200">"{collectionToDelete?.name}"</strong>? This will permanently remove the collection and all its requests.
+            {tRich(
+              'hub.projects.deleteCollectionConfirm',
+              { name: collectionToDelete?.name || '' },
+              { target: (content) => <strong className="text-zinc-200">{content}</strong> }
+            )}
           </span>
         }
-        confirmText="Delete Collection"
+        confirmText={t('hub.projects.deleteCollectionTitle')}
         variant="danger"
       />
 
@@ -2252,14 +2316,17 @@ export const ProjectsView: React.FC = () => {
         onConfirm={confirmDeleteEnvironment}
         isLoading={isDeletingEnvironment}
         error={confirmError}
-        title="Delete Environment"
+        title={t('hub.projects.deleteEnvTitle')}
         message={
           <span>
-            Are you sure you want to delete environment{' '}
-            <strong className="text-zinc-200">"{environmentToDelete?.name}"</strong>? All variables defined in this environment will be permanently removed.
+            {tRich(
+              'hub.projects.deleteEnvironmentConfirm',
+              { name: environmentToDelete?.name || '' },
+              { target: (content) => <strong className="text-zinc-200">{content}</strong> }
+            )}
           </span>
         }
-        confirmText="Delete Environment"
+        confirmText={t('hub.projects.deleteEnvTitle')}
         variant="danger"
       />
 
@@ -2268,13 +2335,19 @@ export const ProjectsView: React.FC = () => {
         isOpen: !!permModalItem,
         onClose: handleClosePermModal,
         disableBackdropClose: isUpdatingPerm,
-        title: `Change ${permModalItem?.type === 'collection' ? 'Collection' : 'Environment'} Permission`,
+        title:
+          permModalItem?.type === 'collection'
+            ? t('hub.projects.changePermTitleCollection')
+            : t('hub.projects.changePermTitleEnvironment'),
         icon: <Shield className="h-5 w-5 text-sky-400" />,
         children: permModalItem && (
           <>
             <p className="text-xs text-zinc-400 mb-4">
-              Configure the minimum project role required to view and sync{' '}
-              <strong className="text-zinc-200">"{permModalItem.name}"</strong>.
+              {tRich(
+                'hub.projects.changePermPrompt',
+                { name: permModalItem.name },
+                { target: (content) => <strong className="text-zinc-200">{content}</strong> }
+              )}
             </p>
 
             <form onSubmit={handleSavePermission} className="space-y-4">
@@ -2282,26 +2355,26 @@ export const ProjectsView: React.FC = () => {
                 {[
                   {
                     role: 'reader' as ProjectRole,
-                    title: 'Reader (All Assigned Members)',
-                    desc: 'Accessible to all members assigned to this project.',
+                    title: t('hub.projects.permReaderTitle'),
+                    desc: t('hub.projects.permReaderDesc'),
                     badgeClass: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
                   },
                   {
                     role: 'contributor' as ProjectRole,
-                    title: 'Contributor+',
-                    desc: 'Restricted to Contributors, Maintainers, and Admins.',
+                    title: t('hub.projects.minRoleContributor'),
+                    desc: t('hub.projects.permContributorDesc'),
                     badgeClass: 'bg-sky-500/10 text-sky-400 border border-sky-500/20',
                   },
                   {
                     role: 'maintainer' as ProjectRole,
-                    title: 'Maintainer+',
-                    desc: 'Restricted to Maintainers and Admins.',
+                    title: t('hub.projects.minRoleMaintainer'),
+                    desc: t('hub.projects.permMaintainerDesc'),
                     badgeClass: 'bg-amber-500/10 text-amber-400 border border-amber-500/20',
                   },
                   {
                     role: 'admin' as ProjectRole,
-                    title: 'Admin Only',
-                    desc: 'Restricted strictly to Project Admins and Superadmins.',
+                    title: t('hub.projects.minRoleAdminOnly'),
+                    desc: t('hub.projects.permAdminDesc'),
                     badgeClass: 'bg-rose-500/10 text-rose-400 border border-rose-500/20',
                     disabled: !canEditProject,
                   },
@@ -2339,7 +2412,7 @@ export const ProjectsView: React.FC = () => {
                         </div>
                         <p className="text-[11px] text-zinc-400">{opt.desc}</p>
                         {opt.disabled && (
-                          <p className="text-[10px] text-amber-400/80 mt-1">Requires Project Admin role</p>
+                          <p className="text-[10px] text-amber-400/80 mt-1">{t('hub.projects.requiresProjectAdmin')}</p>
                         )}
                       </div>
                     </label>
@@ -2353,14 +2426,14 @@ export const ProjectsView: React.FC = () => {
                   onClick={handleClosePermModal}
                   className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 transition"
                 >
-                  Cancel
+                  {t('common.actions.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={isUpdatingPerm}
                   className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
                 >
-                  {isUpdatingPerm ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Save Permission'}
+                  {isUpdatingPerm ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('hub.projects.savePermissionButton')}
                 </button>
               </div>
             </form>
@@ -2381,9 +2454,13 @@ export const ProjectsView: React.FC = () => {
                 <FolderInput className="h-4 w-4" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-zinc-100">Move Collection</h3>
+                <h3 className="text-sm font-bold text-zinc-100">{t('hub.projects.moveModalTitle')}</h3>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Relocate <span className="font-semibold text-zinc-200">"{moveColItem?.name}"</span> to another project.
+                  {tRich(
+                    'hub.projects.moveModalSubtitle',
+                    { name: moveColItem?.name || '' },
+                    { target: (content) => <span className="font-semibold text-zinc-200">{content}</span> }
+                  )}
                 </p>
               </div>
             </div>
@@ -2400,12 +2477,12 @@ export const ProjectsView: React.FC = () => {
           <form onSubmit={handleConfirmMoveCollection} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                Destination Project (Same Team: {activeTeam?.name})
+                {t('hub.projects.destinationProjectLabel', { teamName: activeTeam?.name || '' })}
               </label>
               {eligibleTargetProjects.length === 0 ? (
                 <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 text-center">
                   <p className="text-xs text-zinc-400 leading-relaxed">
-                    No other eligible projects found in this team. You must have at least Maintainer role in the destination project.
+                    {t('hub.projects.noEligibleDestinations')}
                   </p>
                 </div>
               ) : (
@@ -2415,7 +2492,7 @@ export const ProjectsView: React.FC = () => {
                     onChange={(e) => setTargetMoveProjectId(e.target.value)}
                     className="w-full rounded-xl border border-zinc-800 bg-zinc-900 p-2.5 text-xs text-zinc-200 focus:border-sky-500 focus:outline-none cursor-pointer"
                   >
-                    <option value="" disabled>Select a destination project...</option>
+                    <option value="" disabled>{t('hub.projects.selectDestinationPlaceholder')}</option>
                     {eligibleTargetProjects.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} {p.user_role ? `(${p.user_role.toUpperCase()})` : ''}
@@ -2423,7 +2500,7 @@ export const ProjectsView: React.FC = () => {
                     ))}
                   </select>
                   <p className="text-[11px] text-zinc-500">
-                    Collection and all requests will be relocated to the selected project.
+                    {t('hub.projects.moveModalHint')}
                   </p>
                 </div>
               )}
@@ -2435,14 +2512,14 @@ export const ProjectsView: React.FC = () => {
                 onClick={handleCloseMoveCollection}
                 className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 hover:bg-zinc-900 transition"
               >
-                Cancel
+                {t('common.actions.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={isMovingCol || eligibleTargetProjects.length === 0 || !targetMoveProjectId}
                 className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition shadow-md disabled:opacity-50"
               >
-                {isMovingCol ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Move Collection'}
+                {isMovingCol ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('hub.projects.moveModalTitle')}
               </button>
             </div>
           </form>

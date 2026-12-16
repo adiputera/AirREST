@@ -1,12 +1,12 @@
 # Chrome Web Store Listings — AirREST
 
-> Last Updated: 2026-12-15
+> Last Updated: 2026-12-16
 > Store URL: https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld
 
 > Chrome Web Store release notes describe browser-extension changes only. Do not include backend, Hub, or desktop release notes here.
 
 > **v1.22.0 (Unreleased):**
-> 1.22.0: Simplified the in-flight request loading message in the response panel to `"Dispatching request..."` and replaced internal runtime terminology across request settings, global settings, and runner views with clearer user-facing wording (including `"Native app only"` labels for redirect inspection and TLS bypass).
+> 1.22.0: Simplified the in-flight request loading message in the response panel to `"Dispatching request..."`, replaced internal runtime and single-browser terminology across request settings, global settings, cookie management, NTLM/Digest CORS notices, workspace location labels, and runner/report views with clearer user-facing wording (including `"Native app only"` labels for redirect inspection and TLS bypass), and centralized extension sidebar, tab bar, request/payload editor, response/saved-example/console inspector, modal, authentication, import/export, environment, collection management, and runner/report copy into a unified catalog for consistent wording.
 
 > **v1.21.1 (Unreleased):**
 > 1.21.1: Improved the compact/narrow-viewport sidebar top layout by placing the **Workspace Switcher** on its own top row and moving **Settings** alongside the **Account** menu (with clean single-line truncation for long account names) onto a dedicated second row, making **Settings** directly accessible on narrow browser windows.
@@ -206,7 +206,7 @@ English
 
 ### Release Notes
 
-> 1.22.0: Simplified the in-flight request loading message in the response panel to `"Dispatching request..."` and replaced internal runtime terminology across request settings, global settings, and runner views with clearer user-facing wording (including `"Native app only"` labels for redirect inspection and TLS bypass).
+> 1.22.0: Simplified the in-flight request loading message in the response panel to `"Dispatching request..."`, replaced internal runtime and single-browser terminology across request settings, global settings, cookie management, NTLM/Digest CORS notices, workspace location labels, and runner/report views with clearer user-facing wording (including `"Native app only"` labels for redirect inspection and TLS bypass), and centralized local extension sidebar, tab bar, request/payload editor, response/saved-example/console inspector, modal, authentication, import/export, environment, collection management, and runner/report copy into a unified catalog for consistent wording.
 
 > 1.21.1: Improved the compact/narrow-viewport sidebar top layout by placing the **Workspace Switcher** on its own top row and adding a dedicated **Settings** button below it so local **Request Defaults** and **Cookie Manager** remain directly accessible in narrow browser windows.
 

@@ -462,8 +462,14 @@ test('UI & adapter integration contracts for .http/.rest import & ExportModal', 
   assert.match(envModalSrc, /importHttpClientEnvironments/);
   assert.match(envModalSrc, /<ExportModal/);
 
-  assert.match(folderItemSrc, /Export Folder/);
-  assert.match(folderItemSrc, /Export Request/);
+  const workspaceLocaleSrc = fs.readFileSync(
+    path.join(ROOT, 'packages/common/src/i18n/locales/en/workspace.ts'),
+    'utf8',
+  );
+  assert.match(folderItemSrc, /t\('sidebar\.menu\.exportFolder'\)/);
+  assert.match(folderItemSrc, /t\('sidebar\.menu\.exportRequest'\)/);
+  assert.match(workspaceLocaleSrc, /'sidebar\.menu\.exportFolder':\s*'Export Folder'/);
+  assert.match(workspaceLocaleSrc, /'sidebar\.menu\.exportRequest':\s*'Export Request'/);
   assert.match(sidebarSrc, /<ExportModal/);
 
   assert.match(reqEditorSrc, /handleCopyHttp/);

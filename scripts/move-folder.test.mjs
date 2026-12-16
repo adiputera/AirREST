@@ -342,7 +342,12 @@ test('Static contract: MoveFolderModal component contract and UI safeguards', ()
 
   // Must handle isSameLocation disabling
   assert.match(content, /isSameLocation/);
-  assert.match(content, /Already in this location/);
+  assert.match(content, /collections\.moveItem\.alreadyInLocation/);
+  const colMessagesSrc = fs.readFileSync(
+    path.resolve(rootDir, 'packages/common/src/i18n/locales/en/collections.ts'),
+    'utf-8',
+  );
+  assert.match(colMessagesSrc, /Already in this location/);
 
   // Must trigger moveFolder on submission
   assert.match(content, /moveFolder\([\s\S]*?sourceCollectionId,[\s\S]*?item\.id,[\s\S]*?selectedCollectionId,[\s\S]*?selectedFolderId/);
@@ -361,8 +366,13 @@ test('Static contract: Sidebar.tsx integrates Move Folder menu item and modal', 
   assert.match(folderContent, /onRequestMoveFolder\?:\s*\(item:\s*CollectionItem,\s*collectionId:\s*string\)\s*=>\s*void/);
 
   // Folder 3-dots dropdown must render Move Folder button with FolderInput icon
+  const workspaceLocale = fs.readFileSync(
+    path.resolve(rootDir, 'packages/common/src/i18n/locales/en/workspace.ts'),
+    'utf-8',
+  );
   assert.match(folderContent, /<FolderInput className="h-3\.5 w-3\.5 text-amber-500/);
-  assert.match(folderContent, /<span>Move Folder<\/span>/);
+  assert.match(folderContent, /<span>\{t\('sidebar\.menu\.moveFolder'\)\}<\/span>/);
+  assert.match(workspaceLocale, /'sidebar\.menu\.moveFolder':\s*'Move Folder'/);
   assert.match(folderContent, /onRequestMoveFolder\?\.\(item,\s*collectionId\)/);
 
   // Sidebar must declare folderToMove state
@@ -668,7 +678,9 @@ test('M1-M5: production store guards concurrent mutators, partial collections, a
   assert.match(moveColSrc, /workspaceMode !== 'offline' \|\| productPolicy\.workspace\.offline === false/);
   assert.match(moveColSrc, /canModifyCollection\(collection\?\.minRole, targetProjectScope/);
   assert.match(moveColSrc, /targetFetchError/);
-  assert.match(moveColSrc, /Failed to Load Destination Workspaces/);
+  assert.match(moveColSrc, /collections\.moveCol\.loadFailedTitle/);
+  const colLocaleSrc = fs.readFileSync(path.join(rootDir, 'packages/common/src/i18n/locales/en/collections.ts'), 'utf-8');
+  assert.match(colLocaleSrc, /Failed to Load Destination Workspaces/);
   assert.match(moveColSrc, /e\.key === 'Escape'/);
   assert.match(moveFolderSrc, /e\.key === 'Escape'/);
   assert.match(moveReqSrc, /e\.key === 'Escape'/);
@@ -1055,6 +1067,33 @@ function createModalTestHarness() {
   return { MockReact, iconProxy, findElements, textOf, render, rerender };
 }
 
+function loadCommonI18nModules(reactImpl) {
+  const i18nDir = path.resolve(rootDir, 'packages/common/src/i18n');
+  const cache = new Map();
+  const load = (absPath) => {
+    if (cache.has(absPath)) return cache.get(absPath);
+    const compiled = ts.transpileModule(fs.readFileSync(absPath, 'utf8'), {
+      fileName: absPath,
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
+    }).outputText;
+    const mod = { exports: {} };
+    cache.set(absPath, mod.exports);
+    const fn = new Function('require', 'module', 'exports', compiled);
+    const resolveLocal = (spec) => {
+      const base = path.resolve(path.dirname(absPath), spec);
+      return [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')].find(
+        (c) => fs.existsSync(c) && fs.statSync(c).isFile(),
+      );
+    };
+    fn((id) => (id === 'react' ? reactImpl : load(resolveLocal(id))), mod, mod.exports);
+    return mod.exports;
+  };
+  return {
+    i18n: load(path.join(i18nDir, 'index.ts')),
+    rich: load(path.join(i18nDir, 'rich.tsx')),
+  };
+}
+
 function loadModalComponent(relPath, customModules) {
   const absPath = path.join(rootDir, relPath);
   const compiled = ts.transpileModule(fs.readFileSync(absPath, 'utf8'), {
@@ -1063,10 +1102,16 @@ function loadModalComponent(relPath, customModules) {
   }).outputText;
   const mod = { exports: {} };
   const fn = new Function('require', 'module', 'exports', 'window', 'document', compiled);
+  const { i18n, rich } = loadCommonI18nModules(customModules.react);
+  const resolvedModules = {
+    '../i18n': i18n,
+    '../i18n/rich': rich,
+    ...customModules,
+  };
   const stubRequire = (id) => {
-    if (id in customModules) return customModules[id];
+    if (id in resolvedModules) return resolvedModules[id];
     const base = path.basename(id, path.extname(id));
-    if (base in customModules) return customModules[base];
+    if (base in resolvedModules) return resolvedModules[base];
     return require(id);
   };
   const mockWin = { addEventListener() {}, removeEventListener() {} };

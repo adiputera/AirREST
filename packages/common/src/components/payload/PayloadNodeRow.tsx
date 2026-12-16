@@ -11,6 +11,7 @@ import { PayloadTypeBadge } from './PayloadTypeBadge';
 import { DateConfigPopover } from './DateConfigPopover';
 import { createDefaultPayloadNode } from '../../lib/payloadCompiler';
 import { VariableInput } from '../VariableInput';
+import { t } from '../../i18n';
 
 interface PayloadNodeRowProps {
   node: PayloadNode;
@@ -136,7 +137,7 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
           className={`h-3.5 w-3.5 rounded border-line bg-card cursor-pointer shrink-0 ${
             isCommented ? 'text-tx-muted accent-zinc-500' : 'text-sky-500 accent-sky-500'
           }`}
-          title={node.enabled ? 'Comment out / disable field' : 'Uncomment / enable field'}
+          title={node.enabled ? t('request.payload.node.disableFieldTitle') : t('request.payload.node.enableFieldTitle')}
         />
 
         {/* Explicit Comment Marker (//) for commented fields */}
@@ -145,8 +146,8 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
             className="rounded border border-line-strong/70 bg-active/80 px-1 py-0.2 font-mono text-[10px] font-semibold text-tx-muted select-none shrink-0"
             title={
               !node.enabled
-                ? 'Commented out (excluded from request)'
-                : 'Inside commented parent (excluded from request)'
+                ? t('request.payload.node.commentedSelfTitle')
+                : t('request.payload.node.commentedParentTitle')
             }
           >
             //
@@ -159,7 +160,7 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
             type="button"
             onClick={() => onUpdate({ ...node, isCollapsed: !isCollapsed })}
             className="p-0.5 rounded text-tx-muted hover:text-tx-primary hover:bg-element transition shrink-0"
-            title={isCollapsed ? 'Expand items' : 'Collapse items'}
+            title={isCollapsed ? t('request.payload.node.expandItemsTitle') : t('request.payload.node.collapseItemsTitle')}
           >
             {isCollapsed ? (
               <ChevronRight className="h-3.5 w-3.5" />
@@ -187,7 +188,7 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
             <VariableInput
               value={node.key}
               onChange={(key) => onUpdate({ ...node, key })}
-              placeholder="field_name"
+              placeholder={t('request.payload.node.fieldNamePlaceholder')}
               size="sm"
               wrapperClassName="border-transparent bg-transparent focus-within:bg-card focus-within:border-line"
               inputClassName={commentedInputTextClass}
@@ -207,10 +208,10 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
                   ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/40'
                   : 'text-tx-muted border-line hover:text-tx-primary'
             }`}
-            title="Toggle as XML attribute in opening tag"
+            title={t('request.payload.node.xmlAttrTitle')}
           >
             <Tag className="h-2.5 w-2.5" />
-            <span>Attr</span>
+            <span>{t('request.payload.node.xmlAttrLabel')}</span>
           </button>
         )}
 
@@ -223,7 +224,7 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
             <VariableInput
               value={node.value ?? ''}
               onChange={(val) => onUpdate({ ...node, value: val })}
-              placeholder="String value or {{var}}"
+              placeholder={t('request.payload.node.stringPlaceholder')}
               size="sm"
               wrapperClassName="border-transparent bg-transparent focus-within:bg-card focus-within:border-line"
               inputClassName={commentedInputTextClass}
@@ -234,7 +235,7 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
             <VariableInput
               value={node.value ?? ''}
               onChange={(val) => onUpdate({ ...node, value: val })}
-              placeholder="0 or {{var}}"
+              placeholder={t('request.payload.node.numberPlaceholder')}
               size="sm"
               wrapperClassName="border-transparent bg-transparent focus-within:bg-card focus-within:border-line"
               inputClassName={commentedInputTextClass}
@@ -310,7 +311,7 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
           {node.type === 'object' && (
             <div className="flex items-center gap-2 text-[11px] text-tx-muted font-mono">
               <span className={isCommented ? 'italic line-through decoration-tx-faint' : undefined}>
-                {`{ ${(node.children || []).length} field(s) }`}
+                {`{ ${t('request.payload.node.fieldCount', { count: (node.children || []).length })} }`}
               </span>
               <button
                 type="button"
@@ -320,10 +321,10 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
                     ? 'border-line bg-element text-tx-muted hover:bg-hover hover:text-tx-secondary'
                     : 'border-line bg-card text-tx-secondary hover:bg-hover hover:text-tx-primary'
                 }`}
-                title="Add field inside this object"
+                title={t('request.payload.node.addObjectFieldTitle')}
               >
                 <Plus className={`h-3 w-3 ${isCommented ? 'text-tx-muted' : 'text-sky-500'}`} />
-                <span>Field</span>
+                <span>{t('request.payload.node.fieldButton')}</span>
               </button>
             </div>
           )}
@@ -331,7 +332,7 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
           {node.type === 'list' && (
             <div className="flex items-center gap-2 text-[11px] text-tx-muted font-mono">
               <span className={isCommented ? 'italic line-through decoration-tx-faint' : undefined}>
-                {`[ ${(node.children || []).length} item(s) ]`}
+                {`[ ${t('request.payload.node.itemCount', { count: (node.children || []).length })} ]`}
               </span>
               <button
                 type="button"
@@ -341,10 +342,10 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
                     ? 'border-line bg-element text-tx-muted hover:bg-hover hover:text-tx-secondary'
                     : 'border-line bg-card text-tx-secondary hover:bg-hover hover:text-tx-primary'
                 }`}
-                title="Add item inside this list"
+                title={t('request.payload.node.addListItemTitle')}
               >
                 <Plus className={`h-3 w-3 ${isCommented ? 'text-tx-muted' : 'text-indigo-500'}`} />
-                <span>Item</span>
+                <span>{t('request.payload.node.itemButton')}</span>
               </button>
             </div>
           )}
@@ -359,7 +360,11 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
               className={`p-1 rounded text-tx-muted hover:bg-hover transition ${
                 isCommented ? 'hover:text-tx-secondary' : 'hover:text-sky-500'
               }`}
-              title={node.type === 'object' ? 'Add sub-field' : 'Add list item'}
+              title={
+                node.type === 'object'
+                  ? t('request.payload.node.addSubFieldTitle')
+                  : t('request.payload.node.addListElementTitle')
+              }
             >
               <Plus className="h-3.5 w-3.5" />
             </button>
@@ -369,7 +374,7 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
             type="button"
             onClick={onDelete}
             className="p-1 rounded text-tx-muted hover:bg-hover hover:text-rose-500 transition"
-            title="Delete this node"
+            title={t('request.payload.node.deleteNodeTitle')}
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -402,7 +407,11 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
               className="py-1 px-3 text-[11px] text-tx-muted italic flex items-center gap-2"
               style={{ paddingLeft: `${indentPx + 16}px` }}
             >
-              <span>Empty {node.type === 'object' ? 'object' : 'list'}.</span>
+              <span>
+                {node.type === 'object'
+                  ? t('request.payload.node.emptyObject')
+                  : t('request.payload.node.emptyList')}
+              </span>
               <button
                 type="button"
                 onClick={handleAddChild}
@@ -411,7 +420,7 @@ export const PayloadNodeRow: React.FC<PayloadNodeRowProps> = ({
                 }`}
               >
                 <Plus className="h-3 w-3" />
-                <span>Add first item</span>
+                <span>{t('request.payload.node.addFirstItem')}</span>
               </button>
             </div>
           )}

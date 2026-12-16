@@ -1,10 +1,16 @@
 import { ProjectRole } from '../types';
 
-export const PROJECT_ROLE_OPTIONS: Array<{ value: ProjectRole; label: string }> = [
-  { value: 'reader', label: 'Reader' },
-  { value: 'contributor', label: 'Contributor' },
-  { value: 'maintainer', label: 'Maintainer' },
-  { value: 'admin', label: 'Admin' },
+export type ProjectRoleLabelKey =
+  | 'hub.roles.projectReader'
+  | 'hub.roles.projectContributor'
+  | 'hub.roles.projectMaintainer'
+  | 'hub.roles.projectAdmin';
+
+export const PROJECT_ROLE_OPTIONS: Array<{ value: ProjectRole; labelKey: ProjectRoleLabelKey }> = [
+  { value: 'reader', labelKey: 'hub.roles.projectReader' },
+  { value: 'contributor', labelKey: 'hub.roles.projectContributor' },
+  { value: 'maintainer', labelKey: 'hub.roles.projectMaintainer' },
+  { value: 'admin', labelKey: 'hub.roles.projectAdmin' },
 ];
 
 export async function mapConcurrent<T, R>(
