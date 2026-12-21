@@ -5,6 +5,9 @@
 
 > Chrome Web Store release notes describe browser-extension changes only. Do not include backend, Hub, or desktop release notes here.
 
+> **v1.24.0 (Unreleased):**
+> 1.24.0: Improved the Cloud Workspace lock screen with an adaptive countdown and exact date/time showing when cached cloud data will be cleared (pausing while hidden, recalculating on wake/focus, and immediately clearing and opening sign-in when time expires; hidden during clock rollback), a warning banner whenever any cloud workspace or cached scope has unsynced changes or unsaved edits, and a confirmation dialog before signing out and clearing cached cloud data (with an extra warning when local changes are at risk). Also fixed **Manage Environments** so opening it always selects and displays the currently active environment (falling back to the first available environment when none is active).
+
 > **v1.23.0 (Unreleased):**
 > 1.23.0: Upgraded browser-extension dependencies and build tooling (React, CodeMirror, Zustand, Lucide icons, Tailwind CSS, Vite, TypeScript, and ESLint), resolved all reported security advisories in the JavaScript tooling chain, and improved error-cause preservation and code cleanliness across shared extension modules.
 
@@ -208,6 +211,8 @@ English
 # 2. Offline Edition (100% Offline & Local-Only)
 
 ### Release Notes
+
+> 1.24.0: Fixed **Manage Environments** so opening it always selects and displays the currently active environment (falling back to the first available environment when none is active).
 
 > 1.23.0: Upgraded offline browser-extension dependencies and build tooling (React, CodeMirror, Zustand, Lucide icons, Tailwind CSS, Vite, TypeScript, and ESLint), resolved all reported security advisories in the JavaScript tooling chain, and improved error-cause preservation and code cleanliness across local extension modules.
 

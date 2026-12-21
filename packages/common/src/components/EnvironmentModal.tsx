@@ -49,6 +49,14 @@ interface EnvironmentModalProps {
   onClose: () => void;
 }
 
+function resolveDefaultEnvId(environments: Environment[] | undefined, activeEnvironmentId: string | null): string {
+  const list = environments || [];
+  if (activeEnvironmentId && list.some((env) => env.id === activeEnvironmentId)) {
+    return activeEnvironmentId;
+  }
+  return list[0]?.id ?? '';
+}
+
 export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onClose }) => {
   const runtimeAdapter = usePlatformAdapter();
   const environments = useApiStore((state) => state.environments);
@@ -78,9 +86,16 @@ export const EnvironmentModal: React.FC<EnvironmentModalProps> = ({ isOpen, onCl
   const canManageEnvPermission = isProjectScope && canModifyMinRole(activeScope, workspaceMode, effectiveUserRole);
   const isCreateDisabled = isProjectScope && !canWriteEnv;
 
-  const [selectedEnvId, setSelectedEnvId] = useState<string>(
-    activeEnvironmentId || (environments[0]?.id ?? '')
+  const [selectedEnvId, setSelectedEnvId] = useState<string>(() =>
+    resolveDefaultEnvId(environments, activeEnvironmentId)
   );
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
+    if (isOpen) {
+      setSelectedEnvId(resolveDefaultEnvId(environments, activeEnvironmentId));
+    }
+  }
   const [draftKeys, setDraftKeys] = useState<Record<string, string>>({});
   const [draftInitialValues, setDraftInitialValues] = useState<Record<string, string>>({});
   const [pendingExitAction, setPendingExitAction] = useState<

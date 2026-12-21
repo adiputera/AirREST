@@ -25,9 +25,29 @@ export const accountEnMessages = {
   'account.cloudLock.accountLabel': 'Account',
   'account.cloudLock.serverLabel': 'Server',
   'account.cloudLock.lastVerifiedLabel': 'Last verified',
+  'account.cloudLock.cacheClearsLabel': 'Cache clears',
+  'account.cloudLock.countdown.dh': 'in {days}d {hours}h',
+  'account.cloudLock.countdown.hm': 'in {hours}h {minutes}m',
+  'account.cloudLock.countdown.h': 'in {hours}h',
+  'account.cloudLock.countdown.m': 'in {minutes}m',
+  'account.cloudLock.countdown.ms': 'in {minutes}m {seconds}s',
+  'account.cloudLock.countdown.s': 'in {seconds}s',
+  'account.cloudLock.changesRiskTitle': 'Local changes at risk',
+  'account.cloudLock.changesPendingAndUnsaved':
+    'You have unsynced changes and unsaved edits that will be lost if the local cache is cleared.',
+  'account.cloudLock.changesPendingOnly':
+    'You have unsynced changes waiting to upload. Connect before the cache is cleared to avoid losing them.',
+  'account.cloudLock.changesUnsavedOnly':
+    'You have unsaved edits in open tabs or drafts that will be lost if the local cache is cleared.',
   'account.cloudLock.verifyConnectionRetry': 'Verify Connection / Retry',
   'account.cloudLock.switchToOffline': 'Switch to Offline Workspace',
   'account.cloudLock.signOutAndClearCache': 'Sign Out & Clear Cloud Cache',
+  'account.cloudLock.signOutConfirmTitle': 'Sign Out & Clear Cloud Cache',
+  'account.cloudLock.signOutConfirmMessage':
+    'Sign out of your cloud account and permanently clear all cached cloud data on this device?',
+  'account.cloudLock.signOutConfirmWithChanges':
+    'You currently have unsynced or unsaved changes that will be permanently lost.',
+  'account.cloudLock.signOutConfirmAction': 'Sign Out & Clear Cache',
 
   // CloudAuthModal
   'account.cloudAuth.saveRecoveryError': 'Could not save the recovery file. Please try again.',

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.24.0] - 2026-12-21
+
+### Added
+- **Cloud Lock Cache-Clear Countdown, Unsynced/Unsaved Warning & Sign-Out Confirmation (Extension, Desktop & Android)**: Updated the Cloud Workspace lock screen to show an adaptive countdown and exact expiry date/time before cached cloud data is cleared (rounded cleanly, pausing while hidden, refreshing immediately when waking or refocusing, and automatically clearing and opening sign-in as soon as time runs out; hidden when system clock rollback is detected), added a non-numeric warning banner whenever any cloud workspace or cached scope has pending sync changes or unsaved edits/drafts, and added a confirmation dialog on **Sign Out & Clear Cloud Cache** (with an extra data-loss warning when pending or unsaved changes exist).
+
+### Fixed
+- **Manage Environments Opens on Active Environment (Extension, Desktop & Android)**: Ensured opening **Manage Environments** always selects and displays the currently active environment (falling back to the first available environment when none is active or the previous selection no longer exists), instead of keeping a stale selection from an earlier visit or before switching environments.
+
 ## [1.23.0] - 2026-12-21
 
 ### Changed

@@ -357,3 +357,320 @@ test('expired refresh token before offline_hard_wipe_hours wipes cloud archives 
   assert.equal(restarted.store.getState().cloudCacheArchives.owners[ownerKey], undefined);
   assert.equal(records.size, 0);
 });
+
+test('resolveHardWipeDeadlineMs picks earliest deadline and hides for clock_tampered or disabled policy', () => {
+  const { load } = loadProductionModules();
+  const summary = load(path.join(root, 'workspace/cloudLockSummary.ts'));
+  const nowMs = 1_700_000_000_000;
+  const nowSec = Math.floor(nowMs / 1000);
+  const accessToken = makeJwt({ user_id: 'u1', iat: nowSec, exp: nowSec + 3600 });
+  const refreshSoon = makeJwt({ user_id: 'u1', iat: nowSec, exp: nowSec + 10 * 3600 });
+  const refreshLater = makeJwt({ user_id: 'u1', iat: nowSec, exp: nowSec + 100 * 3600 });
+
+  // Policy wipe (24h) earlier than refreshToken (100h) -> picks policy wipe
+  assert.equal(
+    summary.resolveHardWipeDeadlineMs({
+      lastOnlineVerifiedAt: nowMs,
+      token: accessToken,
+      refreshToken: refreshLater,
+      lastKnownSessionPolicy: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+      sessionPolicyStatus: 'loaded',
+      cloudLockReason: 'offline_grace_expired',
+    }),
+    nowMs + 24 * 3_600_000,
+  );
+
+  // refreshToken (10h) earlier than policy wipe (168h) -> picks refreshToken.exp
+  assert.equal(
+    summary.resolveHardWipeDeadlineMs({
+      lastOnlineVerifiedAt: nowMs,
+      token: accessToken,
+      refreshToken: refreshSoon,
+      lastKnownSessionPolicy: { offline_grace_minutes: 60, offline_hard_wipe_hours: 168, require_online_on_startup: false },
+      sessionPolicyStatus: 'loaded',
+      cloudLockReason: 'offline_grace_expired',
+    }),
+    (nowSec + 10 * 3600) * 1000,
+  );
+
+  // Provider session ignores refreshToken, uses policy wipe
+  assert.equal(
+    summary.resolveHardWipeDeadlineMs({
+      lastOnlineVerifiedAt: nowMs,
+      sessionKind: 'provider',
+      refreshToken: refreshSoon,
+      lastKnownSessionPolicy: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+      sessionPolicyStatus: 'loaded',
+      cloudLockReason: 'offline_grace_expired',
+    }),
+    nowMs + 24 * 3_600_000,
+  );
+
+  // Disabled hard wipe with password refreshToken -> falls back to refreshToken.exp
+  assert.equal(
+    summary.resolveHardWipeDeadlineMs({
+      lastOnlineVerifiedAt: nowMs,
+      token: accessToken,
+      refreshToken: refreshSoon,
+      lastKnownSessionPolicy: { offline_grace_minutes: 60, offline_hard_wipe_hours: 0, require_online_on_startup: false },
+      sessionPolicyStatus: 'loaded',
+      cloudLockReason: 'offline_grace_expired',
+    }),
+    (nowSec + 10 * 3600) * 1000,
+  );
+
+  // Disabled hard wipe without refreshToken -> null
+  assert.equal(
+    summary.resolveHardWipeDeadlineMs({
+      lastOnlineVerifiedAt: nowMs,
+      sessionKind: 'provider',
+      lastKnownSessionPolicy: { offline_grace_minutes: 60, offline_hard_wipe_hours: 0, require_online_on_startup: false },
+      sessionPolicyStatus: 'loaded',
+      cloudLockReason: 'offline_grace_expired',
+    }),
+    null,
+  );
+
+  // clock_tampered always hides countdown
+  assert.equal(
+    summary.resolveHardWipeDeadlineMs({
+      lastOnlineVerifiedAt: nowMs,
+      token: accessToken,
+      refreshToken: refreshSoon,
+      lastKnownSessionPolicy: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+      sessionPolicyStatus: 'loaded',
+      cloudLockReason: 'clock_tampered',
+    }),
+    null,
+  );
+});
+
+test('formatHardWipeCountdown and getHardWipeTimerDelayMs enforce adaptive tiers, rounding, and boundary caps', () => {
+  const { load } = loadProductionModules();
+  const summary = load(path.join(root, 'workspace/cloudLockSummary.ts'));
+  const s = 1_000;
+  const m = 60 * s;
+  const h = 60 * m;
+
+  // > 24h: rounded up to 1h, 30m refresh, capped at 24h boundary
+  assert.deepEqual({ ...summary.formatHardWipeCountdown(25 * h + 10 * m) }, { key: 'dh', days: 1, hours: 2, urgency: 'normal' });
+  assert.deepEqual({ ...summary.formatHardWipeCountdown(24 * h + 5 * m) }, { key: 'dh', days: 1, hours: 1, urgency: 'normal' });
+  assert.equal(summary.getHardWipeTimerDelayMs(30 * h), 30 * m);
+  assert.equal(summary.getHardWipeTimerDelayMs(24 * h + 5 * m), 5 * m + 50);
+
+  // 1-24h: rounded up to 15m, 15m refresh, capped at 1h boundary
+  assert.deepEqual({ ...summary.formatHardWipeCountdown(5 * h + 50 * m) }, { key: 'h', hours: 6, urgency: 'warning' });
+  assert.deepEqual({ ...summary.formatHardWipeCountdown(5 * h + 40 * m) }, { key: 'hm', hours: 5, minutes: 45, urgency: 'warning' });
+  assert.deepEqual({ ...summary.formatHardWipeCountdown(5 * h + 2 * m) }, { key: 'hm', hours: 5, minutes: 15, urgency: 'warning' });
+  assert.deepEqual({ ...summary.formatHardWipeCountdown(5 * h) }, { key: 'h', hours: 5, urgency: 'warning' });
+  assert.deepEqual({ ...summary.formatHardWipeCountdown(23 * h + 50 * m) }, { key: 'h', hours: 24, urgency: 'warning' });
+  assert.equal(summary.getHardWipeTimerDelayMs(5 * h), 15 * m);
+  assert.equal(summary.getHardWipeTimerDelayMs(1 * h + 3 * m), 3 * m + 50);
+
+  // 2-60m: 1m refresh, capped at 2m boundary
+  assert.deepEqual({ ...summary.formatHardWipeCountdown(42 * m) }, { key: 'm', minutes: 42, urgency: 'critical' });
+  assert.deepEqual({ ...summary.formatHardWipeCountdown(59 * m + 10 * s) }, { key: 'm', minutes: 60, urgency: 'critical' });
+  assert.equal(summary.getHardWipeTimerDelayMs(42 * m), m);
+  assert.equal(summary.getHardWipeTimerDelayMs(2 * m + 15 * s), 15 * s + 50);
+
+  // 1-2m: 5s refresh, capped at 1m boundary
+  assert.deepEqual({ ...summary.formatHardWipeCountdown(1 * m + 25 * s) }, { key: 'ms', minutes: 1, seconds: 25, urgency: 'critical' });
+  assert.deepEqual({ ...summary.formatHardWipeCountdown(2 * m) }, { key: 'm', minutes: 2, urgency: 'critical' });
+  assert.equal(summary.getHardWipeTimerDelayMs(1 * m + 25 * s), 5 * s);
+  assert.equal(summary.getHardWipeTimerDelayMs(1 * m + 2 * s), 2 * s + 50);
+
+  // < 1m: 1s refresh, capped at 0
+  assert.deepEqual({ ...summary.formatHardWipeCountdown(45 * s) }, { key: 's', seconds: 45, urgency: 'critical' });
+  assert.deepEqual({ ...summary.formatHardWipeCountdown(200) }, { key: 's', seconds: 1, urgency: 'critical' });
+  assert.equal(summary.getHardWipeTimerDelayMs(45 * s), s);
+  assert.equal(summary.getHardWipeTimerDelayMs(400), 450);
+
+  // <= 0
+  assert.equal(summary.formatHardWipeCountdown(0), null);
+  assert.equal(summary.getHardWipeTimerDelayMs(0), 0);
+});
+
+test('detectCloudPendingAndUnsavedChanges scans active scope, scopeCache, and container drafts', () => {
+  const { load } = loadProductionModules();
+  const summary = load(path.join(root, 'workspace/cloudLockSummary.ts'));
+
+  const baseReq = {
+    id: 'req-1',
+    name: 'Get Users',
+    method: 'GET',
+    url: 'https://api.example.com/users',
+    headers: [],
+    params: [],
+    body: { mode: 'none' },
+    auth: { type: 'none' },
+  };
+  const savedCollection = {
+    id: 'col-1',
+    name: 'Users',
+    description: 'Saved description',
+    auth: { type: 'none' },
+    _syncStatus: 'synced',
+    items: [
+      { id: 'folder-1', name: 'Admin', type: 'folder', description: 'Folder desc', auth: { type: 'inherit' }, items: [] },
+      { id: 'req-1', name: 'Get Users', type: 'request', request: { ...baseReq } },
+    ],
+  };
+
+  // Clean workspace
+  assert.deepEqual(
+    { ...summary.detectCloudPendingAndUnsavedChanges({
+      workspaceMode: 'cloud',
+      collections: [savedCollection],
+      environments: [{ id: 'env-1', name: 'Dev', variables: [], _syncStatus: 'synced' }],
+      tabs: [{ ...baseReq, sourceCollectionId: 'col-1', sourceItemId: 'req-1' }],
+      openContainerTabs: [{ id: 'col:col-1', kind: 'collection', collectionId: 'col-1' }],
+      containerDescriptionDrafts: {},
+      containerAuthDrafts: {},
+      scopeCache: {},
+    }) },
+    { hasPendingSync: false, hasUnsavedChanges: false },
+  );
+
+  // Pending collection in non-active scopeCache
+  assert.deepEqual(
+    { ...summary.detectCloudPendingAndUnsavedChanges({
+      workspaceMode: 'cloud',
+      collections: [savedCollection],
+      environments: [],
+      tabs: [],
+      scopeCache: {
+        'project:p2': {
+          collections: [{ id: 'col-2', name: 'Other', items: [], _syncStatus: 'pending' }],
+          environments: [],
+        },
+      },
+    }) },
+    { hasPendingSync: true, hasUnsavedChanges: false },
+  );
+
+  // Move reconciliation marker counts as pending sync
+  assert.deepEqual(
+    { ...summary.detectCloudPendingAndUnsavedChanges({
+      workspaceMode: 'cloud',
+      collections: [{ ...savedCollection, _needsMoveReconciliation: true }],
+      environments: [],
+      tabs: [],
+    }) },
+    { hasPendingSync: true, hasUnsavedChanges: false },
+  );
+
+  // Unsaved request tab inside cached scope
+  assert.deepEqual(
+    { ...summary.detectCloudPendingAndUnsavedChanges({
+      workspaceMode: 'cloud',
+      collections: [savedCollection],
+      environments: [],
+      tabs: [],
+      scopeCache: {
+        'workspace:w2': {
+          collections: [savedCollection],
+          environments: [],
+          tabs: [{ ...baseReq, url: 'https://api.example.com/users?edited=1', sourceCollectionId: 'col-1', sourceItemId: 'req-1' }],
+        },
+      },
+    }) },
+    { hasPendingSync: false, hasUnsavedChanges: true },
+  );
+
+  // Dirty container description draft in active scope
+  assert.deepEqual(
+    { ...summary.detectCloudPendingAndUnsavedChanges({
+      workspaceMode: 'cloud',
+      collections: [savedCollection],
+      environments: [],
+      tabs: [],
+      openContainerTabs: [{ id: 'col:col-1', kind: 'collection', collectionId: 'col-1' }],
+      containerDescriptionDrafts: { 'col:col-1': 'Updated description' },
+    }) },
+    { hasPendingSync: false, hasUnsavedChanges: true },
+  );
+
+  // Dirty container auth draft on folder in active scope
+  assert.deepEqual(
+    { ...summary.detectCloudPendingAndUnsavedChanges({
+      workspaceMode: 'cloud',
+      collections: [savedCollection],
+      environments: [],
+      tabs: [],
+      openContainerTabs: [{ id: 'folder:col-1:folder-1', kind: 'folder', collectionId: 'col-1', folderId: 'folder-1' }],
+      containerAuthDrafts: { 'folder:col-1:folder-1': { type: 'bearer', bearerToken: 'abc' } },
+    }) },
+    { hasPendingSync: false, hasUnsavedChanges: true },
+  );
+});
+
+test('runtime airrest:check-session-lease immediately wipes matching expired store and cleans up on dispose', async () => {
+  const { load, globals } = loadProductionModules();
+  const listeners = new Map();
+  globals.window = {
+    addEventListener: (type, fn) => {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener: (type, fn) => {
+      listeners.get(type)?.delete(fn);
+    },
+    dispatchEvent: (event) => {
+      for (const fn of listeners.get(event.type) || []) fn(event);
+      return true;
+    },
+  };
+  globals.CustomEvent = class CustomEvent {
+    constructor(type, init = {}) {
+      this.type = type;
+      this.detail = init.detail;
+    }
+  };
+
+  const { createAirrestRuntime } = load(path.join(root, 'runtime.ts'));
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  let savedStorage = null;
+  const storage = {
+    getItem: async () => savedStorage,
+    setItem: async (_k, v) => { savedStorage = v; },
+    removeItem: async () => { savedStorage = null; },
+  };
+  const fetchMock = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  const runtime = createAirrestRuntime({
+    adapter: { dispose() {}, cloudTransport: { fetch: fetchMock } },
+    storage,
+  });
+  await runtime.credentialReady;
+  await runtime.store.getState().setCloudSession({
+    apiUrl: 'https://internal.example.com',
+    user: { id: 'u3', email: 'u3@example.com' },
+    token: makeJwt({ user_id: 'u3', iat: nowSec - 3600, exp: nowSec + 3600 }),
+    refreshToken: makeJwt({ user_id: 'u3', iat: nowSec - 3600, exp: nowSec + 86400 }),
+    activeScope: { type: 'workspace', id: 'ws-3', name: 'Workspace', role: 'owner' },
+  });
+  runtime.store.getState().setWorkspaceMode('cloud');
+  await settle();
+  runtime.store.setState({
+    lastOnlineVerifiedAt: nowMs - 25 * 3_600_000,
+    lastKnownSessionPolicy: { offline_grace_minutes: 60, offline_hard_wipe_hours: 24, require_online_on_startup: false },
+    sessionPolicyStatus: 'loaded',
+  });
+  // Ensure token is still active before testing the event
+  assert.ok(runtime.store.getState().cloudConfig.token);
+
+  // Event targeting a different store is ignored
+  globals.window.dispatchEvent(new globals.CustomEvent('airrest:check-session-lease', { detail: { store: {} } }));
+  assert.ok(runtime.store.getState().cloudConfig.token);
+
+  // Event targeting this store immediately triggers hard wipe
+  globals.window.dispatchEvent(new globals.CustomEvent('airrest:check-session-lease', { detail: { store: runtime.store } }));
+  assert.equal(runtime.store.getState().cloudConfig.token, undefined);
+  assert.equal(runtime.store.getState().workspaceMode, 'offline');
+
+  assert.equal(listeners.get('airrest:check-session-lease')?.size, 1);
+  runtime.dispose();
+  assert.equal(listeners.get('airrest:check-session-lease')?.size, 0);
+});

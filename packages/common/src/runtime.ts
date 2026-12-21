@@ -154,6 +154,7 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
   let unregFocusExpiryCheck: (() => void) | null = null;
   let unregVisibilityCheck: (() => void) | null = null;
   let unregOnlineVerify: (() => void) | null = null;
+  let unregCheckLeaseEvent: (() => void) | null = null;
   let leaseIntervalTimer: ReturnType<typeof setInterval> | undefined;
   let isDisposed = false;
   let evictionTimer: ReturnType<typeof setTimeout> | undefined;
@@ -456,8 +457,16 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
           triggerBackgroundReverify();
         }
       };
+      const handleCheckSessionLease = (event: Event) => {
+        const detail = (event as CustomEvent<{ store?: ApiStore }>).detail;
+        if (detail?.store && detail.store !== store) return;
+        if (!store.persist || store.persist.hasHydrated()) {
+          evaluateCloudSessionLifecycle();
+        }
+      };
       window.addEventListener('focus', handleWindowFocus);
       window.addEventListener('online', handleOnline);
+      window.addEventListener('airrest:check-session-lease', handleCheckSessionLease);
       unregFocusExpiryCheck = () => {
         if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
           window.removeEventListener('focus', handleWindowFocus);
@@ -466,6 +475,11 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
       unregOnlineVerify = () => {
         if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
           window.removeEventListener('online', handleOnline);
+        }
+      };
+      unregCheckLeaseEvent = () => {
+        if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+          window.removeEventListener('airrest:check-session-lease', handleCheckSessionLease);
         }
       };
     }
@@ -499,6 +513,8 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
     unregVisibilityCheck = null;
     unregOnlineVerify?.();
     unregOnlineVerify = null;
+    unregCheckLeaseEvent?.();
+    unregCheckLeaseEvent = null;
     if (leaseIntervalTimer !== undefined && typeof clearInterval === 'function') {
       clearInterval(leaseIntervalTimer);
       leaseIntervalTimer = undefined;

@@ -856,3 +856,116 @@ test('DuplicateEnvironmentModal & EnvironmentModal handle pre-selected scope, un
   assert.ok(deleteBtn, 'Delete Environment button must be shown even when only 1 environment exists');
   assert.equal(deleteBtn.props.disabled, false, 'Superadmin must be able to delete the single environment in a project');
 });
+
+test('EnvironmentModal always selects the active environment whenever reopened', async () => {
+  const harness = createModalHarness();
+  const jwtMod = loadTsFile('../packages/common/src/lib/jwt.ts', {});
+  const requestDiffMod = loadTsFile('../packages/common/src/lib/requestDiff.ts', {});
+
+  const envs = [
+    { id: 'env-a', name: 'Env A', minRole: 'reader', variables: [], createdAt: 1, updatedAt: 1 },
+    { id: 'env-b', name: 'Env B', minRole: 'reader', variables: [], createdAt: 2, updatedAt: 2 },
+    { id: 'env-c', name: 'Env C', minRole: 'reader', variables: [], createdAt: 3, updatedAt: 3 },
+  ];
+
+  const storeState = {
+    workspaceMode: 'offline',
+    offlineWorkspaces: [{ id: 'default', name: 'Default Offline' }],
+    activeOfflineWorkspaceId: 'default',
+    environments: envs,
+    activeEnvironmentId: 'env-b',
+    cloudConfig: { apiUrl: 'https://api.example.com', token: '', activeScope: null },
+    setActiveEnvironmentId: (id) => { storeState.activeEnvironmentId = id; },
+    createEnvironment: () => 'new-id',
+    deleteEnvironment: () => {},
+    updateEnvironment: () => {},
+    addEnvironmentVariable: () => {},
+    updateEnvironmentVariable: () => {},
+    removeEnvironmentVariable: () => {},
+    resetEnvironmentCurrentValues: () => {},
+    persistEnvironmentCurrentValues: () => {},
+    addEnvironment: async () => 'added-id',
+    replaceEnvironment: async () => {},
+  };
+
+  const envModalMod = loadTsFile('../packages/common/src/components/EnvironmentModal.tsx', {
+    react: harness.MockReact,
+    'lucide-react': createIconProxy(),
+    useApiStore: { useApiStore: (selector) => selector(storeState) },
+    jwt: jwtMod,
+    requestDiff: requestDiffMod,
+    postman: { importPostmanEnvironment: () => ({}) },
+    httpEnv: { isHttpClientEnvJson: () => false, importHttpClientEnvironments: () => [] },
+    editorHelper: { handleCodeEditorKeyDown: () => {} },
+    context: { usePlatformAdapter: () => null },
+    backNavigation: { useBackHandler: () => {} },
+    ConfirmModal: { ConfirmModal: () => null },
+    DuplicateEnvironmentModal: { DuplicateEnvironmentModal: () => null },
+    EnvironmentConflictModal: { EnvironmentConflictModal: () => null },
+    EnvironmentPermissionModal: { EnvironmentPermissionModal: () => null },
+    ExportModal: { ExportModal: () => null },
+    OverviewMetadataCard: { OverviewMetadataCard: () => null },
+  }, {
+    window: harness.mockWindow,
+    document: harness.mockDocument,
+  });
+
+  const getSelectedEnvName = () => {
+    const nameInput = collectNodes(
+      harness.getTree(),
+      (n) => n.type === 'input' && n.props?.type === 'text' && ['Env A', 'Env B', 'Env C'].includes(n.props?.value),
+    )[0];
+    return nameInput?.props?.value ?? null;
+  };
+
+  // Mount closed while Env A is active (simulating initial app mount before switching)
+  storeState.activeEnvironmentId = 'env-a';
+  harness.mount(envModalMod.EnvironmentModal, { isOpen: false, onClose: () => {} });
+  await harness.flush();
+
+  // Switch active environment to Env B, then open Manage Environments
+  storeState.activeEnvironmentId = 'env-b';
+  harness.rerender({ isOpen: true, onClose: () => {} });
+  await harness.flush();
+  assert.equal(getSelectedEnvName(), 'Env B');
+
+  // User browses Env A inside the modal, closes, then reopens while Env B is still active
+  const envARow = collectNodes(
+    harness.getTree(),
+    (n) => n.type === 'div' && typeof n.props?.onClick === 'function' && getText(n).includes('Env A') && !getText(n).includes('Env B'),
+  )[0];
+  assert.ok(envARow, 'Env A sidebar row should be clickable');
+  envARow.props.onClick();
+  harness.rerender({ isOpen: true, onClose: () => {} });
+  assert.equal(getSelectedEnvName(), 'Env A');
+
+  harness.rerender({ isOpen: false, onClose: () => {} });
+  await harness.flush();
+  harness.rerender({ isOpen: true, onClose: () => {} });
+  await harness.flush();
+  assert.equal(getSelectedEnvName(), 'Env B');
+
+  // Close, switch active environment to Env C, reopen -> shows Env C
+  harness.rerender({ isOpen: false, onClose: () => {} });
+  await harness.flush();
+  storeState.activeEnvironmentId = 'env-c';
+  harness.rerender({ isOpen: true, onClose: () => {} });
+  await harness.flush();
+  assert.equal(getSelectedEnvName(), 'Env C');
+
+  // Close, deactivate environment (null), reopen -> falls back to first environment (Env A)
+  harness.rerender({ isOpen: false, onClose: () => {} });
+  await harness.flush();
+  storeState.activeEnvironmentId = null;
+  harness.rerender({ isOpen: true, onClose: () => {} });
+  await harness.flush();
+  assert.equal(getSelectedEnvName(), 'Env A');
+
+  // Close, set stale/unknown active environment ID, reopen -> falls back to first environment (Env A)
+  harness.rerender({ isOpen: false, onClose: () => {} });
+  await harness.flush();
+  storeState.activeEnvironmentId = 'env-missing';
+  harness.rerender({ isOpen: true, onClose: () => {} });
+  await harness.flush();
+  assert.equal(getSelectedEnvName(), 'Env A');
+});
