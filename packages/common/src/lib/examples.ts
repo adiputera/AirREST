@@ -408,8 +408,9 @@ export function getExampleUtf8ByteLength(value: string): number {
   if (typeof TextEncoder !== 'undefined') {
     return new TextEncoder().encode(value).byteLength;
   }
-  if (typeof Buffer !== 'undefined') {
-    return Buffer.byteLength(value, 'utf8');
+  const nodeBuffer = (globalThis as { Buffer?: { byteLength: (input: string, encoding: string) => number } }).Buffer;
+  if (typeof nodeBuffer !== 'undefined') {
+    return nodeBuffer.byteLength(value, 'utf8');
   }
   return unescape(encodeURIComponent(value)).length;
 }

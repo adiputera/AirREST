@@ -202,7 +202,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
         : t('collections.duplicateItem.requestNameSubject');
     if (isCreatingCollection) {
       const trimmedColName = newCollectionName.trim();
-      let previewName = item.name;
+      let previewName: string;
       try {
         previewName = resolveDuplicateName(item.name, false, label);
       } catch (err: unknown) {
@@ -240,7 +240,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
       return { name: item?.name || '', error: null as string | null, requiresNewCollectionName: false };
     }
     const sameCollection = selectedCollectionId === sourceCollectionId;
-    let previewName = item.name;
+    let previewName: string;
     try {
       previewName = resolveDuplicateName(item.name, sameCollection, label);
     } catch (err: unknown) {

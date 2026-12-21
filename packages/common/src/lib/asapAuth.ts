@@ -70,7 +70,8 @@ export async function signAsapRequest(params: {
       parsed = JSON.parse(claimsRaw);
     } catch (err) {
       throw new Error(
-        `Atlassian ASAP extra claims must be valid JSON (${err instanceof Error ? err.message : 'Invalid JSON'}).`
+        `Atlassian ASAP extra claims must be valid JSON (${err instanceof Error ? err.message : 'Invalid JSON'}).`,
+        { cause: err }
       );
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {

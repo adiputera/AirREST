@@ -2060,7 +2060,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         } catch (err: any) {
           if (!uploadSucceeded && (operation.controller.signal.aborted || !isAsyncOperationCurrent(operation))) {
             if (!refs.isStoreDisposed && isSameTargetScope()) {
-              throw new Error('Import operation was cancelled before completion.');
+              throw new Error('Import operation was cancelled before completion.', { cause: err });
             }
             return;
           }
@@ -2237,7 +2237,7 @@ export function createCollectionCrudMoveSlice(ctx: StoreSliceContext): Collectio
         } catch (err: any) {
           if (!uploadSucceeded && (operation.controller.signal.aborted || !isAsyncOperationCurrent(operation))) {
             if (!refs.isStoreDisposed && isSameTargetScope()) {
-              throw new Error('Import operation was cancelled before completion.');
+              throw new Error('Import operation was cancelled before completion.', { cause: err });
             }
             return;
           }

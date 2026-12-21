@@ -157,7 +157,7 @@ export function matchesClientCertificateHost(rule: ClientCertificateRule, target
   const pattern = normalizeCertificateHostPattern(rule.host);
   if (!pattern) return false;
 
-  let hostMatch = false;
+  let hostMatch: boolean;
   if (pattern.startsWith('*.')) {
     const suffix = pattern.slice(2);
     hostMatch = Boolean(suffix) && targetHost.endsWith(`.${suffix}`) && targetHost.length > suffix.length + 1;

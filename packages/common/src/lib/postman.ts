@@ -719,7 +719,7 @@ export function convertPostmanItem(
   //    - unsupported (awsv4/digest/ntlm/etc.) -> fallback to { type: 'none' } + record warning
   // 2. Request Authorization header (when no explicit auth object is set)
   // 3. Inherit from parent folder/collection -> { type: 'inherit' }
-  let auth: AuthConfig = { type: 'inherit' };
+  let auth: AuthConfig;
   let finalHeaders = headers;
 
   const rawExplicitAuth = rawReq.auth !== undefined ? rawReq.auth : item.auth;
@@ -1362,7 +1362,7 @@ export function importPostmanEnvironment(jsonString: string): Environment {
     value?: unknown;
     enabled?: unknown;
   }
-  let rawValues: PostmanRawEnvItem[] = [];
+  let rawValues: PostmanRawEnvItem[];
   if (Array.isArray(rawEnv.values)) {
     rawValues = rawEnv.values;
   } else if (Array.isArray(rawEnv.variable)) {
@@ -1432,7 +1432,7 @@ export function exportPostmanEnvironment(
       }),
     _postman_variable_scope: 'environment',
     _postman_exported_at: new Date().toISOString(),
-    _postman_exported_using: 'AirREST/1.22.0',
+    _postman_exported_using: 'AirREST/1.23.0',
   };
 
   return JSON.stringify(postmanFormat, null, 2);

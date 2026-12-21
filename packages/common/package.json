@@ -1,6 +1,6 @@
 {
   "name": "@airrest/common",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -30,21 +30,21 @@
     "zustand": "^5.0.0"
   },
   "dependencies": {
-    "@codemirror/commands": "^6.11.1",
+    "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lang-xml": "^6.1.0",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.43.15",
+    "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
-    "lucide-react": "^1.52.0"
+    "lucide-react": "^1.94.0"
   },
   "devDependencies": {
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "typescript": "^5",
-    "zustand": "^5.0.15"
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "^6.0.3",
+    "zustand": "^5.1.0"
   }
 }

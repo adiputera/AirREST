@@ -241,7 +241,7 @@ export function parseJsonDataFile(
   try {
     parsed = JSON.parse(text);
   } catch (err) {
-    throw new Error(`Invalid JSON data file: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`Invalid JSON data file: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
   }
 
   if (!Array.isArray(parsed)) {

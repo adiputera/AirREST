@@ -1,6 +1,6 @@
 use crate::crypto_utils::{hmac_sha256, now_unix_secs};
 use base64::Engine as _;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use sha2::{Sha384, Sha512};

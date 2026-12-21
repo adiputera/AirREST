@@ -1,9 +1,12 @@
 # Chrome Web Store Listings — AirREST
 
-> Last Updated: 2026-12-16
+> Last Updated: 2026-12-21
 > Store URL: https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld
 
 > Chrome Web Store release notes describe browser-extension changes only. Do not include backend, Hub, or desktop release notes here.
+
+> **v1.23.0 (Unreleased):**
+> 1.23.0: Upgraded browser-extension dependencies and build tooling (React, CodeMirror, Zustand, Lucide icons, Tailwind CSS, Vite, TypeScript, and ESLint), resolved all reported security advisories in the JavaScript tooling chain, and improved error-cause preservation and code cleanliness across shared extension modules.
 
 > **v1.22.0 (Unreleased):**
 > 1.22.0: Simplified the in-flight request loading message in the response panel to `"Dispatching request..."`, replaced internal runtime and single-browser terminology across request settings, global settings, cookie management, NTLM/Digest CORS notices, workspace location labels, and runner/report views with clearer user-facing wording (including `"Native app only"` labels for redirect inspection and TLS bypass), and centralized extension sidebar, tab bar, request/payload editor, response/saved-example/console inspector, modal, authentication, import/export, environment, collection management, and runner/report copy into a unified catalog for consistent wording.
@@ -205,6 +208,8 @@ English
 # 2. Offline Edition (100% Offline & Local-Only)
 
 ### Release Notes
+
+> 1.23.0: Upgraded offline browser-extension dependencies and build tooling (React, CodeMirror, Zustand, Lucide icons, Tailwind CSS, Vite, TypeScript, and ESLint), resolved all reported security advisories in the JavaScript tooling chain, and improved error-cause preservation and code cleanliness across local extension modules.
 
 > 1.22.0: Simplified the in-flight request loading message in the response panel to `"Dispatching request..."`, replaced internal runtime and single-browser terminology across request settings, global settings, cookie management, NTLM/Digest CORS notices, workspace location labels, and runner/report views with clearer user-facing wording (including `"Native app only"` labels for redirect inspection and TLS bypass), and centralized local extension sidebar, tab bar, request/payload editor, response/saved-example/console inspector, modal, authentication, import/export, environment, collection management, and runner/report copy into a unified catalog for consistent wording.
 

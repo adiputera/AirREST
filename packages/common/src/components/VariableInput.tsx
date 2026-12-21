@@ -421,7 +421,7 @@ export const VariableInput: React.FC<VariableInputProps> = ({
         const hasInEnv = Object.prototype.hasOwnProperty.call(envVarsMap, varName);
         const hasInCol = Object.prototype.hasOwnProperty.call(collectionVarsMap, varName);
 
-        let scope = 'Unresolved Variable';
+        let scope: string;
         if (isBuiltin) {
           scope = 'Postman Dynamic Variable';
         } else if (isResolved && hasInEnv) {

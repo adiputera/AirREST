@@ -317,7 +317,7 @@ function parseJsonObject(raw: string, label: string): Record<string, unknown> {
     parsed = JSON.parse(trimmed);
   } catch (err) {
     const detail = err instanceof Error ? err.message : 'Invalid JSON';
-    throw new Error(`JWT ${label} must be valid JSON (${detail}).`);
+    throw new Error(`JWT ${label} must be valid JSON (${detail}).`, { cause: err });
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error(`JWT ${label} must be a JSON object.`);

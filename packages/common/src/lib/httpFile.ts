@@ -384,7 +384,7 @@ function extractInlineScriptBlocks(
       const isPre = Boolean(preOpen);
       const inlineRest = (preOpen ? preOpen[1] : postOpen![1]) || '';
       const closeInSameLine = inlineRest.indexOf('%}');
-      let scriptContent = '';
+      let scriptContent: string;
       if (closeInSameLine >= 0) {
         scriptContent = inlineRest.slice(0, closeInSameLine).trim();
       } else {

@@ -460,7 +460,7 @@ export const ResponseViewer: React.FC = () => {
   };
 
   const loadSampleAndSend = (url: string, method: 'GET' | 'POST' = 'GET', body = '') => {
-    let path = url;
+    let path: string;
     try {
       path = new URL(url).pathname;
     } catch {

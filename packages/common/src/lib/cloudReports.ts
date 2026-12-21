@@ -118,7 +118,7 @@ export function buildCloudReportUploadPayload(params: {
   let sanitized: AnyReport;
   let sourceCollectionId: string | undefined;
   let chainId: string | undefined;
-  let imported = false;
+  let imported: boolean;
 
   if (kind === 'performance') {
     const perf = stripLocalCloudSyncFields(report as PerformanceRunReport);

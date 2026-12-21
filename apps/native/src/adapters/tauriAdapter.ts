@@ -84,7 +84,7 @@ export function classifyTauriNetworkError(error: unknown): {
   code?: string;
   detail: string;
 } {
-  let detail = '';
+  let detail: string;
   if (error instanceof Error) {
     detail = error.message;
     if (error.cause) {
@@ -1167,7 +1167,7 @@ export const tauriAdapter: PlatformAdapter = {
       return { status: 'manual_required' };
     }
 
-    let parsedCb: URL | null = null;
+    let parsedCb: URL | null;
     try {
       parsedCb = new URL(request.callbackUrl);
     } catch {

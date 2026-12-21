@@ -30,7 +30,7 @@ export function parseKeyValueBulkLines(
       line = line.slice(2).trim();
       if (!line) continue;
     }
-    let key = '';
+    let key: string;
     let value = '';
     const colonIdx = line.indexOf(':');
     const eqIdx = options.allowEquals ? line.indexOf('=') : -1;

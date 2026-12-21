@@ -1964,7 +1964,7 @@ export function createDuplicateSlice(ctx: StoreSliceContext): DuplicateSlice {
       duplicatingEnvironments.set(sourceEnv.id, lock);
       const operation = beginAsyncOperation();
       const capturedSessionGen = refs.cloudSessionGeneration;
-      let intentOpIdAdded = false;
+      let intentOpIdAdded: boolean;
       markDuplicateOperationInFlight(opId);
       try {
         const canonicalEnvId = helpers.flushEnvironmentCloudSync

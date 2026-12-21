@@ -1,6 +1,6 @@
 [package]
 name = "airrest-desktop"
-version = "1.22.0"
+version = "1.23.0"
 description = "AirREST Desktop Client"
 authors = ["AirREST Team"]
 edition = "2024"
@@ -15,39 +15,39 @@ name = "airrest_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
-tauri-plugin-http = { version = "2", default-features = false, features = ["rustls-tls", "dangerous-settings", "unsafe-headers", "gzip", "deflate", "brotli"] }
-tauri-plugin-dialog = "2"
-tauri-plugin-fs = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+tauri = { version = "2.13.1", features = [] }
+tauri-plugin-opener = "2.7.3"
+tauri-plugin-http = { version = "2.10.0", default-features = false, features = ["rustls-tls", "dangerous-settings", "unsafe-headers", "gzip", "deflate", "brotli"] }
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-fs = "2.8.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-keyring = { version = "3.6.3", features = ["windows-native"] }
+keyring = { version = "4.2.0", features = ["windows-native-keyring-store", "v1"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-keyring = { version = "3.6.3", features = ["apple-native"] }
+keyring = { version = "4.2.0", features = ["apple-native-keyring-store", "v1"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust", "vendored"] }
+keyring = { version = "4.2.0", features = ["zbus-secret-service-keyring-store", "v1"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "deflate", "brotli", "multipart"] }
-tokio = { version = "1", features = ["sync", "time", "rt-multi-thread"] }
-url = "2.5"
-base64 = "0.22"
-sha2 = "0.10"
-hmac = "0.12"
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-process = "2.4.0"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "gzip", "deflate", "brotli", "multipart", "form"] }
+tokio = { version = "1.55.0", features = ["sync", "time", "rt-multi-thread"] }
+url = "2.5.9"
+base64 = "0.23"
+sha2 = "0.11"
+hmac = "0.13"
 hex = "0.4"
 
 [target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
-libc = "0.2"
+libc = "0.2.192"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

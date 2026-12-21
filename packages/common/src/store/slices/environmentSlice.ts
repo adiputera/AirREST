@@ -812,7 +812,7 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
         } catch (err: any) {
           if (!isAsyncOperationCurrent(operation) || operation.controller.signal.aborted) {
             if (isSameTargetScope()) {
-              throw new Error('Import operation was cancelled before completion.');
+              throw new Error('Import operation was cancelled before completion.', { cause: err });
             }
             return taggedEnv.id;
           }
@@ -1000,7 +1000,7 @@ export function createEnvironmentSlice(ctx: StoreSliceContext): EnvironmentSlice
         } catch (err: any) {
           if (!isAsyncOperationCurrent(operation) || operation.controller.signal.aborted) {
             if (isSameTargetScope()) {
-              throw new Error('Import operation was cancelled before completion.');
+              throw new Error('Import operation was cancelled before completion.', { cause: err });
             }
             return;
           }

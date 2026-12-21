@@ -1,6 +1,6 @@
 //! Shared pure-Rust cryptographic primitives, encoding helpers, and UTC date math.
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use std::time::{SystemTime, UNIX_EPOCH};
 

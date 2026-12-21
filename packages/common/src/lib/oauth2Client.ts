@@ -704,7 +704,7 @@ export async function exchangeOAuth2Token(params: {
     bodyParams.set('device_code', devCode);
   } else if (effectiveGrant === 'jwt_bearer') {
     bodyParams.set('grant_type', 'urn:ietf:params:oauth:grant-type:jwt-bearer');
-    let assertion = '';
+    let assertion: string;
     if (config.jwtAssertionMode === 'raw') {
       assertion = interpolate(String(config.jwtAssertion ?? '')).trim();
       if (!assertion) {

@@ -3044,8 +3044,8 @@ function loadNativeHttpTransports() {
   )), {
     ...globals,
     exports: pluginExports,
-    require: () => ({ invoke: async (command, args) => {
-      calls.push({ command, args });
+    require: () => ({ invoke: async (command, args, options) => {
+      calls.push({ command, args, options });
       if (command === 'plugin:http|fetch') return 1;
       if (command === 'plugin:http|fetch_send') {
         return { status: 204, statusText: 'No Content', url: 'https://example.com/api', headers: [], rid: 2 };
@@ -3081,12 +3081,13 @@ test('native HTTP suppresses implicit Origin at the plugin IPC boundary for Send
         method: 'POST', headers, body: 'payload', signal: new AbortController().signal,
       });
       assert.equal(response.status, 204);
-      const config = calls.filter((call) => call.command === 'plugin:http|fetch').at(-1).args.clientConfig;
+      const call = calls.filter((c) => c.command === 'plugin:http|fetch').at(-1);
+      const config = JSON.parse(decodeURIComponent(call.options.headers['client-config']));
       const serialized = new Headers(config.headers);
       assert.equal(serialized.get('origin'), '', 'Empty sentinel prevents the Rust plugin from injecting the WebView Origin');
       assert.equal(serialized.get('authorization'), new Headers(headers).get('authorization'));
       assert.equal(serialized.get('x-test'), new Headers(headers).get('x-test'));
-      assert.equal(new TextDecoder().decode(Uint8Array.from(config.data)), 'payload');
+      assert.equal(new TextDecoder().decode(call.args), 'payload');
       assert.equal(config.danger, undefined, 'Default TLS verification remains enabled');
       assert.equal(headers === undefined ? undefined : JSON.stringify([...new Headers(headers)]), before);
       if (transport === tauriCloudTransport) {
@@ -3102,7 +3103,8 @@ test('native HTTP preserves explicit Origin including mixed-case names and an em
   for (const transport of [tauriTestTransport, tauriCloudTransport]) {
     for (const headers of [{ Origin: 'https://example.com' }, { oRiGiN: 'null' }, [['origin', 'https://example.com']], new Headers({ Origin: '' })]) {
       await transport.fetch('https://example.com/api', { method: 'GET', headers, signal: new AbortController().signal });
-      const config = calls.filter((call) => call.command === 'plugin:http|fetch').at(-1).args.clientConfig;
+      const call = calls.filter((c) => c.command === 'plugin:http|fetch').at(-1);
+      const config = JSON.parse(decodeURIComponent(call.options.headers['client-config']));
       const origins = config.headers.filter(([name]) => name.toLowerCase() === 'origin');
       assert.equal(origins.length, 1);
       assert.equal(origins[0][1], new Headers(headers).get('origin'));

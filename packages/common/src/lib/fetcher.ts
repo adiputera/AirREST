@@ -803,7 +803,7 @@ export async function prepareRequestAsync(
   if (request.auth?.type === 'digest') {
     const resolvedDigest = resolveDigestConfigVariables(request.auth.digest, resolveVar);
     const method = String(request.method || 'GET').toUpperCase();
-    let origin = '';
+    let origin: string;
     try {
       origin = new URL(base.finalUrl).origin;
     } catch {

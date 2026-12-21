@@ -723,7 +723,6 @@ export async function executeSendRequestPipeline(ctx: StoreSliceContext): Promis
       if (pendingResponseCleanup) {
         revokeBlobUrl(pendingResponseCleanup.blobUrl);
         safeReleaseRawBody(pendingResponseCleanup.rawBodyId);
-        pendingResponseCleanup = null;
       }
       if (!isAsyncOperationCurrent(operation)) return;
       const errorMsg = err instanceof Error ? err.message : String(err);

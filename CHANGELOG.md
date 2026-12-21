@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.23.0] - 2026-12-21
+
+### Changed
+- **Runtime, Toolchain & Dependency Upgrades (Extension, Desktop, Android, Hub & Backend)**: Upgraded project runtimes and CI/container baselines to **Node.js 26 LTS**, **Go 1.27**, and **Rust 1.100** (stable), and updated dependencies across the web workspace, native desktop/Android application, and Go backend—including React 19.3.1, Vite 8.4, Tailwind CSS 4.3, Zustand 5.1, CodeMirror 6, Lucide icons, TypeScript 6.0, ESLint 10, QuickJS 0.32, Tauri 2.13 (and plugins), `reqwest` 0.13, `keyring` 4.2, and updated Go web/database/JWT/crypto modules.
+- **Code Quality & Security Hardening (Extension, Desktop, Hub & Backend)**: Eliminated all reported npm security advisories (including critical vulnerabilities in the development server and Windows command spawning), tightened compatibility for TypeScript 6 and ESLint 10 (including preserving original error causes on wrapped exceptions and removing redundant variable initializations), updated native HTTP transport test coverage for the latest plugin IPC format, and explicitly declared tooling packages previously resolved transitively.
+
 ## [1.22.0] - 2026-12-16
 
 ### Added

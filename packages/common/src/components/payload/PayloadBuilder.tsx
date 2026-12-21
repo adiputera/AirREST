@@ -66,7 +66,7 @@ export const PayloadBuilder: React.FC<PayloadBuilderProps> = ({
   });
 
   const isInternalUpdateRef = useRef(false);
-  const validateTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const validateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const codeEditorRef = useRef<CodeEditorHandle>(null);
   const modalCodeEditorRef = useRef<CodeEditorHandle>(null);
 

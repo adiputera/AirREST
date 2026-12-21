@@ -2,7 +2,7 @@ use crate::crypto_utils::{
     hmac_sha1, hmac_sha256, now_unix_secs, percent_encode_rfc3986, sha1_digest,
 };
 use base64::Engine as _;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::Deserialize;
 use sha2::{Digest, Sha256, Sha512};

@@ -107,7 +107,7 @@ function parseTimestamp(value?: string | null): number {
 export function sortUsers(users: User[], sortField: UserSortField, sortDir: SortDirection): User[] {
   const factor = sortDir === 'asc' ? 1 : -1;
   return [...users].sort((a, b) => {
-    let cmp = 0;
+    let cmp: number;
     switch (sortField) {
       case 'name':
         cmp = (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
