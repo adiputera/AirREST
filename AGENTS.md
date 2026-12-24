@@ -92,7 +92,11 @@ Whenever you run Rust/Tauri builds, checks, or unit tests in `apps/native/src-ta
      - **Open/Closed & Liskov Substitution (OCP / LSP)**: Prefer composable hooks, render callbacks, strategy mappings, and shared parameterized helpers over branching monoliths, ensuring substituted implementations preserve contract invariants.
      - **Interface Segregation & Dependency Inversion (ISP / DIP)**: Keep contracts (`PlatformAdapter`, `AuthProvider`, Go repository interfaces, slice/transport options) narrow and client-specific, and inject transports, storage, and clients via abstractions rather than coupling modules to global singletons.
    - Extract shared UI chrome, lifecycle hooks, error-narrowing helpers, and API client boilerplate rather than duplicating flows across views or apps.
-3. **Zero Dead Code & Clean Refactors**:
+3. **Overridability & Generic Interface Separation**:
+   - Whenever creating a new file, module, class, or method, design it to be **easily overridable** rather than hard-coding concrete dependencies or behavior.
+   - Separate **generic interfaces/contracts** from **specific implementations**: define minimal, reusable, domain-agnostic interfaces (TypeScript interfaces/types, Go interfaces, Rust traits) independently from concrete implementations, which are allowed to be specific to a platform, provider, or use case.
+   - Prefer dependency injection, configurable strategy/handler hooks, or swappable implementations so callers and tests can override behavior cleanly without modifying core logic.
+4. **Zero Dead Code & Clean Refactors**:
    - Never leave behind unused exports, unused store actions/fields, orphan files, stale build artifacts, no-op guards, unused `@typescript-eslint/no-unused-vars` imports after splitting files, or redundant npm dependencies.
    - When replacing or retiring an implementation/shim, check callers across `packages/`, `apps/`, `backend/`, and `scripts/*.test.mjs` and remove dead code cleanly in the same task (preserving intentional `@airrest/common/*` public subpaths and active test harnesses).
 
