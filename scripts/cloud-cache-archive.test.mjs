@@ -70,3 +70,18 @@ test('header does not expose cloud-cache recovery controls', () => {
   assert.doesNotMatch(source, /Download preserved cloud data/);
   assert.doesNotMatch(source, /Restore preserved data locally/);
 });
+
+test('purgeUnclaimedCloudCacheArchives clears unclaimed and unsupportedVersions without touching owners', () => {
+  const owner = JSON.stringify(['https://example.test', 'user-1']);
+  const archives = {
+    version: 1,
+    owners: { [owner]: { scopeCache: { 'workspace:same-scope': { collections: [{ id: 'owned' }] } } } },
+    unclaimed: [{ scopeCache: { 'workspace:orphan': { collections: [{ id: 'orphan' }] } } }],
+    unsupportedVersions: [{ version: 2, payload: { secret: 'legacy' } }],
+  };
+  const purged = archive.purgeUnclaimedCloudCacheArchives(archives);
+  assert.equal(purged.unclaimed.length, 0);
+  assert.equal(purged.unsupportedVersions, undefined);
+  assert.equal(purged.owners[owner].scopeCache['workspace:same-scope'].collections[0].id, 'owned');
+  assert.equal(archive.purgeUnclaimedCloudCacheArchives(purged), purged);
+});

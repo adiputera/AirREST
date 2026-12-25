@@ -624,20 +624,20 @@ test('cloud-only login cannot be dismissed until a session exists', () => {
   assert.equal(closed, 1);
 });
 
-test('cloud-only sign-in offers the preserved-data download before authentication', async () => {
+test('cloud-only sign-in does not expose preserved-data download before authentication', () => {
   const store = createLoginStore();
-  const calls = [];
-  store.getState().cloudCacheArchives = { unclaimed: [{ scopeCache: {} }], unsupportedVersions: [] };
-  store.getState().getCloudCacheRecoveryBackup = () => '{"archives":[]}';
-  const tree = renderLoginModal({ store, authProvider: { capabilities: { passwordCredentials: false } }, cloudClient: {},
+  store.getState().cloudCacheArchives = {
+    unclaimed: [{ scopeCache: { 'workspace:shared': { collections: [{ id: 'orphan' }] } } }],
+    unsupportedVersions: [{ version: 2, payload: { secret: 'kept' } }],
+  };
+  const tree = renderLoginModal({
+    store,
+    authProvider: { capabilities: { passwordCredentials: false } },
+    cloudClient: {},
     productPolicy: { workspace: { offline: false, cloud: true } },
-    platformAdapter: { saveFile: async (...args) => { calls.push(args); return true; } } });
+  });
   const download = findElement(tree, (element) => element.type === 'button' && element.children.includes('Download preserved data'));
-  assert.ok(download);
-  download.props.onClick();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(calls[0][0], 'airrest-cloud-cache-recovery.json');
-  assert.equal(calls[0][1], '{"archives":[]}');
+  assert.equal(download, null);
   assert.equal(store.getState().cloudConfig.token, undefined);
 });
 

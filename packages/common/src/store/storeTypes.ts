@@ -451,6 +451,7 @@ export interface ApiStoreState {
   /** Signs out through provider sign-out and vault deletion, keeping the session retryable if deletion fails. */
   signOutCloud: (options?: {
     purgeArchives?: boolean;
+    purgeUnclaimed?: boolean;
     authProvider?: {
       signOut?: (request: {
         apiUrl: string;
@@ -461,7 +462,10 @@ export interface ApiStoreState {
     };
   }) => Promise<{ success: boolean; error?: string }>;
   /** Removes any vaulted credential for an evicted or scope-revoked session and clears active cloud state. */
-  evictCloudSession: (scope?: NativeCredentialScope, options?: { purgeArchives?: boolean }) => void;
+  evictCloudSession: (
+    scope?: NativeCredentialScope,
+    options?: { purgeArchives?: boolean; purgeUnclaimed?: boolean },
+  ) => void;
   recordCloudOnlineVerification: (policy?: SessionPolicy | null, verifiedAtMs?: number) => void;
   recordTimestampWatermark: (timestampMs?: number) => void;
   lockCloudWorkspace: (reason: CloudLockReason) => void;
@@ -476,7 +480,11 @@ export interface ApiStoreState {
   setActiveScope: (scope: ActiveScope, forceSync?: boolean) => Promise<void>;
   fetchScopes: (force?: boolean) => Promise<void>;
   fetchProjectsForTeam: (teamId: string, force?: boolean) => Promise<CloudProject[]>;
-  logoutCloud: (options?: { purgeArchives?: boolean }) => void;
+  logoutCloud: (options?: {
+    purgeArchives?: boolean;
+    purgeUnclaimed?: boolean;
+    dropMismatchedArchive?: boolean;
+  }) => void;
   setAuthRequiredNotice: (notice: string | null) => void;
   pullCloudDelta: () => Promise<void>;
   importLocalToCloud: () => Promise<{ success: boolean; message: string }>;

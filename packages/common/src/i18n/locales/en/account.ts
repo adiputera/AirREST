@@ -50,7 +50,6 @@ export const accountEnMessages = {
   'account.cloudLock.signOutConfirmAction': 'Sign Out & Clear Cache',
 
   // CloudAuthModal
-  'account.cloudAuth.saveRecoveryError': 'Could not save the recovery file. Please try again.',
   'account.cloudAuth.invalidSessionProviderError':
     'The authentication provider returned an unsupported or invalid session.',
   'account.cloudAuth.tokenlessSessionError':
@@ -59,9 +58,6 @@ export const accountEnMessages = {
   'account.cloudAuth.authFailed': 'Authentication failed. Please verify credentials.',
   'account.cloudAuth.defaultWorkspaceName': 'Default Workspace',
   'account.cloudAuth.closeAriaLabel': 'Close',
-  'account.cloudAuth.downloadPreservedTitle':
-    'Download preserved data, which may include sensitive values and unsupported archives',
-  'account.cloudAuth.downloadPreservedData': 'Download preserved data',
   'account.cloudAuth.successTitle': 'Successfully Signed In!',
   'account.cloudAuth.importPrompt':
     'We detected <strong>{count} collection(s)</strong> in your local offline workspace. Would you like to import them into your active workspace?',

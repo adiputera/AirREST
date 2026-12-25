@@ -32,6 +32,7 @@ import {
   cloudCacheOwnerKey,
   getArchivedScope,
   purgeCloudCacheOwner,
+  purgeUnclaimedCloudCacheArchives,
   readCloudCache,
 } from '../../workspace/cloudCacheArchive';
 import { importCloudCacheRecoveryBackup } from '../../workspace/cloudCacheRecovery';
@@ -756,7 +757,10 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
         if (refs.isStoreDisposed || get().getCloudSessionGeneration() !== generation || get().cloudConfig !== config) {
           return { success: false };
         }
-        get().logoutCloud({ purgeArchives: options?.purgeArchives });
+        get().logoutCloud({
+          purgeArchives: options?.purgeArchives,
+          purgeUnclaimed: options?.purgeUnclaimed,
+        });
         return { success: true };
       })().finally(() => {
         signOutInFlight = null;
@@ -773,7 +777,9 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
           console.warn('Could not remove expired credentials:', error);
         });
       }
-      get().logoutCloud({ purgeArchives: options?.purgeArchives });
+      const purgeArchives = Boolean(options?.purgeArchives);
+      const purgeUnclaimed = options?.purgeUnclaimed ?? purgeArchives;
+      get().logoutCloud({ purgeArchives, purgeUnclaimed, dropMismatchedArchive: true });
     },
 
     recordCloudOnlineVerification: (policy, verifiedAtMs = Date.now()) => {
@@ -1119,6 +1125,8 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
 
     logoutCloud: (options) => {
       const purgeArchives = Boolean(options?.purgeArchives);
+      const purgeUnclaimed = options?.purgeUnclaimed ?? purgeArchives;
+      const dropMismatchedArchive = Boolean(options?.dropMismatchedArchive);
       nativeCredentialOperation += 1;
       invalidateAsyncOperations({ session: true });
       void stopActivePerformanceRun?.();
@@ -1138,23 +1146,29 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
 
       const currentState = get();
       const computedOwner = cloudCacheOwnerKey(currentState.cloudConfig, normalizeCloudApiUrl);
+      const matchedOwner = currentState.cloudCacheOwner === computedOwner ? currentState.cloudCacheOwner : null;
       const cloudCacheArchives = purgeArchives
-        ? purgeCloudCacheOwner(
-            purgeCloudCacheOwner(currentState.cloudCacheArchives, currentState.cloudCacheOwner),
-            computedOwner,
-          )
-        : archiveCloudCache(
-            currentState.cloudCacheArchives,
-            currentState.cloudCacheOwner === computedOwner ? currentState.cloudCacheOwner : null,
-            captureCloudCache({
-              config: currentState.cloudConfig,
-              workspaceMode: currentState.workspaceMode,
-              scopeCache: currentState.scopeCache || {},
-              scopesCache: currentState.scopesCache,
-              resources: currentState,
-              lastSyncedAt: currentState.lastSyncedAt,
-            }),
-          );
+        ? (() => {
+            const withoutOwners = purgeCloudCacheOwner(
+              purgeCloudCacheOwner(currentState.cloudCacheArchives, currentState.cloudCacheOwner),
+              computedOwner,
+            );
+            return purgeUnclaimed ? purgeUnclaimedCloudCacheArchives(withoutOwners) : withoutOwners;
+          })()
+        : dropMismatchedArchive && !matchedOwner
+          ? currentState.cloudCacheArchives
+          : archiveCloudCache(
+              currentState.cloudCacheArchives,
+              matchedOwner,
+              captureCloudCache({
+                config: currentState.cloudConfig,
+                workspaceMode: currentState.workspaceMode,
+                scopeCache: currentState.scopeCache || {},
+                scopesCache: currentState.scopesCache,
+                resources: currentState,
+                lastSyncedAt: currentState.lastSyncedAt,
+              }),
+            );
       const candidateResponses: Array<ApiResponse | null | undefined> = [
         currentState.activeResponse,
         ...Object.values(currentState.tabResponses || {}),

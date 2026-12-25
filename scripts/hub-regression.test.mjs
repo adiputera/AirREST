@@ -147,6 +147,25 @@ test('configured server migration clears persisted credentials', () => {
   assert.equal(store.getState().token, null);
 });
 
+test('locked Hub URL resets missing or empty persisted apiUrl and clears credentials', () => {
+  for (const persistedState of [
+    { apiUrl: '', token: 'old-access', refreshToken: 'old-refresh', user },
+    { token: 'old-access', refreshToken: 'old-refresh', user },
+    { apiUrl: null, token: 'old-access', refreshToken: 'old-refresh', user },
+  ]) {
+    const persisted = JSON.stringify({ state: persistedState, version: 0 });
+    const { store } = session(
+      () => assert.fail('unexpected fetch'),
+      { VITE_API_URL: 'https://locked.example.com', VITE_ALLOW_CUSTOM_URL: 'false' },
+      persisted,
+    );
+    assert.equal(store.getState().apiUrl, 'https://locked.example.com');
+    assert.equal(store.getState().token, null);
+    assert.equal(store.getState().refreshToken, null);
+    assert.equal(store.getState().user, null);
+  }
+});
+
 for (const refreshStatus of [200, 401]) {
   test(`late refresh ${refreshStatus} cannot replace or evict a new login`, async () => {
     const refresh = deferred();

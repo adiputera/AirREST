@@ -203,7 +203,7 @@ export const useHubStore = create<HubStoreState>()(
         if (
           (import.meta.env.VITE_API_URL && persistedState?.apiUrl === 'http://localhost:8080' && DEFAULT_API_URL !== persistedState.apiUrl) ||
           (DEFAULT_API_URL === 'http://localhost:8080' && isPersistedVercel) ||
-          (ALLOW_CUSTOM_API_URL === false && persistedState?.apiUrl && persistedState.apiUrl !== DEFAULT_API_URL)
+          (ALLOW_CUSTOM_API_URL === false && persistedState != null && (persistedState.apiUrl !== DEFAULT_API_URL || merged.apiUrl !== DEFAULT_API_URL))
         ) {
           invalidateHubSession();
           return { ...merged, ...signedOutState, apiUrl: DEFAULT_API_URL };

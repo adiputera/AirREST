@@ -101,3 +101,12 @@ export function purgeCloudCacheOwner(
   delete nextOwners[ownerKey];
   return { ...archives, owners: nextOwners };
 }
+
+/** Removes unclaimed and opaque unsupported-version archives without affecting other owners. */
+export function purgeUnclaimedCloudCacheArchives(
+  archives: CloudCacheArchiveState,
+): CloudCacheArchiveState {
+  if (archives.unclaimed.length === 0 && archives.unsupportedVersions === undefined) return archives;
+  const { unsupportedVersions: _dropped, ...rest } = archives;
+  return { ...rest, unclaimed: [] };
+}

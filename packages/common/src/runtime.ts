@@ -266,7 +266,7 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
     const evictSession = (
       reason: string,
       failedToken?: string,
-      evictOptions?: { purgeArchives?: boolean },
+      evictOptions?: { purgeArchives?: boolean; purgeUnclaimed?: boolean },
     ) => {
       if (isDisposed) return;
       const state = store.getState();
@@ -297,20 +297,17 @@ export function createAirrestRuntime(config: AirrestRuntimeConfig): AirrestRunti
             pendingTokenRotations.delete(entry);
           }
         }
-        const isProviderSession = state.cloudConfig.sessionKind === 'provider';
-        const purgeArchives = evictOptions?.purgeArchives ?? (
-          reason === OFFLINE_HARD_WIPE_MESSAGE ||
-          !isProviderSession
-        );
+        const purgeArchives = evictOptions?.purgeArchives ?? true;
+        const purgeUnclaimed = evictOptions?.purgeUnclaimed ?? purgeArchives;
         if (state.evictCloudSession) {
-          state.evictCloudSession(scope || undefined, { purgeArchives });
+          state.evictCloudSession(scope || undefined, { purgeArchives, purgeUnclaimed });
         } else {
           if (state.clearCloudCredentials) {
             void state.clearCloudCredentials(scope || undefined).catch((error: unknown) => {
               console.warn('Could not remove expired credentials:', error);
             });
           }
-          state.logoutCloud?.({ purgeArchives });
+          state.logoutCloud?.({ purgeArchives, purgeUnclaimed, dropMismatchedArchive: true });
         }
         store.setState({ authRequiredNotice: reason });
         const loggedOutConfig = store.getState().cloudConfig;

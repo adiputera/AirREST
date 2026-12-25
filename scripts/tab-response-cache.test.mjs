@@ -1772,3 +1772,47 @@ test('rawBodyId & blobUrl lifecycle: closed-tab history, discarded requests, clo
   store.dispose();
   assert.equal(blobManager.hasTrackedRawBody(closedRawId), false);
 });
+
+test('evictCloudSession drops mismatched-owner snapshots instead of archiving to unclaimed and clears orphan buckets on purge', () => {
+  const store = loadStore({ cloudClient: { fetchFeaturePolicy: async () => ({ revision: 1, flags: {} }) } });
+  const owner = JSON.stringify(['https://example.test', 'user-1']);
+  const otherOwner = JSON.stringify(['https://example.test', 'user-2']);
+  const scope = { type: 'workspace', id: 'ws-1', name: 'Workspace 1' };
+
+  // Mismatched cloudCacheOwner with purgeArchives: false must drop the snapshot rather than append to unclaimed.
+  store.setState({
+    workspaceMode: 'cloud',
+    cloudConfig: { apiUrl: 'https://example.test', token: 'tok', user: { id: 'user-1' }, activeScope: scope },
+    cloudCacheOwner: otherOwner,
+    collections: [{ id: 'mismatched-draft', name: 'Draft', items: [], _syncStatus: 'pending' }],
+    cloudCacheArchives: {
+      version: 1,
+      owners: { [otherOwner]: { scopeCache: { 'workspace:ws-2': { collections: [{ id: 'keep-other', items: [] }] } } } },
+      unclaimed: [],
+    },
+  });
+  store.getState().evictCloudSession(undefined, { purgeArchives: false });
+  assert.equal(store.getState().cloudCacheArchives.unclaimed.length, 0);
+
+  // purgeArchives: true must clear owner, unclaimed, and unsupportedVersions while keeping unrelated owners intact.
+  store.setState({
+    workspaceMode: 'cloud',
+    cloudConfig: { apiUrl: 'https://example.test', token: 'tok', user: { id: 'user-1' }, activeScope: scope },
+    cloudCacheOwner: owner,
+    cloudCacheArchives: {
+      version: 1,
+      owners: {
+        [owner]: { scopeCache: { 'workspace:ws-1': { collections: [{ id: 'owned-draft', items: [] }] } } },
+        [otherOwner]: { scopeCache: { 'workspace:ws-2': { collections: [{ id: 'keep-other', items: [] }] } } },
+      },
+      unclaimed: [{ scopeCache: { 'workspace:orphan': { collections: [{ id: 'orphan', items: [] }] } } }],
+      unsupportedVersions: [{ version: 2, payload: { secret: 'legacy' } }],
+    },
+  });
+  store.getState().evictCloudSession(undefined, { purgeArchives: true });
+  assert.equal(store.getState().cloudCacheArchives.owners[owner], undefined);
+  assert.equal(store.getState().cloudCacheArchives.owners[otherOwner]?.scopeCache['workspace:ws-2'].collections[0].id, 'keep-other');
+  assert.equal(store.getState().cloudCacheArchives.unclaimed.length, 0);
+  assert.equal(store.getState().cloudCacheArchives.unsupportedVersions, undefined);
+  store.dispose();
+});

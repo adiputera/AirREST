@@ -161,7 +161,9 @@ test('tokenless provider login, restart, account isolation, pending retry and ex
   await assert.rejects(second.cloudClient.fetchUserWorkspaces('https://example.test', undefined), /Session changed/);
   assert.equal(second.store.getState().cloudConfig.user, undefined);
   const owner = JSON.stringify(['http://localhost:8080', 'one']);
-  assert.equal(second.store.getState().cloudCacheArchives.owners[owner].scopeCache['workspace:shared'].collections[0].id, 'second-draft');
+  assert.equal(second.store.getState().cloudCacheArchives.owners[owner], undefined);
+  assert.equal(second.store.getState().cloudCacheArchives.unclaimed.length, 0);
+  assert.equal(second.store.getState().cloudCacheArchives.unsupportedVersions, undefined);
   second.dispose();
 });
 
@@ -684,4 +686,71 @@ test('refreshFeaturePolicy clears stale policy on error and startup expired refr
 
   const ownerKey = JSON.stringify(['https://api.example.com', 'u1']);
   assert.equal(restarted.store.getState().cloudCacheArchives.owners[ownerKey], undefined);
+});
+
+test('provider session preserves archives on transient errors and purges owner, unclaimed, and unsupported archives on 401/403 eviction', async (t) => {
+  const { load } = loadProductionModules();
+  const { createAirrestRuntime } = load(path.join(root, 'runtime.ts'));
+  let responseMode = '503';
+  const storage = { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} };
+  const provider = {
+    id: 'cookie',
+    capabilities: { passwordCredentials: false, editableProfile: false, passwordChange: false },
+    signIn: async () => ({ user: { id: 'oidc-user' } }),
+    authorizeRequest: (request, send) => send({ ...request.init, credentials: 'include' }),
+  };
+  const adapter = {
+    dispose() {},
+    cloudTransport: {
+      supportsCredentials: true,
+      fetch: async (url) => {
+        const target = new URL(url);
+        if (target.pathname.endsWith('/feature-policy')) {
+          return new Response(JSON.stringify({ data: { revision: 1, flags: {} } }), { status: 200 });
+        }
+        if (responseMode === '503') return new Response('{"error":"unavailable"}', { status: 503 });
+        if (responseMode === 'network') throw new TypeError('Failed to fetch');
+        return new Response('{"error":"ACCOUNT_DISABLED"}', { status: 401 });
+      },
+    },
+  };
+  const runtime = createAirrestRuntime({ adapter, edition: 'cloud', authProvider: provider, storage });
+  t.after(() => runtime.dispose());
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const ownerKey = JSON.stringify(['https://api.example.com', 'oidc-user']);
+  runtime.store.getState().setCloudConfig({
+    apiUrl: 'https://api.example.com',
+    sessionKind: 'provider',
+    user: { id: 'oidc-user' },
+    activeScope: { type: 'workspace', id: 'ws-oidc', name: 'OIDC WS' },
+  });
+  runtime.store.setState({
+    workspaceMode: 'cloud',
+    collections: [{ id: 'oidc-draft', name: 'OIDC Draft', items: [], _syncStatus: 'pending', _origin: 'cloud' }],
+    cloudCacheArchives: {
+      version: 1,
+      owners: { [ownerKey]: { scopeCache: { 'workspace:ws-oidc': { collections: [{ id: 'oidc-draft', items: [] }] } } } },
+      unclaimed: [{ scopeCache: { 'workspace:orphan': { collections: [{ id: 'orphan-col', items: [] }] } } }],
+      unsupportedVersions: [{ version: 2, payload: { secret: 'legacy' } }],
+    },
+  });
+
+  // Transient 503 and network failure must not evict or purge cached data.
+  await assert.rejects(runtime.cloudClient.fetchUserWorkspaces('https://api.example.com', undefined));
+  assert.equal(runtime.store.getState().cloudConfig.user?.id, 'oidc-user');
+  assert.equal(runtime.store.getState().cloudCacheArchives.unclaimed.length, 1);
+
+  responseMode = 'network';
+  await assert.rejects(runtime.cloudClient.fetchUserWorkspaces('https://api.example.com', undefined));
+  assert.equal(runtime.store.getState().cloudConfig.user?.id, 'oidc-user');
+  assert.equal(runtime.store.getState().cloudCacheArchives.unclaimed.length, 1);
+
+  // Server-side 401 revocation/disabled must evict and purge owner, unclaimed, and unsupported archives.
+  responseMode = '401';
+  await assert.rejects(runtime.cloudClient.fetchUserWorkspaces('https://api.example.com', undefined), /Session changed/);
+  assert.equal(runtime.store.getState().cloudConfig.user, undefined);
+  assert.equal(runtime.store.getState().cloudCacheArchives.owners[ownerKey], undefined);
+  assert.equal(runtime.store.getState().cloudCacheArchives.unclaimed.length, 0);
+  assert.equal(runtime.store.getState().cloudCacheArchives.unsupportedVersions, undefined);
 });

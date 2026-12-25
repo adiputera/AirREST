@@ -11,7 +11,7 @@ import {
 } from '../lib/cloudApi';
 import { ActiveScope, CloudUser } from '../types/api';
 import { getRoleFromJwt } from '../lib/jwt';
-import { useAuthProvider, useBackendConfig, useCloudClient, usePlatformAdapter, useProductPolicy } from '../context';
+import { useAuthProvider, useBackendConfig, useCloudClient, useProductPolicy } from '../context';
 import { isCloudSessionActive } from '../workspace/cloudSession';
 import { t } from '../i18n';
 import { tRich } from '../i18n/rich';
@@ -26,7 +26,6 @@ export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({ isOpen, onClose,
   const authProvider = useAuthProvider();
   const backendConfig = typeof useBackendConfig === 'function' ? useBackendConfig() : { allowCustomUrl: true };
   const productPolicy = useProductPolicy();
-  const platformAdapter = usePlatformAdapter();
   const cloudClient = useCloudClient();
   const loginOperation = useRef<AbortController | null>(null);
   const loginSession = useRef<{ generation: number; userId: string; apiUrl: string } | null>(null);
@@ -44,8 +43,6 @@ export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({ isOpen, onClose,
   const [importPrompt, setImportPrompt] = useState(false);
 
   const cloudConfig = activeStore((state) => state.cloudConfig);
-  const recoverableCount = activeStore((state) => (state.cloudCacheArchives?.unclaimed?.length || 0) +
-    (state.cloudCacheArchives?.unsupportedVersions?.length || 0));
   const setWorkspaceMode = activeStore((state) => state.setWorkspaceMode);
   const setCloudConfig = activeStore((state) => state.setCloudConfig);
   const setActiveScope = activeStore((state) => state.setActiveScope);
@@ -76,25 +73,6 @@ export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({ isOpen, onClose,
     setErrorMsg(null);
     setImportPrompt(false);
     onClose();
-  };
-  const downloadPreservedData = async () => {
-    try {
-      const content = activeStore.getState().getCloudCacheRecoveryBackup();
-      if (platformAdapter?.saveFile) {
-        await platformAdapter.saveFile('airrest-cloud-cache-recovery.json', content, {
-          filters: [{ name: 'JSON', extensions: ['json'] }], mimeType: 'application/json',
-        });
-      } else {
-        const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'airrest-cloud-cache-recovery.json';
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
-    } catch {
-      setErrorMsg(t('account.cloudAuth.saveRecoveryError'));
-    }
   };
   useBackHandler(isOpen, () => { if (!isLoading) handleClose(); }, 20);
 
@@ -332,14 +310,6 @@ export const CloudAuthModal: React.FC<CloudAuthModalProps> = ({ isOpen, onClose,
         >
           <X className="h-4 w-4" />
         </button>}
-
-        {productPolicy.workspace.offline === false && !isCloudSessionActive(cloudConfig) && recoverableCount > 0 && (
-          <button type="button" onClick={() => void downloadPreservedData()}
-            className="mb-3 rounded-lg border border-amber-500/40 px-2 py-1 text-xs text-amber-600 dark:text-amber-300"
-            title={t('account.cloudAuth.downloadPreservedTitle')}>
-            {t('account.cloudAuth.downloadPreservedData')}
-          </button>
-        )}
 
         {importPrompt ? (
           /* Post-Login Import Prompt */
