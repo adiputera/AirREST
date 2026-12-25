@@ -16,7 +16,7 @@ import {
   invalidateHubSession,
 } from '../lib/api';
 
-export type HubTab = 'teams' | 'projects' | 'users' | 'feature-policy' | 'audit' | (string & {});
+export type HubTab = 'teams' | 'projects' | 'users' | 'feature-policy' | 'audit' | 'trash' | (string & {});
 
 function normalizeTabForUser(tab: HubTab, user: User | null): HubTab {
   return resolveAuthorizedTab(tab, user, hubExtensions.extraTabs) as HubTab;

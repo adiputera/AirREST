@@ -346,6 +346,14 @@ function component(file, exportName, initialState = {}, api = {}, extraOverrides
     react: reactOverride,
     '../store/useHubStore': { useHubStore }, './store/useHubStore': { useHubStore },
     '../lib/api': apiWithDefaults, './lib/api': apiWithDefaults,
+    '../lib/trashApi': load('apps/hub/src/lib/trashApi.ts', {
+      './api': apiWithDefaults,
+      '@airrest/common/cloud': load('packages/common/src/lib/cloudApi.ts'),
+    }, globals),
+    '../../lib/trashApi': load('apps/hub/src/lib/trashApi.ts', {
+      './api': apiWithDefaults,
+      '@airrest/common/cloud': load('packages/common/src/lib/cloudApi.ts'),
+    }, globals),
     '../lib/permissions': load('apps/hub/src/lib/permissions.ts'),
     './lib/permissions': load('apps/hub/src/lib/permissions.ts'),
     '../lib/hubHelpers': load('apps/hub/src/lib/hubHelpers.ts'),
@@ -373,7 +381,7 @@ function component(file, exportName, initialState = {}, api = {}, extraOverrides
     './AccountModal': stub('AccountModal'),
   };
   for (const name of ['Navbar', 'Sidebar']) overrides[`./components/${name}`] = stub(name);
-  for (const name of ['LoginView', 'TeamsView', 'ProjectsView', 'UsersView', 'FeaturePolicyView', 'AuditLogsView']) overrides[`./pages/${name}`] = stub(name);
+  for (const name of ['LoginView', 'TeamsView', 'ProjectsView', 'UsersView', 'FeaturePolicyView', 'AuditLogsView', 'TrashView']) overrides[`./pages/${name}`] = stub(name);
   Object.assign(overrides, extraOverrides);
   const exports = load(file, overrides, globals);
   return { state, store, effects, render(props) { index = 0; effects.length = 0; return exports[exportName](props); } };
@@ -2380,6 +2388,124 @@ test('Hub fetchWithAuth skips /auth/refresh and logs out with SESSION_EXPIRED_ME
   assert.deepEqual(requests, ['http://localhost:8080/api/v1/teams']);
   assert.equal(store.getState().token, null);
   assert.equal(store.getState().authNotice, SESSION_EXPIRED_MESSAGE);
+});
+
+test('Sidebar and App expose Trash navigation for superadmin and auditor (trash:read) with read-only Auditor view', () => {
+  const sidebar = component('apps/hub/src/components/Sidebar.tsx', 'Sidebar', {});
+  for (const role of ['admin', 'access_manager', 'user']) {
+    sidebar.store.user = { id: `${role}-1`, name: role, email: `${role}@example.com`, role };
+    assert.doesNotMatch(renderToStaticMarkup(sidebar.render({})), />Trash</);
+  }
+  sidebar.store.user = { id: 'aud-1', name: 'Auditor', email: 'auditor@example.com', role: 'auditor' };
+  assert.match(renderToStaticMarkup(sidebar.render({})), />Trash</);
+  sidebar.store.user = { id: 'sa-1', name: 'Root', email: 'root@example.com', role: 'superadmin' };
+  assert.match(renderToStaticMarkup(sidebar.render({})), />Trash</);
+
+  const app = component('apps/hub/src/App.tsx', 'App');
+  app.store.activeTab = 'trash';
+  app.store.user = { id: 'uam-1', name: 'UAM', email: 'uam@example.com', role: 'access_manager' };
+  const deniedHtml = renderToStaticMarkup(app.render());
+  assert.match(deniedHtml, /TeamsView/);
+  assert.doesNotMatch(deniedHtml, /TrashView/);
+
+  app.store.user = { id: 'aud-1', name: 'Auditor', email: 'auditor@example.com', role: 'auditor' };
+  assert.match(renderToStaticMarkup(app.render()), /TrashView/);
+
+  const { store } = session(() => assert.fail('unexpected fetch'));
+  store.getState().setAuth({ id: 'adm-1', name: 'Admin', email: 'admin@example.com', role: 'admin' }, 'tok', 'ref', '2030-01-01T00:00:00Z');
+  store.getState().setActiveTab('trash');
+  assert.equal(store.getState().activeTab, 'teams');
+  store.getState().setAuth({ id: 'aud-1', name: 'Auditor', email: 'auditor@example.com', role: 'auditor' }, 'tok', 'ref', '2030-01-01T00:00:00Z');
+  store.getState().setActiveTab('trash');
+  assert.equal(store.getState().activeTab, 'trash');
+});
+
+test('FeaturePolicyView blocks saving retention soft_delete_days below effective offline safety floor', () => {
+  const basePolicy = {
+    flags: { 'collection.move': true, 'collection.delete': true, 'collection.export': true },
+    session_policy: {
+      offline_grace_minutes: 60,
+      offline_hard_wipe_hours: 72,
+      require_online_on_startup: false,
+      refresh_expiration_days: 7,
+      source: 'database',
+    },
+    retention_policy: {
+      soft_delete_days: 2,
+      receipt_days: 30,
+      audit_log_days: 365,
+      source: 'database',
+    },
+    revision: 2,
+    updated_at: '2026-12-25T00:00:00Z',
+  };
+  const blockedView = component('apps/hub/src/pages/FeaturePolicyView.tsx', 'FeaturePolicyView', {
+    featurePolicy: basePolicy,
+    featureFlags: basePolicy.flags,
+    sessionPolicy: basePolicy.session_policy,
+    retentionPolicy: basePolicy.retention_policy,
+  });
+  const blockedHtml = renderToStaticMarkup(blockedView.render());
+  assert.match(blockedHtml, /Data Retention Policy/);
+  assert.match(blockedHtml, /must be at least 72h \(3d\)/);
+  assert.match(blockedHtml, /disabled=""[^>]*>.*Save controls/);
+
+  // Fallback to refresh_expiration_days when offline_hard_wipe_hours === 0
+  const fallbackPolicy = {
+    ...basePolicy,
+    session_policy: { ...basePolicy.session_policy, offline_hard_wipe_hours: 0, refresh_expiration_days: 7 },
+    retention_policy: { ...basePolicy.retention_policy, soft_delete_days: 5 },
+  };
+  const fallbackView = component('apps/hub/src/pages/FeaturePolicyView.tsx', 'FeaturePolicyView', {
+    featurePolicy: fallbackPolicy,
+    featureFlags: fallbackPolicy.flags,
+    sessionPolicy: fallbackPolicy.session_policy,
+    retentionPolicy: fallbackPolicy.retention_policy,
+  });
+  const fallbackHtml = renderToStaticMarkup(fallbackView.render());
+  assert.match(fallbackHtml, /must be at least 168h \(7d\)/);
+});
+
+test('TrashSummaryBanner renders dynamic floor label and hides cleanup buttons for Auditor', () => {
+  const summary = {
+    totals: { teams: 1, projects: 2, workspaces: 1, collections: 3, collection_items: 5, environments: 1 },
+    eligible_by_policy: { teams: 1, projects: 0, workspaces: 0, collections: 1, collection_items: 0, environments: 0 },
+    eligible_by_floor: { teams: 1, projects: 1, workspaces: 1, collections: 2, collection_items: 2, environments: 1 },
+    total_items: 13,
+    total_eligible_policy: 2,
+    total_eligible_floor: 8,
+    total_protected: 5,
+    retention_policy: { soft_delete_days: 90, receipt_days: 30, audit_log_days: 365, source: 'database' },
+    effective_floor_hours: 168,
+    policy_cutoff_at: '2026-09-26T00:00:00Z',
+    floor_cutoff_at: '2026-12-18T00:00:00Z',
+  };
+  const banner = component('apps/hub/src/components/trash/TrashSummaryBanner.tsx', 'TrashSummaryBanner', {});
+  const saHtml = renderToStaticMarkup(banner.render({
+    summary,
+    isLoading: false,
+    canManageCleanup: true,
+    canConfigurePolicy: true,
+    onRefresh: () => {},
+    onConfigurePolicy: () => {},
+    onOpenCleanup: () => {},
+  }));
+  assert.match(saHtml, /Clean by Policy/);
+  assert.match(saHtml, /Clean All \(&gt; 7d\)/);
+  assert.match(saHtml, /5 protected by offline window/);
+
+  const audHtml = renderToStaticMarkup(banner.render({
+    summary,
+    isLoading: false,
+    canManageCleanup: false,
+    canConfigurePolicy: true,
+    onRefresh: () => {},
+    onConfigurePolicy: () => {},
+    onOpenCleanup: () => {},
+  }));
+  assert.match(audHtml, /Read-Only/);
+  assert.doesNotMatch(audHtml, /Clean by Policy/);
+  assert.doesNotMatch(audHtml, /Clean All/);
 });
 
 test('TeamsView and ProjectsView render Access Management Only badge and block peer access_manager member actions when unassigned', () => {

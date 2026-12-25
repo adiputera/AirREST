@@ -6,6 +6,7 @@ export const CORE_TAB_PATHS = {
   users: '/users',
   'feature-policy': '/feature-policy',
   audit: '/audit',
+  trash: '/trash',
 } as const;
 
 const listeners = new Set<() => void>();

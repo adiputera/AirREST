@@ -28,6 +28,12 @@ type updateSessionPolicyRequest struct {
 	RequireOnlineOnStartup *bool `json:"require_online_on_startup"`
 }
 
+type updateRetentionPolicyRequest struct {
+	SoftDeleteDays *int `json:"soft_delete_days"`
+	ReceiptDays    *int `json:"receipt_days"`
+	AuditLogDays   *int `json:"audit_log_days"`
+}
+
 type updateFeaturePolicyRequest struct {
 	BaseRevision int64 `json:"base_revision"`
 	Flags        struct {
@@ -35,10 +41,11 @@ type updateFeaturePolicyRequest struct {
 		CollectionDelete *bool `json:"collection.delete"`
 		CollectionExport *bool `json:"collection.export"`
 	} `json:"flags"`
-	SessionPolicy *updateSessionPolicyRequest `json:"session_policy,omitempty"`
+	SessionPolicy   *updateSessionPolicyRequest   `json:"session_policy,omitempty"`
+	RetentionPolicy *updateRetentionPolicyRequest `json:"retention_policy,omitempty"`
 }
 
-func (h *FeaturePolicyHandler) Get(w http.ResponseWriter, r *http.Request) {
+func (h *FeaturePolicyHandler) getPolicyResponse(w http.ResponseWriter, r *http.Request, includeAdminFields bool) {
 	startedAt := time.Now()
 	policy, err := h.service.Get(r.Context())
 	if err != nil {
@@ -51,11 +58,18 @@ func (h *FeaturePolicyHandler) Get(w http.ResponseWriter, r *http.Request) {
 	policy.Capabilities = &domain.FeaturePolicyCapabilities{
 		SavedExamples: true,
 	}
+	if !includeAdminFields {
+		policy.RetentionPolicy = nil
+	}
 	response.JSON(w, http.StatusOK, policy)
 }
 
+func (h *FeaturePolicyHandler) Get(w http.ResponseWriter, r *http.Request) {
+	h.getPolicyResponse(w, r, false)
+}
+
 func (h *FeaturePolicyHandler) GetAdmin(w http.ResponseWriter, r *http.Request) {
-	h.Get(w, r)
+	h.getPolicyResponse(w, r, true)
 }
 
 func (h *FeaturePolicyHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -89,6 +103,18 @@ func (h *FeaturePolicyHandler) Update(w http.ResponseWriter, r *http.Request) {
 			RequireOnlineOnStartup: req.SessionPolicy.RequireOnlineOnStartup,
 		}
 	}
+	var retentionOverrides *domain.RetentionPolicyOverrides
+	if req.RetentionPolicy != nil {
+		if req.RetentionPolicy.SoftDeleteDays == nil || req.RetentionPolicy.ReceiptDays == nil || req.RetentionPolicy.AuditLogDays == nil {
+			response.Error(w, http.StatusBadRequest, "all retention_policy fields are required when retention_policy is provided", "BAD_REQUEST")
+			return
+		}
+		retentionOverrides = &domain.RetentionPolicyOverrides{
+			SoftDeleteDays: req.RetentionPolicy.SoftDeleteDays,
+			ReceiptDays:    req.RetentionPolicy.ReceiptDays,
+			AuditLogDays:   req.RetentionPolicy.AuditLogDays,
+		}
+	}
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		response.Error(w, http.StatusBadRequest, "invalid feature policy request", "BAD_REQUEST")
@@ -100,7 +126,7 @@ func (h *FeaturePolicyHandler) Update(w http.ResponseWriter, r *http.Request) {
 		CollectionDelete: *req.Flags.CollectionDelete,
 		CollectionExport: *req.Flags.CollectionExport,
 	}
-	policy, err := h.service.UpdateByActor(r.Context(), flags, sessionOverrides, req.BaseRevision, actor)
+	policy, err := h.service.UpdateByActor(r.Context(), flags, sessionOverrides, retentionOverrides, req.BaseRevision, actor)
 	if errors.Is(err, service.ErrFeaturePolicyConflict) {
 		current, getErr := h.service.Get(r.Context())
 		if getErr == nil {

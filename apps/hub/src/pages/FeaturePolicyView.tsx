@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, RotateCcw, Save, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, Database, Loader2, RotateCcw, Save, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { formatDateTimeOrFallback } from '@airrest/common/date';
 import { t } from '@airrest/common/i18n';
 import { useHubStore } from '../store/useHubStore';
 import { apiGetFeaturePolicy, apiUpdateFeaturePolicy } from '../lib/api';
+import { computeEffectiveFloorHours } from '../lib/trashApi';
 import { hasSystemCapability } from '../lib/permissions';
-import { FeatureFlags, FeaturePolicy, SessionPolicy } from '../types';
+import { FeatureFlags, FeaturePolicy, RetentionPolicy, SessionPolicy } from '../types';
 
 export const FeaturePolicyView: React.FC = () => {
   const apiUrl = useHubStore((state) => state.apiUrl);
@@ -18,6 +19,7 @@ export const FeaturePolicyView: React.FC = () => {
   const [featurePolicy, setFeaturePolicy] = useState<FeaturePolicy | null>(null);
   const [featureFlags, setFeatureFlags] = useState<FeatureFlags | null>(null);
   const [sessionPolicy, setSessionPolicy] = useState<SessionPolicy | null>(null);
+  const [retentionPolicy, setRetentionPolicy] = useState<RetentionPolicy | null>(null);
   const [featurePolicyError, setFeaturePolicyError] = useState<string | null>(null);
   const [isLoadingFeaturePolicy, setIsLoadingFeaturePolicy] = useState(false);
   const [isSavingFeaturePolicy, setIsSavingFeaturePolicy] = useState(false);
@@ -51,6 +53,20 @@ export const FeaturePolicyView: React.FC = () => {
         })
       : null;
 
+  const effectiveFloorHours = sessionPolicy
+    ? computeEffectiveFloorHours(sessionPolicy.offline_hard_wipe_hours, refreshExpirationDays)
+    : computeEffectiveFloorHours(featurePolicy?.session_policy?.offline_hard_wipe_hours ?? 24, refreshExpirationDays);
+  const effectiveFloorDays = Math.ceil(effectiveFloorHours / 24);
+  const retentionValidationError =
+    retentionPolicy && retentionPolicy.soft_delete_days * 24 < effectiveFloorHours
+      ? t('hub.featurePolicy.retentionValidationError', {
+          softDays: retentionPolicy.soft_delete_days,
+          softHours: retentionPolicy.soft_delete_days * 24,
+          floorHours: effectiveFloorHours,
+          floorDays: effectiveFloorDays,
+        })
+      : null;
+
   const isAuthenticated = Boolean(token);
   const canReadFeaturePolicy = hasSystemCapability(currentUser, 'feature_policy:read');
   const canManageSystemSettings = hasSystemCapability(currentUser, 'system:settings');
@@ -68,6 +84,7 @@ export const FeaturePolicyView: React.FC = () => {
       setFeaturePolicy(policy);
       setFeatureFlags(policy.flags);
       setSessionPolicy(policy.session_policy ?? null);
+      setRetentionPolicy(policy.retention_policy ?? null);
       setStoreFeaturePolicy(policy);
     } catch (err: unknown) {
       if (seq !== policyLoadSeqRef.current) return;
@@ -86,7 +103,16 @@ export const FeaturePolicyView: React.FC = () => {
   }, [apiUrl, isAuthenticated, currentUser?.id, currentUser?.role, canReadFeaturePolicy]);
 
   const saveFeaturePolicy = async () => {
-    if (!token || !featurePolicy || !featureFlags || !canManageSystemSettings || sessionPolicyValidationError) return;
+    if (
+      !token ||
+      !featurePolicy ||
+      !featureFlags ||
+      !canManageSystemSettings ||
+      sessionPolicyValidationError ||
+      retentionValidationError
+    ) {
+      return;
+    }
     setIsSavingFeaturePolicy(true);
     setFeaturePolicyError(null);
     try {
@@ -97,16 +123,19 @@ export const FeaturePolicyView: React.FC = () => {
         featureFlags,
         refreshToken || undefined,
         sessionPolicy ?? undefined,
+        retentionPolicy ?? undefined,
       );
       setFeaturePolicy(policy);
       setFeatureFlags(policy.flags);
       setSessionPolicy(policy.session_policy ?? null);
+      setRetentionPolicy(policy.retention_policy ?? null);
       setStoreFeaturePolicy(policy);
     } catch (err: any) {
       if (err?.status === 409 && err?.data) {
         setFeaturePolicy(err.data);
         if (err.data.flags) setFeatureFlags(err.data.flags);
         setSessionPolicy(err.data.session_policy ?? null);
+        setRetentionPolicy(err.data.retention_policy ?? null);
         setStoreFeaturePolicy(err.data);
         setFeaturePolicyError(t('hub.featurePolicy.conflictError'));
       } else {
@@ -163,7 +192,14 @@ export const FeaturePolicyView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void saveFeaturePolicy()}
-                disabled={!featurePolicy || !featureFlags || isLoadingFeaturePolicy || isSavingFeaturePolicy || Boolean(sessionPolicyValidationError)}
+                disabled={
+                  !featurePolicy ||
+                  !featureFlags ||
+                  isLoadingFeaturePolicy ||
+                  isSavingFeaturePolicy ||
+                  Boolean(sessionPolicyValidationError) ||
+                  Boolean(retentionValidationError)
+                }
                 className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSavingFeaturePolicy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
@@ -330,6 +366,121 @@ export const FeaturePolicyView: React.FC = () => {
                           )
                         }
                         className="mt-0.5 h-4 w-4 accent-sky-500 disabled:cursor-not-allowed"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {retentionPolicy && (
+                <div className="border-t border-zinc-800 pt-5">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Database className="h-4 w-4 text-sky-400" />
+                      <h2 className="text-sm font-semibold text-zinc-100">{t('hub.featurePolicy.retentionTitle')}</h2>
+                    </div>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider border ${
+                        featurePolicy?.retention_policy?.source === 'database'
+                          ? 'border-sky-500/30 bg-sky-500/10 text-sky-300'
+                          : 'border-zinc-700 bg-zinc-800/80 text-zinc-300'
+                      }`}
+                    >
+                      {featurePolicy?.retention_policy?.source === 'database'
+                        ? t('hub.featurePolicy.sourceDatabase')
+                        : t('hub.featurePolicy.sourceEnv')}
+                    </span>
+                  </div>
+
+                  {retentionValidationError && (
+                    <p
+                      role="alert"
+                      className="mb-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300"
+                    >
+                      {retentionValidationError}
+                    </p>
+                  )}
+
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <label className="flex flex-col justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
+                      <span>
+                        <span className="block text-xs font-semibold text-zinc-200">
+                          {t('hub.featurePolicy.retentionSoftDeleteLabel')}
+                        </span>
+                        <span className="mt-1 block text-[11px] leading-relaxed text-zinc-500">
+                          {t('hub.featurePolicy.retentionSoftDeleteDesc')}
+                          {t('hub.featurePolicy.retentionFloorHint', {
+                            hours: effectiveFloorHours,
+                            days: effectiveFloorDays,
+                          })}
+                        </span>
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={3650}
+                        value={retentionPolicy.soft_delete_days}
+                        disabled={!canManageSystemSettings}
+                        onChange={(event) => {
+                          const parsed = Number.parseInt(event.target.value, 10);
+                          const next = Number.isFinite(parsed) ? Math.max(1, Math.min(3650, parsed)) : 1;
+                          setRetentionPolicy((current) =>
+                            current ? { ...current, soft_delete_days: next } : current
+                          );
+                        }}
+                        className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-100 focus:border-sky-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                      />
+                    </label>
+
+                    <label className="flex flex-col justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
+                      <span>
+                        <span className="block text-xs font-semibold text-zinc-200">
+                          {t('hub.featurePolicy.retentionReceiptLabel')}
+                        </span>
+                        <span className="mt-1 block text-[11px] leading-relaxed text-zinc-500">
+                          {t('hub.featurePolicy.retentionReceiptDesc')}
+                        </span>
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={3650}
+                        value={retentionPolicy.receipt_days}
+                        disabled={!canManageSystemSettings}
+                        onChange={(event) => {
+                          const parsed = Number.parseInt(event.target.value, 10);
+                          const next = Number.isFinite(parsed) ? Math.max(1, Math.min(3650, parsed)) : 1;
+                          setRetentionPolicy((current) =>
+                            current ? { ...current, receipt_days: next } : current
+                          );
+                        }}
+                        className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-100 focus:border-sky-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                      />
+                    </label>
+
+                    <label className="flex flex-col justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
+                      <span>
+                        <span className="block text-xs font-semibold text-zinc-200">
+                          {t('hub.featurePolicy.retentionAuditLabel')}
+                        </span>
+                        <span className="mt-1 block text-[11px] leading-relaxed text-zinc-500">
+                          {t('hub.featurePolicy.retentionAuditDesc')}
+                        </span>
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={3650}
+                        value={retentionPolicy.audit_log_days}
+                        disabled={!canManageSystemSettings}
+                        onChange={(event) => {
+                          const parsed = Number.parseInt(event.target.value, 10);
+                          const next = Number.isFinite(parsed) ? Math.max(1, Math.min(3650, parsed)) : 1;
+                          setRetentionPolicy((current) =>
+                            current ? { ...current, audit_log_days: next } : current
+                          );
+                        }}
+                        className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-mono text-zinc-100 focus:border-sky-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                       />
                     </label>
                   </div>

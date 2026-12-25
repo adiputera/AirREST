@@ -74,6 +74,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	featurePolicyRepo := postgres.NewFeaturePolicyRepository(pool)
 	reportRepo := postgres.NewReportRepository(pool)
 	retentionRepo := postgres.NewRetentionRepository(pool)
+	trashRepo := postgres.NewTrashRepository(pool)
 	auditLogRepo := postgres.NewAuditLogRepository(pool)
 
 	// Initialize Services
@@ -90,14 +91,22 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	teamService.SetAuditLogRepository(auditLogRepo)
 	projectService := service.NewProjectService(projectRepo, teamRepo, teamService)
 	projectService.SetAuditLogRepository(auditLogRepo)
-	featurePolicyService := service.NewFeaturePolicyService(featurePolicyRepo)
-	featurePolicyService.SetDefaultSessionPolicy(domain.SessionPolicy{
+	defaultSessionPolicy := domain.SessionPolicy{
 		OfflineGraceMinutes:    cfg.SessionOfflineGraceMinutes,
 		OfflineHardWipeHours:   cfg.SessionOfflineHardWipeHours,
 		RequireOnlineOnStartup: cfg.SessionRequireOnlineOnStartup,
 		RefreshExpirationDays:  cfg.JWTRefreshExpirationDays,
 		Source:                 domain.PolicySourceEnv,
-	})
+	}
+	defaultRetentionPolicy := domain.RetentionPolicy{
+		SoftDeleteDays: cfg.RetentionDays,
+		ReceiptDays:    cfg.ReceiptRetentionDays,
+		AuditLogDays:   cfg.AuditLogRetentionDays,
+		Source:         domain.PolicySourceEnv,
+	}
+	featurePolicyService := service.NewFeaturePolicyService(featurePolicyRepo)
+	featurePolicyService.SetDefaultSessionPolicy(defaultSessionPolicy)
+	featurePolicyService.SetDefaultRetentionPolicy(defaultRetentionPolicy)
 	featurePolicyService.SetAuditLogRepository(auditLogRepo)
 	collectionService := service.NewCollectionService(collectionRepo, workspaceRepo, projectRepo, projectService, featurePolicyService)
 	collectionService.SetAuditLogRepository(auditLogRepo)
@@ -107,7 +116,10 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	syncService := service.NewSyncService(pool, collectionService, envService)
 	reportService := service.NewReportService(reportRepo, workspaceRepo, projectService, cfg.MaxCloudReportsPerScope, cfg.MaxCloudReportBytes)
 	retentionService := service.NewRetentionService(retentionRepo, cfg.RetentionDays, cfg.ReceiptRetentionDays, cfg.AuditLogRetentionDays)
+	retentionService.SetDefaultSessionPolicy(defaultSessionPolicy)
+	retentionService.SetPolicyResolver(featurePolicyService)
 	retentionService.SetAuditLogRepository(auditLogRepo)
+	trashService := service.NewTrashService(trashRepo, featurePolicyService, retentionService, defaultRetentionPolicy, defaultSessionPolicy)
 
 	// Bootstrap initial Superadmin if not exists
 	bootstrapCtx, bootstrapCancel := context.WithTimeout(ctx, 10*time.Second)
@@ -132,6 +144,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	featurePolicyHandler := handler.NewFeaturePolicyHandler(featurePolicyService)
 	reportHandler := handler.NewReportHandler(reportService)
 	retentionHandler := handler.NewRetentionHandler(retentionService)
+	trashHandler := handler.NewTrashHandler(trashService)
 
 	// Build Chi Router
 	r := chi.NewRouter()
@@ -311,6 +324,9 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 				r.With(middleware.RequireCapability(domain.CapSystemSettings)).Put("/feature-policy", featurePolicyHandler.Update)
 				r.With(middleware.RequireCapability(domain.CapAuditRead)).Get("/audit-logs", adminHandler.ListAuditLogs)
 				r.With(middleware.RequireCapability(domain.CapAuditRead)).Get("/audit-logs/filters", adminHandler.ListAuditLogFilters)
+				r.With(middleware.RequireCapability(domain.CapTrashRead)).Get("/trash/summary", trashHandler.Summary)
+				r.With(middleware.RequireCapability(domain.CapTrashRead)).Get("/trash/{entity}", trashHandler.List)
+				r.With(middleware.RequireCapability(domain.CapSystemSettings)).Post("/trash/cleanup", trashHandler.Cleanup)
 				r.With(middleware.RequireCapability(domain.CapUsersRead)).Get("/users", adminHandler.ListUsers)
 				r.With(middleware.RequireCapability(domain.CapUsersCreate)).Post("/users", adminHandler.CreateUser)
 				r.With(middleware.RequireCapability(domain.CapUsersUpdate)).Put("/users/{userId}", adminHandler.UpdateUser)

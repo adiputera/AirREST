@@ -10,6 +10,7 @@ import {
   FeaturePolicy,
   FeatureFlags,
   SessionPolicy,
+  RetentionPolicy,
   SecurityAuditLog,
   AuditLogFilterOptions,
   HubMessageResponse,
@@ -495,6 +496,7 @@ export async function apiUpdateFeaturePolicy(
   flags: FeatureFlags,
   refreshToken?: string,
   sessionPolicy?: SessionPolicy,
+  retentionPolicy?: RetentionPolicy,
 ): Promise<FeaturePolicy> {
   const payload: {
     base_revision: number;
@@ -504,12 +506,24 @@ export async function apiUpdateFeaturePolicy(
       offline_hard_wipe_hours: number;
       require_online_on_startup: boolean;
     };
+    retention_policy?: {
+      soft_delete_days: number;
+      receipt_days: number;
+      audit_log_days: number;
+    };
   } = { base_revision: baseRevision, flags };
   if (sessionPolicy) {
     payload.session_policy = {
       offline_grace_minutes: sessionPolicy.offline_grace_minutes,
       offline_hard_wipe_hours: sessionPolicy.offline_hard_wipe_hours,
       require_online_on_startup: sessionPolicy.require_online_on_startup,
+    };
+  }
+  if (retentionPolicy) {
+    payload.retention_policy = {
+      soft_delete_days: retentionPolicy.soft_delete_days,
+      receipt_days: retentionPolicy.receipt_days,
+      audit_log_days: retentionPolicy.audit_log_days,
     };
   }
   return sendHubJson<FeaturePolicy>('/api/v1/admin/feature-policy', {

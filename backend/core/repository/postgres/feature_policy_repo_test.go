@@ -7,7 +7,7 @@ import (
 )
 
 func TestDecodeFeaturePoliciesJSON(t *testing.T) {
-	flags, overrides, err := decodeFeaturePoliciesJSON([]byte(`{
+	flags, overrides, retentionOverrides, err := decodeFeaturePoliciesJSON([]byte(`{
 		"collection.move": false,
 		"collection.delete": true,
 		"collection.export": false
@@ -21,14 +21,20 @@ func TestDecodeFeaturePoliciesJSON(t *testing.T) {
 	if overrides.OfflineGraceMinutes != nil || overrides.OfflineHardWipeHours != nil || overrides.RequireOnlineOnStartup != nil {
 		t.Fatalf("expected nil session overrides when absent, got %+v", overrides)
 	}
+	if retentionOverrides.SoftDeleteDays != nil || retentionOverrides.ReceiptDays != nil || retentionOverrides.AuditLogDays != nil {
+		t.Fatalf("expected nil retention overrides when absent, got %+v", retentionOverrides)
+	}
 
-	flags, overrides, err = decodeFeaturePoliciesJSON([]byte(`{
+	flags, overrides, retentionOverrides, err = decodeFeaturePoliciesJSON([]byte(`{
 		"collection.move": true,
 		"collection.delete": true,
 		"collection.export": true,
 		"session.offline_grace_minutes": 0,
 		"session.offline_hard_wipe_hours": 12,
-		"session.require_online_on_startup": true
+		"session.require_online_on_startup": true,
+		"retention.soft_delete_days": 60,
+		"retention.receipt_days": 14,
+		"retention.audit_log_days": 180
 	}`))
 	if err != nil {
 		t.Fatalf("unexpected decode error: %v", err)
@@ -42,9 +48,18 @@ func TestDecodeFeaturePoliciesJSON(t *testing.T) {
 	if overrides.RequireOnlineOnStartup == nil || !*overrides.RequireOnlineOnStartup {
 		t.Fatalf("expected RequireOnlineOnStartup=true override, got %+v", overrides.RequireOnlineOnStartup)
 	}
+	if retentionOverrides.SoftDeleteDays == nil || *retentionOverrides.SoftDeleteDays != 60 {
+		t.Fatalf("expected SoftDeleteDays=60 override, got %+v", retentionOverrides.SoftDeleteDays)
+	}
+	if retentionOverrides.ReceiptDays == nil || *retentionOverrides.ReceiptDays != 14 {
+		t.Fatalf("expected ReceiptDays=14 override, got %+v", retentionOverrides.ReceiptDays)
+	}
+	if retentionOverrides.AuditLogDays == nil || *retentionOverrides.AuditLogDays != 180 {
+		t.Fatalf("expected AuditLogDays=180 override, got %+v", retentionOverrides.AuditLogDays)
+	}
 
 	// Empty JSON falls back to default feature flags
-	flags, _, err = decodeFeaturePoliciesJSON([]byte(`{}`))
+	flags, _, _, err = decodeFeaturePoliciesJSON([]byte(`{}`))
 	if err != nil {
 		t.Fatalf("unexpected decode error for empty object: %v", err)
 	}

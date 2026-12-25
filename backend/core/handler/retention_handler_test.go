@@ -30,9 +30,12 @@ type mockRetentionStore struct {
 	lastSoftCutoff      time.Time
 	lastReceiptCutoff   time.Time
 	lastAuditLogCutoff  time.Time
+	lastFloorCutoff     time.Time
 	lastBatchSize       int
 	inspectCalled       bool
+	inspectTrashCalled  bool
 	purgeCalledCounter  int
+	purgeTrashCounter   int
 }
 
 func (m *mockRetentionStore) InspectExpired(_ context.Context, softDeleteCutoff, receiptCutoff, auditLogCutoff time.Time) (postgres.RetentionCounts, error) {
@@ -48,6 +51,24 @@ func (m *mockRetentionStore) PurgeExpiredBatch(_ context.Context, softDeleteCuto
 	m.lastSoftCutoff = softDeleteCutoff
 	m.lastReceiptCutoff = receiptCutoff
 	m.lastAuditLogCutoff = auditLogCutoff
+	m.lastBatchSize = batchSize
+	if m.batchCallIdx >= len(m.batches) {
+		return postgres.RetentionCounts{}, false, nil
+	}
+	b := m.batches[m.batchCallIdx]
+	m.batchCallIdx++
+	return b.counts, b.hitLimit, b.err
+}
+
+func (m *mockRetentionStore) InspectTrashExpired(_ context.Context, floorCutoff time.Time) (postgres.RetentionCounts, error) {
+	m.inspectTrashCalled = true
+	m.lastFloorCutoff = floorCutoff
+	return m.inspectCounts, m.inspectErr
+}
+
+func (m *mockRetentionStore) PurgeTrashBatch(_ context.Context, floorCutoff time.Time, batchSize int) (postgres.RetentionCounts, bool, error) {
+	m.purgeTrashCounter++
+	m.lastFloorCutoff = floorCutoff
 	m.lastBatchSize = batchSize
 	if m.batchCallIdx >= len(m.batches) {
 		return postgres.RetentionCounts{}, false, nil

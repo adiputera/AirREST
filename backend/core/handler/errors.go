@@ -36,6 +36,7 @@ func isValidationServiceError(err error) bool {
 		errors.Is(err, service.ErrCannotDeleteDefaultWorkspace) ||
 		errors.Is(err, service.ErrInvalidReportPayload) ||
 		errors.Is(err, service.ErrInvalidRetentionConfig) ||
+		errors.Is(err, service.ErrInvalidTrashRequest) ||
 		errors.Is(err, postgres.ErrInvalidReorder)
 }
 

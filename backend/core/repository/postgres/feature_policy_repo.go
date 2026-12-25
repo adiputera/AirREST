@@ -27,16 +27,17 @@ func NewFeaturePolicyRepository(pool *pgxpool.Pool) *FeaturePolicyRepository {
 	return &FeaturePolicyRepository{pool: pool}
 }
 
-func decodeFeaturePoliciesJSON(raw []byte) (domain.FeatureFlags, domain.SessionPolicyOverrides, error) {
+func decodeFeaturePoliciesJSON(raw []byte) (domain.FeatureFlags, domain.SessionPolicyOverrides, domain.RetentionPolicyOverrides, error) {
 	flags := domain.DefaultFeatureFlags()
 	var overrides domain.SessionPolicyOverrides
+	var retentionOverrides domain.RetentionPolicyOverrides
 	if len(raw) == 0 {
-		return flags, overrides, nil
+		return flags, overrides, retentionOverrides, nil
 	}
 
 	var entries map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &entries); err != nil {
-		return flags, overrides, fmt.Errorf("decode feature policies json: %w", err)
+		return flags, overrides, retentionOverrides, fmt.Errorf("decode feature policies json: %w", err)
 	}
 
 	if v, ok := entries[domain.FeatureCollectionMove]; ok {
@@ -75,8 +76,26 @@ func decodeFeaturePoliciesJSON(raw []byte) (domain.FeatureFlags, domain.SessionP
 			overrides.RequireOnlineOnStartup = &b
 		}
 	}
+	if v, ok := entries[domain.PolicyRetentionSoftDeleteDays]; ok {
+		var n int
+		if err := json.Unmarshal(v, &n); err == nil {
+			retentionOverrides.SoftDeleteDays = &n
+		}
+	}
+	if v, ok := entries[domain.PolicyRetentionReceiptDays]; ok {
+		var n int
+		if err := json.Unmarshal(v, &n); err == nil {
+			retentionOverrides.ReceiptDays = &n
+		}
+	}
+	if v, ok := entries[domain.PolicyRetentionAuditLogDays]; ok {
+		var n int
+		if err := json.Unmarshal(v, &n); err == nil {
+			retentionOverrides.AuditLogDays = &n
+		}
+	}
 
-	return flags, overrides, nil
+	return flags, overrides, retentionOverrides, nil
 }
 
 func (r *FeaturePolicyRepository) Get(ctx context.Context) (*domain.FeaturePolicy, error) {
@@ -101,16 +120,17 @@ func (r *FeaturePolicyRepository) Get(ctx context.Context) (*domain.FeaturePolic
 		return nil, fmt.Errorf("get feature policy: %w", err)
 	}
 
-	flags, overrides, err := decodeFeaturePoliciesJSON(rawPolicies)
+	flags, overrides, retentionOverrides, err := decodeFeaturePoliciesJSON(rawPolicies)
 	if err != nil {
 		return nil, err
 	}
 	policy.Flags = flags
 	policy.SessionPolicyOverrides = overrides
+	policy.RetentionPolicyOverrides = retentionOverrides
 	return &policy, nil
 }
 
-func (r *FeaturePolicyRepository) Update(ctx context.Context, flags domain.FeatureFlags, sessionOverrides *domain.SessionPolicyOverrides, baseRevision int64, actorID uuid.UUID) (*domain.FeaturePolicy, error) {
+func (r *FeaturePolicyRepository) Update(ctx context.Context, flags domain.FeatureFlags, sessionOverrides *domain.SessionPolicyOverrides, retentionOverrides *domain.RetentionPolicyOverrides, baseRevision int64, actorID uuid.UUID) (*domain.FeaturePolicy, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin feature policy update: %w", err)
@@ -135,6 +155,17 @@ func (r *FeaturePolicyRepository) Update(ctx context.Context, flags domain.Featu
 		}
 		if sessionOverrides.RequireOnlineOnStartup != nil {
 			patch[domain.PolicySessionRequireOnlineOnStartup] = *sessionOverrides.RequireOnlineOnStartup
+		}
+	}
+	if retentionOverrides != nil {
+		if retentionOverrides.SoftDeleteDays != nil {
+			patch[domain.PolicyRetentionSoftDeleteDays] = *retentionOverrides.SoftDeleteDays
+		}
+		if retentionOverrides.ReceiptDays != nil {
+			patch[domain.PolicyRetentionReceiptDays] = *retentionOverrides.ReceiptDays
+		}
+		if retentionOverrides.AuditLogDays != nil {
+			patch[domain.PolicyRetentionAuditLogDays] = *retentionOverrides.AuditLogDays
 		}
 	}
 
@@ -170,12 +201,13 @@ func (r *FeaturePolicyRepository) Update(ctx context.Context, flags domain.Featu
 		return nil, fmt.Errorf("update feature policy: %w", err)
 	}
 
-	parsedFlags, parsedOverrides, err := decodeFeaturePoliciesJSON(rawPolicies)
+	parsedFlags, parsedOverrides, parsedRetentionOverrides, err := decodeFeaturePoliciesJSON(rawPolicies)
 	if err != nil {
 		return nil, err
 	}
 	policy.Flags = parsedFlags
 	policy.SessionPolicyOverrides = parsedOverrides
+	policy.RetentionPolicyOverrides = parsedRetentionOverrides
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit feature policy update: %w", err)

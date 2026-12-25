@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.26.0] - 2026-12-25
+
+### Added
+- **Trash Management Portal & Offline-Safe Cleanup (Hub & Backend)**: Added a new **Trash** section in Hub displaying soft-deleted records across 6 separate tabs (**Teams**, **Projects**, **Workspaces**, **Collections**, **Collection Items**, and **Environments**) with server-side pagination, name/ID search, eligibility filters, parent/scope context, and deleted-parent badges. **Superadmin** accounts can preview eligible counts before running **Clean by Policy** (all retention targets including expired receipts and aged audit logs) or dynamic **Clean All (> 24h / > 7d)** (only the 6 Trash tables older than the active offline session window, preserving deactivated users, receipts, and audit logs), with automatic multi-batch progress and a **Stop** control. **Auditor** accounts receive read-only visibility into Trash.
+- **Configurable Data Retention Policy (Hub & Backend)**: Added **Soft-Deleted Data Retention**, **Operation Receipt Retention**, and **Security Audit Log Retention** controls to Hub **Feature Policy** (falling back to environment defaults until overridden in the database and applied automatically to both Hub and scheduled cleanup runs). Saves and cleanup overrides are validated against the active offline session safety floor (using the hard-wipe duration when enabled, or the refresh-token lifetime otherwise) to prevent premature deletion of offline sync tombstones.
+
 ## [1.24.0] - 2026-12-21
 
 ### Added

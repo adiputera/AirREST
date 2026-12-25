@@ -23,7 +23,7 @@ func (s *fakeFeaturePolicyStore) Get(context.Context) (*domain.FeaturePolicy, er
 	return s.policy, nil
 }
 
-func (s *fakeFeaturePolicyStore) Update(_ context.Context, flags domain.FeatureFlags, sessionOverrides *domain.SessionPolicyOverrides, baseRevision int64, actorID uuid.UUID) (*domain.FeaturePolicy, error) {
+func (s *fakeFeaturePolicyStore) Update(_ context.Context, flags domain.FeatureFlags, sessionOverrides *domain.SessionPolicyOverrides, retentionOverrides *domain.RetentionPolicyOverrides, baseRevision int64, actorID uuid.UUID) (*domain.FeaturePolicy, error) {
 	if s.err != nil {
 		return nil, s.err
 	}
@@ -45,12 +45,28 @@ func (s *fakeFeaturePolicyStore) Update(_ context.Context, flags domain.FeatureF
 			nextOverrides.RequireOnlineOnStartup = &v
 		}
 	}
+	nextRetentionOverrides := s.policy.RetentionPolicyOverrides
+	if retentionOverrides != nil {
+		if retentionOverrides.SoftDeleteDays != nil {
+			v := *retentionOverrides.SoftDeleteDays
+			nextRetentionOverrides.SoftDeleteDays = &v
+		}
+		if retentionOverrides.ReceiptDays != nil {
+			v := *retentionOverrides.ReceiptDays
+			nextRetentionOverrides.ReceiptDays = &v
+		}
+		if retentionOverrides.AuditLogDays != nil {
+			v := *retentionOverrides.AuditLogDays
+			nextRetentionOverrides.AuditLogDays = &v
+		}
+	}
 	s.policy = &domain.FeaturePolicy{
-		Flags:                  flags,
-		SessionPolicyOverrides: nextOverrides,
-		Revision:               baseRevision + 1,
-		UpdatedBy:              &actorID,
-		UpdatedAt:              time.Now().UTC(),
+		Flags:                    flags,
+		SessionPolicyOverrides:   nextOverrides,
+		RetentionPolicyOverrides: nextRetentionOverrides,
+		Revision:                 baseRevision + 1,
+		UpdatedBy:                &actorID,
+		UpdatedAt:                time.Now().UTC(),
 	}
 	return s.policy, nil
 }
@@ -123,7 +139,7 @@ func TestFeaturePolicyServiceSessionPolicyPrecedenceAndValidation(t *testing.T) 
 		OfflineGraceMinutes:    &badGrace,
 		OfflineHardWipeHours:   &badWipe,
 		RequireOnlineOnStartup: &badStartup,
-	}, 1, uuid.New())
+	}, nil, 1, uuid.New())
 	if !errors.Is(err, ErrInvalidFeaturePolicy) {
 		t.Fatalf("expected ErrInvalidFeaturePolicy for wipe*60 < grace, got %v", err)
 	}
@@ -136,7 +152,7 @@ func TestFeaturePolicyServiceSessionPolicyPrecedenceAndValidation(t *testing.T) 
 		OfflineGraceMinutes:    &zeroGrace,
 		OfflineHardWipeHours:   &wipe168,
 		RequireOnlineOnStartup: &startupTrue,
-	}, 1, uuid.New())
+	}, nil, 1, uuid.New())
 	if err != nil {
 		t.Fatalf("Update() unexpected error: %v", err)
 	}
@@ -147,7 +163,7 @@ func TestFeaturePolicyServiceSessionPolicyPrecedenceAndValidation(t *testing.T) 
 	}
 
 	// 4. Subsequent update without sessionOverrides preserves existing DB overrides
-	updated2, err := svc.Update(context.Background(), domain.FeatureFlags{CollectionDelete: true}, nil, 2, uuid.New())
+	updated2, err := svc.Update(context.Background(), domain.FeatureFlags{CollectionDelete: true}, nil, nil, 2, uuid.New())
 	if err != nil {
 		t.Fatalf("Update() without sessionOverrides unexpected error: %v", err)
 	}
@@ -155,5 +171,106 @@ func TestFeaturePolicyServiceSessionPolicyPrecedenceAndValidation(t *testing.T) 
 		updated2.SessionPolicy.OfflineGraceMinutes != 0 || updated2.SessionPolicy.OfflineHardWipeHours != 168 ||
 		updated2.SessionPolicy.RefreshExpirationDays != 3 || !updated2.SessionPolicy.RequireOnlineOnStartup {
 		t.Fatalf("expected preserved DB override session policy, got %+v", updated2.SessionPolicy)
+	}
+}
+
+func TestFeaturePolicyServiceRetentionPolicyAndFloorValidation(t *testing.T) {
+	store := &fakeFeaturePolicyStore{
+		policy: &domain.FeaturePolicy{
+			Flags:    domain.DefaultFeatureFlags(),
+			Revision: 1,
+		},
+	}
+	svc := NewFeaturePolicyService(store)
+	svc.SetDefaultSessionPolicy(domain.SessionPolicy{
+		OfflineGraceMinutes:    60,
+		OfflineHardWipeHours:   72, // 3 days floor
+		RequireOnlineOnStartup: false,
+		RefreshExpirationDays:  7,
+	})
+	svc.SetDefaultRetentionPolicy(domain.RetentionPolicy{
+		SoftDeleteDays: 90,
+		ReceiptDays:    30,
+		AuditLogDays:   365,
+	})
+
+	// 1. Defaults come from env
+	got, err := svc.Get(context.Background())
+	if err != nil {
+		t.Fatalf("Get() error: %v", err)
+	}
+	if got.RetentionPolicy == nil || got.RetentionPolicy.Source != domain.PolicySourceEnv ||
+		got.RetentionPolicy.SoftDeleteDays != 90 || got.RetentionPolicy.ReceiptDays != 30 || got.RetentionPolicy.AuditLogDays != 365 {
+		t.Fatalf("unexpected default retention policy: %+v", got.RetentionPolicy)
+	}
+
+	// 2. Rejects soft_delete_days below offline_hard_wipe_hours floor (2d=48h < 72h)
+	twoDays := 2
+	receiptDays := 15
+	auditDays := 180
+	_, err = svc.Update(context.Background(), domain.DefaultFeatureFlags(), nil, &domain.RetentionPolicyOverrides{
+		SoftDeleteDays: &twoDays,
+		ReceiptDays:    &receiptDays,
+		AuditLogDays:   &auditDays,
+	}, 1, uuid.New())
+	if !errors.Is(err, ErrInvalidFeaturePolicy) {
+		t.Fatalf("expected ErrInvalidFeaturePolicy for soft_delete_days < wipe floor, got %v", err)
+	}
+
+	// 3. Accepts soft_delete_days equal to floor (3d=72h)
+	threeDays := 3
+	updated, err := svc.Update(context.Background(), domain.DefaultFeatureFlags(), nil, &domain.RetentionPolicyOverrides{
+		SoftDeleteDays: &threeDays,
+		ReceiptDays:    &receiptDays,
+		AuditLogDays:   &auditDays,
+	}, 1, uuid.New())
+	if err != nil {
+		t.Fatalf("Update() unexpected error: %v", err)
+	}
+	if updated.RetentionPolicy == nil || updated.RetentionPolicy.Source != domain.PolicySourceDatabase ||
+		updated.RetentionPolicy.SoftDeleteDays != 3 || updated.RetentionPolicy.ReceiptDays != 15 || updated.RetentionPolicy.AuditLogDays != 180 {
+		t.Fatalf("unexpected updated retention policy: %+v", updated.RetentionPolicy)
+	}
+
+	// 4. Rejects raising offline_hard_wipe_hours above existing DB soft_delete_days (96h > 3d*24h)
+	zeroGrace := 0
+	wipe96 := 96
+	startup := false
+	_, err = svc.Update(context.Background(), domain.DefaultFeatureFlags(), &domain.SessionPolicyOverrides{
+		OfflineGraceMinutes:    &zeroGrace,
+		OfflineHardWipeHours:   &wipe96,
+		RequireOnlineOnStartup: &startup,
+	}, nil, 2, uuid.New())
+	if !errors.Is(err, ErrInvalidFeaturePolicy) {
+		t.Fatalf("expected ErrInvalidFeaturePolicy when raising wipe hours above soft_delete_days, got %v", err)
+	}
+
+	// 5. Disabling hard wipe (0h) falls back to refresh_expiration_days (7d=168h), blocking existing 3d soft_delete_days
+	wipeZero := 0
+	_, err = svc.Update(context.Background(), domain.DefaultFeatureFlags(), &domain.SessionPolicyOverrides{
+		OfflineGraceMinutes:    &zeroGrace,
+		OfflineHardWipeHours:   &wipeZero,
+		RequireOnlineOnStartup: &startup,
+	}, nil, 2, uuid.New())
+	if !errors.Is(err, ErrInvalidFeaturePolicy) {
+		t.Fatalf("expected ErrInvalidFeaturePolicy when hard wipe=0 triggers refresh TTL floor > soft_delete_days, got %v", err)
+	}
+
+	// 6. Updating both hard wipe=0 and soft_delete_days=7 succeeds
+	sevenDays := 7
+	updated2, err := svc.Update(context.Background(), domain.DefaultFeatureFlags(), &domain.SessionPolicyOverrides{
+		OfflineGraceMinutes:    &zeroGrace,
+		OfflineHardWipeHours:   &wipeZero,
+		RequireOnlineOnStartup: &startup,
+	}, &domain.RetentionPolicyOverrides{
+		SoftDeleteDays: &sevenDays,
+		ReceiptDays:    &receiptDays,
+		AuditLogDays:   &auditDays,
+	}, 2, uuid.New())
+	if err != nil {
+		t.Fatalf("Update() with wipe=0 and soft_delete_days=7 unexpected error: %v", err)
+	}
+	if updated2.RetentionPolicy == nil || updated2.RetentionPolicy.SoftDeleteDays != 7 {
+		t.Fatalf("expected soft_delete_days=7, got %+v", updated2.RetentionPolicy)
 	}
 }

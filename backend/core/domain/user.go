@@ -37,6 +37,7 @@ const (
 	CapProjectsReadAll    SystemCapability = "projects:read_all"
 	CapProjectsManageAll  SystemCapability = "projects:manage_all"
 	CapAuditRead          SystemCapability = "audit:read"
+	CapTrashRead          SystemCapability = "trash:read"
 	CapFeaturePolicyRead  SystemCapability = "feature_policy:read"
 	CapWorkspaceBypass    SystemCapability = "workspace:bypass"
 	CapSystemSettings     SystemCapability = "system:settings"
@@ -162,6 +163,7 @@ func SystemPermissionsForRole(role SystemRole) []string {
 			string(CapProjectsReadAll),
 			string(CapProjectsManageAll),
 			string(CapAuditRead),
+			string(CapTrashRead),
 			string(CapFeaturePolicyRead),
 			string(CapWorkspaceBypass),
 			string(CapSystemSettings),
@@ -203,6 +205,7 @@ func SystemPermissionsForRole(role SystemRole) []string {
 			string(CapTeamsReadAll),
 			string(CapProjectsReadAll),
 			string(CapAuditRead),
+			string(CapTrashRead),
 			string(CapFeaturePolicyRead),
 		}
 	default:

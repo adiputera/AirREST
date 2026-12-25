@@ -347,3 +347,29 @@ test('WP-1: RequestSettings and FormDataItem.contentType stay synchronized acros
   const updateItemReq = requests.find((item) => item.name === 'Update Item (OCC)');
   assert.match(updateItemReq?.request?.body?.raw || '', /"settings"/);
 });
+
+test('Trash endpoints, trash:read capability, and retention_policy stay synchronized across OpenAPI, API_CONTRACT, and Postman', () => {
+  const openapi = JSON.parse(fs.readFileSync(new URL('../backend/openapi.json', import.meta.url), 'utf8'));
+  const contract = fs.readFileSync(new URL('../backend/API_CONTRACT.md', import.meta.url), 'utf8');
+  const collection = JSON.parse(fs.readFileSync(new URL('../backend/airrest_api_collection.json', import.meta.url), 'utf8'));
+  const requests = collectRequests(collection.item);
+
+  assert.ok(openapi.paths['/api/v1/admin/trash/summary']?.get, 'Missing GET /api/v1/admin/trash/summary in OpenAPI');
+  assert.ok(openapi.paths['/api/v1/admin/trash/{entity}']?.get, 'Missing GET /api/v1/admin/trash/{entity} in OpenAPI');
+  assert.ok(openapi.paths['/api/v1/admin/trash/cleanup']?.post, 'Missing POST /api/v1/admin/trash/cleanup in OpenAPI');
+  assert.ok(openapi.components.schemas.FeaturePolicy?.properties?.retention_policy, 'Missing retention_policy in FeaturePolicy schema');
+  assert.ok(openapi.components.schemas.UpdateFeaturePolicyRequest?.properties?.retention_policy, 'Missing retention_policy in UpdateFeaturePolicyRequest schema');
+  assert.ok(openapi.components.schemas.TrashSummary, 'Missing TrashSummary schema');
+  assert.ok(openapi.components.schemas.TrashListResult, 'Missing TrashListResult schema');
+  assert.ok(openapi.components.schemas.TrashCleanupRequest, 'Missing TrashCleanupRequest schema');
+
+  assert.match(contract, /trash:read/);
+  assert.match(contract, /\/api\/v1\/admin\/trash\/summary/);
+  assert.match(contract, /\/api\/v1\/admin\/trash\/cleanup/);
+
+  const updatePolicyReq = requests.find((item) => item.name === 'Update feature policy (superadmin)');
+  assert.match(updatePolicyReq?.request?.body?.raw || '', /"retention_policy"/);
+  assert.ok(requests.find((item) => item.name === 'Get trash summary (superadmin/auditor)'));
+  assert.ok(requests.find((item) => item.name === 'List trash items by entity (superadmin/auditor)'));
+  assert.ok(requests.find((item) => item.name === 'Run trash cleanup (superadmin)'));
+});

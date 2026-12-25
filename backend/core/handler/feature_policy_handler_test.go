@@ -23,10 +23,12 @@ func (s *featurePolicyHandlerStore) Get(context.Context) (*domain.FeaturePolicy,
 	return s.policy, nil
 }
 
-func (s *featurePolicyHandlerStore) Update(_ context.Context, flags domain.FeatureFlags, sessionOverrides *domain.SessionPolicyOverrides, baseRevision int64, actorID uuid.UUID) (*domain.FeaturePolicy, error) {
+func (s *featurePolicyHandlerStore) Update(_ context.Context, flags domain.FeatureFlags, sessionOverrides *domain.SessionPolicyOverrides, retentionOverrides *domain.RetentionPolicyOverrides, baseRevision int64, actorID uuid.UUID) (*domain.FeaturePolicy, error) {
 	nextOverrides := domain.SessionPolicyOverrides{}
+	nextRetention := domain.RetentionPolicyOverrides{}
 	if s.policy != nil {
 		nextOverrides = s.policy.SessionPolicyOverrides
+		nextRetention = s.policy.RetentionPolicyOverrides
 	}
 	if sessionOverrides != nil {
 		if sessionOverrides.OfflineGraceMinutes != nil {
@@ -42,12 +44,27 @@ func (s *featurePolicyHandlerStore) Update(_ context.Context, flags domain.Featu
 			nextOverrides.RequireOnlineOnStartup = &v
 		}
 	}
+	if retentionOverrides != nil {
+		if retentionOverrides.SoftDeleteDays != nil {
+			v := *retentionOverrides.SoftDeleteDays
+			nextRetention.SoftDeleteDays = &v
+		}
+		if retentionOverrides.ReceiptDays != nil {
+			v := *retentionOverrides.ReceiptDays
+			nextRetention.ReceiptDays = &v
+		}
+		if retentionOverrides.AuditLogDays != nil {
+			v := *retentionOverrides.AuditLogDays
+			nextRetention.AuditLogDays = &v
+		}
+	}
 	s.policy = &domain.FeaturePolicy{
-		Flags:                  flags,
-		SessionPolicyOverrides: nextOverrides,
-		Revision:               baseRevision + 1,
-		UpdatedBy:              &actorID,
-		UpdatedAt:              time.Now().UTC(),
+		Flags:                    flags,
+		SessionPolicyOverrides:   nextOverrides,
+		RetentionPolicyOverrides: nextRetention,
+		Revision:                 baseRevision + 1,
+		UpdatedBy:                &actorID,
+		UpdatedAt:                time.Now().UTC(),
 	}
 	return s.policy, nil
 }
@@ -155,5 +172,87 @@ func TestFeaturePolicyUpdateRejectsMissingFlags(t *testing.T) {
 	}
 	if response.Code != "BAD_REQUEST" {
 		t.Fatalf("expected BAD_REQUEST, got %q", response.Code)
+	}
+}
+
+func TestFeaturePolicyGetHidesRetentionPolicyFromClientEndpoint(t *testing.T) {
+	store := &featurePolicyHandlerStore{policy: &domain.FeaturePolicy{Flags: domain.DefaultFeatureFlags(), Revision: 1, UpdatedAt: time.Now().UTC()}}
+	h := NewFeaturePolicyHandler(service.NewFeaturePolicyService(store))
+
+	reqPublic := httptest.NewRequest(http.MethodGet, "/api/v1/feature-policy", nil)
+	rrPublic := httptest.NewRecorder()
+	h.Get(rrPublic, reqPublic)
+	if rrPublic.Code != http.StatusOK {
+		t.Fatalf("expected 200 public, got %d", rrPublic.Code)
+	}
+	var pubResp struct {
+		Data domain.FeaturePolicy `json:"data"`
+	}
+	if err := json.Unmarshal(rrPublic.Body.Bytes(), &pubResp); err != nil {
+		t.Fatalf("decode public: %v", err)
+	}
+	if pubResp.Data.RetentionPolicy != nil {
+		t.Fatalf("expected retention_policy omitted from client endpoint, got %+v", pubResp.Data.RetentionPolicy)
+	}
+
+	reqAdmin := httptest.NewRequest(http.MethodGet, "/api/v1/admin/feature-policy", nil)
+	rrAdmin := httptest.NewRecorder()
+	h.GetAdmin(rrAdmin, reqAdmin)
+	if rrAdmin.Code != http.StatusOK {
+		t.Fatalf("expected 200 admin, got %d", rrAdmin.Code)
+	}
+	var adminResp struct {
+		Data domain.FeaturePolicy `json:"data"`
+	}
+	if err := json.Unmarshal(rrAdmin.Body.Bytes(), &adminResp); err != nil {
+		t.Fatalf("decode admin: %v", err)
+	}
+	if adminResp.Data.RetentionPolicy == nil || adminResp.Data.RetentionPolicy.SoftDeleteDays != 90 {
+		t.Fatalf("expected retention_policy in admin endpoint, got %+v", adminResp.Data.RetentionPolicy)
+	}
+}
+
+func TestFeaturePolicyUpdateRetentionPolicy(t *testing.T) {
+	store := &featurePolicyHandlerStore{policy: &domain.FeaturePolicy{Flags: domain.DefaultFeatureFlags(), Revision: 1, UpdatedAt: time.Now().UTC()}}
+	h := NewFeaturePolicyHandler(service.NewFeaturePolicyService(store))
+	actor := &domain.User{ID: uuid.New(), Role: domain.RoleSuperadmin}
+
+	// Partial retention_policy rejected
+	reqBad := httptest.NewRequest(http.MethodPut, "/api/v1/admin/feature-policy", bytes.NewBufferString(`{
+		"base_revision": 1,
+		"flags": {"collection.move": true, "collection.delete": true, "collection.export": true},
+		"retention_policy": {"soft_delete_days": 30}
+	}`))
+	reqBad = reqBad.WithContext(context.WithValue(reqBad.Context(), middleware.UserContextKey, actor))
+	rrBad := httptest.NewRecorder()
+	h.Update(rrBad, reqBad)
+	if rrBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for partial retention_policy, got %d: %s", rrBad.Code, rrBad.Body.String())
+	}
+
+	// Full valid retention_policy accepted
+	reqOK := httptest.NewRequest(http.MethodPut, "/api/v1/admin/feature-policy", bytes.NewBufferString(`{
+		"base_revision": 1,
+		"flags": {"collection.move": true, "collection.delete": true, "collection.export": true},
+		"retention_policy": {"soft_delete_days": 45, "receipt_days": 14, "audit_log_days": 180}
+	}`))
+	reqOK = reqOK.WithContext(context.WithValue(reqOK.Context(), middleware.UserContextKey, actor))
+	rrOK := httptest.NewRecorder()
+	h.Update(rrOK, reqOK)
+	if rrOK.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rrOK.Code, rrOK.Body.String())
+	}
+	var okResp struct {
+		Data domain.FeaturePolicy `json:"data"`
+	}
+	if err := json.Unmarshal(rrOK.Body.Bytes(), &okResp); err != nil {
+		t.Fatalf("decode ok: %v", err)
+	}
+	if okResp.Data.RetentionPolicy == nil ||
+		okResp.Data.RetentionPolicy.Source != domain.PolicySourceDatabase ||
+		okResp.Data.RetentionPolicy.SoftDeleteDays != 45 ||
+		okResp.Data.RetentionPolicy.ReceiptDays != 14 ||
+		okResp.Data.RetentionPolicy.AuditLogDays != 180 {
+		t.Fatalf("unexpected retention_policy response: %+v", okResp.Data.RetentionPolicy)
 	}
 }

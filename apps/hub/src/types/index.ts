@@ -18,6 +18,7 @@ export type SystemCapability =
   | 'projects:read_all'
   | 'projects:manage_all'
   | 'audit:read'
+  | 'trash:read'
   | 'feature_policy:read'
   | 'workspace:bypass'
   | 'system:settings';
@@ -106,12 +107,119 @@ export interface SessionPolicy {
 
 export type SessionPolicyStatus = 'unknown' | 'loaded' | 'unsupported';
 
+export interface RetentionPolicy {
+  soft_delete_days: number;
+  receipt_days: number;
+  audit_log_days: number;
+  source?: SessionPolicySource;
+}
+
 export interface FeaturePolicy {
   flags: FeatureFlags;
   session_policy?: SessionPolicy;
+  retention_policy?: RetentionPolicy;
   revision: number;
   updated_by?: string;
   updated_at: string;
+}
+
+export type TrashEntity =
+  | 'teams'
+  | 'projects'
+  | 'workspaces'
+  | 'collections'
+  | 'collection_items'
+  | 'environments';
+
+export type TrashStatusFilter = 'all' | 'eligible_policy' | 'eligible_floor' | 'protected';
+
+export type TrashCleanupMode = 'policy' | 'all';
+
+export interface TrashTableCounts {
+  teams: number;
+  projects: number;
+  workspaces: number;
+  collections: number;
+  collection_items: number;
+  environments: number;
+}
+
+export interface TrashSummary {
+  totals: TrashTableCounts;
+  eligible_by_policy: TrashTableCounts;
+  eligible_by_floor: TrashTableCounts;
+  total_items: number;
+  total_eligible_policy: number;
+  total_eligible_floor: number;
+  total_protected: number;
+  retention_policy: RetentionPolicy;
+  effective_floor_hours: number;
+  policy_cutoff_at: string;
+  floor_cutoff_at: string;
+}
+
+export interface TrashItem {
+  id: string;
+  entity: TrashEntity;
+  name: string;
+  item_type?: string | null;
+  method?: string | null;
+  parent_id?: string | null;
+  parent_type?: string | null;
+  parent_name?: string | null;
+  parent_deleted: boolean;
+  scope_type?: string | null;
+  scope_name?: string | null;
+  deleted_at: string;
+  deleted_by?: string | null;
+  deleted_by_name?: string | null;
+  deleted_by_email?: string | null;
+  deleted_by_inactive?: boolean;
+  eligible_by_policy: boolean;
+  eligible_by_floor: boolean;
+  expires_at: string;
+}
+
+export interface TrashListResponse {
+  entity: TrashEntity;
+  items: TrashItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+  effective_floor_hours: number;
+  policy_cutoff_at: string;
+  floor_cutoff_at: string;
+}
+
+export interface RetentionCleanupCounts {
+  teams: number;
+  projects: number;
+  workspaces: number;
+  collections: number;
+  collection_items: number;
+  environments: number;
+  duplicate_operations: number;
+  item_example_operations: number;
+  collection_replace_operations: number;
+  security_audit_logs: number;
+}
+
+export interface TrashCleanupResult {
+  mode?: TrashCleanupMode;
+  dry_run: boolean;
+  retention_days: number;
+  receipt_retention_days: number;
+  audit_log_retention_days: number;
+  effective_floor_hours: number;
+  batch_size: number;
+  cutoff_at: string;
+  receipt_cutoff_at: string;
+  audit_log_cutoff_at: string;
+  batches_executed: number;
+  has_more: boolean;
+  duration_ms: number;
+  counts: RetentionCleanupCounts;
 }
 
 export interface User {

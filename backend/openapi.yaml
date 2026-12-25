@@ -61,9 +61,9 @@ info:
 
     ### 5. Hierarchical RBAC & Project Isolation
     - **System Roles**: `superadmin`, `access_manager`, `admin`, `auditor`, `user`
-    - **System Capabilities (`User.permissions`)**: `users:read`, `users:read_all`, `users:create`, `users:update`, `users:delete`, `users:manage_all`, `teams:create`, `teams:update`, `teams:delete`, `teams:read_all`, `teams:manage_all`, `projects:create`, `projects:update`, `projects:delete`, `projects:read_all`, `projects:manage_all`, `audit:read`, `feature_policy:read`, `workspace:bypass`, `system:settings`
+    - **System Capabilities (`User.permissions`)**: `users:read`, `users:read_all`, `users:create`, `users:update`, `users:delete`, `users:manage_all`, `teams:create`, `teams:update`, `teams:delete`, `teams:read_all`, `teams:manage_all`, `projects:create`, `projects:update`, `projects:delete`, `projects:read_all`, `projects:manage_all`, `audit:read`, `trash:read`, `feature_policy:read`, `workspace:bypass`, `system:settings`
     - **Team & Project Isolation**: `superadmin` and `access_manager` (`teams:manage_all` / `projects:manage_all`) see and manage all teams and projects globally in Hub management scope (`scope=management`, default). `auditor` (`teams:read_all` / `projects:read_all`) sees all teams and projects in read-only compliance scope (`user_role: null` unless explicitly assigned). In workspace scope (`scope=workspace`, used by Extension/Desktop), only `superadmin` (`workspace:bypass`) sees unassigned teams and projects. Standard `user` and `admin` accounts only see teams they belong to and projects they are assigned to (or all projects within a team where they are Team Admin).
-    - **Delegated, Compliance & UAM Boundaries**: `admin` holds only `users:read` (scoped to self, `created_by = self`, and active co-team members), `users:create` (`user` role only), and team/project lifecycle capabilities (`teams:create/update/delete`, `projects:create/update/delete` — note `projects:create/update/delete` are reserved system-level capabilities while project endpoints enforce Team/Project Admin); `admin` does **not** hold `users:update`, `users:delete`, or `users:manage_all`. `auditor` holds `users:read`, `users:read_all`, `teams:read_all`, `projects:read_all`, `audit:read`, and `feature_policy:read` with zero mutation capabilities. `access_manager` holds `users:*` (plus `users:read_all`), `teams:*` (plus `teams:read_all`), and `projects:*` (plus `projects:read_all`), **but cannot create, inspect, modify, reset password, deactivate, reactivate, promote to, or demote `superadmin` or `auditor` accounts (`403`)**, and cannot assign self or peer `access_manager` accounts into teams/projects unless already an explicit Team/Project Admin (`403`). Assigning any user to a project requires active membership in that project's parent team for all callers. Team Admin (`TeamRoleAdmin`, regardless of system role) may update team metadata, while creating or deleting teams requires `teams:create`/`teams:delete`.
+    - **Delegated, Compliance & UAM Boundaries**: `admin` holds only `users:read` (scoped to self, `created_by = self`, and active co-team members), `users:create` (`user` role only), and team/project lifecycle capabilities (`teams:create/update/delete`, `projects:create/update/delete` — note `projects:create/update/delete` are reserved system-level capabilities while project endpoints enforce Team/Project Admin); `admin` does **not** hold `users:update`, `users:delete`, or `users:manage_all`. `auditor` holds `users:read`, `users:read_all`, `teams:read_all`, `projects:read_all`, `audit:read`, `trash:read`, and `feature_policy:read` with zero mutation capabilities. `access_manager` holds `users:*` (plus `users:read_all`), `teams:*` (plus `teams:read_all`), and `projects:*` (plus `projects:read_all`), **but cannot create, inspect, modify, reset password, deactivate, reactivate, promote to, or demote `superadmin` or `auditor` accounts (`403`)**, and cannot assign self or peer `access_manager` accounts into teams/projects unless already an explicit Team/Project Admin (`403`). Assigning any user to a project requires active membership in that project's parent team for all callers. Team Admin (`TeamRoleAdmin`, regardless of system role) may update team metadata, while creating or deleting teams requires `teams:create`/`teams:delete`.
     - **Workspace Data Isolation**: Only `superadmin` holds `workspace:bypass` for universal app/workspace access; `access_manager`, `auditor`, and `admin` accounts follow normal team/project membership rules in workspaces, collections, environments, reports, and delta sync. In Hub, an explicitly assigned `access_manager` or `auditor` exercises data/metadata capabilities strictly matching their explicit `ProjectRole`.
     - **Granular Permissions**: Collections and Environments support `min_role` (`admin`, `maintainer`, `contributor`, `reader`).
       Users with a project role below `min_role` are prohibited from reading or writing that resource.
@@ -3079,7 +3079,7 @@ paths:
       tags:
         - Feature Controls
       summary: Replace global feature policy (Superadmin only)
-      description: Updates all three flags atomically and optionally updates offline session security policy. `base_revision` provides optimistic concurrency; unknown or missing keys are rejected.
+      description: "Updates all three flags atomically and optionally updates offline session security policy and retention policy. `base_revision` provides optimistic concurrency; unknown or missing keys are rejected. Saving `retention_policy.soft_delete_days * 24 < effective_floor_hours` (where `effective_floor_hours = offline_hard_wipe_hours > 0 ? offline_hard_wipe_hours : refresh_expiration_days * 24`) is rejected with `400`."
       security:
         - BearerAuth: []
       requestBody:
@@ -3643,6 +3643,150 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/trash/summary:
+    get:
+      tags:
+        - Admin Management
+      summary: Get Trash summary counts and active retention cutoffs (`trash:read`)
+      description: Returns flat soft-deleted counts across the 6 Trash tables (`teams`, `projects`, non-default `workspaces`, `collections`, `collection_items`, `environments`) along with policy-eligible, floor-eligible, and protected counts plus active `retention_policy` and `effective_floor_hours`. Requires `trash:read` (`superadmin` or `auditor`).
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Trash summary retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrashSummaryEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: System permission `trash:read` required (`superadmin` or `auditor`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/trash/{entity}:
+    get:
+      tags:
+        - Admin Management
+      summary: List soft-deleted records for a Trash tab (`trash:read`)
+      description: Returns paginated soft-deleted rows for one of `teams`, `projects`, `workspaces` (non-default only), `collections`, `collection_items`, or `environments`, including parent/scope context and `parent_deleted` indicators. Requires `trash:read` (`superadmin` or `auditor`).
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: entity
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - teams
+              - projects
+              - workspaces
+              - collections
+              - collection_items
+              - environments
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Optional name substring (`ILIKE`) or exact UUID search.
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - all
+              - eligible_policy
+              - eligible_floor
+              - protected
+            default: all
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Trash tab list retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrashListEnvelope'
+        '400':
+          description: Invalid entity, status filter, limit, or offset.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: System permission `trash:read` required (`superadmin` or `auditor`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/trash/cleanup:
+    post:
+      tags:
+        - Admin Management
+      summary: Run Trash cleanup by policy or offline safety floor (`system:settings`)
+      description: "Executes either `policy` mode (all 10 retention targets using live `retention_policy`) or `all` mode (only the 6 Trash tables older than `effective_floor_hours`; never touches `users`, receipts, or `security_audit_logs`). Supports `dry_run: true` preview and records a `system.retention_cleanup` audit event on non-dry-run execution."
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrashCleanupRequest'
+      responses:
+        '200':
+          description: Trash cleanup or dry-run preview completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionCleanupResponseEnvelope'
+        '400':
+          description: Invalid mode, unknown field, or out-of-range batch size.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: System permission `system:settings` required (`superadmin` only).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: Another retention cleanup batch currently holds the advisory lock.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 components:
   securitySchemes:
     CronSecretAuth:
@@ -3878,6 +4022,60 @@ components:
             - database
           example: env
 
+    RetentionPolicyInput:
+      type: object
+      additionalProperties: false
+      required:
+        - soft_delete_days
+        - receipt_days
+        - audit_log_days
+      properties:
+        soft_delete_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+          example: 90
+        receipt_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+          example: 30
+        audit_log_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+          example: 365
+
+    RetentionPolicy:
+      type: object
+      additionalProperties: false
+      required:
+        - soft_delete_days
+        - receipt_days
+        - audit_log_days
+      properties:
+        soft_delete_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+          example: 90
+        receipt_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+          example: 30
+        audit_log_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+          example: 365
+        source:
+          type: string
+          enum:
+            - env
+            - database
+          example: env
+
     FeaturePolicy:
       type: object
       required:
@@ -3889,6 +4087,8 @@ components:
           $ref: '#/components/schemas/FeatureFlags'
         session_policy:
           $ref: '#/components/schemas/SessionPolicy'
+        retention_policy:
+          $ref: '#/components/schemas/RetentionPolicy'
         revision:
           type: integer
           format: int64
@@ -3933,6 +4133,8 @@ components:
           $ref: '#/components/schemas/FeatureFlags'
         session_policy:
           $ref: '#/components/schemas/SessionPolicyInput'
+        retention_policy:
+          $ref: '#/components/schemas/RetentionPolicyInput'
 
     AuthResponseData:
       type: object
@@ -6872,11 +7074,18 @@ components:
       properties:
         dry_run:
           type: boolean
+        mode:
+          type: string
+          enum:
+            - policy
+            - all
         retention_days:
           type: integer
         receipt_retention_days:
           type: integer
         audit_log_retention_days:
+          type: integer
+        effective_floor_hours:
           type: integer
         batch_size:
           type: integer
@@ -6910,6 +7119,223 @@ components:
           example: true
         data:
           $ref: '#/components/schemas/RetentionCleanupResult'
+
+    TrashCleanupRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - mode
+      properties:
+        mode:
+          type: string
+          enum:
+            - policy
+            - all
+        batch_size:
+          type: integer
+          minimum: 1
+          maximum: 5000
+          default: 500
+        dry_run:
+          type: boolean
+          default: false
+
+    TrashTableCounts:
+      type: object
+      required:
+        - teams
+        - projects
+        - workspaces
+        - collections
+        - collection_items
+        - environments
+      properties:
+        teams:
+          type: integer
+          format: int64
+        projects:
+          type: integer
+          format: int64
+        workspaces:
+          type: integer
+          format: int64
+        collections:
+          type: integer
+          format: int64
+        collection_items:
+          type: integer
+          format: int64
+        environments:
+          type: integer
+          format: int64
+
+    TrashSummary:
+      type: object
+      required:
+        - totals
+        - eligible_by_policy
+        - eligible_by_floor
+        - total_items
+        - total_eligible_policy
+        - total_eligible_floor
+        - total_protected
+        - retention_policy
+        - effective_floor_hours
+        - policy_cutoff_at
+        - floor_cutoff_at
+      properties:
+        totals:
+          $ref: '#/components/schemas/TrashTableCounts'
+        eligible_by_policy:
+          $ref: '#/components/schemas/TrashTableCounts'
+        eligible_by_floor:
+          $ref: '#/components/schemas/TrashTableCounts'
+        total_items:
+          type: integer
+          format: int64
+        total_eligible_policy:
+          type: integer
+          format: int64
+        total_eligible_floor:
+          type: integer
+          format: int64
+        total_protected:
+          type: integer
+          format: int64
+        retention_policy:
+          $ref: '#/components/schemas/RetentionPolicy'
+        effective_floor_hours:
+          type: integer
+        policy_cutoff_at:
+          type: string
+          format: date-time
+        floor_cutoff_at:
+          type: string
+          format: date-time
+
+    TrashSummaryEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: '#/components/schemas/TrashSummary'
+
+    TrashItem:
+      type: object
+      required:
+        - id
+        - entity
+        - name
+        - parent_deleted
+        - deleted_at
+        - eligible_by_policy
+        - eligible_by_floor
+        - expires_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        entity:
+          type: string
+          enum:
+            - teams
+            - projects
+            - workspaces
+            - collections
+            - collection_items
+            - environments
+        name:
+          type: string
+        item_type:
+          type: string
+        method:
+          type: string
+        parent_id:
+          type: string
+          format: uuid
+        parent_type:
+          type: string
+        parent_name:
+          type: string
+        parent_deleted:
+          type: boolean
+        scope_type:
+          type: string
+        scope_name:
+          type: string
+        deleted_at:
+          type: string
+          format: date-time
+        deleted_by:
+          type: string
+          format: uuid
+        deleted_by_name:
+          type: string
+        deleted_by_email:
+          type: string
+        deleted_by_inactive:
+          type: boolean
+        eligible_by_policy:
+          type: boolean
+        eligible_by_floor:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+
+    TrashListResult:
+      type: object
+      required:
+        - entity
+        - items
+        - total
+        - limit
+        - offset
+        - has_more
+        - effective_floor_hours
+        - policy_cutoff_at
+        - floor_cutoff_at
+      properties:
+        entity:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrashItem'
+        total:
+          type: integer
+          format: int64
+        limit:
+          type: integer
+        offset:
+          type: integer
+        has_more:
+          type: boolean
+        effective_floor_hours:
+          type: integer
+        policy_cutoff_at:
+          type: string
+          format: date-time
+        floor_cutoff_at:
+          type: string
+          format: date-time
+
+    TrashListEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: '#/components/schemas/TrashListResult'
 
     AuditActor:
       type: object

@@ -19,6 +19,7 @@ export const DEFAULT_SYSTEM_PERMISSIONS: Record<SystemRole, SystemCapability[]> 
     'projects:read_all',
     'projects:manage_all',
     'audit:read',
+    'trash:read',
     'feature_policy:read',
     'workspace:bypass',
     'system:settings',
@@ -57,6 +58,7 @@ export const DEFAULT_SYSTEM_PERMISSIONS: Record<SystemRole, SystemCapability[]> 
     'teams:read_all',
     'projects:read_all',
     'audit:read',
+    'trash:read',
     'feature_policy:read',
   ],
   user: [],
@@ -92,6 +94,7 @@ export function resolveAuthorizedTab(
   if (tab === 'users') return hasSystemCapability(user, 'users:read') ? 'users' : 'teams';
   if (tab === 'feature-policy') return hasSystemCapability(user, 'feature_policy:read') ? 'feature-policy' : 'teams';
   if (tab === 'audit') return hasSystemCapability(user, 'audit:read') ? 'audit' : 'teams';
+  if (tab === 'trash') return hasSystemCapability(user, 'trash:read') ? 'trash' : 'teams';
   const extra = extraTabs.find((entry) => entry.id === tab);
   if (!extra) return 'teams';
   if (extra.requiredCapability && !hasSystemCapability(user, extra.requiredCapability)) {

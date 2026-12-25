@@ -1,5 +1,5 @@
 import React from 'react';
-import { Users, FolderGit2, UserCog, SlidersHorizontal, ScrollText, ChevronRight, Cloud, X } from 'lucide-react';
+import { Users, FolderGit2, UserCog, SlidersHorizontal, ScrollText, Trash2, ChevronRight, Cloud, X } from 'lucide-react';
 import { t } from '@airrest/common/i18n';
 import { useHubStore, HubTab } from '../store/useHubStore';
 import { hasSystemCapability } from '../lib/permissions';
@@ -46,6 +46,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           id: 'audit' as HubTab,
           label: t('hub.nav.auditLogs'),
           icon: ScrollText,
+          badge: hasSystemCapability(user, 'system:settings') ? t('hub.nav.badgeSystem') : t('hub.nav.badgeAudit'),
+        }]
+      : []),
+    ...(hasSystemCapability(user, 'trash:read')
+      ? [{
+          id: 'trash' as HubTab,
+          label: t('hub.nav.trash'),
+          icon: Trash2,
           badge: hasSystemCapability(user, 'system:settings') ? t('hub.nav.badgeSystem') : t('hub.nav.badgeAudit'),
         }]
       : []),

@@ -2432,9 +2432,109 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"base_revision\": 1,\n  \"flags\": {\n    \"collection.move\": true,\n    \"collection.delete\": true,\n    \"collection.export\": true\n  },\n  \"session_policy\": {\n    \"offline_grace_minutes\": 60,\n    \"offline_hard_wipe_hours\": 24,\n    \"require_online_on_startup\": false\n  }\n}"
+              "raw": "{\n  \"base_revision\": 1,\n  \"flags\": {\n    \"collection.move\": true,\n    \"collection.delete\": true,\n    \"collection.export\": true\n  },\n  \"session_policy\": {\n    \"offline_grace_minutes\": 60,\n    \"offline_hard_wipe_hours\": 24,\n    \"require_online_on_startup\": false\n  },\n  \"retention_policy\": {\n    \"soft_delete_days\": 90,\n    \"receipt_days\": 30,\n    \"audit_log_days\": 365\n  }\n}"
             },
-            "description": "Update global feature flags and optional offline session security policy. Read the current policy first and send its revision; stale revisions return 409 CONFLICT."
+            "description": "Update global feature flags and optional offline session security policy and retention policy. Read the current policy first and send its revision; stale revisions return 409 CONFLICT."
+          }
+        },
+        {
+          "name": "Get trash summary (superadmin/auditor)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/trash/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "trash",
+                "summary"
+              ]
+            },
+            "description": "Returns flat soft-deleted counts across the 6 Trash tables, policy/floor eligibility counts, protected counts, active retention_policy, and effective_floor_hours (requires trash:read)."
+          }
+        },
+        {
+          "name": "List trash items by entity (superadmin/auditor)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/trash/{{entity}}?status=all&limit=50&offset=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "trash",
+                "{{entity}}"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "all"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Lists paginated soft-deleted rows for one Trash tab (`teams`, `projects`, `workspaces`, `collections`, `collection_items`, or `environments`). Requires trash:read."
+          }
+        },
+        {
+          "name": "Run trash cleanup (superadmin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/trash/cleanup",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "trash",
+                "cleanup"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mode\": \"policy\",\n  \"dry_run\": true\n}"
+            },
+            "description": "Executes policy-driven cleanup (all 10 retention targets) or floor-guarded safe cleanup (`mode: \"all\"`, 6 Trash tables older than effective_floor_hours). Requires system:settings."
           }
         }
       ]

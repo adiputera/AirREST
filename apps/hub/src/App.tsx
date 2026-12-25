@@ -26,6 +26,7 @@ import { ProjectsView } from './pages/ProjectsView';
 import { UsersView } from './pages/UsersView';
 import { FeaturePolicyView } from './pages/FeaturePolicyView';
 import { AuditLogsView } from './pages/AuditLogsView';
+import { TrashView } from './pages/TrashView';
 
 export const App: React.FC = () => {
   const token = useHubStore((state) => state.token);
@@ -334,6 +335,7 @@ export const App: React.FC = () => {
           {activeTab === 'users' && <UsersView />}
           {activeTab === 'feature-policy' && <FeaturePolicyView />}
           {activeTab === 'audit' && <AuditLogsView />}
+          {activeTab === 'trash' && <TrashView />}
           {activeExtraTab && <activeExtraTab.Component />}
         </main>
       </div>
