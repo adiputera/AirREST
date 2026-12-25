@@ -76,6 +76,7 @@ function load(file, overrides = {}, globals = {}) {
       : id === '@airrest/common/i18n' ? loadI18nModule('index.ts', overrides.react)
         : id === '@airrest/common/i18n/rich' ? loadI18nModule('rich.tsx', overrides.react)
           : id === '@airrest/common/cloud' ? load('packages/common/src/lib/cloudApi.ts', {}, globals)
+            : id === '@airrest/common/capabilities' ? load('packages/common/src/lib/serverCapabilities.ts', {}, globals)
             : id === '@airrest/common/jwt' ? load('packages/common/src/lib/jwt.ts', {}, globals)
             : id === '@airrest/common/session-lease' ? load('packages/common/src/workspace/sessionLease.ts', {}, globals)
             : id === '@airrest/common/date' ? load('packages/common/src/lib/dateFormat.ts', {}, globals)
@@ -2539,4 +2540,44 @@ test('TeamsView and ProjectsView render Access Management Only badge and block p
   const projectHtml = renderToStaticMarkup(projectView.render());
   assert.match(projectHtml, /Access Managers cannot modify self or peer Access Manager memberships without explicit Project Admin access/);
   assert.match(projectHtml, /Access Managers cannot unassign peer Access Managers without explicit Project Admin access/);
+});
+
+test('Hub extra tabs fail closed when requiredServerCapability is missing or false', () => {
+  const { resolveAuthorizedTab } = load('apps/hub/src/lib/permissions.ts');
+  const user = { id: 'u-1', name: 'Admin', email: 'admin@example.com', role: 'superadmin' };
+  const extraTabs = [
+    { id: 'share', path: '/share', label: 'Share Links', icon: () => null, requiredServerCapability: 'share', Component: () => null },
+  ];
+
+  assert.equal(resolveAuthorizedTab('share', user, extraTabs), 'teams');
+  assert.equal(resolveAuthorizedTab('share', user, extraTabs, { saved_examples: true }), 'teams');
+  assert.equal(resolveAuthorizedTab('share', user, extraTabs, { share: false }), 'teams');
+  assert.equal(resolveAuthorizedTab('share', user, extraTabs, { share: true }), 'share');
+
+  const customExtensions = {
+    hubExtensions: { LandingView: null, LoginView: null, extraTabs, extraRoutes: [] },
+  };
+  const sidebar = component(
+    'apps/hub/src/components/Sidebar.tsx',
+    'Sidebar',
+    {},
+    {},
+    { '../extensions/hubExtensions': customExtensions, './extensions/hubExtensions': customExtensions },
+  );
+  sidebar.store.user = user;
+  sidebar.store.featurePolicy = {
+    revision: 1,
+    flags: { 'collection.move': true, 'collection.delete': true, 'collection.export': true },
+    capabilities: { saved_examples: true },
+    updated_at: '',
+  };
+  assert.doesNotMatch(renderToStaticMarkup(sidebar.render({})), /Share Links/);
+
+  sidebar.store.featurePolicy = {
+    revision: 1,
+    flags: { 'collection.move': true, 'collection.delete': true, 'collection.export': true },
+    capabilities: { saved_examples: true, share: true },
+    updated_at: '',
+  };
+  assert.match(renderToStaticMarkup(sidebar.render({})), /Share Links/);
 });

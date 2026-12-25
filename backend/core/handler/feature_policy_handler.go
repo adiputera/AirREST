@@ -15,11 +15,35 @@ import (
 )
 
 type FeaturePolicyHandler struct {
-	service *service.FeaturePolicyService
+	service            *service.FeaturePolicyService
+	capabilityProvider domain.ServerCapabilityProvider
 }
 
 func NewFeaturePolicyHandler(service *service.FeaturePolicyService) *FeaturePolicyHandler {
 	return &FeaturePolicyHandler{service: service}
+}
+
+// SetCapabilityProvider overrides the capabilities map returned in feature policy responses.
+// When nil, domain.DefaultServerCapabilities() is used.
+func (h *FeaturePolicyHandler) SetCapabilityProvider(provider domain.ServerCapabilityProvider) {
+	if h != nil {
+		h.capabilityProvider = provider
+	}
+}
+
+func resolveCapabilities(provider domain.ServerCapabilityProvider) domain.FeaturePolicyCapabilities {
+	if provider == nil {
+		return domain.DefaultServerCapabilities()
+	}
+	raw := provider.Capabilities()
+	caps := make(domain.FeaturePolicyCapabilities, len(raw))
+	for key, enabled := range raw {
+		if key == "" {
+			continue
+		}
+		caps[key] = enabled
+	}
+	return caps
 }
 
 type updateSessionPolicyRequest struct {
@@ -55,9 +79,8 @@ func (h *FeaturePolicyHandler) getPolicyResponse(w http.ResponseWriter, r *http.
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	slog.Info("get feature policy succeeded", "operation", "get_feature_policy", "duration_ms", time.Since(startedAt).Milliseconds())
-	policy.Capabilities = &domain.FeaturePolicyCapabilities{
-		SavedExamples: true,
-	}
+	caps := resolveCapabilities(h.capabilityProvider)
+	policy.Capabilities = &caps
 	if !includeAdminFields {
 		policy.RetentionPolicy = nil
 	}

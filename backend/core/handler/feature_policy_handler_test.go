@@ -256,3 +256,80 @@ func TestFeaturePolicyUpdateRetentionPolicy(t *testing.T) {
 		t.Fatalf("unexpected retention_policy response: %+v", okResp.Data.RetentionPolicy)
 	}
 }
+
+func TestFeaturePolicyGetSupportsCustomCapabilityProvider(t *testing.T) {
+	store := &featurePolicyHandlerStore{policy: &domain.FeaturePolicy{Flags: domain.DefaultFeatureFlags(), Revision: 1, UpdatedAt: time.Now().UTC()}}
+	h := NewFeaturePolicyHandler(service.NewFeaturePolicyService(store))
+	shared := domain.MergeServerCapabilities(domain.DefaultServerCapabilities(), map[string]bool{
+		"share": true,
+		"":      true,
+	})
+	h.SetCapabilityProvider(domain.CapabilityFunc(func() map[string]bool {
+		return shared
+	}))
+
+	reqClient := httptest.NewRequest(http.MethodGet, "/api/v1/feature-policy", nil)
+	rrClient := httptest.NewRecorder()
+	h.Get(rrClient, reqClient)
+	if rrClient.Code != http.StatusOK {
+		t.Fatalf("expected 200 client, got %d", rrClient.Code)
+	}
+
+	var clientResp struct {
+		Data struct {
+			Capabilities map[string]bool `json:"capabilities"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rrClient.Body.Bytes(), &clientResp); err != nil {
+		t.Fatalf("decode client response: %v", err)
+	}
+	if !clientResp.Data.Capabilities[domain.CapabilitySavedExamples] || !clientResp.Data.Capabilities["share"] {
+		t.Fatalf("expected saved_examples and share capabilities, got %+v", clientResp.Data.Capabilities)
+	}
+	if _, exists := clientResp.Data.Capabilities[""]; exists {
+		t.Fatalf("empty capability key must be omitted, got %+v", clientResp.Data.Capabilities)
+	}
+	if _, exists := clientResp.Data.Capabilities["unknown"]; exists {
+		t.Fatalf("unexpected unknown capability key, got %+v", clientResp.Data.Capabilities)
+	}
+
+	// Ensure handler cloned the returned map before serialization.
+	shared["share"] = false
+	reqAdmin := httptest.NewRequest(http.MethodGet, "/api/v1/admin/feature-policy", nil)
+	rrAdmin := httptest.NewRecorder()
+	h.GetAdmin(rrAdmin, reqAdmin)
+	if rrAdmin.Code != http.StatusOK {
+		t.Fatalf("expected 200 admin, got %d", rrAdmin.Code)
+	}
+	var adminResp struct {
+		Data struct {
+			Capabilities map[string]bool `json:"capabilities"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rrAdmin.Body.Bytes(), &adminResp); err != nil {
+		t.Fatalf("decode admin response: %v", err)
+	}
+	if adminResp.Data.Capabilities["share"] {
+		t.Fatalf("expected updated share=false from provider, got %+v", adminResp.Data.Capabilities)
+	}
+
+	// Nil provider falls back to default capabilities.
+	h.SetCapabilityProvider(nil)
+	reqFallback := httptest.NewRequest(http.MethodGet, "/api/v1/feature-policy", nil)
+	rrFallback := httptest.NewRecorder()
+	h.Get(rrFallback, reqFallback)
+	var fallbackResp struct {
+		Data struct {
+			Capabilities map[string]bool `json:"capabilities"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rrFallback.Body.Bytes(), &fallbackResp); err != nil {
+		t.Fatalf("decode fallback response: %v", err)
+	}
+	if !fallbackResp.Data.Capabilities[domain.CapabilitySavedExamples] {
+		t.Fatalf("expected saved_examples=true on fallback, got %+v", fallbackResp.Data.Capabilities)
+	}
+	if _, exists := fallbackResp.Data.Capabilities["share"]; exists {
+		t.Fatalf("expected share omitted on fallback, got %+v", fallbackResp.Data.Capabilities)
+	}
+}

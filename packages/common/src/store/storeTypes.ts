@@ -477,6 +477,10 @@ export interface ApiStoreState {
   recoverCloudCachesToOfflineWorkspaces: () => { success: boolean; workspaceCount: number; error?: string };
   refreshFeaturePolicy: (force?: boolean) => Promise<FeaturePolicy | null>;
   isFeatureEnabled: (feature: keyof FeatureFlags) => boolean;
+  /** Fail-closed check for a server-advertised capability in cloud mode. */
+  isCapabilityEnabled: (capability: string) => boolean;
+  /** Refreshes policy when missing/stale and resolves whether a server capability is enabled. */
+  ensureCapability: (capability: string, options?: { forceRefresh?: boolean }) => Promise<boolean>;
   setActiveScope: (scope: ActiveScope, forceSync?: boolean) => Promise<void>;
   fetchScopes: (force?: boolean) => Promise<void>;
   fetchProjectsForTeam: (teamId: string, force?: boolean) => Promise<CloudProject[]>;

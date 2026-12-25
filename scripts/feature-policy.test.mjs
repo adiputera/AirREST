@@ -120,3 +120,74 @@ for (const [operation, invoke] of [
     });
   });
 }
+
+function loadServerCapabilities() {
+  const source = fs.readFileSync(new URL('../packages/common/src/lib/serverCapabilities.ts', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  vm.runInNewContext(compiled, { exports }, { filename: 'packages/common/src/lib/serverCapabilities.ts' });
+  return exports;
+}
+
+test('accepts extensible boolean capabilities map and rejects invalid capabilities payloads', async () => {
+  const api = loadCloudApi();
+  const withCapabilities = {
+    ...enabledPolicy,
+    capabilities: { saved_examples: true, share: true, custom_beta: false },
+  };
+  api.setCloudTransport({
+    fetch: async () => new Response(JSON.stringify({ data: withCapabilities }), { status: 200 }),
+  });
+  assert.deepEqual(
+    await api.fetchFeaturePolicy('https://example.com', 'token'),
+    withCapabilities,
+  );
+
+  for (const invalidCapabilities of [null, [], 'share', { share: 'true' }, { share: 1 }]) {
+    api.setCloudTransport({
+      fetch: async () => new Response(JSON.stringify({ data: { ...enabledPolicy, capabilities: invalidCapabilities } }), { status: 200 }),
+    });
+    await assert.rejects(
+      api.fetchFeaturePolicy('https://example.com', 'token'),
+      /invalid feature policy/,
+    );
+  }
+});
+
+test('server capability helpers fail closed for missing, false, stale, unloaded, or prototype keys', () => {
+  const {
+    hasServerCapability,
+    isServerCapabilityEnabled,
+    isValidServerCapabilities,
+    createServerCapabilitySource,
+  } = loadServerCapabilities();
+
+  assert.equal(isValidServerCapabilities({ saved_examples: true, share: false }), true);
+  assert.equal(isValidServerCapabilities({ share: 'yes' }), false);
+  assert.equal(isValidServerCapabilities([]), false);
+  assert.equal(isValidServerCapabilities(null), false);
+
+  assert.equal(hasServerCapability({ saved_examples: true, share: false }, 'saved_examples'), true);
+  assert.equal(hasServerCapability({ saved_examples: true, share: false }, 'share'), false);
+  assert.equal(hasServerCapability({ saved_examples: true }, 'share'), false);
+  assert.equal(hasServerCapability(undefined, 'share'), false);
+  assert.equal(hasServerCapability({ saved_examples: true }, 'toString'), false);
+  assert.equal(hasServerCapability({ saved_examples: true }, ''), false);
+
+  const readyState = {
+    featurePolicy: { capabilities: { saved_examples: true, share: true } },
+    featurePolicyStatus: 'ready',
+    featurePolicyFetchedAt: 1_000,
+  };
+  assert.equal(isServerCapabilityEnabled(readyState, 'share', { ttlMs: 500, now: 1_499 }), true);
+  assert.equal(isServerCapabilityEnabled(readyState, 'share', { ttlMs: 500, now: 1_500 }), false);
+  assert.equal(isServerCapabilityEnabled(readyState, 'missing', { ttlMs: 500, now: 1_200 }), false);
+  assert.equal(isServerCapabilityEnabled({ ...readyState, featurePolicyStatus: 'error' }, 'share', { ttlMs: 500, now: 1_200 }), false);
+  assert.equal(isServerCapabilityEnabled({ ...readyState, featurePolicyFetchedAt: null }, 'share', { ttlMs: 500, now: 1_200 }), false);
+
+  const source = createServerCapabilitySource(() => readyState, { ttlMs: 500, now: 1_200 });
+  assert.equal(source.hasCapability('share'), true);
+  assert.equal(source.hasCapability('future_flag'), false);
+});

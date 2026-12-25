@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { isJwtExpired, SESSION_EXPIRED_MESSAGE } from '@airrest/common/cloud';
 import { bootstrapLastOnlineVerifiedAt } from '@airrest/common/session-lease';
-import { User, FeaturePolicy, SessionPolicy, SessionPolicyStatus } from '../types';
+import { User, FeaturePolicy, ServerCapabilities, SessionPolicy, SessionPolicyStatus } from '../types';
 import { resolveAuthorizedTab } from '../lib/permissions';
 import { hubExtensions } from '../extensions/hubExtensions';
 import {
@@ -18,8 +18,12 @@ import {
 
 export type HubTab = 'teams' | 'projects' | 'users' | 'feature-policy' | 'audit' | 'trash' | (string & {});
 
-function normalizeTabForUser(tab: HubTab, user: User | null): HubTab {
-  return resolveAuthorizedTab(tab, user, hubExtensions.extraTabs) as HubTab;
+function normalizeTabForUser(
+  tab: HubTab,
+  user: User | null,
+  serverCapabilities?: ServerCapabilities | null,
+): HubTab {
+  return resolveAuthorizedTab(tab, user, hubExtensions.extraTabs, serverCapabilities) as HubTab;
 }
 
 const signedOutState = {
@@ -129,12 +133,12 @@ export const useHubStore = create<HubStoreState>()(
           lastOnlineVerifiedAt: now,
           maxSeenTimestamp: Math.max(state.maxSeenTimestamp ?? 0, now),
           verifiedThisBoot: true,
-          activeTab: normalizeTabForUser(state.activeTab, user),
+          activeTab: normalizeTabForUser(state.activeTab, user, state.featurePolicy?.capabilities),
         }));
       },
       updateUser: (user) => set((state) => ({
         user,
-        activeTab: normalizeTabForUser(state.activeTab, user),
+        activeTab: normalizeTabForUser(state.activeTab, user, state.featurePolicy?.capabilities),
       })),
       updateTokens: (token, refreshToken, tokenExpiresAt) =>
         set({ token, refreshToken, tokenExpiresAt }),
@@ -144,7 +148,7 @@ export const useHubStore = create<HubStoreState>()(
       },
       setAuthNotice: (authNotice) => set({ authNotice }),
       setActiveTab: (activeTab) => set((state) => ({
-        activeTab: normalizeTabForUser(activeTab, state.user),
+        activeTab: normalizeTabForUser(activeTab, state.user, state.featurePolicy?.capabilities),
       })),
       setSelectedTeamId: (selectedTeamId) => set({ selectedTeamId, selectedProjectId: null }),
       setSelectedProjectId: (selectedProjectId) => set({ selectedProjectId }),
@@ -152,6 +156,7 @@ export const useHubStore = create<HubStoreState>()(
         set((state) => ({
           featurePolicy,
           featurePolicyFetchedAt: featurePolicy ? fetchedAt : null,
+          activeTab: normalizeTabForUser(state.activeTab, state.user, featurePolicy?.capabilities),
           ...(featurePolicy
             ? {
                 lastOnlineVerifiedAt: fetchedAt,

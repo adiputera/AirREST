@@ -358,6 +358,11 @@ test('Trash endpoints, trash:read capability, and retention_policy stay synchron
   assert.ok(openapi.paths['/api/v1/admin/trash/{entity}']?.get, 'Missing GET /api/v1/admin/trash/{entity} in OpenAPI');
   assert.ok(openapi.paths['/api/v1/admin/trash/cleanup']?.post, 'Missing POST /api/v1/admin/trash/cleanup in OpenAPI');
   assert.ok(openapi.components.schemas.FeaturePolicy?.properties?.retention_policy, 'Missing retention_policy in FeaturePolicy schema');
+  assert.deepEqual(
+    openapi.components.schemas.FeaturePolicy?.properties?.capabilities?.additionalProperties,
+    { type: 'boolean' },
+    'FeaturePolicy.capabilities must allow extensible boolean capability flags',
+  );
   assert.ok(openapi.components.schemas.UpdateFeaturePolicyRequest?.properties?.retention_policy, 'Missing retention_policy in UpdateFeaturePolicyRequest schema');
   assert.ok(openapi.components.schemas.TrashSummary, 'Missing TrashSummary schema');
   assert.ok(openapi.components.schemas.TrashListResult, 'Missing TrashListResult schema');

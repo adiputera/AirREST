@@ -463,9 +463,12 @@ The backend stores one global policy per installation. It has no team/project/us
 | `collection.delete` | Direct cloud delete and sync delete mutation | Backend plus supported client UI |
 | `collection.export` | Export in supported cloud clients | Client only; it cannot revoke data already received by a client |
 
-- `GET /api/v1/feature-policy` *(Auth)* — Returns `{ revision, flags, session_policy, updated_at, updated_by?, capabilities }` with `Cache-Control: private, no-store`. Cloud clients fail closed for controlled UI actions if this snapshot cannot be loaded or is older than 30 minutes.
-- `GET /api/v1/admin/feature-policy` *(Auth, `feature_policy:read` — `auditor` or `superadmin`)* — Reads the same global policy for Hub administration and compliance review.
+- `GET /api/v1/feature-policy` *(Auth)* — Returns `{ revision, flags, session_policy, updated_at, updated_by?, capabilities }` with `Cache-Control: private, no-store`. Cloud clients fail closed for controlled UI actions and server-advertised capabilities if this snapshot cannot be loaded, is older than 30 minutes, or omits a capability key.
+- `GET /api/v1/admin/feature-policy` *(Auth, `feature_policy:read` — `auditor` or `superadmin`)* — Reads the same global policy (including `retention_policy` and `capabilities`) for Hub administration and compliance review.
 - `PUT /api/v1/admin/feature-policy` *(Auth, `system:settings` — Superadmin only)* — Atomically updates all three boolean flags with `{ "base_revision": int64, "flags": FeatureFlags, "session_policy"?: SessionPolicyInput }`. `session_policy` is optional for backward compatibility, but when provided must include `offline_grace_minutes` (`0..43200`), `offline_hard_wipe_hours` (`0..720`, and when `> 0` must satisfy `offline_hard_wipe_hours * 60 >= offline_grace_minutes`), and `require_online_on_startup`. A stale revision returns `409 CONFLICT`; unknown, omitted, non-boolean, or invalid values return `400 BAD_REQUEST`.
+
+#### Extensible Server Capabilities (`capabilities`)
+`GET /api/v1/feature-policy` and `GET /api/v1/admin/feature-policy` include an extensible `capabilities` map (`Record<string, boolean>`). By default this backend advertises `{ "saved_examples": true }`. Custom server assemblies may override or extend the map to advertise optional features (for example, `share`) without changing the envelope schema. Clients must fail closed: treat any omitted, non-boolean, stale, or `false` key as unsupported and hide the corresponding UI/action.
 
 #### Offline Session Security Policy (`session_policy`)
 Global feature policies are persisted in the singleton `feature_policies.policies` JSONB key-value store:
@@ -1045,6 +1048,6 @@ Request items (`type === "request"`) persist Postman-compatible `examples` (`JSO
 5. **Atomic Collection Replace (`POST /api/v1/collections/{id}/replace`)**:
    - Accepts identity or gzip JSON (`DecodeGzipRequest` + `RequireSingleJSONDocument`), `{ operation_id, base_version, collection }`. Soft-deletes omitted items, upserts aligned items + examples, bumps `version`, and records a durable receipt in `collection_replace_operations` inside one ACID transaction.
 6. **Feature Capability & Batch Receipt**:
-   - `GET /api/v1/feature-policy` statically returns `capabilities: { saved_examples: true }`.
+   - `GET /api/v1/feature-policy` includes `capabilities.saved_examples: true` by default within its extensible `capabilities` map (`Record<string, boolean>`).
    - `POST /api/v1/sync/import-batch` returns `imported_examples` and `item_versions`.
 

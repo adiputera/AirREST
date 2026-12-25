@@ -19,6 +19,8 @@ export interface HubExtraTab {
   icon: React.FC<{ className?: string }>;
   badge?: string;
   requiredCapability?: SystemCapability;
+  /** Optional server-advertised capability key (from feature-policy capabilities). Hidden when missing or false. */
+  requiredServerCapability?: string;
   Component: React.FC;
 }
 

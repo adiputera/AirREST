@@ -26,6 +26,7 @@ export * from './lib/examples';
 export * from './lib/authHeaders';
 export * from './lib/storage';
 export * from './lib/cloudApi';
+export * from './lib/serverCapabilities';
 export * from './lib/postman';
 export * from './lib/httpFile';
 export * from './lib/httpEnv';

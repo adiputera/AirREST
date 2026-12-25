@@ -18,6 +18,7 @@ import {
   updateCollectionItemById,
 } from '../../lib/examples';
 import { cloudCacheOwnerKey } from '../../workspace/cloudCacheArchive';
+import { hasServerCapability } from '../../lib/serverCapabilities';
 import { getScopeCacheKey } from '../../workspace/scopeCache';
 import type { ApiStoreState, SavedExampleActionResult, SelectedSavedExample } from '../storeTypes';
 import {
@@ -129,10 +130,10 @@ export function registerExampleHelpers(ctx: StoreSliceContext): void {
       live.featurePolicyFetchedAt !== null &&
       Date.now() - live.featurePolicyFetchedAt < FEATURE_POLICY_TTL_MS;
     let policy = live.featurePolicy;
-    if (!isFresh || policy?.capabilities?.saved_examples !== true) {
+    if (!isFresh || !hasServerCapability(policy?.capabilities, 'saved_examples')) {
       policy = await live.refreshFeaturePolicy(true);
     }
-    return policy?.capabilities?.saved_examples === true;
+    return hasServerCapability(policy?.capabilities, 'saved_examples');
   };
 
   const applyServerItemToCollectionsList = (

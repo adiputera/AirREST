@@ -12,6 +12,7 @@ import type {
 } from '../../types/api';
 import { appStorage, setItemInAllPersistenceCopies } from '../../lib/storage';
 import { normalizeCloudApiUrl } from '../../lib/cloudApi';
+import { hasServerCapability, isServerCapabilityEnabled } from '../../lib/serverCapabilities';
 import { buildCollectionFromDetails, buildEnvironmentsFromDelta } from '../../lib/cloudSyncTransformer';
 import {
   clearChainedSessionHook,
@@ -96,6 +97,8 @@ export type CloudAuthWorkspaceSlice = Pick<
   | 'recoverCloudCachesToOfflineWorkspaces'
   | 'refreshFeaturePolicy'
   | 'isFeatureEnabled'
+  | 'isCapabilityEnabled'
+  | 'ensureCapability'
   | 'setActiveScope'
   | 'logoutCloud'
   | 'setAuthRequiredNotice'
@@ -988,6 +991,28 @@ export function createCloudAuthWorkspaceSlice(ctx: StoreSliceContext): CloudAuth
       if (isOfflineOnly || state.workspaceMode === 'offline') return true;
       const isFresh = state.featurePolicyFetchedAt !== null && Date.now() - state.featurePolicyFetchedAt < FEATURE_POLICY_TTL_MS;
       return state.featurePolicyStatus === 'ready' && isFresh && state.featurePolicy?.flags[feature] === true;
+    },
+
+    isCapabilityEnabled: (capability: string) => {
+      const state = get();
+      if (isOfflineOnly || state.workspaceMode !== 'cloud') return false;
+      return isServerCapabilityEnabled(state, capability, { ttlMs: FEATURE_POLICY_TTL_MS });
+    },
+
+    ensureCapability: async (capability: string, options?: { forceRefresh?: boolean }) => {
+      const state = get();
+      if (isOfflineOnly || state.workspaceMode !== 'cloud') return false;
+      if (!isCloudSessionActive(state.cloudConfig)) return false;
+      const forceRefresh = options?.forceRefresh === true;
+      const isFresh =
+        state.featurePolicyStatus === 'ready' &&
+        state.featurePolicyFetchedAt !== null &&
+        Date.now() - state.featurePolicyFetchedAt < FEATURE_POLICY_TTL_MS;
+      let policy = state.featurePolicy;
+      if (forceRefresh || !isFresh || !hasServerCapability(policy?.capabilities, capability)) {
+        policy = await state.refreshFeaturePolicy(true);
+      }
+      return hasServerCapability(policy?.capabilities, capability);
     },
 
     setActiveScope: async (scope, forceSync = false) => {

@@ -21,6 +21,8 @@ const (
 
 	PolicySourceEnv      = "env"
 	PolicySourceDatabase = "database"
+
+	CapabilitySavedExamples = "saved_examples"
 )
 
 type FeatureFlags struct {
@@ -29,8 +31,46 @@ type FeatureFlags struct {
 	CollectionExport bool `json:"collection.export"`
 }
 
-type FeaturePolicyCapabilities struct {
-	SavedExamples bool `json:"saved_examples"`
+// FeaturePolicyCapabilities maps server-supported feature keys to enabled flags.
+// Unknown or omitted keys must be treated as unsupported (fail-closed) by clients.
+type FeaturePolicyCapabilities map[string]bool
+
+// ServerCapabilityProvider resolves the server-supported capabilities map
+// exposed to authenticated clients via feature policy endpoints.
+type ServerCapabilityProvider interface {
+	Capabilities() map[string]bool
+}
+
+// CapabilityFunc adapts a function into a ServerCapabilityProvider.
+type CapabilityFunc func() map[string]bool
+
+func (f CapabilityFunc) Capabilities() map[string]bool {
+	if f == nil {
+		return nil
+	}
+	return f()
+}
+
+// DefaultServerCapabilities returns a fresh copy of the baseline capabilities
+// supported by this backend build.
+func DefaultServerCapabilities() FeaturePolicyCapabilities {
+	return FeaturePolicyCapabilities{
+		CapabilitySavedExamples: true,
+	}
+}
+
+// MergeServerCapabilities returns a fresh map combining base with overrides left-to-right.
+func MergeServerCapabilities(base map[string]bool, overrides ...map[string]bool) FeaturePolicyCapabilities {
+	merged := make(FeaturePolicyCapabilities, len(base))
+	for key, enabled := range base {
+		merged[key] = enabled
+	}
+	for _, override := range overrides {
+		for key, enabled := range override {
+			merged[key] = enabled
+		}
+	}
+	return merged
 }
 
 type SessionPolicy struct {

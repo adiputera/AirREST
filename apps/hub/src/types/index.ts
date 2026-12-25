@@ -114,6 +114,8 @@ export interface RetentionPolicy {
   source?: SessionPolicySource;
 }
 
+export type ServerCapabilities = Record<string, boolean>;
+
 export interface FeaturePolicy {
   flags: FeatureFlags;
   session_policy?: SessionPolicy;
@@ -121,6 +123,7 @@ export interface FeaturePolicy {
   revision: number;
   updated_by?: string;
   updated_at: string;
+  capabilities?: ServerCapabilities;
 }
 
 export type TrashEntity =

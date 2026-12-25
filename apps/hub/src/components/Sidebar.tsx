@@ -1,5 +1,6 @@
 import React from 'react';
 import { Users, FolderGit2, UserCog, SlidersHorizontal, ScrollText, Trash2, ChevronRight, Cloud, X } from 'lucide-react';
+import { hasServerCapability } from '@airrest/common/capabilities';
 import { t } from '@airrest/common/i18n';
 import { useHubStore, HubTab } from '../store/useHubStore';
 import { hasSystemCapability } from '../lib/permissions';
@@ -15,6 +16,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const activeTab = useHubStore((state) => state.activeTab);
   const setActiveTab = useHubStore((state) => state.setActiveTab);
   const user = useHubStore((state) => state.user);
+  const featurePolicy = useHubStore((state) => state.featurePolicy);
 
   const navItems: { id: HubTab; label: string; icon: React.FC<{ className?: string }>; badge?: string }[] = [
     { id: 'teams', label: t('hub.nav.teams'), icon: Users },
@@ -58,7 +60,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
         }]
       : []),
     ...hubExtensions.extraTabs
-      .filter((tab) => !tab.requiredCapability || hasSystemCapability(user, tab.requiredCapability))
+      .filter((tab) =>
+        (!tab.requiredCapability || hasSystemCapability(user, tab.requiredCapability)) &&
+        (!tab.requiredServerCapability || hasServerCapability(featurePolicy?.capabilities, tab.requiredServerCapability))
+      )
       .map((tab) => ({
         id: tab.id as HubTab,
         label: tab.label,

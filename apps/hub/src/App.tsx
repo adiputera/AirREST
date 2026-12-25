@@ -36,6 +36,8 @@ export const App: React.FC = () => {
   const selectedTab = useHubStore((state) => state.activeTab);
   const setActiveTab = useHubStore((state) => state.setActiveTab);
   const currentUser = useHubStore((state) => state.user);
+  const featurePolicy = useHubStore((state) => state.featurePolicy);
+  const serverCapabilities = featurePolicy?.capabilities;
 
   const [currentPath, setCurrentPath] = useState<string>(() => getCurrentLogicalPath());
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -53,7 +55,8 @@ export const App: React.FC = () => {
   const activeTab = resolveAuthorizedTab(
     routeTab ?? selectedTab,
     currentUser,
-    hubExtensions.extraTabs
+    hubExtensions.extraTabs,
+    serverCapabilities
   ) as HubTab;
 
   useEffect(() => {
@@ -87,7 +90,7 @@ export const App: React.FC = () => {
         navigateTo('/login', { replace: true, preserveSearch: true, preserveHash: true });
         return;
       }
-      const authorizedTab = resolveAuthorizedTab(selectedTab, currentUser, hubExtensions.extraTabs);
+      const authorizedTab = resolveAuthorizedTab(selectedTab, currentUser, hubExtensions.extraTabs, serverCapabilities);
       navigateTo(tabToPath(authorizedTab, hubExtensions.extraTabs), {
         replace: true,
         preserveSearch: true,
@@ -98,7 +101,7 @@ export const App: React.FC = () => {
 
     if (currentPath === '/login') {
       if (isAuthenticated) {
-        const fallbackTab = resolveAuthorizedTab(selectedTab, currentUser, hubExtensions.extraTabs);
+        const fallbackTab = resolveAuthorizedTab(selectedTab, currentUser, hubExtensions.extraTabs, serverCapabilities);
         const destination = intendedPathRef.current ?? tabToPath(fallbackTab, hubExtensions.extraTabs);
         intendedPathRef.current = null;
         navigateTo(destination, { replace: true });
@@ -115,7 +118,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      const authorizedRouteTab = resolveAuthorizedTab(routeTab, currentUser, hubExtensions.extraTabs);
+      const authorizedRouteTab = resolveAuthorizedTab(routeTab, currentUser, hubExtensions.extraTabs, serverCapabilities);
       if (authorizedRouteTab !== routeTab) {
         if (selectedTab !== authorizedRouteTab) {
           setActiveTab(authorizedRouteTab as HubTab);
@@ -132,7 +135,7 @@ export const App: React.FC = () => {
       }
 
       if (tabChanged) {
-        const authorizedSelectedTab = resolveAuthorizedTab(selectedTab, currentUser, hubExtensions.extraTabs);
+        const authorizedSelectedTab = resolveAuthorizedTab(selectedTab, currentUser, hubExtensions.extraTabs, serverCapabilities);
         const nextPath = tabToPath(authorizedSelectedTab, hubExtensions.extraTabs);
         if (nextPath !== currentPath) {
           navigateTo(nextPath);
@@ -147,14 +150,14 @@ export const App: React.FC = () => {
     } else if (!isAuthenticated) {
       navigateTo('/login', { replace: true, preserveSearch: true, preserveHash: true });
     } else {
-      const authorizedTab = resolveAuthorizedTab(selectedTab, currentUser, hubExtensions.extraTabs);
+      const authorizedTab = resolveAuthorizedTab(selectedTab, currentUser, hubExtensions.extraTabs, serverCapabilities);
       navigateTo(tabToPath(authorizedTab, hubExtensions.extraTabs), {
         replace: true,
         preserveSearch: true,
         preserveHash: true,
       });
     }
-  }, [currentPath, selectedTab, isAuthenticated, currentUser, matchedExtraRoute, routeTab, setActiveTab]);
+  }, [currentPath, selectedTab, isAuthenticated, currentUser, serverCapabilities, matchedExtraRoute, routeTab, setActiveTab]);
 
   useEffect(() => {
     if (!isSidebarOpen) return;

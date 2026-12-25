@@ -10,6 +10,7 @@
     "./ui": "./src/public/ui.ts",
     "./platform": "./src/public/platform.ts",
     "./cloud": "./src/lib/cloudApi.ts",
+    "./capabilities": "./src/lib/serverCapabilities.ts",
     "./jwt": "./src/lib/jwt.ts",
     "./native-credentials": "./src/lib/nativeCredentials.ts",
     "./session-lease": "./src/workspace/sessionLease.ts",

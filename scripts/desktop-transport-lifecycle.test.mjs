@@ -863,6 +863,7 @@ test('D3 (P2): Multi-runtime isolation with production runtime and store instanc
       if (id.includes('cloudScopeTransition')) return runModule('../packages/common/src/workspace/cloudScopeTransition.ts', sandbox);
       if (id.includes('workspaceModeTransition')) return runModule('../packages/common/src/workspace/workspaceModeTransition.ts', sandbox);
       if (id.includes('cloudDeltaState')) return runModule('../packages/common/src/workspace/cloudDeltaState.ts', sandbox);
+      if (id.includes('serverCapabilities')) return runModule('../packages/common/src/lib/serverCapabilities.ts', sandbox);
       if (id.includes('persistence')) return runModule('../packages/common/src/workspace/persistence.ts', sandbox);
       if (id.includes('cloudSyncCollections')) return runModule('../packages/common/src/workspace/cloudSyncCollections.ts', sandbox);
       if (id.includes('cloudCollectionSync')) return runModule('../packages/common/src/workspace/cloudCollectionSync.ts', sandbox);
@@ -1101,6 +1102,7 @@ test('V1 (P1): Cross-origin refresh isolation - separate origins do not join or 
         if (id.includes('cloudScopeTransition')) return runModule('../packages/common/src/workspace/cloudScopeTransition.ts');
         if (id.includes('workspaceModeTransition')) return runModule('../packages/common/src/workspace/workspaceModeTransition.ts');
         if (id.includes('cloudDeltaState')) return runModule('../packages/common/src/workspace/cloudDeltaState.ts');
+      if (id.includes('serverCapabilities')) return runModule('../packages/common/src/lib/serverCapabilities.ts');
         if (id.includes('persistence')) return runModule('../packages/common/src/workspace/persistence.ts');
         if (id.includes('cloudSyncCollections')) return runModule('../packages/common/src/workspace/cloudSyncCollections.ts');
         if (id.includes('cloudCollectionSync')) return runModule('../packages/common/src/workspace/cloudCollectionSync.ts');
@@ -1263,6 +1265,7 @@ test('V2 (P2): Retried 401 after silent token rotation evicts the rotated token 
       if (id.includes('cloudScopeTransition')) return runModule('../packages/common/src/workspace/cloudScopeTransition.ts');
       if (id.includes('workspaceModeTransition')) return runModule('../packages/common/src/workspace/workspaceModeTransition.ts');
       if (id.includes('cloudDeltaState')) return runModule('../packages/common/src/workspace/cloudDeltaState.ts');
+      if (id.includes('serverCapabilities')) return runModule('../packages/common/src/lib/serverCapabilities.ts');
       if (id.includes('persistence')) return runModule('../packages/common/src/workspace/persistence.ts');
       if (id.includes('cloudSyncCollections')) return runModule('../packages/common/src/workspace/cloudSyncCollections.ts');
       if (id.includes('cloudCollectionSync')) return runModule('../packages/common/src/workspace/cloudCollectionSync.ts');
@@ -1481,6 +1484,7 @@ test('V5 (P2): runtime.dispose() aborts in-flight request signals and prevents l
       if (id.includes('cloudScopeTransition')) return runModule('../packages/common/src/workspace/cloudScopeTransition.ts');
       if (id.includes('workspaceModeTransition')) return runModule('../packages/common/src/workspace/workspaceModeTransition.ts');
       if (id.includes('cloudDeltaState')) return runModule('../packages/common/src/workspace/cloudDeltaState.ts');
+      if (id.includes('serverCapabilities')) return runModule('../packages/common/src/lib/serverCapabilities.ts');
       if (id.includes('persistence')) return runModule('../packages/common/src/workspace/persistence.ts');
       if (id.includes('cloudSyncCollections')) return runModule('../packages/common/src/workspace/cloudSyncCollections.ts');
       if (id.includes('cloudCollectionSync')) return runModule('../packages/common/src/workspace/cloudCollectionSync.ts');
@@ -1640,6 +1644,7 @@ test('R2 (P2): debounced environment cloud sync pending in transport is aborted 
       if (id.includes('cloudScopeTransition')) return runModule('../packages/common/src/workspace/cloudScopeTransition.ts');
       if (id.includes('workspaceModeTransition')) return runModule('../packages/common/src/workspace/workspaceModeTransition.ts');
       if (id.includes('cloudDeltaState')) return runModule('../packages/common/src/workspace/cloudDeltaState.ts');
+      if (id.includes('serverCapabilities')) return runModule('../packages/common/src/lib/serverCapabilities.ts');
       if (id.includes('persistence')) return runModule('../packages/common/src/workspace/persistence.ts');
       if (id.includes('cloudSyncCollections')) return runModule('../packages/common/src/workspace/cloudSyncCollections.ts');
       if (id.includes('cloudCollectionSync')) return runModule('../packages/common/src/workspace/cloudCollectionSync.ts');
@@ -1808,6 +1813,7 @@ export async function setupRuntimeModules(customStorage = null) {
       if (id.includes('cloudScopeTransition')) return runModule('../packages/common/src/workspace/cloudScopeTransition.ts');
       if (id.includes('workspaceModeTransition')) return runModule('../packages/common/src/workspace/workspaceModeTransition.ts');
       if (id.includes('cloudDeltaState')) return runModule('../packages/common/src/workspace/cloudDeltaState.ts');
+      if (id.includes('serverCapabilities')) return runModule('../packages/common/src/lib/serverCapabilities.ts');
       if (id.includes('persistence')) return runModule('../packages/common/src/workspace/persistence.ts');
       if (id.includes('cloudSyncCollections')) return runModule('../packages/common/src/workspace/cloudSyncCollections.ts');
       if (id.includes('cloudCollectionSync')) return runModule('../packages/common/src/workspace/cloudCollectionSync.ts');

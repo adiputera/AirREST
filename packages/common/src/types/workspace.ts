@@ -95,15 +95,15 @@ export interface CloudLockState {
   lockedAt: number | null;
 }
 
+export type ServerCapabilities = Record<string, boolean>;
+
 export interface FeaturePolicy {
   flags: FeatureFlags;
   session_policy?: SessionPolicy;
   revision: number;
   updated_by?: string;
   updated_at: string;
-  capabilities?: {
-    saved_examples?: boolean;
-  };
+  capabilities?: ServerCapabilities;
 }
 
 export type FeaturePolicyStatus = 'idle' | 'loading' | 'ready' | 'stale' | 'error';

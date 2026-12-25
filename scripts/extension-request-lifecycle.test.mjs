@@ -155,6 +155,15 @@ function loadStore({ executePreRequestScript, executeApiRequest, cloudApi = {}, 
         return { offlineScopeCache: offline, scopeCache: cloud, targetCache, targetResources: { collections: targetCache?.collections || [], environments: targetCache?.environments || [], activeEnvironmentId: targetCache?.activeEnvironmentId || null, tabs, activeTabId: targetCache?.activeTabId && tabs.some((tab) => tab.id === targetCache.activeTabId) ? targetCache.activeTabId : tabs[0].id, history: targetCache?.history || [] }, isCloudCacheFresh: Boolean(targetCache?.lastSyncedAt && Date.now() - targetCache.lastSyncedAt < cacheTtlMs) };
       },
     },
+    'serverCapabilities': {
+      hasServerCapability: (caps, key) => Boolean(key && caps && typeof caps === 'object' && Object.prototype.hasOwnProperty.call(caps, key) && caps[key] === true),
+      isServerCapabilityEnabled: (state, key, opts = {}) => {
+        if (state.featurePolicyStatus !== 'ready') return false;
+        if (opts.requireFresh !== false && (state.featurePolicyFetchedAt === null || (typeof opts.ttlMs === 'number' && (opts.now ?? Date.now()) - state.featurePolicyFetchedAt >= opts.ttlMs))) return false;
+        const caps = state.featurePolicy?.capabilities;
+        return Boolean(key && caps && typeof caps === 'object' && Object.prototype.hasOwnProperty.call(caps, key) && caps[key] === true);
+      },
+    },
     'cloudDeltaState': {
       prepareCloudDeltaState: ({ scope, scopeCache, collections, pulledEnvironments, currentEnvironments, activeEnvironmentId, tabs, activeTabId, history, partialCollectionCount, syncedAt }) => {
         const environments = pulledEnvironments.map((environment) => {

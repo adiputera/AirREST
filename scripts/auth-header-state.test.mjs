@@ -224,6 +224,15 @@ function setupStoreHarness({ fetchImpl, preScriptImpl }) {
     cloudDeltaState: {
       planCloudDeltaState: () => ({}),
     },
+    serverCapabilities: {
+      hasServerCapability: (caps, key) => Boolean(key && caps && typeof caps === 'object' && Object.prototype.hasOwnProperty.call(caps, key) && caps[key] === true),
+      isServerCapabilityEnabled: (state, key, opts = {}) => {
+        if (state.featurePolicyStatus !== 'ready') return false;
+        if (opts.requireFresh !== false && (state.featurePolicyFetchedAt === null || (typeof opts.ttlMs === 'number' && (opts.now ?? Date.now()) - state.featurePolicyFetchedAt >= opts.ttlMs))) return false;
+        const caps = state.featurePolicy?.capabilities;
+        return Boolean(key && caps && typeof caps === 'object' && Object.prototype.hasOwnProperty.call(caps, key) && caps[key] === true);
+      },
+    },
     cloudWorkspaceSync: {
       runCloudWorkspaceSync: async () => ({ status: 'completed' }),
     },

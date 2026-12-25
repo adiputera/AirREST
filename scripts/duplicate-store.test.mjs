@@ -148,6 +148,7 @@ function createStoreHarness({ cloudClientOverrides = {}, storage: customStorageO
   modules.cloudWorkspaceSync = loadTsModule('../packages/common/src/workspace/cloudWorkspaceSync.ts');
   modules.cloudCacheRecovery = loadTsModule('../packages/common/src/workspace/cloudCacheRecovery.ts');
   modules.cloudApi = loadTsModule('../packages/common/src/lib/cloudApi.ts');
+  modules.serverCapabilities = loadTsModule('../packages/common/src/lib/serverCapabilities.ts');
 
   const cloudClient = {
     ...modules.cloudApi.createCloudClient({ enabled: true }),

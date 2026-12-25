@@ -33,6 +33,9 @@ type Options struct {
 	// AuthenticatorFactory can replace password-based request authentication.
 	// The supplied resolver continues to expose application users for RBAC.
 	AuthenticatorFactory func(middleware.TokenVerifier, middleware.UserResolver) middleware.Authenticator
+	// CapabilityProvider optionally overrides the server capabilities map returned
+	// in feature policy responses (for example, to advertise fork-only features).
+	CapabilityProvider domain.ServerCapabilityProvider
 }
 
 // New initializes the entire AirREST backend application stack
@@ -142,6 +145,9 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	envHandler := handler.NewEnvironmentHandler(envService)
 	syncHandler := handler.NewSyncHandler(syncService)
 	featurePolicyHandler := handler.NewFeaturePolicyHandler(featurePolicyService)
+	if options.CapabilityProvider != nil {
+		featurePolicyHandler.SetCapabilityProvider(options.CapabilityProvider)
+	}
 	reportHandler := handler.NewReportHandler(reportService)
 	retentionHandler := handler.NewRetentionHandler(retentionService)
 	trashHandler := handler.NewTrashHandler(trashService)

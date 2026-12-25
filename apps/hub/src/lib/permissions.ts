@@ -1,4 +1,5 @@
-import { SystemCapability, SystemRole, Team, User } from '../types';
+import { hasServerCapability } from '@airrest/common/capabilities';
+import { ServerCapabilities, SystemCapability, SystemRole, Team, User } from '../types';
 
 export const DEFAULT_SYSTEM_PERMISSIONS: Record<SystemRole, SystemCapability[]> = {
   superadmin: [
@@ -82,13 +83,15 @@ export function hasSystemCapability(
 }
 
 /**
- * Resolves a requested Hub workspace tab against the current user's capabilities and optional extension tabs.
- * Falls back deterministically to 'teams' when unknown or unauthorized.
+ * Resolves a requested Hub workspace tab against the current user's capabilities,
+ * optional extension tabs, and optional server-advertised capabilities.
+ * Falls back deterministically to 'teams' when unknown, unauthorized, or unsupported.
  */
 export function resolveAuthorizedTab(
   tab: string,
   user: Pick<User, 'role' | 'permissions'> | null | undefined,
-  extraTabs: readonly { id: string; requiredCapability?: SystemCapability }[] = []
+  extraTabs: readonly { id: string; requiredCapability?: SystemCapability; requiredServerCapability?: string }[] = [],
+  serverCapabilities?: ServerCapabilities | null
 ): string {
   if (tab === 'teams' || tab === 'projects') return tab;
   if (tab === 'users') return hasSystemCapability(user, 'users:read') ? 'users' : 'teams';
@@ -98,6 +101,9 @@ export function resolveAuthorizedTab(
   const extra = extraTabs.find((entry) => entry.id === tab);
   if (!extra) return 'teams';
   if (extra.requiredCapability && !hasSystemCapability(user, extra.requiredCapability)) {
+    return 'teams';
+  }
+  if (extra.requiredServerCapability && !hasServerCapability(serverCapabilities, extra.requiredServerCapability)) {
     return 'teams';
   }
   return extra.id;

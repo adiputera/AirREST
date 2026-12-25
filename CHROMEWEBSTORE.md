@@ -1,9 +1,12 @@
 # Chrome Web Store Listings — AirREST
 
-> Last Updated: 2026-12-21
+> Last Updated: 2026-12-25
 > Store URL: https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld
 
 > Chrome Web Store release notes describe browser-extension changes only. Do not include backend, Hub, or desktop release notes here.
+
+> **v1.26.0 (Unreleased):**
+> 1.26.0: Added extensible server-advertised capability detection to Cloud Mode feature policy checks (failing closed whenever a capability is omitted, disabled, or unavailable) so features requiring newer or custom self-hosted backends stay hidden until supported.
 
 > **v1.24.0 (Unreleased):**
 > 1.24.0: Improved the Cloud Workspace lock screen with an adaptive countdown and exact date/time showing when cached cloud data will be cleared (pausing while hidden, recalculating on wake/focus, and immediately clearing and opening sign-in when time expires; hidden during clock rollback), a warning banner whenever any cloud workspace or cached scope has unsynced changes or unsaved edits, and a confirmation dialog before signing out and clearing cached cloud data (with an extra warning when local changes are at risk). Also fixed **Manage Environments** so opening it always selects and displays the currently active environment (falling back to the first available environment when none is active).

@@ -1167,6 +1167,17 @@ export async function fetchFeaturePolicy(
       throw new Error('Cloud server returned an invalid feature policy.');
     }
   }
+  const capabilities = (policy as { capabilities?: unknown }).capabilities;
+  if (capabilities !== undefined) {
+    if (!isRecord(capabilities)) {
+      throw new Error('Cloud server returned an invalid feature policy.');
+    }
+    for (const value of Object.values(capabilities)) {
+      if (typeof value !== 'boolean') {
+        throw new Error('Cloud server returned an invalid feature policy.');
+      }
+    }
+  }
   return policy as FeaturePolicy;
 }
 

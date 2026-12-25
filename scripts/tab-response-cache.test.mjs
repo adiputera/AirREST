@@ -177,6 +177,15 @@ function loadStore({ executeApiRequest = async () => ({ status: 200, statusText:
         };
       },
     },
+    'serverCapabilities': {
+      hasServerCapability: (caps, key) => Boolean(key && caps && typeof caps === 'object' && Object.prototype.hasOwnProperty.call(caps, key) && caps[key] === true),
+      isServerCapabilityEnabled: (state, key, opts = {}) => {
+        if (state.featurePolicyStatus !== 'ready') return false;
+        if (opts.requireFresh !== false && (state.featurePolicyFetchedAt === null || (typeof opts.ttlMs === 'number' && (opts.now ?? Date.now()) - state.featurePolicyFetchedAt >= opts.ttlMs))) return false;
+        const caps = state.featurePolicy?.capabilities;
+        return Boolean(key && caps && typeof caps === 'object' && Object.prototype.hasOwnProperty.call(caps, key) && caps[key] === true);
+      },
+    },
     'sessionLease': {
       bootstrapLastOnlineVerifiedAt: ({ lastOnlineVerifiedAt }) => lastOnlineVerifiedAt ?? null,
       isValidSessionPolicy: (v) => Boolean(v && typeof v === 'object' && typeof v.offline_grace_minutes === 'number'),
@@ -1497,6 +1506,15 @@ function loadStoreWithRealBlobManager({ executeApiRequest, productPolicy } = {})
         startsNewSession: Boolean(requested.user?.id && requested.user.id !== current.user?.id),
       }),
     },
+    'serverCapabilities': {
+      hasServerCapability: (caps, key) => Boolean(key && caps && typeof caps === 'object' && Object.prototype.hasOwnProperty.call(caps, key) && caps[key] === true),
+      isServerCapabilityEnabled: (state, key, opts = {}) => {
+        if (state.featurePolicyStatus !== 'ready') return false;
+        if (opts.requireFresh !== false && (state.featurePolicyFetchedAt === null || (typeof opts.ttlMs === 'number' && (opts.now ?? Date.now()) - state.featurePolicyFetchedAt >= opts.ttlMs))) return false;
+        const caps = state.featurePolicy?.capabilities;
+        return Boolean(key && caps && typeof caps === 'object' && Object.prototype.hasOwnProperty.call(caps, key) && caps[key] === true);
+      },
+    },
     'sessionLease': {
       bootstrapLastOnlineVerifiedAt: ({ lastOnlineVerifiedAt }) => lastOnlineVerifiedAt ?? null,
       isValidSessionPolicy: (v) => Boolean(v && typeof v === 'object' && typeof v.offline_grace_minutes === 'number'),
@@ -1616,6 +1634,13 @@ function loadStoreWithRealBlobManager({ executeApiRequest, productPolicy } = {})
   modules.cloudCacheArchive = loadWorkspaceModule('cloudCacheArchive');
   modules.cloudCacheRecovery = loadWorkspaceModule('cloudCacheRecovery');
   modules.cloudWorkspaceSync = loadWorkspaceModule('cloudWorkspaceSync');
+  modules.serverCapabilities = (() => {
+    const mod = {};
+    vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../packages/common/src/lib/serverCapabilities.ts', import.meta.url), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText, { exports: mod, Object, Date });
+    return mod;
+  })();
   const cachePersistence = loadWorkspaceModule('persistence');
   modules.persistence.serializeCloudCacheArchives = cachePersistence.serializeCloudCacheArchives;
   modules.persistence.normalizeCloudCacheArchives = cachePersistence.normalizeCloudCacheArchives;

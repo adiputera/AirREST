@@ -6378,11 +6378,15 @@
           },
           "capabilities": {
             "type": "object",
+            "description": "Extensible map of server-supported feature flags advertised to authenticated clients. Clients must fail closed for omitted or false keys.",
             "properties": {
               "saved_examples": {
                 "type": "boolean",
                 "example": true
               }
+            },
+            "additionalProperties": {
+              "type": "boolean"
             }
           }
         }
