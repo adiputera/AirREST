@@ -151,13 +151,13 @@ interface HubRequestParams {
   apiUrl: string;
   token?: string | null;
   refreshToken?: string | null;
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   fallbackError: string;
   structuredError?: boolean;
 }
 
-async function sendHubJson<T>(endpoint: string, params: HubRequestParams): Promise<T> {
+export async function sendHubJson<T>(endpoint: string, params: HubRequestParams): Promise<T> {
   const res = await fetchWithAuth(endpoint, {
     apiUrl: params.apiUrl,
     token: params.token,
@@ -181,7 +181,7 @@ async function sendHubArray<T>(endpoint: string, params: HubRequestParams): Prom
   return (Array.isArray(data) ? data : []) as T[];
 }
 
-async function sendHubVoid(endpoint: string, params: HubRequestParams): Promise<void> {
+export async function sendHubVoid(endpoint: string, params: HubRequestParams): Promise<void> {
   const res = await fetchWithAuth(endpoint, {
     apiUrl: params.apiUrl,
     token: params.token,

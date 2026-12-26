@@ -10,6 +10,7 @@ import (
 
 	"github.com/adiputera/airrest-backend/core/domain"
 	"github.com/adiputera/airrest-backend/core/repository/postgres"
+	"github.com/adiputera/airrest-backend/pkg/releaseauth"
 	"github.com/adiputera/airrest-backend/pkg/token"
 	"github.com/google/uuid"
 )
@@ -139,5 +140,79 @@ func TestRequireCapability(t *testing.T) {
 				t.Errorf("expected status %d, got %d", tt.expectedStatus, rr.Code)
 			}
 		})
+	}
+}
+
+type stubReleaseVerifier struct {
+	mode string
+	res  releaseauth.AuthResult
+	err  error
+}
+
+func (s stubReleaseVerifier) Mode() string { return s.mode }
+func (s stubReleaseVerifier) Verify(token string) (releaseauth.AuthResult, error) {
+	if s.err != nil {
+		return releaseauth.AuthResult{}, s.err
+	}
+	if token == "valid-token" {
+		return s.res, nil
+	}
+	return releaseauth.AuthResult{}, releaseauth.ErrInvalidToken
+}
+
+func TestRequireSuperadminOrReleaseVerifier(t *testing.T) {
+	superadmin := &domain.User{ID: uuid.New(), Role: domain.RoleSuperadmin, Email: "admin@example.com"}
+	verifier := stubReleaseVerifier{
+		mode: releaseauth.ModeJWT,
+		res:  releaseauth.AuthResult{Actor: "ci-bot", AuthMode: releaseauth.AuthModeJWTHS256},
+	}
+
+	var captured *releaseauth.AuthResult
+	handler := RequireSuperadminOrReleaseVerifier(testAuthenticator{user: superadmin}, verifier)(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			captured = GetReleasePublisherAuthFromContext(r.Context())
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+
+	// Valid X-Release-Token attaches publisher auth context
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/internal/releases", nil)
+	req.Header.Set("X-Release-Token", "valid-token")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || captured == nil || captured.Actor != "ci-bot" || captured.AuthMode != releaseauth.AuthModeJWTHS256 {
+		t.Fatalf("expected 200 with publisher auth metadata, got code=%d auth=%+v", rr.Code, captured)
+	}
+
+	// Invalid X-Release-Token returns 401 without falling back to Superadmin authenticator
+	badReq := httptest.NewRequest(http.MethodPost, "/api/v1/internal/releases", nil)
+	badReq.Header.Set("X-Release-Token", "expired-or-wrong")
+	badRR := httptest.NewRecorder()
+	handler.ServeHTTP(badRR, badReq)
+	if badRR.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without fallback on invalid X-Release-Token, got %d", badRR.Code)
+	}
+
+	// Missing X-Release-Token falls through to Superadmin JWT
+	captured = nil
+	adminReq := httptest.NewRequest(http.MethodPost, "/api/v1/internal/releases", nil)
+	adminRR := httptest.NewRecorder()
+	handler.ServeHTTP(adminRR, adminReq)
+	if adminRR.Code != http.StatusOK || captured != nil {
+		t.Fatalf("expected 200 via Superadmin fallback without publisher auth metadata, got code=%d auth=%+v", adminRR.Code, captured)
+	}
+
+	// Nil verifier rejects presented X-Release-Token with 401
+	disabledHandler := RequireSuperadminOrReleaseVerifier(testAuthenticator{user: superadmin}, nil)(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+	disReq := httptest.NewRequest(http.MethodPost, "/api/v1/internal/releases", nil)
+	disReq.Header.Set("X-Release-Token", "anything")
+	disRR := httptest.NewRecorder()
+	disabledHandler.ServeHTTP(disRR, disReq)
+	if disRR.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when verifier disabled and X-Release-Token presented, got %d", disRR.Code)
 	}
 }

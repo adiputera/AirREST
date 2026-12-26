@@ -80,6 +80,8 @@ function load(file, overrides = {}, globals = {}) {
             : id === '@airrest/common/jwt' ? load('packages/common/src/lib/jwt.ts', {}, globals)
             : id === '@airrest/common/session-lease' ? load('packages/common/src/workspace/sessionLease.ts', {}, globals)
             : id === '@airrest/common/date' ? load('packages/common/src/lib/dateFormat.ts', {}, globals)
+            : (id === '../pages/LandingView' || id === './pages/LandingView') ? { LandingView: () => null }
+            : (id === '../pages/ReleasesView' || id === './pages/ReleasesView') ? { ReleasesView: () => null }
               : id === '@airrest/common/configuration' ? load('packages/common/src/distributionConfig.ts', {
               './productPolicy': load('packages/common/src/productPolicy.ts', {}, globals),
             }, globals)

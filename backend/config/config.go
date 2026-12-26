@@ -1,12 +1,19 @@
 package config
 
 import (
+	"crypto/subtle"
 	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/adiputera/airrest-backend/pkg/releaseauth"
+	"github.com/adiputera/airrest-backend/pkg/releasestorage"
+	"github.com/adiputera/airrest-backend/pkg/releasestorage/azureblob"
 	"github.com/joho/godotenv"
 )
 
@@ -29,13 +36,33 @@ type Config struct {
 	MaxCloudReportsPerScope  int
 	MaxCloudReportBytes      int64
 	MaxCloudReportGzipBytes  int64
-	RetentionDays                 int
-	ReceiptRetentionDays          int
-	AuditLogRetentionDays         int
-	CronSecret                    string
-	SessionOfflineGraceMinutes    int
-	SessionOfflineHardWipeHours   int
-	SessionRequireOnlineOnStartup bool
+	RetentionDays                   int
+	ReceiptRetentionDays            int
+	AuditLogRetentionDays           int
+	CronSecret                      string
+	ReleaseStorageProvider          string
+	ReleaseStorageBaseURL           string
+	ReleaseStorageConnectionString  string
+	ReleaseStorageContainer         string
+	ReleaseStorageSignedURLTTL      time.Duration
+	ReleaseIntegrityCheckEnabled    bool
+	ReleaseIntegrityCacheTTL        time.Duration
+	ReleaseIntegrityHeadTimeout     time.Duration
+	ReleaseIntegrityFollowRedirects bool
+	ReleaseIntegrityMaxRedirects    int
+	ReleaseDownloadBaseURL          string
+	ReleasePublicPageURL            string
+	ReleasePublisherAuthMode        string
+	ReleasePublisherToken           string
+	ReleasePublisherJWTAlg          string
+	ReleasePublisherJWTSecret       string
+	ReleasePublisherJWTPublicKey    string
+	ReleasePublisherJWTIssuer       string
+	ReleasePublisherJWTAudience     string
+	ReleasePublisherJWTMaxTTL       time.Duration
+	SessionOfflineGraceMinutes      int
+	SessionOfflineHardWipeHours     int
+	SessionRequireOnlineOnStartup   bool
 }
 
 // Load loads environment variables into Config
@@ -126,6 +153,103 @@ func Load() (*Config, error) {
 		}
 	}
 
+	releaseStorageProvider := releasestorage.NormalizeProviderName(getEnv("RELEASE_STORAGE_PROVIDER", releasestorage.ProviderAuto))
+	if releaseStorageProvider == "" {
+		releaseStorageProvider = releasestorage.ProviderAuto
+	}
+	releaseStorageBaseURL, err := parseOptionalBaseURL("RELEASE_STORAGE_BASE_URL", "AZURE_BLOB_BASE_URL")
+	if err != nil {
+		return nil, err
+	}
+	releaseStorageConnectionString := firstNonEmptyEnv("RELEASE_STORAGE_CONNECTION_STRING", "BLOB_CONNECTION_STRING")
+	releaseStorageContainer := firstNonEmptyEnv("RELEASE_STORAGE_CONTAINER", "AZURE_STORAGE_CONTAINER")
+	releaseStorageTTLMinutes := parseBoundedIntEnvWithFallback(
+		[]string{"RELEASE_STORAGE_SIGNED_URL_TTL_MINUTES", "RELEASE_STORAGE_SAS_TTL_MINUTES"},
+		15, 1, 1440,
+	)
+	releaseStorageSignedURLTTL := time.Duration(releaseStorageTTLMinutes) * time.Minute
+	releaseIntegrityCheckEnabled := parseBoolEnv("RELEASE_INTEGRITY_CHECK_ENABLED", true)
+	releaseIntegrityCacheTTLSeconds := parseBoundedIntEnv("RELEASE_INTEGRITY_CACHE_TTL_SECONDS", 60, 0, 3600)
+	releaseIntegrityCacheTTL := time.Duration(releaseIntegrityCacheTTLSeconds) * time.Second
+	releaseIntegrityHeadTimeoutMS := parseBoundedIntEnv("RELEASE_INTEGRITY_HEAD_TIMEOUT_MS", 3000, 250, 30000)
+	releaseIntegrityHeadTimeout := time.Duration(releaseIntegrityHeadTimeoutMS) * time.Millisecond
+	releaseIntegrityFollowRedirects := parseBoolEnv("RELEASE_INTEGRITY_FOLLOW_REDIRECTS", false)
+	releaseIntegrityMaxRedirects := parseBoundedIntEnv("RELEASE_INTEGRITY_MAX_REDIRECTS", 3, 1, 10)
+
+	// Validate built-in release storage provider configuration early.
+	// Custom providers injected via app.Options.ReleaseStorageRegistry bypass this check only when registered.
+	if builtProvider, err := DefaultReleaseStorageRegistry().Build(releasestorage.Config{
+		Provider:         releaseStorageProvider,
+		BaseURL:          releaseStorageBaseURL,
+		ConnectionString: releaseStorageConnectionString,
+		Container:        releaseStorageContainer,
+		SignedURLTTL:     releaseStorageSignedURLTTL,
+	}); err != nil {
+		if !errors.Is(err, releasestorage.ErrUnknownProvider) {
+			return nil, fmt.Errorf("invalid release storage configuration: %w", err)
+		}
+	} else if builtProvider != nil {
+		releaseStorageBaseURL = builtProvider.BaseURL()
+	}
+
+	releaseDownloadBaseURL, err := parseOptionalBaseURL("RELEASE_DOWNLOAD_BASE_URL")
+	if err != nil {
+		return nil, err
+	}
+	releasePublicPageURL, err := parseOptionalBaseURL("RELEASE_PUBLIC_PAGE_URL")
+	if err != nil {
+		return nil, err
+	}
+	releasePublisherAuthMode := releaseauth.NormalizeMode(getEnv("RELEASE_PUBLISHER_AUTH_MODE", releaseauth.ModeAuto))
+	if releasePublisherAuthMode == "" {
+		releasePublisherAuthMode = releaseauth.ModeAuto
+	}
+	releasePublisherToken := os.Getenv("RELEASE_PUBLISHER_TOKEN")
+	if releasePublisherToken != "" {
+		if err := ValidateReleasePublisherToken(releasePublisherToken); err != nil {
+			return nil, err
+		}
+	}
+	releasePublisherJWTAlg := releaseauth.NormalizeAlg(os.Getenv("RELEASE_PUBLISHER_JWT_ALG"))
+	releasePublisherJWTSecret := os.Getenv("RELEASE_PUBLISHER_JWT_SECRET")
+	if releasePublisherJWTSecret != "" {
+		if err := ValidateReleasePublisherJWTSecret(releasePublisherJWTSecret); err != nil {
+			return nil, err
+		}
+		if subtle.ConstantTimeCompare([]byte(releasePublisherJWTSecret), []byte(jwtSecret)) == 1 {
+			return nil, errors.New("RELEASE_PUBLISHER_JWT_SECRET must be separate from JWT_SECRET")
+		}
+	}
+	releasePublisherJWTPublicKey := strings.TrimSpace(os.Getenv("RELEASE_PUBLISHER_JWT_PUBLIC_KEY"))
+	releasePublisherJWTIssuer := getEnv("RELEASE_PUBLISHER_JWT_ISSUER", releaseauth.DefaultIssuer)
+	releasePublisherJWTAudience := getEnv("RELEASE_PUBLISHER_JWT_AUDIENCE", releaseauth.DefaultAudience)
+	releasePublisherJWTMaxTTLSeconds := parseBoundedIntEnv(
+		"RELEASE_PUBLISHER_JWT_MAX_TTL_SECONDS",
+		int(releaseauth.DefaultMaxTTL.Seconds()),
+		int(releaseauth.MinMaxTTL.Seconds()),
+		int(releaseauth.MaxMaxTTL.Seconds()),
+	)
+	releasePublisherJWTMaxTTL := time.Duration(releasePublisherJWTMaxTTLSeconds) * time.Second
+
+	publisherAuthCfg := releaseauth.Config{
+		Mode:         releasePublisherAuthMode,
+		StaticToken:  releasePublisherToken,
+		JWTAlg:       releasePublisherJWTAlg,
+		JWTSecret:    releasePublisherJWTSecret,
+		JWTPublicKey: releasePublisherJWTPublicKey,
+		JWTIssuer:    releasePublisherJWTIssuer,
+		JWTAudience:  releasePublisherJWTAudience,
+		JWTMaxTTL:    releasePublisherJWTMaxTTL,
+	}
+	if _, ambiguous, err := releaseauth.ResolveMode(publisherAuthCfg); err != nil {
+		return nil, err
+	} else if ambiguous {
+		slog.Warn("both release publisher JWT settings and RELEASE_PUBLISHER_TOKEN are configured in auto mode; prioritizing JWT verification")
+	}
+	if _, err := releaseauth.Build(publisherAuthCfg); err != nil {
+		return nil, err
+	}
+
 	sessionOfflineGraceMinutes := parseBoundedIntEnv("SESSION_OFFLINE_GRACE_MINUTES", 60, 0, 43200)
 	sessionOfflineHardWipeHours := parseBoundedIntEnv("SESSION_OFFLINE_HARD_WIPE_HOURS", 24, 0, 720)
 	sessionRequireOnlineOnStartup := parseBoolEnv("SESSION_REQUIRE_ONLINE_ON_STARTUP", false)
@@ -153,9 +277,29 @@ func Load() (*Config, error) {
 		MaxCloudReportGzipBytes:       maxCloudReportGzipBytes,
 		RetentionDays:                 retentionDays,
 		ReceiptRetentionDays:          receiptRetentionDays,
-		AuditLogRetentionDays:         auditLogRetentionDays,
-		CronSecret:                    cronSecret,
-		SessionOfflineGraceMinutes:    sessionOfflineGraceMinutes,
+		AuditLogRetentionDays:           auditLogRetentionDays,
+		CronSecret:                      cronSecret,
+		ReleaseStorageProvider:          releaseStorageProvider,
+		ReleaseStorageBaseURL:           releaseStorageBaseURL,
+		ReleaseStorageConnectionString:  releaseStorageConnectionString,
+		ReleaseStorageContainer:         releaseStorageContainer,
+		ReleaseStorageSignedURLTTL:      releaseStorageSignedURLTTL,
+		ReleaseIntegrityCheckEnabled:    releaseIntegrityCheckEnabled,
+		ReleaseIntegrityCacheTTL:        releaseIntegrityCacheTTL,
+		ReleaseIntegrityHeadTimeout:     releaseIntegrityHeadTimeout,
+		ReleaseIntegrityFollowRedirects: releaseIntegrityFollowRedirects,
+		ReleaseIntegrityMaxRedirects:    releaseIntegrityMaxRedirects,
+		ReleaseDownloadBaseURL:          releaseDownloadBaseURL,
+		ReleasePublicPageURL:            releasePublicPageURL,
+		ReleasePublisherAuthMode:        releasePublisherAuthMode,
+		ReleasePublisherToken:           releasePublisherToken,
+		ReleasePublisherJWTAlg:          releasePublisherJWTAlg,
+		ReleasePublisherJWTSecret:       releasePublisherJWTSecret,
+		ReleasePublisherJWTPublicKey:    releasePublisherJWTPublicKey,
+		ReleasePublisherJWTIssuer:       releasePublisherJWTIssuer,
+		ReleasePublisherJWTAudience:     releasePublisherJWTAudience,
+		ReleasePublisherJWTMaxTTL:       releasePublisherJWTMaxTTL,
+		SessionOfflineGraceMinutes:      sessionOfflineGraceMinutes,
 		SessionOfflineHardWipeHours:   sessionOfflineHardWipeHours,
 		SessionRequireOnlineOnStartup: sessionRequireOnlineOnStartup,
 	}, nil
@@ -243,6 +387,97 @@ func parseBoundedInt64Env(key string, defaultVal, minVal, maxVal int64) int64 {
 // Generate a random value (for example, openssl rand -hex 32); length alone is not entropy.
 func ValidateJWTSecret(secret string) error {
 	return validateHighEntropySecret("JWT_SECRET", secret)
+}
+
+// DefaultReleaseStorageRegistry returns the default pluggable release storage registry
+// pre-registered with built-in providers (public, azure_blob).
+func DefaultReleaseStorageRegistry() *releasestorage.Registry {
+	reg := releasestorage.NewRegistry()
+	_ = azureblob.Register(reg)
+	return reg
+}
+
+// ReleaseStorageConfig converts release storage fields into generic releasestorage.Config.
+func (c *Config) ReleaseStorageConfig() releasestorage.Config {
+	if c == nil {
+		return releasestorage.Config{}
+	}
+	return releasestorage.Config{
+		Provider:         c.ReleaseStorageProvider,
+		BaseURL:          c.ReleaseStorageBaseURL,
+		ConnectionString: c.ReleaseStorageConnectionString,
+		Container:        c.ReleaseStorageContainer,
+		SignedURLTTL:     c.ReleaseStorageSignedURLTTL,
+	}
+}
+
+// ReleasePublisherAuthConfig returns the normalized configuration for CI release publisher verification.
+func (c *Config) ReleasePublisherAuthConfig() releaseauth.Config {
+	if c == nil {
+		return releaseauth.Config{Mode: releaseauth.ModeDisabled}
+	}
+	return releaseauth.Config{
+		Mode:         c.ReleasePublisherAuthMode,
+		StaticToken:  c.ReleasePublisherToken,
+		JWTAlg:       c.ReleasePublisherJWTAlg,
+		JWTSecret:    c.ReleasePublisherJWTSecret,
+		JWTPublicKey: c.ReleasePublisherJWTPublicKey,
+		JWTIssuer:    c.ReleasePublisherJWTIssuer,
+		JWTAudience:  c.ReleasePublisherJWTAudience,
+		JWTMaxTTL:    c.ReleasePublisherJWTMaxTTL,
+	}
+}
+
+// ValidateReleasePublisherToken validates an optional RELEASE_PUBLISHER_TOKEN using high-entropy rules.
+func ValidateReleasePublisherToken(secret string) error {
+	return validateHighEntropySecret("RELEASE_PUBLISHER_TOKEN", secret)
+}
+
+// ValidateReleasePublisherJWTSecret validates RELEASE_PUBLISHER_JWT_SECRET using high-entropy rules.
+func ValidateReleasePublisherJWTSecret(secret string) error {
+	return validateHighEntropySecret("RELEASE_PUBLISHER_JWT_SECRET", secret)
+}
+
+func firstNonEmptyEnv(keys ...string) string {
+	for _, key := range keys {
+		if val := strings.TrimSpace(os.Getenv(key)); val != "" {
+			return val
+		}
+	}
+	return ""
+}
+
+func parseBoundedIntEnvWithFallback(keys []string, defaultVal, minVal, maxVal int) int {
+	for _, key := range keys {
+		if strings.TrimSpace(os.Getenv(key)) != "" {
+			return parseBoundedIntEnv(key, defaultVal, minVal, maxVal)
+		}
+	}
+	return defaultVal
+}
+
+func parseOptionalBaseURL(envNames ...string) (string, error) {
+	raw := ""
+	usedEnv := envNames[0]
+	for _, name := range envNames {
+		if candidate := strings.TrimSpace(os.Getenv(name)); candidate != "" {
+			raw = candidate
+			usedEnv = name
+			break
+		}
+	}
+	if raw == "" {
+		return "", nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return "", fmt.Errorf("%s must be a valid HTTP(S) URL", usedEnv)
+	}
+	normalized, err := releasestorage.ValidateBaseURL(raw, true)
+	if err != nil {
+		return "", fmt.Errorf("%s invalid: %w", usedEnv, err)
+	}
+	return normalized, nil
 }
 
 // ValidateCronSecret validates an optional CRON_SECRET using the same entropy rules as JWT_SECRET.

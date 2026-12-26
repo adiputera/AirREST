@@ -390,3 +390,65 @@ export interface Environment {
   created_at?: string;
   updated_at?: string;
 }
+
+export type ReleaseOSFamily = 'windows' | 'macos' | 'linux' | 'android';
+
+export type ReleaseInstallerType = 'nsis' | 'msi' | 'app' | 'dmg' | 'appimage' | 'deb' | 'rpm' | 'apk';
+
+export type ReleaseVerificationStatus = 'pending' | 'verified' | 'mismatch' | 'error';
+
+export interface PublicReleaseAsset {
+  os_family: ReleaseOSFamily;
+  platform: string;
+  installer_type: ReleaseInstallerType;
+  arch_label: string;
+  file_name: string;
+  download_url: string;
+  size_bytes: number;
+  sha256: string;
+}
+
+export interface PublicRelease {
+  version: string;
+  notes: string;
+  pub_date: string;
+  release_url?: string;
+  assets: PublicReleaseAsset[];
+}
+
+export interface AppReleaseAsset {
+  id: string;
+  release_id: string;
+  os_family: ReleaseOSFamily;
+  platform: string;
+  installer_type: ReleaseInstallerType;
+  arch_label: string;
+  file_name: string;
+  storage_path: string;
+  download_url?: string;
+  signature?: string | null;
+  size_bytes: number;
+  sha256: string;
+  is_updater_artifact: boolean;
+  is_download_visible: boolean;
+  download_count?: number;
+  verified_etag?: string | null;
+  verification_status?: ReleaseVerificationStatus;
+  verified_at?: string | null;
+  verification_error?: string | null;
+  last_checked_at?: string | null;
+  created_at: string;
+}
+
+export interface AppRelease {
+  id: string;
+  version: string;
+  notes: string;
+  pub_date: string;
+  is_active: boolean;
+  published_by: string;
+  total_download_count?: number;
+  created_at: string;
+  updated_at: string;
+  assets: AppReleaseAsset[];
+}

@@ -13,6 +13,8 @@ import (
 	"github.com/adiputera/airrest-backend/core/middleware"
 	"github.com/adiputera/airrest-backend/core/repository/postgres"
 	"github.com/adiputera/airrest-backend/core/service"
+	"github.com/adiputera/airrest-backend/pkg/releaseauth"
+	"github.com/adiputera/airrest-backend/pkg/releasestorage"
 	"github.com/adiputera/airrest-backend/pkg/response"
 	"github.com/adiputera/airrest-backend/pkg/token"
 	"github.com/go-chi/chi/v5"
@@ -23,9 +25,10 @@ import (
 
 // App encapsulates runtime configuration, database connection, and routing logic
 type App struct {
-	Config *config.Config
-	Pool   *pgxpool.Pool
-	Router chi.Router
+	Config         *config.Config
+	Pool           *pgxpool.Pool
+	Router         chi.Router
+	releaseService *service.ReleaseService
 }
 
 // Options configures assembly without changing the default HTTP contract.
@@ -33,6 +36,14 @@ type Options struct {
 	// AuthenticatorFactory can replace password-based request authentication.
 	// The supplied resolver continues to expose application users for RBAC.
 	AuthenticatorFactory func(middleware.TokenVerifier, middleware.UserResolver) middleware.Authenticator
+	// ReleaseStorageProvider optionally injects a concrete release storage provider, overriding config.
+	ReleaseStorageProvider releasestorage.Provider
+	// ReleaseStorageRegistry optionally overrides the registry used to construct providers from config.
+	ReleaseStorageRegistry *releasestorage.Registry
+	// ReleaseIntegrityProbe optionally overrides the HTTP(S) HEAD/GET probe used for integrity verification.
+	ReleaseIntegrityProbe service.BlobProbe
+	// ReleasePublisherVerifier optionally overrides the X-Release-Token verifier (static token or short-lived JWT).
+	ReleasePublisherVerifier releaseauth.Verifier
 	// CapabilityProvider optionally overrides the server capabilities map returned
 	// in feature policy responses (for example, to advertise fork-only features).
 	CapabilityProvider domain.ServerCapabilityProvider
@@ -77,6 +88,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	featurePolicyRepo := postgres.NewFeaturePolicyRepository(pool)
 	reportRepo := postgres.NewReportRepository(pool)
 	retentionRepo := postgres.NewRetentionRepository(pool)
+	releaseRepo := postgres.NewReleaseRepository(pool)
 	trashRepo := postgres.NewTrashRepository(pool)
 	auditLogRepo := postgres.NewAuditLogRepository(pool)
 
@@ -122,6 +134,42 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	retentionService.SetDefaultSessionPolicy(defaultSessionPolicy)
 	retentionService.SetPolicyResolver(featurePolicyService)
 	retentionService.SetAuditLogRepository(auditLogRepo)
+
+	releaseStorageProvider := options.ReleaseStorageProvider
+	if releaseStorageProvider == nil {
+		storageReg := options.ReleaseStorageRegistry
+		if storageReg == nil {
+			storageReg = config.DefaultReleaseStorageRegistry()
+		}
+		releaseStorageProvider, err = storageReg.Build(cfg.ReleaseStorageConfig())
+		if err != nil {
+			pool.Close()
+			return nil, &StartupError{Stage: StageConfig, Err: fmt.Errorf("failed to initialize release storage provider: %w", err)}
+		}
+	}
+	releasePublisherVerifier := options.ReleasePublisherVerifier
+	if releasePublisherVerifier == nil {
+		releasePublisherVerifier, err = releaseauth.Build(cfg.ReleasePublisherAuthConfig())
+		if err != nil {
+			pool.Close()
+			return nil, &StartupError{Stage: StageConfig, Err: fmt.Errorf("failed to initialize release publisher auth verifier: %w", err)}
+		}
+	}
+	releaseService := service.NewReleaseService(releaseRepo, releaseStorageProvider, cfg.ReleasePublicPageURL)
+	if releaseStorageProvider != nil {
+		releaseService.SetDownloadBaseURL(cfg.ReleaseDownloadBaseURL)
+		if releasestorage.SupportsIntegrityCheck(releaseStorageProvider) {
+			releaseService.SetIntegrityChecker(service.ReleaseIntegrityConfig{
+				Enabled:         cfg.ReleaseIntegrityCheckEnabled,
+				CacheTTL:        cfg.ReleaseIntegrityCacheTTL,
+				HeadTimeout:     cfg.ReleaseIntegrityHeadTimeout,
+				FollowRedirects: cfg.ReleaseIntegrityFollowRedirects && !releaseStorageProvider.IsPrivate(),
+				MaxRedirects:    cfg.ReleaseIntegrityMaxRedirects,
+			}, options.ReleaseIntegrityProbe)
+		}
+	}
+	releaseService.SetAuditLogRepository(auditLogRepo)
+
 	trashService := service.NewTrashService(trashRepo, featurePolicyService, retentionService, defaultRetentionPolicy, defaultSessionPolicy)
 
 	// Bootstrap initial Superadmin if not exists
@@ -150,6 +198,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 	}
 	reportHandler := handler.NewReportHandler(reportService)
 	retentionHandler := handler.NewRetentionHandler(retentionService)
+	releaseHandler := handler.NewReleaseHandler(releaseService)
 	trashHandler := handler.NewTrashHandler(trashService)
 
 	// Build Chi Router
@@ -204,6 +253,23 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 			r.Post("/register", authHandler.Register)
 			r.Post("/login", authHandler.Login)
 			r.Post("/refresh", authHandler.Refresh)
+		})
+
+		// Public Self-Hosted Release Feeds (Hub Landing Page, Desktop Tauri Updater, Android Updater)
+		r.Route("/releases", func(r chi.Router) {
+			r.Use(middleware.RequestLimits(middleware.MaxRequestBytes, middleware.MaxConcurrentRequests, middleware.RequestTimeout))
+			r.Get("/latest", releaseHandler.GetPublicLatest)
+			r.Get("/desktop/latest.json", releaseHandler.GetDesktopLatestJSON)
+			r.Get("/download/{version}/{fileName}", releaseHandler.DownloadReleaseAsset)
+		})
+
+		// Internal CI Release Publisher (X-Release-Token static/JWT or Superadmin JWT)
+		r.Route("/internal", func(r chi.Router) {
+			r.Use(middleware.RequestLimits(middleware.MaxRequestBytes, middleware.MaxConcurrentRequests, middleware.RequestTimeout))
+			r.With(
+				middleware.RequireSuperadminOrReleaseVerifier(authenticator, releasePublisherVerifier),
+				middleware.RequireSingleJSONDocument,
+			).Post("/releases", releaseHandler.PublishInternal)
 		})
 
 		// Authenticated Routes
@@ -340,14 +406,23 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 				r.With(middleware.RequireCapability(domain.CapUsersManageAll)).Put("/users/{userId}/role", adminHandler.UpdateUserRole)
 				r.With(middleware.RequireCapability(domain.CapUsersDelete)).Post("/users/{userId}/reactivate", adminHandler.ReactivateUser)
 				r.With(middleware.RequireCapability(domain.CapUsersDelete)).Delete("/users/{userId}", adminHandler.DeleteUser)
+
+				r.Route("/releases", func(r chi.Router) {
+					r.With(middleware.RequireCapability(domain.CapSystemSettings)).Get("/", releaseHandler.ListAdmin)
+					r.With(middleware.RequireCapability(domain.CapSystemSettings)).Post("/{releaseId}/activate", releaseHandler.ActivateAdmin)
+					r.With(middleware.RequireCapability(domain.CapSystemSettings)).Post("/{releaseId}/verify", releaseHandler.VerifyAdmin)
+					r.With(middleware.RequireCapability(domain.CapSystemSettings), middleware.RequireSingleJSONDocument).Patch("/{releaseId}", releaseHandler.UpdateNotesAdmin)
+					r.With(middleware.RequireCapability(domain.CapSystemSettings)).Delete("/{releaseId}", releaseHandler.DeleteAdmin)
+				})
 			})
 		})
 	})
 
 	return &App{
-		Config: cfg,
-		Pool:   pool,
-		Router: r,
+		Config:         cfg,
+		Pool:           pool,
+		Router:         r,
+		releaseService: releaseService,
 	}, nil
 }
 
@@ -362,8 +437,11 @@ func selectAuthenticator(options Options, verifier middleware.TokenVerifier, use
 	return authenticator, nil
 }
 
-// Close gracefully closes the underlying database pool
+// Close gracefully closes background workers and the underlying database pool
 func (a *App) Close() {
+	if a.releaseService != nil {
+		a.releaseService.Close()
+	}
 	if a.Pool != nil {
 		a.Pool.Close()
 	}

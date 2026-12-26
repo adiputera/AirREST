@@ -116,6 +116,9 @@ tags:
   - name: Feature Controls
     description: Global cloud collection capabilities controlled by superadmins
 
+  - name: Release Distribution
+    description: Self-hosted Desktop and Android release feeds, CI publishing, and admin release management
+
 paths:
   /:
     get:
@@ -3787,8 +3790,366 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/releases/latest:
+    get:
+      tags:
+        - Release Distribution
+      summary: Get active release and public installer downloads
+      description: Public endpoint returning the currently active unified Desktop and Android release metadata and resolved HTTPS download URLs for the Hub Landing Page and Android updater. Returns `data.release = null` when no active release is published or no release storage provider is configured.
+      security: []
+      responses:
+        '200':
+          description: Active public release payload (or null when none published).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicReleaseResponseEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/releases/desktop/latest.json:
+    get:
+      tags:
+        - Release Distribution
+      summary: Get Tauri v2 desktop updater manifest
+      description: Public endpoint serving the unwrapped Tauri v2 updater JSON manifest for the active release (`version`, `notes`, `pub_date`, optional `release_url`, and signed `platforms` map). Returns HTTP `204 No Content` when no active desktop updater release is available.
+      security: []
+      responses:
+        '200':
+          description: Tauri v2 updater JSON manifest.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DesktopUpdaterManifest'
+        '204':
+          description: No active desktop updater release available.
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/releases/download/{version}/{fileName}:
+    get:
+      tags:
+        - Release Distribution
+      summary: Redirect to a release asset download URL
+      description: "Public endpoint that validates an asset on the currently active release, increments the asset's `download_count` best-effort, and responds with `302 Found` redirecting to either a freshly generated short-lived signed download URL (when a private storage provider such as `azure_blob` is configured) or the configured public/custom storage URL. For built-in `public` and `azure_blob` providers (and custom providers implementing `IntegrityCapable`), runs cached `HEAD`/ETag integrity verification when enabled. Sets `Cache-Control: no-store` and `Referrer-Policy: no-referrer`."
+      security: []
+      parameters:
+        - name: version
+          in: path
+          required: true
+          description: Active semantic version (with or without leading `v`, e.g. `v1.25.1`).
+          schema:
+            type: string
+        - name: fileName
+          in: path
+          required: true
+          description: Exact asset file name belonging to the active release.
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect to the resolved or short-lived signed storage URL.
+          headers:
+            Location:
+              description: Direct HTTPS download URL (including short-lived signed query parameters when a private storage provider is active).
+              schema:
+                type: string
+                format: uri
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
+        '404':
+          description: Release asset not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: Release asset integrity check failed (status mismatch, missing object, or changed ETag/Content-Length).
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/internal/releases:
+    post:
+      tags:
+        - Release Distribution
+      summary: Register or upsert a unified Desktop and Android release from CI
+      description: "Registers or idempotently updates a release by version along with its platform assets, optionally activating it atomically (defaults to `activate = true`). Protected by `X-Release-Token` (static secret or short-lived `HS256`/`EdDSA` JWT with required `iat`, `exp`, `iss`, `aud`, and bounded max TTL) or Superadmin Bearer JWT (`system:settings`) when `X-Release-Token` is omitted."
+      security:
+        - ReleaseTokenAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishReleaseRequest'
+      responses:
+        '201':
+          description: Release registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppReleaseResponseEnvelope'
+        '400':
+          description: Invalid SemVer, storage path, SHA-256 digest, or Tauri signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Superadmin access required when X-Release-Token is not provided.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/releases:
+    get:
+      tags:
+        - Release Distribution
+      summary: List all registered releases
+      description: Returns all registered releases ordered newest-first with asset metadata and active status. Requires `system:settings` capability.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of registered releases.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReleaseListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden; requires `system:settings` capability.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/releases/{releaseId}/activate:
+    post:
+      tags:
+        - Release Distribution
+      summary: Activate or rollback to a registered release
+      description: Atomically activates the specified release and deactivates any previously active release. Requires `system:settings` capability.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: releaseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Activated release.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppReleaseResponseEnvelope'
+        '400':
+          description: Invalid release UUID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden; requires `system:settings` capability.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Release not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/releases/{releaseId}/verify:
+    post:
+      tags:
+        - Release Distribution
+      summary: Verify SHA-256 checksums and ETags for all assets in a release
+      description: Synchronously streams and verifies SHA-256 digests and sizes for all assets of the specified release from the configured release storage provider, updates verification metadata in PostgreSQL, clears the download HEAD cache, and records a `system.release_verify` audit log entry. Requires `system:settings` capability and a configured release storage provider.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: releaseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Updated release with per-asset verification status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppReleaseResponseEnvelope'
+        '400':
+          description: Invalid release UUID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden; requires `system:settings` capability.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Release not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/releases/{releaseId}:
+    patch:
+      tags:
+        - Release Distribution
+      summary: Update release notes
+      description: Updates the release notes markdown/text for an existing release. Requires `system:settings` capability.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: releaseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateReleaseNotesRequest'
+      responses:
+        '200':
+          description: Updated release.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppReleaseResponseEnvelope'
+        '400':
+          description: Invalid release UUID or payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden; requires `system:settings` capability.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Release not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags:
+        - Release Distribution
+      summary: Delete an inactive or draft release
+      description: Deletes an inactive or draft release and its assets. Deleting the currently active release is rejected with `409 CONFLICT`. Requires `system:settings` capability.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: releaseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Release deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required:
+                      - deleted
+                    properties:
+                      deleted:
+                        type: boolean
+                        example: true
+        '400':
+          description: Invalid release UUID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden; requires `system:settings` capability.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Release not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: Cannot delete the currently active release.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
 components:
   securitySchemes:
+    ReleaseTokenAuth:
+      type: apiKey
+      in: header
+      name: X-Release-Token
+      description: Optional CI publisher credential (static secret matching RELEASE_PUBLISHER_TOKEN, or short-lived HS256/EdDSA JWT configured via RELEASE_PUBLISHER_AUTH_MODE and RELEASE_PUBLISHER_JWT_*) for registering self-hosted releases.
+
     CronSecretAuth:
       type: apiKey
       in: header
@@ -7537,6 +7898,322 @@ components:
           example: true
         data:
           $ref: '#/components/schemas/AuditLogFilterOptions'
+    AppReleaseAsset:
+      type: object
+      required:
+        - id
+        - release_id
+        - os_family
+        - platform
+        - installer_type
+        - arch_label
+        - file_name
+        - storage_path
+        - size_bytes
+        - sha256
+        - is_updater_artifact
+        - is_download_visible
+        - download_count
+        - verification_status
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        release_id:
+          type: string
+          format: uuid
+        os_family:
+          type: string
+          enum: [windows, macos, linux, android]
+        platform:
+          type: string
+          example: windows-x86_64
+        installer_type:
+          type: string
+          enum: [nsis, msi, app, dmg, appimage, deb, rpm, apk]
+        arch_label:
+          type: string
+          example: x64
+        file_name:
+          type: string
+        storage_path:
+          type: string
+        download_url:
+          type: string
+        signature:
+          type: [string, 'null']
+        size_bytes:
+          type: integer
+          format: int64
+        sha256:
+          type: string
+        is_updater_artifact:
+          type: boolean
+        is_download_visible:
+          type: boolean
+        download_count:
+          type: integer
+          format: int64
+          minimum: 0
+        verified_etag:
+          type: [string, 'null']
+        verification_status:
+          type: string
+          enum: [pending, verified, mismatch, error]
+        verified_at:
+          type: [string, 'null']
+          format: date-time
+        verification_error:
+          type: [string, 'null']
+        last_checked_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    AppRelease:
+      type: object
+      required:
+        - id
+        - version
+        - notes
+        - pub_date
+        - is_active
+        - published_by
+        - total_download_count
+        - created_at
+        - updated_at
+        - assets
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: string
+          example: 1.25.1
+        notes:
+          type: string
+        pub_date:
+          type: string
+          format: date-time
+        is_active:
+          type: boolean
+        published_by:
+          type: string
+        total_download_count:
+          type: integer
+          format: int64
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        assets:
+          type: array
+          items:
+            $ref: '#/components/schemas/AppReleaseAsset'
+    PublicReleaseAsset:
+      type: object
+      required:
+        - os_family
+        - platform
+        - installer_type
+        - arch_label
+        - file_name
+        - download_url
+        - size_bytes
+        - sha256
+      properties:
+        os_family:
+          type: string
+          enum: [windows, macos, linux, android]
+        platform:
+          type: string
+        installer_type:
+          type: string
+          enum: [nsis, msi, app, dmg, appimage, deb, rpm, apk]
+        arch_label:
+          type: string
+        file_name:
+          type: string
+        download_url:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+        sha256:
+          type: string
+    PublicRelease:
+      type: object
+      required:
+        - version
+        - notes
+        - pub_date
+        - assets
+      properties:
+        version:
+          type: string
+        notes:
+          type: string
+        pub_date:
+          type: string
+          format: date-time
+        release_url:
+          type: string
+        assets:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicReleaseAsset'
+    PublicReleaseResponseEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required:
+            - release
+          properties:
+            release:
+              oneOf:
+                - $ref: '#/components/schemas/PublicRelease'
+                - type: 'null'
+    DesktopUpdaterPlatformEntry:
+      type: object
+      required:
+        - signature
+        - url
+      properties:
+        signature:
+          type: string
+        url:
+          type: string
+    DesktopUpdaterManifest:
+      type: object
+      required:
+        - version
+        - notes
+        - pub_date
+        - platforms
+      properties:
+        version:
+          type: string
+        notes:
+          type: string
+        pub_date:
+          type: string
+          format: date-time
+        release_url:
+          type: string
+        platforms:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/DesktopUpdaterPlatformEntry'
+    PublishReleaseAssetInput:
+      type: object
+      additionalProperties: false
+      required:
+        - os_family
+        - platform
+        - installer_type
+        - file_name
+        - storage_path
+        - size_bytes
+        - sha256
+      properties:
+        os_family:
+          type: string
+          enum: [windows, macos, linux, android]
+        platform:
+          type: string
+        installer_type:
+          type: string
+          enum: [nsis, msi, app, dmg, appimage, deb, rpm, apk]
+        arch_label:
+          type: string
+        file_name:
+          type: string
+        storage_path:
+          type: string
+        signature:
+          type: [string, 'null']
+        size_bytes:
+          type: integer
+          format: int64
+        sha256:
+          type: string
+        is_updater_artifact:
+          type: boolean
+        is_download_visible:
+          type: [boolean, 'null']
+    PublishReleaseRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+        - assets
+      properties:
+        version:
+          type: string
+        notes:
+          type: string
+        pub_date:
+          type: [string, 'null']
+          format: date-time
+        published_by:
+          type: string
+        activate:
+          type: [boolean, 'null']
+        assets:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PublishReleaseAssetInput'
+    UpdateReleaseNotesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - notes
+      properties:
+        notes:
+          type: string
+    AppReleaseResponseEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: '#/components/schemas/AppRelease'
+    AdminReleaseListEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required:
+            - releases
+          properties:
+            releases:
+              type: array
+              items:
+                $ref: '#/components/schemas/AppRelease'
+
   responses:
     PayloadTooLarge:
       description: 'PAYLOAD_TOO_LARGE: body exceeds 4194304 bytes. Sync/import may also return BATCH_LIMIT_EXCEEDED

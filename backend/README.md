@@ -69,6 +69,26 @@ Set `JWT_SECRET` to the generated value and supply your own bootstrap email/pass
 | `DB_MAX_CONNS` | Optional | `25` (Docker) / `4` (Vercel) | Maximum connections in `pgxpool`. |
 | `DB_MIN_CONNS` | Optional | `2` (Docker) / `1` (Vercel) | Minimum idle connections in `pgxpool`. |
 | `SKIP_MIGRATIONS` | Optional | `false` | Skip automatic boot schema migrations. Recommended `true` for Vercel **Production** (see [Migration Strategy on Vercel](#4-migration-strategy-on-vercel)). Also selects the initialization deadline: 20 s when skipped, 120 s when migrations may run. |
+| `RELEASE_STORAGE_PROVIDER` | Release distribution | `auto` | Storage provider: `auto`, `none`, `public`, `azure_blob`, or a custom provider registered via `app.Options.ReleaseStorageRegistry`. |
+| `RELEASE_STORAGE_BASE_URL` | Release distribution | Empty | Public HTTPS base URL for release artifacts (legacy alias: `AZURE_BLOB_BASE_URL`). |
+| `RELEASE_STORAGE_CONTAINER` | Release distribution | Empty | Optional container name used to derive base URL for providers such as `azure_blob` (legacy alias: `AZURE_STORAGE_CONTAINER`). |
+| `RELEASE_STORAGE_CONNECTION_STRING` | Release distribution | Empty | Optional provider connection string enabling 302 signed redirects (legacy alias: `BLOB_CONNECTION_STRING`). |
+| `RELEASE_STORAGE_SIGNED_URL_TTL_MINUTES` | Release distribution | `15` | Signed download URL lifetime in minutes (`1..1440`; legacy alias: `RELEASE_STORAGE_SAS_TTL_MINUTES`). |
+| `RELEASE_INTEGRITY_CHECK_ENABLED` | Release distribution | `true` | Enables ETag/SHA-256 verification for integrity-capable storage providers. |
+| `RELEASE_INTEGRITY_CACHE_TTL_SECONDS` | Release distribution | `60` | In-memory cache TTL in seconds (`0..3600`) for download `HEAD`/`ETag` checks. |
+| `RELEASE_INTEGRITY_HEAD_TIMEOUT_MS` | Release distribution | `3000` | Timeout in milliseconds (`250..30000`) for storage `HEAD` integrity probes. |
+| `RELEASE_INTEGRITY_FOLLOW_REDIRECTS` | Release distribution | `false` | Allows HTTPS-only, SSRF-guarded redirects during integrity probes for non-private `public` providers (e.g., GitHub Releases). Private providers (`azure_blob`) always remain no-redirect. |
+| `RELEASE_INTEGRITY_MAX_REDIRECTS` | Release distribution | `3` | Maximum redirect hops (`1..10`) followed when `RELEASE_INTEGRITY_FOLLOW_REDIRECTS=true`. |
+| `RELEASE_DOWNLOAD_BASE_URL` | Release distribution | Request origin | Optional explicit public HTTPS API origin (e.g. `https://api.example.com`) used when emitting `/api/v1/releases/download/...` links in `/latest`, `desktop/latest.json`, and admin responses across all storage providers (`public`, `azure_blob`, and custom). |
+| `RELEASE_PUBLIC_PAGE_URL` | Release distribution | Empty | Public Hub landing page URL returned in `release_url` for self-hosted release feeds. |
+| `RELEASE_PUBLISHER_AUTH_MODE` | Release CI | `auto` | Auth mode for `X-Release-Token` on `POST /api/v1/internal/releases`: `auto` (prioritizes JWT over static token with a warning if both are set), `static`, `jwt`, or `disabled` (Superadmin Bearer JWT only). |
+| `RELEASE_PUBLISHER_TOKEN` | Release CI | Empty | Optional high-entropy static secret accepted via `X-Release-Token` in `static` / `auto` mode. |
+| `RELEASE_PUBLISHER_JWT_ALG` | Release CI | Empty | Short-lived JWT signing algorithm for `X-Release-Token`: `HS256` or `EdDSA` (`Ed25519`). |
+| `RELEASE_PUBLISHER_JWT_SECRET` | Release CI | Empty | Required for `HS256`. High-entropy 32+ char secret strictly separate from login `JWT_SECRET`. |
+| `RELEASE_PUBLISHER_JWT_PUBLIC_KEY` | Release CI | Empty | Required for `EdDSA`. Accepts PEM SPKI (literal newlines or `\n`-escaped), base64 SPKI DER, or base64 raw 32-byte Ed25519 public key. |
+| `RELEASE_PUBLISHER_JWT_ISSUER` | Release CI | `airrest-release-ci` | Required JWT `iss` claim for release publisher tokens. |
+| `RELEASE_PUBLISHER_JWT_AUDIENCE` | Release CI | `airrest-release-publisher` | Required JWT `aud` claim for release publisher tokens. |
+| `RELEASE_PUBLISHER_JWT_MAX_TTL_SECONDS` | Release CI | `300` | Maximum allowed JWT lifetime (`exp - iat`) in seconds (`60..900`, `30s` clock skew tolerated). |
 
 
 ---
@@ -300,6 +320,17 @@ A pre-configured collection is included: `backend/airrest_api_collection.json`.
 
 - Apply `005_user_token_version.sql` before starting the updated backend when `SKIP_MIGRATIONS=true`. Automatic migrations otherwise apply it on startup. Existing sessions must sign in again after deployment.
 - Apply `006_standardize_default_workspaces.sql` to standardize legacy default private workspaces (`Superadmin Workspace`, `My Workspace`, `Personal Workspace`) to `Default Workspace` when `SKIP_MIGRATIONS=true`. Automatic migrations apply it on startup.
+- Apply `029_app_releases.sql` and `030_release_asset_download_count.sql` before starting the updated backend when `SKIP_MIGRATIONS=true` if you use self-hosted Desktop & Android release feeds (`GET /api/v1/releases/latest`, `GET /api/v1/releases/desktop/latest.json`, `GET /api/v1/releases/download/{version}/{fileName}`, `POST /api/v1/internal/releases`, and `/api/v1/admin/releases*`). Automatic migrations apply them on startup.
+- **Release publisher key generation (`scripts/publish-release.mjs` & backend):**
+  - Separate `HS256` secret (never reuse `JWT_SECRET`):
+    ```bash
+    openssl rand -hex 32
+    ```
+  - Asymmetric `EdDSA` (`Ed25519`) keypair (keep private key in CI only, put public key in backend `RELEASE_PUBLISHER_JWT_PUBLIC_KEY`):
+    ```bash
+    openssl genpkey -algorithm ED25519 -out release-publisher.key
+    openssl pkey -in release-publisher.key -pubout -out release-publisher.pub
+    ```
 - Password updates atomically increment `users.token_version`. Access and refresh tokens with an old or missing version return `401`; self-service password changes return replacement tokens for the current device, while administrator resets revoke every target-user session. Requests authenticated before a reset may finish.
 - If old default credentials were used, rotate both the signing key and administrator password. Startup validation does not repair existing credentials.
 - Requests are limited to 4 MiB, 16 concurrent handlers per instance, and 300 seconds (5 minutes). Oversize requests return `413`; saturation returns `503 SERVER_BUSY` with `Retry-After: 1`; expiration returns `503 REQUEST_TIMEOUT`. Proxy limits may be smaller.

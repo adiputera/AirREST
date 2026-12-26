@@ -10,6 +10,7 @@ import (
 
 	"github.com/adiputera/airrest-backend/core/domain"
 	"github.com/adiputera/airrest-backend/core/repository/postgres"
+	"github.com/adiputera/airrest-backend/pkg/releaseauth"
 	"github.com/adiputera/airrest-backend/pkg/response"
 	"github.com/adiputera/airrest-backend/pkg/token"
 	"github.com/google/uuid"
@@ -18,7 +19,8 @@ import (
 type contextKey string
 
 const (
-	UserContextKey contextKey = "currentUser"
+	UserContextKey                 contextKey = "currentUser"
+	ReleasePublisherAuthContextKey contextKey = "releasePublisherAuth"
 )
 
 // TokenVerifier validates an access credential. The password adapter retains JWT
@@ -129,35 +131,91 @@ func RequireCapability(cap domain.SystemCapability) func(http.Handler) http.Hand
 // RequireSuperadminOrCronSecret authorizes either a matching X-Cron-Secret header
 // (when configured) or an authenticated session with system settings capability.
 func RequireSuperadminOrCronSecret(authenticator Authenticator, cronSecret string) func(http.Handler) http.Handler {
+	return requireSuperadminOrHeaderSecret(authenticator, "X-Cron-Secret", cronSecret, "invalid cron secret")
+}
+
+// RequireSuperadminOrReleaseToken authorizes either a matching static X-Release-Token header
+// (when configured) or an authenticated session with system settings capability.
+func RequireSuperadminOrReleaseToken(authenticator Authenticator, releaseToken string) func(http.Handler) http.Handler {
+	var verifier releaseauth.Verifier
+	if strings.TrimSpace(releaseToken) != "" {
+		if v, err := releaseauth.NewStaticTokenVerifier(releaseToken); err == nil {
+			verifier = v
+		}
+	}
+	return RequireSuperadminOrReleaseVerifier(authenticator, verifier)
+}
+
+// RequireSuperadminOrReleaseVerifier authorizes either a valid X-Release-Token credential verified
+// by verifier (static token or short-lived HS256/EdDSA JWT) or an authenticated Superadmin session.
+// When X-Release-Token is present, failures immediately return 401 without falling back to Bearer auth.
+func RequireSuperadminOrReleaseVerifier(authenticator Authenticator, verifier releaseauth.Verifier) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if providedSecret := r.Header.Get("X-Cron-Secret"); providedSecret != "" {
-				if cronSecret != "" && subtle.ConstantTimeCompare([]byte(providedSecret), []byte(cronSecret)) == 1 {
+			if provided := r.Header.Get("X-Release-Token"); provided != "" {
+				if verifier == nil {
+					response.Error(w, http.StatusUnauthorized, "invalid release token", "UNAUTHORIZED")
+					return
+				}
+				authResult, err := verifier.Verify(provided)
+				if err != nil {
+					response.Error(w, http.StatusUnauthorized, "invalid release token", "UNAUTHORIZED")
+					return
+				}
+				ctx := context.WithValue(r.Context(), ReleasePublisherAuthContextKey, &authResult)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+
+			authenticateSuperadmin(authenticator, next, w, r)
+		})
+	}
+}
+
+func requireSuperadminOrHeaderSecret(authenticator Authenticator, headerName, expectedSecret, invalidMsg string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if providedSecret := r.Header.Get(headerName); providedSecret != "" {
+				if expectedSecret != "" && subtle.ConstantTimeCompare([]byte(providedSecret), []byte(expectedSecret)) == 1 {
 					next.ServeHTTP(w, r)
 					return
 				}
-				response.Error(w, http.StatusUnauthorized, "invalid cron secret", "UNAUTHORIZED")
+				response.Error(w, http.StatusUnauthorized, invalidMsg, "UNAUTHORIZED")
 				return
 			}
 
-			user, authErr := authenticator.Authenticate(r)
-			if authErr != nil {
-				response.Error(w, authErr.Status, authErr.Message, authErr.Code)
-				return
-			}
-			if user == nil {
-				response.Error(w, http.StatusUnauthorized, "unauthenticated", "UNAUTHORIZED")
-				return
-			}
-			if !user.HasCapability(domain.CapSystemSettings) {
-				response.Error(w, http.StatusForbidden, "forbidden: superadmin access required", "FORBIDDEN")
-				return
-			}
-
-			ctx := context.WithValue(r.Context(), UserContextKey, user)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			authenticateSuperadmin(authenticator, next, w, r)
 		})
 	}
+}
+
+func authenticateSuperadmin(authenticator Authenticator, next http.Handler, w http.ResponseWriter, r *http.Request) {
+	user, authErr := authenticator.Authenticate(r)
+	if authErr != nil {
+		response.Error(w, authErr.Status, authErr.Message, authErr.Code)
+		return
+	}
+	if user == nil {
+		response.Error(w, http.StatusUnauthorized, "unauthenticated", "UNAUTHORIZED")
+		return
+	}
+	if !user.HasCapability(domain.CapSystemSettings) {
+		response.Error(w, http.StatusForbidden, "forbidden: superadmin access required", "FORBIDDEN")
+		return
+	}
+
+	ctx := context.WithValue(r.Context(), UserContextKey, user)
+	next.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// GetReleasePublisherAuthFromContext extracts verified machine publisher metadata from context.
+func GetReleasePublisherAuthFromContext(ctx context.Context) *releaseauth.AuthResult {
+	if val := ctx.Value(ReleasePublisherAuthContextKey); val != nil {
+		if result, ok := val.(*releaseauth.AuthResult); ok {
+			return result
+		}
+	}
+	return nil
 }
 
 // GetUserFromContext extracts the *domain.User from request context

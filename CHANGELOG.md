@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.27.0] - 2026-12-27
+
+### Added
+- **Self-Hosted Release Distribution & Auto-Updater Endpoints (Backend & CI)**: Added pluggable self-hosted release feeds supporting public storage and Azure Blob signed downloads, Tauri Desktop updater manifests, download counters, cached checksum/ETag integrity verification with safe redirects, and transactional release publishing with rollback, notes editing, and deletion controls.
+- **Dedicated Release Publisher Authentication (Backend & CI)**: Added support for authenticating automated release publishing separately from user login sessions via either a static release token or short-lived `HS256`/`EdDSA` JWT credentials, complete with configurable issuer, audience, and TTL validation and automatic fresh token minting on retries.
+- **Public Download Landing Page & Admin Release Management (Hub)**: Added an optional public download landing page (enabled via `VITE_ENABLE_LANDING_PAGE=true`) with automatic OS detection, per-platform installer cards, SHA-256 copy buttons, and formatted release notes, alongside a **Releases** admin view for activating/rolling back versions, viewing download counts, verifying artifact integrity, editing release notes, and deleting inactive releases.
+
 ## [1.26.0] - 2026-12-25
 
 ### Added

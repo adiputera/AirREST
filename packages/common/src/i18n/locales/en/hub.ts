@@ -700,4 +700,103 @@ export const hubEnMessages = {
   'hub.projects.selectDestinationPlaceholder': 'Select a destination project...',
   'hub.projects.moveModalHint':
     'Collection and all requests will be relocated to the selected project.',
+
+  // Landing Page (Self-Hosted Release Distribution)
+  'hub.landing.subtitle': 'Self-Hosted API Testing Studio & Collaborative Hub',
+  'hub.landing.badge': 'Desktop & Android Self-Hosted Distribution',
+  'hub.landing.heroTitle': 'Fast, Offline-Ready API Studio with Team Sync & RBAC',
+  'hub.landing.heroDesc':
+    'Design, test, load-benchmark, and synchronize REST APIs across Windows, macOS, Linux, and Android. Sign in to collaborate with teams in AirREST Hub.',
+  'hub.landing.openHub': 'Open Hub',
+  'hub.landing.openHubWorkspace': 'Open Hub Workspace',
+  'hub.landing.signInToHub': 'Sign in to Hub',
+  'hub.landing.viewAllPlatforms': 'View All Platforms',
+  'hub.landing.downloadFor': 'Download for {os}',
+  'hub.landing.downloadDefaultTitle': 'Download AirREST',
+  'hub.landing.latestReleaseMeta': 'Latest active release v{version} • Published {date}',
+  'hub.landing.installersSubtitle': 'Self-hosted Desktop & Android installers',
+  'hub.landing.refreshAria': 'Refresh release metadata',
+  'hub.landing.checkingLatest': 'Checking latest active release...',
+  'hub.landing.loadErrorFallback': 'Unable to load installer information.',
+  'hub.landing.retry': 'Retry',
+  'hub.landing.emptyTitle': 'No installers have been published yet',
+  'hub.landing.emptyDesc':
+    'Once a release is registered and activated, download links for Desktop and Android will appear here automatically.',
+  'hub.landing.shaCopied': 'SHA-256 copied',
+  'hub.landing.allPlatformsTitle': 'All Platforms & Installers',
+  'hub.landing.download': 'Download',
+  'hub.landing.releaseNotesTitle': 'Release Notes (v{version})',
+  'hub.landing.noReleaseNotes': 'No release notes provided for this version.',
+  'hub.landing.installHint.windows':
+    'Run the .exe installer for automatic background updates, or use the .msi package for managed deployment.',
+  'hub.landing.installHint.macos':
+    'Open the .dmg matching your Mac (Apple Silicon M-series or Intel) and drag AirREST to Applications.',
+  'hub.landing.installHint.linux':
+    'AppImage supports in-app auto-updates (chmod +x to run). Debian/Ubuntu (.deb) and Fedora/RHEL (.rpm) packages are also provided.',
+  'hub.landing.installHint.android':
+    'Download the APK on your device, open it from Downloads, and allow installation from your browser if prompted.',
+  'hub.landing.feature.syncTitle': 'Team Sync & RBAC',
+  'hub.landing.feature.syncDesc':
+    'Collaborate on collections and environments across workspaces with role-based permissions and optimistic concurrency.',
+  'hub.landing.feature.perfTitle': 'Performance & Stress Runner',
+  'hub.landing.feature.perfDesc':
+    'Run Load, Stress, Functional, and Chained API suites with high concurrency natively on Desktop.',
+  'hub.landing.feature.authTitle': 'Modern Auth Protocols',
+  'hub.landing.feature.authDesc':
+    'Built-in OAuth 2.0 OIDC discovery, JWT inspector, AWS SigV4, Digest, mTLS, and secret redaction on exports.',
+  'hub.landing.feature.governanceTitle': 'Governance',
+  'hub.landing.feature.governanceDesc':
+    'Centralized feature policies, role-based access controls, and security audit trails.',
+
+  // Releases Management View (Admin)
+  'hub.nav.releases': 'Releases',
+  'hub.releases.title': 'Release Management & Rollback',
+  'hub.releases.subtitle':
+    'Control the active Desktop & Android release served on the Landing Page and auto-updater endpoints.',
+  'hub.releases.restrictedTitle': 'Access Restricted',
+  'hub.releases.restrictedDesc':
+    'Only administrators with system settings permission can manage self-hosted releases.',
+  'hub.releases.loading': 'Loading registered releases...',
+  'hub.releases.emptyTitle': 'No releases registered yet',
+  'hub.releases.emptyDesc':
+    'Upload installers to your configured storage provider and register a release to manage it here.',
+  'hub.releases.activeBadge': 'Active',
+  'hub.releases.inactiveBadge': 'Inactive',
+  'hub.releases.mismatchBadge': 'Integrity Mismatch',
+  'hub.releases.verifyErrorBadge': 'Verification Error',
+  'hub.releases.publishedMeta': 'Published {date} by <author>{author}</author> • {count} artifact(s) • {downloads} download(s)',
+  'hub.releases.activateRollback': 'Activate / Rollback',
+  'hub.releases.verify': 'Verify Integrity',
+  'hub.releases.verifying': 'Verifying...',
+  'hub.releases.verifyTitle': 'Verify SHA-256 checksums and ETags against storage',
+  'hub.releases.editNotes': 'Edit Notes',
+  'hub.releases.delete': 'Delete',
+  'hub.releases.statusVerified': 'Verified',
+  'hub.releases.statusMismatch': 'Mismatch',
+  'hub.releases.statusError': 'Error',
+  'hub.releases.statusPending': 'Pending',
+  'hub.releases.colAsset': 'Asset',
+  'hub.releases.colPlatform': 'Platform',
+  'hub.releases.colSize': 'Size',
+  'hub.releases.colDownloads': 'Downloads',
+  'hub.releases.colIntegrity': 'Integrity',
+  'hub.releases.colUpdater': 'Updater',
+  'hub.releases.colChecksum': 'SHA-256',
+  'hub.releases.colAction': 'Action',
+  'hub.releases.download': 'Download',
+  'hub.releases.downloadActiveOnly': 'Only assets on the active release can be downloaded',
+  'hub.releases.downloadUnavailable': 'Download URL unavailable',
+  'hub.releases.confirmActivateTitle': 'Activate v{version}?',
+  'hub.releases.confirmActivateBody':
+    'This will immediately switch the Landing Page downloads, Desktop <code>latest.json</code>, and Android updater endpoint to <strong>v{version}</strong>.',
+  'hub.releases.confirmActivateNote':
+    'Note: Desktop auto-updater enforces forward-only SemVer checks—users who already installed a newer version will remain on that version until a higher patch release is published.',
+  'hub.releases.confirmDeleteTitle': 'Delete v{version}?',
+  'hub.releases.confirmDeleteButton': 'Delete Release',
+  'hub.releases.confirmDeleteBody':
+    'This removes <strong>v{version}</strong> metadata from the Hub database. Installer binaries in storage are untouched.',
+  'hub.releases.editNotesModalTitle': 'Edit Release Notes (v{version})',
+  'hub.releases.editNotesPlaceholder': '### Added\n- Describe changes for this release',
+  'hub.releases.saveNotes': 'Save Notes',
+  'hub.releases.cancel': 'Cancel',
 } as const;

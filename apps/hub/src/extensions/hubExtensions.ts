@@ -1,5 +1,8 @@
 import type React from 'react';
+import { Package } from 'lucide-react';
 import type { SystemCapability } from '../types';
+import { LandingView } from '../pages/LandingView';
+import { ReleasesView } from '../pages/ReleasesView';
 
 export interface HubLandingViewProps {
   isAuthenticated: boolean;
@@ -42,9 +45,21 @@ export interface HubExtensions {
   extraRoutes: readonly HubExtraRoute[];
 }
 
+const enableLandingPage = import.meta.env?.VITE_ENABLE_LANDING_PAGE === 'true';
+
 export const hubExtensions: HubExtensions = {
-  LandingView: null,
+  LandingView: enableLandingPage ? LandingView : null,
   LoginView: null,
-  extraTabs: [],
+  extraTabs: [
+    {
+      id: 'releases',
+      path: '/releases',
+      label: 'Releases',
+      icon: Package,
+      badge: 'System',
+      requiredCapability: 'system:settings',
+      Component: ReleasesView,
+    },
+  ],
   extraRoutes: [],
 };

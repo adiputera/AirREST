@@ -2655,6 +2655,234 @@
           }
         }
       ]
+    },
+    {
+      "name": "Release Distribution",
+      "item": [
+        {
+          "name": "Get Public Latest Release",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/releases/latest",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "releases",
+                "latest"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Desktop Updater Manifest (latest.json)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/releases/desktop/latest.json",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "releases",
+                "desktop",
+                "latest.json"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Download Release Asset (302 Redirect)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/releases/download/{{releaseVersion}}/{{releaseFileName}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "releases",
+                "download",
+                "{{releaseVersion}}",
+                "{{releaseFileName}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Publish Internal Release (CI)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Release-Token",
+                "value": "{{releaseToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"1.25.1\",\n  \"notes\": \"Initial self-hosted release\",\n  \"activate\": true,\n  \"assets\": []\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/internal/releases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "internal",
+                "releases"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List Admin Releases",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/releases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "releases"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Activate or Rollback Release",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/releases/{{releaseId}}/activate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "releases",
+                "{{releaseId}}",
+                "activate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Verify Release Assets (Integrity)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/releases/{{releaseId}}/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "releases",
+                "{{releaseId}}",
+                "verify"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Release Notes",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"Updated release notes\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/releases/{{releaseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "releases",
+                "{{releaseId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Inactive Release",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/releases/{{releaseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "releases",
+                "{{releaseId}}"
+              ]
+            }
+          }
+        }
+      ]
     }
   ],
   "variable": [
@@ -2724,6 +2952,22 @@
     },
     {
       "key": "targetCollectionId",
+      "value": ""
+    },
+    {
+      "key": "releaseToken",
+      "value": ""
+    },
+    {
+      "key": "releaseId",
+      "value": ""
+    },
+    {
+      "key": "releaseVersion",
+      "value": ""
+    },
+    {
+      "key": "releaseFileName",
       "value": ""
     }
   ]

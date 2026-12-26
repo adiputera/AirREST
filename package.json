@@ -1,6 +1,6 @@
 {
   "name": "airrest",
-  "version": "1.26.0",
+  "version": "1.27.0",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -89,7 +89,7 @@
     "test:request-undo": "node --test scripts/request-undo.test.mjs",
     "test:json-formatters": "node --test scripts/json-formatters.test.mjs",
     "test:i18n": "node --test scripts/i18n.test.mjs",
-    "test:release-notes": "node --test scripts/extract-release-notes.test.mjs scripts/generate-updater-manifest.test.mjs",
+    "test:release-notes": "node --test scripts/extract-release-notes.test.mjs scripts/generate-updater-manifest.test.mjs scripts/publish-release.test.mjs",
     "test:tauri-updater-config": "node --test scripts/configure-tauri-updater.test.mjs",
     "test:version-bumper": "node --test scripts/version-bumper.test.mjs",
     "test:theme": "node --test scripts/theme-resolution.test.mjs",
