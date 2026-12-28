@@ -13,6 +13,8 @@ import {
   X,
   Pencil,
   ArrowLeft,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import { t } from '@airrest/common/i18n';
 import { tRich } from '@airrest/common/i18n/rich';
@@ -38,6 +40,7 @@ import { renderHubModal } from '../components/HubModal';
 import { renderEditMemberRoleModal } from '../components/EditMemberRoleModal';
 import { renderMemberMultiSelectPicker } from '../components/MemberMultiSelectPicker';
 import { AuditMetadataBanner } from '../components/AuditMetadataBanner';
+import { renderMemberAuditDetailRow } from '../components/MemberAuditDetailRow';
 import { mapConcurrent, PROJECT_ROLE_OPTIONS, toErrorMessage } from '../lib/hubHelpers';
 
 interface ProjectRoleChecklistProps {
@@ -304,6 +307,7 @@ export const TeamsView: React.FC = () => {
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
   const [editRole, setEditRole] = useState<'admin' | 'member'>('member');
   const [isUpdatingRole, setIsUpdatingRole] = useState(false);
+  const [expandedMemberIds, setExpandedMemberIds] = useState<string[]>([]);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -349,6 +353,7 @@ export const TeamsView: React.FC = () => {
     const loadMembers = async () => {
       const live = useHubStore.getState();
       if (!live.token) return;
+      setExpandedMemberIds([]);
       setIsLoadingMembers(true);
       try {
         const data = await apiListTeamMembers(apiUrl, live.token, selectedTeamId, live.refreshToken || undefined);
@@ -363,6 +368,20 @@ export const TeamsView: React.FC = () => {
     loadMembers();
     return () => { cancelled = true; };
   }, [selectedTeamId, apiUrl, isAuthenticated, user?.id]);
+
+  const handleToggleExpandMember = (memberUserId: string) => {
+    setExpandedMemberIds((prev) =>
+      prev.includes(memberUserId) ? prev.filter((id) => id !== memberUserId) : [...prev, memberUserId]
+    );
+  };
+
+  const handleMemberRowClick = (memberUserId: string) => {
+    if (typeof window !== 'undefined' && typeof window.getSelection === 'function') {
+      const selectedText = window.getSelection()?.toString() ?? '';
+      if (selectedText.trim().length > 0) return;
+    }
+    handleToggleExpandMember(memberUserId);
+  };
 
   const activeTeam = teams.find((team) => team.id === selectedTeamId);
   const canCreateTeams = hasSystemCapability(user, 'teams:create');
@@ -1247,10 +1266,37 @@ export const TeamsView: React.FC = () => {
                           const isUamPeerBlocked =
                             isNonBypassUam &&
                             (member.user_id === user?.id || member.user?.role === 'access_manager');
+                          const isExpanded = expandedMemberIds.includes(member.user_id);
                           return (
-                            <tr key={member.user_id} className="hover:bg-zinc-800/30 transition">
+                            <React.Fragment key={member.user_id}>
+                            <tr
+                              onClick={() => handleMemberRowClick(member.user_id)}
+                              className={`cursor-pointer transition ${
+                                isExpanded ? 'bg-zinc-800/35' : 'hover:bg-zinc-800/30'
+                              }`}
+                            >
                               <td className="px-4 py-3 font-medium flex items-center gap-2">
-                                <div className="h-7 w-7 rounded-full bg-zinc-800 flex items-center justify-center font-bold text-[11px] text-zinc-300 border border-zinc-700/50">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleToggleExpandMember(member.user_id);
+                                  }}
+                                  aria-expanded={isExpanded}
+                                  aria-label={
+                                    isExpanded
+                                      ? t('hub.members.collapseRowAria', { name: mName })
+                                      : t('hub.members.expandRowAria', { name: mName })
+                                  }
+                                  className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 transition shrink-0"
+                                >
+                                  {isExpanded ? (
+                                    <ChevronDown className="h-3.5 w-3.5 text-sky-400" />
+                                  ) : (
+                                    <ChevronRight className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                                <div className="h-7 w-7 rounded-full bg-zinc-800 flex items-center justify-center font-bold text-[11px] text-zinc-300 border border-zinc-700/50 shrink-0">
                                   {mName[0].toUpperCase()}
                                 </div>
                                 <span>{mName}</span>
@@ -1275,7 +1321,7 @@ export const TeamsView: React.FC = () => {
                                 )}
                               </td>
                               {isTeamAdmin && (
-                                <td className="px-4 py-3 text-right">
+                                <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                                   {isSuper ? (
                                     <span className="text-[10px] text-zinc-500 italic pr-1" title={t('hub.teams.permanentTitle')}>
                                       {t('hub.teams.permanentBadge')}
@@ -1341,6 +1387,13 @@ export const TeamsView: React.FC = () => {
                                 </td>
                               )}
                             </tr>
+                            {isExpanded &&
+                              renderMemberAuditDetailRow({
+                                rowKey: member.user_id,
+                                colSpan: isTeamAdmin ? 4 : 3,
+                                member,
+                              })}
+                            </React.Fragment>
                           );
                         })
                     )}

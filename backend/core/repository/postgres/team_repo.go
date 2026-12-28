@@ -75,10 +75,14 @@ func (r *TeamRepository) CreateWithAdmin(ctx context.Context, t *domain.Team, ad
 	}
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO team_members (id, team_id, user_id, role, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (team_id, user_id) DO UPDATE SET role = EXCLUDED.role, updated_at = EXCLUDED.updated_at
-	`, uuid.New(), t.ID, adminUserID, string(domain.TeamRoleAdmin), now, now); err != nil {
+		INSERT INTO team_members (id, team_id, user_id, role, created_by, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (team_id, user_id) DO UPDATE SET
+			role = EXCLUDED.role,
+			last_modified_by = EXCLUDED.last_modified_by,
+			updated_at = EXCLUDED.updated_at
+		WHERE team_members.role IS DISTINCT FROM EXCLUDED.role
+	`, uuid.New(), t.ID, adminUserID, string(domain.TeamRoleAdmin), t.CreatedBy, t.CreatedBy, now, now); err != nil {
 		return fmt.Errorf("failed to add initial team admin: %w", err)
 	}
 
@@ -238,18 +242,25 @@ func (r *TeamRepository) Delete(ctx context.Context, id, actorID uuid.UUID) erro
 
 func (r *TeamRepository) AddMember(ctx context.Context, m *domain.TeamMember) error {
 	query := `
-		INSERT INTO team_members (id, team_id, user_id, role, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (team_id, user_id) DO UPDATE SET role = EXCLUDED.role, updated_at = EXCLUDED.updated_at
+		INSERT INTO team_members (id, team_id, user_id, role, created_by, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (team_id, user_id) DO UPDATE SET
+			role = EXCLUDED.role,
+			last_modified_by = EXCLUDED.last_modified_by,
+			updated_at = EXCLUDED.updated_at
+		WHERE team_members.role IS DISTINCT FROM EXCLUDED.role
 	`
 	if m.ID == uuid.Nil {
 		m.ID = uuid.New()
+	}
+	if m.LastModifiedBy == nil {
+		m.LastModifiedBy = m.CreatedBy
 	}
 	now := time.Now().UTC()
 	m.CreatedAt = now
 	m.UpdatedAt = now
 
-	if _, err := r.pool.Exec(ctx, query, m.ID, m.TeamID, m.UserID, string(m.Role), m.CreatedAt, m.UpdatedAt); err != nil {
+	if _, err := r.pool.Exec(ctx, query, m.ID, m.TeamID, m.UserID, string(m.Role), m.CreatedBy, m.LastModifiedBy, m.CreatedAt, m.UpdatedAt); err != nil {
 		return fmt.Errorf("failed to add team member: %w", err)
 	}
 	return nil
@@ -284,14 +295,19 @@ func (r *TeamRepository) RemoveMember(ctx context.Context, teamID, userID uuid.U
 }
 
 func (r *TeamRepository) GetMember(ctx context.Context, teamID, userID uuid.UUID) (*domain.TeamMember, error) {
-	query := `
-		SELECT id, team_id, user_id, role, created_at, updated_at
-		FROM team_members
-		WHERE team_id = $1 AND user_id = $2
-	`
+	query := fmt.Sprintf(`
+		SELECT tm.id, tm.team_id, tm.user_id, tm.role, tm.created_by, tm.last_modified_by, tm.created_at, tm.updated_at, %s
+		FROM team_members tm
+		%s
+		WHERE tm.team_id = $1 AND tm.user_id = $2
+	`, CreatedModifiedJoinSelectSQL, CreatedModifiedUsersJoinSQL("tm"))
 	var m domain.TeamMember
 	var roleStr string
-	err := r.pool.QueryRow(ctx, query, teamID, userID).Scan(&m.ID, &m.TeamID, &m.UserID, &roleStr, &m.CreatedAt, &m.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, teamID, userID).Scan(
+		&m.ID, &m.TeamID, &m.UserID, &roleStr, &m.CreatedBy, &m.LastModifiedBy, &m.CreatedAt, &m.UpdatedAt,
+		&m.CreatedByName, &m.CreatedByEmail, &m.CreatedByInactive,
+		&m.LastModifiedByName, &m.LastModifiedByEmail, &m.LastModifiedByInactive,
+	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrTeamMemberNotFound
@@ -303,11 +319,12 @@ func (r *TeamRepository) GetMember(ctx context.Context, teamID, userID uuid.UUID
 }
 
 func (r *TeamRepository) ListMembers(ctx context.Context, teamID uuid.UUID) ([]*domain.TeamMember, error) {
-	query := `
-		SELECT tm.id, tm.team_id, tm.user_id, tm.role, tm.created_at, tm.updated_at,
+	query := fmt.Sprintf(`
+		SELECT tm.id, tm.team_id, tm.user_id, tm.role, tm.created_by, tm.last_modified_by, tm.created_at, tm.updated_at, %s,
 		       u.id, u.email, u.name, u.avatar_url, u.role
 		FROM team_members tm
 		JOIN users u ON tm.user_id = u.id
+		%s
 		WHERE tm.team_id = $1 AND u.deleted_at IS NULL
 		ORDER BY
 			CASE WHEN u.role = 'superadmin' THEN 0 ELSE 1 END ASC,
@@ -318,7 +335,7 @@ func (r *TeamRepository) ListMembers(ctx context.Context, teamID uuid.UUID) ([]*
 			LOWER(COALESCE(NULLIF(TRIM(u.name), ''), u.email)) ASC,
 			LOWER(u.email) ASC,
 			tm.created_at ASC
-	`
+	`, CreatedModifiedJoinSelectSQL, CreatedModifiedUsersJoinSQL("tm"))
 	rows, err := r.pool.Query(ctx, query, teamID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list team members: %w", err)
@@ -331,7 +348,9 @@ func (r *TeamRepository) ListMembers(ctx context.Context, teamID uuid.UUID) ([]*
 		var roleStr, userRoleStr string
 		var u domain.User
 		err := rows.Scan(
-			&m.ID, &m.TeamID, &m.UserID, &roleStr, &m.CreatedAt, &m.UpdatedAt,
+			&m.ID, &m.TeamID, &m.UserID, &roleStr, &m.CreatedBy, &m.LastModifiedBy, &m.CreatedAt, &m.UpdatedAt,
+			&m.CreatedByName, &m.CreatedByEmail, &m.CreatedByInactive,
+			&m.LastModifiedByName, &m.LastModifiedByEmail, &m.LastModifiedByInactive,
 			&u.ID, &u.Email, &u.Name, &u.AvatarURL, &userRoleStr,
 		)
 		if err != nil {

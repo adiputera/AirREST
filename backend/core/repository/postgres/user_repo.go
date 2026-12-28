@@ -191,13 +191,13 @@ func (r *UserRepository) listUsersWithScope(ctx context.Context, status string, 
 	query := fmt.Sprintf(`
 		SELECT u.id, u.email, u.password_hash, u.name, u.avatar_url, u.role,
 		       u.created_by, u.last_modified_by, u.created_at, u.updated_at, u.token_version,
-		       u.deleted_at, u.deleted_by, du.name, du.email,
+		       u.deleted_at, u.deleted_by, %s,
 		       u.last_login_at, u.last_token_refresh_at
 		FROM users u
-		LEFT JOIN users du ON du.id = u.deleted_by
 		%s
 		%s
-	`, whereClause, orderClause)
+		%s
+	`, ActorJoinSelectSQL, ActorUsersJoinSQL("u"), whereClause, orderClause)
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query users: %w", err)
@@ -222,8 +222,15 @@ func (r *UserRepository) listUsersWithScope(ctx context.Context, status string, 
 			&u.TokenVersion,
 			&u.DeletedAt,
 			&u.DeletedBy,
+			&u.CreatedByName,
+			&u.CreatedByEmail,
+			&u.CreatedByInactive,
+			&u.LastModifiedByName,
+			&u.LastModifiedByEmail,
+			&u.LastModifiedByInactive,
 			&u.DeletedByName,
 			&u.DeletedByEmail,
+			&u.DeletedByInactive,
 			&u.LastLoginAt,
 			&u.LastTokenRefreshAt,
 		)

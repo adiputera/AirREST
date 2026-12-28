@@ -337,4 +337,42 @@ func TestAdminHandler_ListAndReactivateValidation(t *testing.T) {
 			t.Fatalf("expected status 401, got %d", w.Code)
 		}
 	})
+
+	t.Run("GetUserMemberships enforces auth, UUID validation, and users:read capability", func(t *testing.T) {
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("userId", "00000000-0000-0000-0000-000000000001")
+
+		reqUnauth := httptest.NewRequest(http.MethodGet, "/admin/users/00000000-0000-0000-0000-000000000001/memberships", nil).
+			WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
+		w := httptest.NewRecorder()
+		adminHandler.GetUserMemberships(w, reqUnauth)
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("expected status 401 for unauthenticated caller, got %d", w.Code)
+		}
+
+		badCtx := chi.NewRouteContext()
+		badCtx.URLParams.Add("userId", "not-a-uuid")
+		reqBadUUID := withActorContext(
+			httptest.NewRequest(http.MethodGet, "/admin/users/not-a-uuid/memberships", nil).
+				WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, badCtx)),
+			superadmin,
+		)
+		w = httptest.NewRecorder()
+		adminHandler.GetUserMemberships(w, reqBadUUID)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected status 400 for invalid UUID, got %d", w.Code)
+		}
+
+		stdUser := &domain.User{ID: uuid.New(), Role: domain.RoleUser}
+		reqForbidden := withActorContext(
+			httptest.NewRequest(http.MethodGet, "/admin/users/00000000-0000-0000-0000-000000000001/memberships", nil).
+				WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx)),
+			stdUser,
+		)
+		w = httptest.NewRecorder()
+		adminHandler.GetUserMemberships(w, reqForbidden)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("expected status 403 for user without users:read, got %d", w.Code)
+		}
+	})
 }

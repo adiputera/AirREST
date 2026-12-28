@@ -75,10 +75,14 @@ func (r *ProjectRepository) CreateWithAdmin(ctx context.Context, p *domain.Proje
 	}
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO project_members (id, project_id, user_id, role, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (project_id, user_id) DO UPDATE SET role = EXCLUDED.role, updated_at = EXCLUDED.updated_at
-	`, uuid.New(), p.ID, adminUserID, string(domain.ProjectRoleAdmin), now, now); err != nil {
+		INSERT INTO project_members (id, project_id, user_id, role, created_by, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (project_id, user_id) DO UPDATE SET
+			role = EXCLUDED.role,
+			last_modified_by = EXCLUDED.last_modified_by,
+			updated_at = EXCLUDED.updated_at
+		WHERE project_members.role IS DISTINCT FROM EXCLUDED.role
+	`, uuid.New(), p.ID, adminUserID, string(domain.ProjectRoleAdmin), p.CreatedBy, p.CreatedBy, now, now); err != nil {
 		return fmt.Errorf("failed to add initial project admin: %w", err)
 	}
 
@@ -234,18 +238,25 @@ func (r *ProjectRepository) Delete(ctx context.Context, id, actorID uuid.UUID) e
 
 func (r *ProjectRepository) AddMember(ctx context.Context, m *domain.ProjectMember) error {
 	query := `
-		INSERT INTO project_members (id, project_id, user_id, role, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (project_id, user_id) DO UPDATE SET role = EXCLUDED.role, updated_at = EXCLUDED.updated_at
+		INSERT INTO project_members (id, project_id, user_id, role, created_by, last_modified_by, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (project_id, user_id) DO UPDATE SET
+			role = EXCLUDED.role,
+			last_modified_by = EXCLUDED.last_modified_by,
+			updated_at = EXCLUDED.updated_at
+		WHERE project_members.role IS DISTINCT FROM EXCLUDED.role
 	`
 	if m.ID == uuid.Nil {
 		m.ID = uuid.New()
+	}
+	if m.LastModifiedBy == nil {
+		m.LastModifiedBy = m.CreatedBy
 	}
 	now := time.Now().UTC()
 	m.CreatedAt = now
 	m.UpdatedAt = now
 
-	_, err := r.pool.Exec(ctx, query, m.ID, m.ProjectID, m.UserID, string(m.Role), m.CreatedAt, m.UpdatedAt)
+	_, err := r.pool.Exec(ctx, query, m.ID, m.ProjectID, m.UserID, string(m.Role), m.CreatedBy, m.LastModifiedBy, m.CreatedAt, m.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to add project member: %w", err)
 	}
@@ -265,14 +276,19 @@ func (r *ProjectRepository) RemoveMember(ctx context.Context, projectID, userID 
 }
 
 func (r *ProjectRepository) GetMember(ctx context.Context, projectID, userID uuid.UUID) (*domain.ProjectMember, error) {
-	query := `
-		SELECT id, project_id, user_id, role, created_at, updated_at
-		FROM project_members
-		WHERE project_id = $1 AND user_id = $2
-	`
+	query := fmt.Sprintf(`
+		SELECT pm.id, pm.project_id, pm.user_id, pm.role, pm.created_by, pm.last_modified_by, pm.created_at, pm.updated_at, %s
+		FROM project_members pm
+		%s
+		WHERE pm.project_id = $1 AND pm.user_id = $2
+	`, CreatedModifiedJoinSelectSQL, CreatedModifiedUsersJoinSQL("pm"))
 	var m domain.ProjectMember
 	var roleStr string
-	err := r.pool.QueryRow(ctx, query, projectID, userID).Scan(&m.ID, &m.ProjectID, &m.UserID, &roleStr, &m.CreatedAt, &m.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, projectID, userID).Scan(
+		&m.ID, &m.ProjectID, &m.UserID, &roleStr, &m.CreatedBy, &m.LastModifiedBy, &m.CreatedAt, &m.UpdatedAt,
+		&m.CreatedByName, &m.CreatedByEmail, &m.CreatedByInactive,
+		&m.LastModifiedByName, &m.LastModifiedByEmail, &m.LastModifiedByInactive,
+	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrProjectMemberNotFound
@@ -285,11 +301,12 @@ func (r *ProjectRepository) GetMember(ctx context.Context, projectID, userID uui
 }
 
 func (r *ProjectRepository) ListMembers(ctx context.Context, projectID uuid.UUID) ([]*domain.ProjectMember, error) {
-	query := `
-		SELECT pm.id, pm.project_id, pm.user_id, pm.role, pm.created_at, pm.updated_at,
+	query := fmt.Sprintf(`
+		SELECT pm.id, pm.project_id, pm.user_id, pm.role, pm.created_by, pm.last_modified_by, pm.created_at, pm.updated_at, %s,
 		       u.id, u.email, u.name, u.avatar_url, u.role
 		FROM project_members pm
 		JOIN users u ON pm.user_id = u.id
+		%s
 		WHERE pm.project_id = $1 AND u.deleted_at IS NULL
 		ORDER BY
 			CASE WHEN u.role = 'superadmin' THEN 0 ELSE 1 END ASC,
@@ -303,7 +320,7 @@ func (r *ProjectRepository) ListMembers(ctx context.Context, projectID uuid.UUID
 			LOWER(COALESCE(NULLIF(TRIM(u.name), ''), u.email)) ASC,
 			LOWER(u.email) ASC,
 			pm.created_at ASC
-	`
+	`, CreatedModifiedJoinSelectSQL, CreatedModifiedUsersJoinSQL("pm"))
 	rows, err := r.pool.Query(ctx, query, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list project members: %w", err)
@@ -316,7 +333,9 @@ func (r *ProjectRepository) ListMembers(ctx context.Context, projectID uuid.UUID
 		var roleStr, userRoleStr string
 		var u domain.User
 		err := rows.Scan(
-			&m.ID, &m.ProjectID, &m.UserID, &roleStr, &m.CreatedAt, &m.UpdatedAt,
+			&m.ID, &m.ProjectID, &m.UserID, &roleStr, &m.CreatedBy, &m.LastModifiedBy, &m.CreatedAt, &m.UpdatedAt,
+			&m.CreatedByName, &m.CreatedByEmail, &m.CreatedByInactive,
+			&m.LastModifiedByName, &m.LastModifiedByEmail, &m.LastModifiedByInactive,
 			&u.ID, &u.Email, &u.Name, &u.AvatarURL, &userRoleStr,
 		)
 		if err != nil {

@@ -272,10 +272,13 @@ func (s *TeamService) AddMember(ctx context.Context, user *domain.User, teamID, 
 		return fmt.Errorf("%w: access managers cannot assign peer access_manager accounts without explicit team admin membership", ErrForbidden)
 	}
 
+	actorID := user.ID
 	if err := s.teamRepo.AddMember(ctx, &domain.TeamMember{
-		TeamID: teamID,
-		UserID: targetUserID,
-		Role:   role,
+		TeamID:         teamID,
+		UserID:         targetUserID,
+		Role:           role,
+		CreatedBy:      &actorID,
+		LastModifiedBy: &actorID,
 	}); err != nil {
 		return err
 	}

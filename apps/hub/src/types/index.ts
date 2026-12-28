@@ -232,14 +232,65 @@ export interface User {
   role: SystemRole;
   permissions?: SystemCapability[] | string[];
   avatar_url?: string;
+  created_by?: string | null;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
+  last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
   created_at?: string;
   updated_at?: string;
   deleted_at?: string | null;
   deleted_by?: string | null;
   deleted_by_name?: string | null;
   deleted_by_email?: string | null;
+  deleted_by_inactive?: boolean;
   last_login_at?: string | null;
   last_token_refresh_at?: string | null;
+}
+
+export interface UserProjectMembership {
+  project_id: string;
+  project_name: string;
+  role: ProjectRole;
+  created_by?: string | null;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
+  last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface UserTeamMembership {
+  team_id: string;
+  team_name: string;
+  role: 'admin' | 'member';
+  created_by?: string | null;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
+  last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
+  created_at?: string;
+  updated_at?: string;
+  projects: UserProjectMembership[];
+  hidden_projects_count: number;
+}
+
+export interface UserMembershipsSummary {
+  user_id: string;
+  teams: UserTeamMembership[];
+  hidden_teams_count: number;
+  hidden_teams_projects_count: number;
+  hidden_projects_count: number;
 }
 
 export interface Team {
@@ -270,6 +321,16 @@ export interface TeamMember {
   name?: string;
   role: 'admin' | 'member';
   user_role?: SystemRole;
+  created_by?: string | null;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
+  last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
+  created_at?: string;
+  updated_at?: string;
   joined_at?: string;
   user?: {
     id: string;
@@ -307,6 +368,16 @@ export interface ProjectMember {
   name?: string;
   role: ProjectRole;
   permissions?: string[];
+  created_by?: string | null;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
+  created_by_inactive?: boolean;
+  last_modified_by?: string | null;
+  last_modified_by_name?: string | null;
+  last_modified_by_email?: string | null;
+  last_modified_by_inactive?: boolean;
+  created_at?: string;
+  updated_at?: string;
   assigned_at?: string;
   user?: {
     id: string;

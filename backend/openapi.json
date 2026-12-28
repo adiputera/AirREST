@@ -3,7 +3,7 @@
   "info": {
     "title": "AirREST Backend API Contract",
     "version": "1.1.2",
-    "description": "# AirREST Cloud Backend API Specification & Contract\n\nThis document defines the formal API Contract for the AirREST backend synchronization and collaboration service.\nThe default backend uses bearer JWT authentication. A custom client provider may use a separate cookie-backed\nproxy or replacement authenticator, but cookie authentication is not provided by the default backend contract.\nAny backend implementation (written in Go, Node.js/TypeScript, Python, Java, Rust, C#, PHP, etc.) that complies\nwith this specification will work as an immediate drop-in replacement for:\n- **AirREST Chrome Extension** (DevTools / Popup REST client)\n- **AirREST Hub** (Web-based workspace and team collaboration dashboard)\n\n---\n\n## Key Architectural Principles\n\n### 1. Standard Response Envelope\nAll HTTP endpoints return responses wrapped in a consistent Envelope structure:\n```json\n{\n  \"success\": true,\n  \"data\": { ... }\n}\n```\nOn errors:\n```json\n{\n  \"success\": false,\n  \"error\": \"Human-readable error description\",\n  \"code\": \"ERROR_CODE_STRING\"\n}\n```\n\n### 2. Authentication & Silent Rolling Refresh\n- Authenticated endpoints require `Authorization: Bearer <access_token>`.\n- Access tokens are JWTs (HS256) valid for 1 hour.\n- Refresh tokens are rolling 7-day tokens.\n- Clients proactively refresh expired/near-expiry access tokens and transparently call `POST /api/v1/auth/refresh`\n  with `{ \"refresh_token\": \"...\" }` upon `401 Unauthorized`, retrying the original request upon renewal.\n\n### 3. Optimistic Concurrency Control (OCC)\n- Mutable entities (`collections`, `collection_items`, `environments`) include a numeric `version` (int64).\n- When updating, clients send `base_version`.\n- If `base_version != current_server_version`, the server aborts the write and returns HTTP `409 Conflict`:\n  ```json\n  {\n    \"success\": false,\n    \"error\": \"conflict: item has been modified by another user\",\n    \"code\": \"CONFLICT\",\n    \"data\": { ...latest_server_object... }\n  }\n  ```\n\n### 4. Soft-Deletes & Tombstone Deltas\n- Deletions are soft-deletes setting `deleted_at = NOW()`.\n- `GET /api/v1/sync/pull?since=<timestamp>` returns active items AND deleted items (`deleted_at != null`)\n  so that distributed clients purge deleted entities locally and never re-upload them as zombies.\n\n### 5. Hierarchical RBAC & Project Isolation\n- **System Roles**: `superadmin`, `access_manager`, `admin`, `auditor`, `user`\n- **System Capabilities (`User.permissions`)**: `users:read`, `users:read_all`, `users:create`, `users:update`, `users:delete`, `users:manage_all`, `teams:create`, `teams:update`, `teams:delete`, `teams:read_all`, `teams:manage_all`, `projects:create`, `projects:update`, `projects:delete`, `projects:read_all`, `projects:manage_all`, `audit:read`, `trash:read`, `feature_policy:read`, `workspace:bypass`, `system:settings`\n- **Team & Project Isolation**: `superadmin` and `access_manager` (`teams:manage_all` / `projects:manage_all`) see and manage all teams and projects globally in Hub management scope (`scope=management`, default). `auditor` (`teams:read_all` / `projects:read_all`) sees all teams and projects in read-only compliance scope (`user_role: null` unless explicitly assigned). In workspace scope (`scope=workspace`, used by Extension/Desktop), only `superadmin` (`workspace:bypass`) sees unassigned teams and projects. Standard `user` and `admin` accounts only see teams they belong to and projects they are assigned to (or all projects within a team where they are Team Admin).\n- **Delegated, Compliance & UAM Boundaries**: `admin` holds only `users:read` (scoped to self, `created_by = self`, and active co-team members), `users:create` (`user` role only), and team/project lifecycle capabilities (`teams:create/update/delete`, `projects:create/update/delete` — note `projects:create/update/delete` are reserved system-level capabilities while project endpoints enforce Team/Project Admin); `admin` does **not** hold `users:update`, `users:delete`, or `users:manage_all`. `auditor` holds `users:read`, `users:read_all`, `teams:read_all`, `projects:read_all`, `audit:read`, `trash:read`, and `feature_policy:read` with zero mutation capabilities. `access_manager` holds `users:*` (plus `users:read_all`), `teams:*` (plus `teams:read_all`), and `projects:*` (plus `projects:read_all`), **but cannot create, inspect, modify, reset password, deactivate, reactivate, promote to, or demote `superadmin` or `auditor` accounts (`403`)**, and cannot assign self or peer `access_manager` accounts into teams/projects unless already an explicit Team/Project Admin (`403`). Assigning any user to a project requires active membership in that project's parent team for all callers. Team Admin (`TeamRoleAdmin`, regardless of system role) may update team metadata, while creating or deleting teams requires `teams:create`/`teams:delete`.\n- **Workspace Data Isolation**: Only `superadmin` holds `workspace:bypass` for universal app/workspace access; `access_manager`, `auditor`, and `admin` accounts follow normal team/project membership rules in workspaces, collections, environments, reports, and delta sync. In Hub, an explicitly assigned `access_manager` or `auditor` exercises data/metadata capabilities strictly matching their explicit `ProjectRole`.\n- **Granular Permissions**: Collections and Environments support `min_role` (`admin`, `maintainer`, `contributor`, `reader`).\n  Users with a project role below `min_role` are prohibited from reading or writing that resource.\n\n### 6. CORS Configuration\nCloud requests from the packaged Chrome Extension are issued by an extension page with declared host permissions; the script sandbox only executes local scripts and does not call this API. AirREST Hub remains a Web SPA and is subject to browser CORS.\nThe bundled backend config accepts the following web origins by default:\n- Allowed Origins: `http://localhost:*`, `http://127.0.0.1:*`, and `https://*` (overridable via `ALLOWED_ORIGINS`)\n- Allowed Methods: `GET, POST, PUT, PATCH, DELETE, OPTIONS`\n- Allowed Headers: `Accept, Authorization, Content-Type, Content-Encoding, X-CSRF-Token`\n- Exposed Headers: `Link`\n- Allow Credentials: `false` by default (automatically enabled when `ALLOWED_ORIGINS` is configured with explicit origins, or controlled via `CORS_ALLOW_CREDENTIALS`)\nDeployments that expose the API to other web origins must configure and test those origins deliberately. Do not add the sandbox's opaque `null` origin: it is not a cloud transport context.\n\n### Session revocation and resource limits\n Both access and refresh JWTs carry a nonnegative integer token_version matching users.token_version. Missing or stale versions are rejected with 401. Password changes and administrator resets atomically increment the version and revoke existing sessions. A self-service password change returns a replacement token pair for the current device; administrator resets revoke every target-device session. Profile changes do not revoke sessions. Refresh tokens can be reused until expiry or account-wide revocation; they are not single-use. Clients clear tokens and sign in again after a rejected refresh.\n Requests are limited to 4 MiB (including chunked bodies), 16 concurrent handlers per instance, and 300 seconds (5 minutes). Oversized bodies return 413 PAYLOAD_TOO_LARGE. Collection sync push/import also accept a single `Content-Encoding: gzip` member: compressed bytes are limited to 3,000,000 and decoded JSON to 16 MiB; requests must contain exactly one JSON document. Collection list/detail and sync pull responses use identity up to 4 MiB or gzip up to 3,000,000 bytes, with a 16 MiB decoded serialization cap. If no accepted representation fits, the server returns 413 RESPONSE_PAYLOAD_TOO_LARGE; if identity and gzip are both excluded, it returns 406 NOT_ACCEPTABLE. Saturation returns 503 SERVER_BUSY with Retry-After: 1; timeouts return 503 REQUEST_TIMEOUT. Proxy limits may be smaller. Serverless initialization attempts are serialized with a 20-second deadline (120 seconds when boot migrations are enabled) and retries after 1, 2, 4, 8, 16, then 30 seconds; requests during attempts/backoff receive 503 and Retry-After: 1, retaining the nested SERVICE_UNAVAILABLE envelope with an additive `reason` (INITIALIZING, CONFIG_INVALID, DATABASE_UNAVAILABLE, MIGRATION_FAILED, BOOTSTRAP_FAILED, INITIALIZATION_FAILED).\nContributors cannot delete collections/environments or move collections. Request/folder deletion is collection:write authoring. Moves require collection:move and min_role access in both project scopes; private scopes require ownership (superadmins bypass role/ownership restrictions).\n"
+    "description": "# AirREST Cloud Backend API Specification & Contract\n\nThis document defines the formal API Contract for the AirREST backend synchronization and collaboration service.\nThe default backend uses bearer JWT authentication. A custom client provider may use a separate cookie-backed\nproxy or replacement authenticator, but cookie authentication is not provided by the default backend contract.\nAny backend implementation (written in Go, Node.js/TypeScript, Python, Java, Rust, C#, PHP, etc.) that complies\nwith this specification will work as an immediate drop-in replacement for:\n- **AirREST Chrome Extension** (DevTools / Popup REST client)\n- **AirREST Hub** (Web-based workspace and team collaboration dashboard)\n\n---\n\n## Key Architectural Principles\n\n### 1. Standard Response Envelope\nAll HTTP endpoints return responses wrapped in a consistent Envelope structure:\n```json\n{\n  \"success\": true,\n  \"data\": { ... }\n}\n```\nOn errors:\n```json\n{\n  \"success\": false,\n  \"error\": \"Human-readable error description\",\n  \"code\": \"ERROR_CODE_STRING\"\n}\n```\n\n### 2. Authentication & Silent Rolling Refresh\n- Authenticated endpoints require `Authorization: Bearer <access_token>`.\n- Access tokens are JWTs (HS256) valid for 1 hour.\n- Refresh tokens are rolling 7-day tokens.\n- Clients proactively refresh expired/near-expiry access tokens and transparently call `POST /api/v1/auth/refresh`\n  with `{ \"refresh_token\": \"...\" }` upon `401 Unauthorized`, retrying the original request upon renewal.\n\n### 3. Optimistic Concurrency Control (OCC)\n- Mutable entities (`collections`, `collection_items`, `environments`) include a numeric `version` (int64).\n- When updating, clients send `base_version`.\n- If `base_version != current_server_version`, the server aborts the write and returns HTTP `409 Conflict`:\n  ```json\n  {\n    \"success\": false,\n    \"error\": \"conflict: item has been modified by another user\",\n    \"code\": \"CONFLICT\",\n    \"data\": { ...latest_server_object... }\n  }\n  ```\n\n### 4. Soft-Deletes & Tombstone Deltas\n- Deletions are soft-deletes setting `deleted_at = NOW()`.\n- `GET /api/v1/sync/pull?since=<timestamp>` returns active items AND deleted items (`deleted_at != null`)\n  so that distributed clients purge deleted entities locally and never re-upload them as zombies.\n\n### 5. Hierarchical RBAC & Project Isolation\n- **System Roles**: `superadmin`, `access_manager`, `admin`, `auditor`, `user`\n- **System Capabilities (`User.permissions`)**: `users:read`, `users:read_all`, `users:create`, `users:update`, `users:delete`, `users:manage_all`, `teams:create`, `teams:update`, `teams:delete`, `teams:read_all`, `teams:manage_all`, `projects:create`, `projects:update`, `projects:delete`, `projects:read_all`, `projects:manage_all`, `audit:read`, `trash:read`, `feature_policy:read`, `workspace:bypass`, `system:settings`\n- **Team & Project Isolation**: `superadmin` and `access_manager` (`teams:manage_all` / `projects:manage_all`) see and manage all teams and projects globally in Hub management scope (`scope=management`, default). `auditor` (`teams:read_all` / `projects:read_all`) sees all teams and projects in read-only compliance scope (`user_role: null` unless explicitly assigned). In workspace scope (`scope=workspace`, used by Extension/Desktop), only `superadmin` (`workspace:bypass`) sees unassigned teams and projects. Standard `user` and `admin` accounts only see teams they belong to and projects they are assigned to (or all projects within a team where they are Team Admin).\n- **Delegated, Compliance & UAM Boundaries**: `admin` holds only `users:read` (scoped to self, `created_by = self`, and active co-team members), `users:create` (`user` role only), and team/project lifecycle capabilities (`teams:create/update/delete`, `projects:create/update/delete` \u2014 note `projects:create/update/delete` are reserved system-level capabilities while project endpoints enforce Team/Project Admin); `admin` does **not** hold `users:update`, `users:delete`, or `users:manage_all`. `auditor` holds `users:read`, `users:read_all`, `teams:read_all`, `projects:read_all`, `audit:read`, `trash:read`, and `feature_policy:read` with zero mutation capabilities. `access_manager` holds `users:*` (plus `users:read_all`), `teams:*` (plus `teams:read_all`), and `projects:*` (plus `projects:read_all`), **but cannot create, inspect, modify, reset password, deactivate, reactivate, promote to, or demote `superadmin` or `auditor` accounts (`403`)**, and cannot assign self or peer `access_manager` accounts into teams/projects unless already an explicit Team/Project Admin (`403`). Assigning any user to a project requires active membership in that project's parent team for all callers. Team Admin (`TeamRoleAdmin`, regardless of system role) may update team metadata, while creating or deleting teams requires `teams:create`/`teams:delete`.\n- **Workspace Data Isolation**: Only `superadmin` holds `workspace:bypass` for universal app/workspace access; `access_manager`, `auditor`, and `admin` accounts follow normal team/project membership rules in workspaces, collections, environments, reports, and delta sync. In Hub, an explicitly assigned `access_manager` or `auditor` exercises data/metadata capabilities strictly matching their explicit `ProjectRole`.\n- **Granular Permissions**: Collections and Environments support `min_role` (`admin`, `maintainer`, `contributor`, `reader`).\n  Users with a project role below `min_role` are prohibited from reading or writing that resource.\n\n### 6. CORS Configuration\nCloud requests from the packaged Chrome Extension are issued by an extension page with declared host permissions; the script sandbox only executes local scripts and does not call this API. AirREST Hub remains a Web SPA and is subject to browser CORS.\nThe bundled backend config accepts the following web origins by default:\n- Allowed Origins: `http://localhost:*`, `http://127.0.0.1:*`, and `https://*` (overridable via `ALLOWED_ORIGINS`)\n- Allowed Methods: `GET, POST, PUT, PATCH, DELETE, OPTIONS`\n- Allowed Headers: `Accept, Authorization, Content-Type, Content-Encoding, X-CSRF-Token`\n- Exposed Headers: `Link`\n- Allow Credentials: `false` by default (automatically enabled when `ALLOWED_ORIGINS` is configured with explicit origins, or controlled via `CORS_ALLOW_CREDENTIALS`)\nDeployments that expose the API to other web origins must configure and test those origins deliberately. Do not add the sandbox's opaque `null` origin: it is not a cloud transport context.\n\n### Session revocation and resource limits\n Both access and refresh JWTs carry a nonnegative integer token_version matching users.token_version. Missing or stale versions are rejected with 401. Password changes and administrator resets atomically increment the version and revoke existing sessions. A self-service password change returns a replacement token pair for the current device; administrator resets revoke every target-device session. Profile changes do not revoke sessions. Refresh tokens can be reused until expiry or account-wide revocation; they are not single-use. Clients clear tokens and sign in again after a rejected refresh.\n Requests are limited to 4 MiB (including chunked bodies), 16 concurrent handlers per instance, and 300 seconds (5 minutes). Oversized bodies return 413 PAYLOAD_TOO_LARGE. Collection sync push/import also accept a single `Content-Encoding: gzip` member: compressed bytes are limited to 3,000,000 and decoded JSON to 16 MiB; requests must contain exactly one JSON document. Collection list/detail and sync pull responses use identity up to 4 MiB or gzip up to 3,000,000 bytes, with a 16 MiB decoded serialization cap. If no accepted representation fits, the server returns 413 RESPONSE_PAYLOAD_TOO_LARGE; if identity and gzip are both excluded, it returns 406 NOT_ACCEPTABLE. Saturation returns 503 SERVER_BUSY with Retry-After: 1; timeouts return 503 REQUEST_TIMEOUT. Proxy limits may be smaller. Serverless initialization attempts are serialized with a 20-second deadline (120 seconds when boot migrations are enabled) and retries after 1, 2, 4, 8, 16, then 30 seconds; requests during attempts/backoff receive 503 and Retry-After: 1, retaining the nested SERVICE_UNAVAILABLE envelope with an additive `reason` (INITIALIZING, CONFIG_INVALID, DATABASE_UNAVAILABLE, MIGRATION_FAILED, BOOTSTRAP_FAILED, INITIALIZATION_FAILED).\nContributors cannot delete collections/environments or move collections. Request/folder deletion is collection:write authoring. Moves require collection:move and min_role access in both project scopes; private scopes require ownership (superadmins bypass role/ownership restrictions).\n"
   },
   "servers": [
     {
@@ -391,11 +391,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -407,8 +407,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -456,11 +456,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -472,8 +472,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -519,11 +519,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -535,8 +535,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -564,11 +564,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -580,8 +580,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -617,11 +617,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -633,8 +633,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -672,9 +672,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "404": {
             "description": "Workspace not found.",
             "content": {
@@ -688,6 +685,9 @@
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "500": {
             "description": "Internal server error.",
             "content": {
@@ -698,8 +698,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -745,11 +745,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -761,8 +761,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -799,11 +799,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -815,8 +815,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -870,11 +870,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -886,8 +886,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -923,9 +923,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "403": {
             "description": "System permission `teams:create` required.",
             "content": {
@@ -939,6 +936,9 @@
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "500": {
             "description": "Internal server error.",
             "content": {
@@ -949,8 +949,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -989,11 +989,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1005,8 +1005,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -1053,11 +1053,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1069,8 +1069,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -1107,11 +1107,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1123,8 +1123,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -1162,11 +1162,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1178,8 +1178,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -1236,11 +1236,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1252,8 +1252,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -1311,11 +1311,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1327,8 +1327,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -1391,11 +1391,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1407,8 +1407,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -1455,11 +1455,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1471,8 +1471,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -1511,11 +1511,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1527,8 +1527,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -1575,11 +1575,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1591,8 +1591,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -1629,11 +1629,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1645,8 +1645,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -1684,11 +1684,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1700,8 +1700,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -1748,11 +1748,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1764,8 +1764,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -1813,11 +1813,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1829,8 +1829,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -1898,14 +1898,14 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
+          "413": {
+            "$ref": "#/components/responses/ResponsePayloadTooLarge"
           },
           "406": {
             "$ref": "#/components/responses/NotAcceptable"
           },
-          "413": {
-            "$ref": "#/components/responses/ResponsePayloadTooLarge"
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1917,8 +1917,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -1954,11 +1954,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -1970,8 +1970,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -2021,14 +2021,14 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
+          "413": {
+            "$ref": "#/components/responses/ResponsePayloadTooLarge"
           },
           "406": {
             "$ref": "#/components/responses/NotAcceptable"
           },
-          "413": {
-            "$ref": "#/components/responses/ResponsePayloadTooLarge"
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -2040,8 +2040,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -2098,9 +2098,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "404": {
             "description": "Collection not found or deleted.",
             "content": {
@@ -2124,6 +2121,9 @@
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "500": {
             "description": "Internal server error.",
             "content": {
@@ -2134,8 +2134,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -2172,8 +2172,15 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
+          "404": {
+            "description": "Collection not found or deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           },
           "403": {
             "description": "Permission denied or `FEATURE_DISABLED` when the global collection delete control is off.",
@@ -2185,18 +2192,11 @@
               }
             }
           },
-          "404": {
-            "description": "Collection not found or deleted.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -2208,8 +2208,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -2268,9 +2268,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "403": {
             "description": "Permission denied or `FEATURE_DISABLED` when the global collection move control is off.",
             "content": {
@@ -2304,6 +2301,9 @@
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "500": {
             "description": "Internal server error while moving the collection.",
             "content": {
@@ -2314,8 +2314,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -2792,9 +2792,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "404": {
             "description": "Collection not found or deleted.",
             "content": {
@@ -2811,6 +2808,9 @@
           "413": {
             "$ref": "#/components/responses/ResponsePayloadTooLarge"
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "500": {
             "description": "Internal server error.",
             "content": {
@@ -2821,8 +2821,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -2881,9 +2881,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "404": {
             "description": "Collection not found or deleted.",
             "content": {
@@ -2900,6 +2897,9 @@
           "413": {
             "$ref": "#/components/responses/ResponsePayloadTooLarge"
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "500": {
             "description": "Internal server error.",
             "content": {
@@ -2910,8 +2910,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -2959,9 +2959,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "404": {
             "description": "Target collection or parent folder not found or deleted.",
             "content": {
@@ -2975,6 +2972,9 @@
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "500": {
             "description": "Internal server error.",
             "content": {
@@ -2985,8 +2985,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -3068,9 +3068,6 @@
               }
             }
           },
-          "406": {
-            "$ref": "#/components/responses/NotAcceptable"
-          },
           "409": {
             "description": "Version conflict or example revision conflict; includes latest server item in `data`.",
             "content": {
@@ -3080,6 +3077,9 @@
                 }
               }
             }
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
           },
           "413": {
             "$ref": "#/components/responses/ResponsePayloadTooLarge"
@@ -3144,9 +3144,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "403": {
             "description": "Write access or collection min_role requirement failed on either side.",
             "content": {
@@ -3177,9 +3174,6 @@
               }
             }
           },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
-          },
           "500": {
             "description": "Move transaction failed.",
             "content": {
@@ -3189,6 +3183,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -3333,9 +3333,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "403": {
             "description": "Access denied to parent collection.",
             "content": {
@@ -3362,6 +3359,9 @@
           "413": {
             "$ref": "#/components/responses/ResponsePayloadTooLarge"
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "500": {
             "description": "Internal server error.",
             "content": {
@@ -3372,8 +3372,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -3430,9 +3430,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "404": {
             "description": "Item, collection, or parent folder not found or deleted.",
             "content": {
@@ -3456,6 +3453,9 @@
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "500": {
             "description": "Internal server error.",
             "content": {
@@ -3466,8 +3466,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -3504,9 +3504,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "404": {
             "description": "Item or parent collection not found or deleted.",
             "content": {
@@ -3520,6 +3517,9 @@
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "500": {
             "description": "Internal server error.",
             "content": {
@@ -3530,8 +3530,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -3577,11 +3577,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -3593,8 +3593,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -3629,11 +3629,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -3645,8 +3645,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -3879,11 +3879,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -3895,8 +3895,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -3943,9 +3943,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "409": {
             "description": "Optimistic concurrency conflict.",
             "content": {
@@ -3959,6 +3956,9 @@
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "500": {
             "description": "Internal server error.",
             "content": {
@@ -3969,8 +3969,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -4006,11 +4006,11 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           },
           "500": {
             "description": "Internal server error.",
@@ -4022,8 +4022,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         },
         "description": "Requires env:delete (maintainer/admin), scope access, and min_role. Workspace owners and superadmins retain access. Contributors cannot delete environments."
@@ -4478,6 +4478,18 @@
               }
             }
           },
+          "413": {
+            "$ref": "#/components/responses/ResponsePayloadTooLarge"
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
           "400": {
             "description": "Exactly one valid scope is required.",
             "content": {
@@ -4487,9 +4499,6 @@
                 }
               }
             }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
             "description": "Scope access, operation permission, or min_role denied.",
@@ -4501,12 +4510,6 @@
               }
             }
           },
-          "406": {
-            "$ref": "#/components/responses/NotAcceptable"
-          },
-          "413": {
-            "$ref": "#/components/responses/ResponsePayloadTooLarge"
-          },
           "500": {
             "description": "Database/query failure; no successful partial delta is returned.",
             "content": {
@@ -4516,9 +4519,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }
@@ -4556,6 +4556,25 @@
               }
             }
           },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "description": "Unsupported request content encoding.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
           "400": {
             "description": "Exactly one valid scope is required, or the request contains malformed gzip or anything other than one JSON document.",
             "content": {
@@ -4566,24 +4585,8 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "403": {
             "description": "Scope access, operation permission, or min_role denied.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
-          },
-          "415": {
-            "description": "Unsupported request content encoding.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4601,9 +4604,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }
@@ -4641,6 +4641,25 @@
               }
             }
           },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "description": "Unsupported request content encoding.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
           "400": {
             "description": "Exactly one valid scope is required, or the request contains malformed gzip or anything other than one JSON document.",
             "content": {
@@ -4651,34 +4670,8 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "403": {
             "description": "Scope access, operation permission, or min_role denied.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Concurrent import collision; retry complete import.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
-          },
-          "415": {
-            "description": "Unsupported request content encoding.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4697,8 +4690,15 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "409": {
+            "description": "Concurrent import collision; retry complete import.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }
@@ -5114,9 +5114,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "403": {
             "description": "System permission `users:read` required.",
             "content": {
@@ -5130,6 +5127,9 @@
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "500": {
             "description": "Internal server error.",
             "content": {
@@ -5140,8 +5140,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       },
@@ -5177,9 +5177,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "403": {
             "description": "Forbidden (`users:create` required, or `users:manage_all` required to provision elevated roles).",
             "content": {
@@ -5192,6 +5189,96 @@
           },
           "409": {
             "description": "User with this email already exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
+          "500": {
+            "description": "Internal server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{userId}/memberships": {
+      "get": {
+        "tags": [
+          "Admin Management"
+        ],
+        "summary": "Get user active team and project memberships (`users:read`)",
+        "description": "Returns active team and project memberships for the target user filtered to the caller's visibility scope, along with server-computed counts of memberships hidden by permissions. `superadmin`, `auditor`, and `access_manager` receive all active memberships (read-only) with zero hidden counts. Scoped `admin` callers may only inspect users within their `ListScopedForAdmin` scope (`403` otherwise) and receive only visible teams/projects plus integer counters (`hidden_teams_count`, `hidden_teams_projects_count`, `hidden_projects_count`, and per-team `hidden_projects_count`). Hidden team/project identifiers are never returned.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Target user UUID."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User memberships summary retrieved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMembershipsSummaryEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid user ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "System permission `users:read` required or target user is outside caller scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target user not found.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5263,9 +5350,6 @@
               }
             }
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
           "403": {
             "description": "Forbidden (`users:update` required, or `users:manage_all` required for elevated target roles).",
             "content": {
@@ -5279,6 +5363,9 @@
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          },
           "500": {
             "description": "Internal server error.",
             "content": {
@@ -5289,8 +5376,8 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -7490,12 +7577,42 @@
             ],
             "format": "uuid"
           },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_inactive": {
+            "type": "boolean"
+          },
           "last_modified_by": {
             "type": [
               "string",
               "null"
             ],
             "format": "uuid"
+          },
+          "last_modified_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_modified_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_modified_by_inactive": {
+            "type": "boolean"
           },
           "created_at": {
             "type": "string",
@@ -7532,6 +7649,9 @@
               "string",
               "null"
             ]
+          },
+          "deleted_by_inactive": {
+            "type": "boolean"
           }
         }
       },
@@ -7564,6 +7684,220 @@
             }
           }
         ]
+      },
+      "UserProjectMembership": {
+        "type": "object",
+        "required": [
+          "project_id",
+          "project_name",
+          "role",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ProjectRole"
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_inactive": {
+            "type": "boolean"
+          },
+          "last_modified_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "last_modified_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_modified_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_modified_by_inactive": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "UserTeamMembership": {
+        "type": "object",
+        "required": [
+          "team_id",
+          "team_name",
+          "role",
+          "created_at",
+          "updated_at",
+          "projects",
+          "hidden_projects_count"
+        ],
+        "properties": {
+          "team_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "team_name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/TeamRole"
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_inactive": {
+            "type": "boolean"
+          },
+          "last_modified_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "last_modified_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_modified_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_modified_by_inactive": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserProjectMembership"
+            }
+          },
+          "hidden_projects_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of target user's active project memberships inside this visible team that are hidden from the caller due to permissions."
+          }
+        }
+      },
+      "UserMembershipsSummary": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "teams",
+          "hidden_teams_count",
+          "hidden_teams_projects_count",
+          "hidden_projects_count"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserTeamMembership"
+            }
+          },
+          "hidden_teams_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of target user's active team memberships outside the caller's visibility scope."
+          },
+          "hidden_teams_projects_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of target user's active project memberships belonging to hidden teams."
+          },
+          "hidden_projects_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total number of target user's active project memberships hidden from the caller across both hidden and visible teams."
+          }
+        }
+      },
+      "UserMembershipsSummaryEnvelope": {
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "data": {
+            "$ref": "#/components/schemas/UserMembershipsSummary"
+          }
+        }
       },
       "Workspace": {
         "type": "object",
@@ -7764,6 +8098,50 @@
           "role": {
             "$ref": "#/components/schemas/TeamRole"
           },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_inactive": {
+            "type": "boolean"
+          },
+          "last_modified_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "last_modified_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_modified_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_modified_by_inactive": {
+            "type": "boolean"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -7936,6 +8314,50 @@
               "collection:read",
               "collection:write"
             ]
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_inactive": {
+            "type": "boolean"
+          },
+          "last_modified_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "last_modified_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_modified_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_modified_by_inactive": {
+            "type": "boolean"
           },
           "created_at": {
             "type": "string",

@@ -345,6 +345,11 @@ function component(file, exportName, initialState = {}, api = {}, extraOverrides
   const extensions = load('apps/hub/src/extensions/hubExtensions.ts', {}, globals);
   const routes = load('apps/hub/src/lib/routes.ts', {}, globals);
   const hubModalExports = load('apps/hub/src/components/HubModal.tsx', { react: reactOverride }, globals);
+  const auditLib = load('apps/hub/src/lib/audit.ts');
+  const auditMetadataBannerExports = load('apps/hub/src/components/AuditMetadataBanner.tsx', {
+    react: reactOverride,
+    '../lib/audit': auditLib,
+  });
   const overrides = {
     react: reactOverride,
     '../store/useHubStore': { useHubStore }, './store/useHubStore': { useHubStore },
@@ -362,17 +367,37 @@ function component(file, exportName, initialState = {}, api = {}, extraOverrides
     '../lib/hubHelpers': load('apps/hub/src/lib/hubHelpers.ts'),
     './lib/hubHelpers': load('apps/hub/src/lib/hubHelpers.ts'),
     '../lib/environmentVariables': load('apps/hub/src/lib/environmentVariables.ts'),
-    '../lib/audit': load('apps/hub/src/lib/audit.ts'),
+    '../lib/audit': auditLib,
+    '../../lib/audit': auditLib,
     '../extensions/hubExtensions': extensions,
     './extensions/hubExtensions': extensions,
     '../lib/routes': routes,
     './lib/routes': routes,
-    '../components/AuditMetadataBanner': load('apps/hub/src/components/AuditMetadataBanner.tsx', {
+    '../components/AuditMetadataBanner': auditMetadataBannerExports,
+    '../AuditMetadataBanner': auditMetadataBannerExports,
+    './AuditMetadataBanner': auditMetadataBannerExports,
+    '../components/MemberAuditDetailRow': load('apps/hub/src/components/MemberAuditDetailRow.tsx', {
       react: reactOverride,
-      '../lib/audit': load('apps/hub/src/lib/audit.ts'),
-    }),
+      './AuditMetadataBanner': auditMetadataBannerExports,
+    }, globals),
     '../components/HubModal': hubModalExports,
     './HubModal': hubModalExports,
+    '../HubModal': hubModalExports,
+    '../components/users/UserDetailRow': load('apps/hub/src/components/users/UserDetailRow.tsx', {
+      react: reactOverride,
+      '../AuditMetadataBanner': auditMetadataBannerExports,
+      '../../lib/audit': auditLib,
+    }, globals),
+    '../components/users/UserMembershipsModal': load('apps/hub/src/components/users/UserMembershipsModal.tsx', {
+      react: reactOverride,
+      '../HubModal': hubModalExports,
+      '../AuditMetadataBanner': auditMetadataBannerExports,
+    }, globals),
+    '../components/users/UserAuditLogsModal': load('apps/hub/src/components/users/UserAuditLogsModal.tsx', {
+      react: reactOverride,
+      '../HubModal': hubModalExports,
+      '../../lib/audit': auditLib,
+    }, globals),
     '../components/EditMemberRoleModal': load('apps/hub/src/components/EditMemberRoleModal.tsx', {
       react: reactOverride,
       './HubModal': hubModalExports,
@@ -1719,6 +1744,12 @@ test('userDirectory helpers filter (AND rules), sort, and paginate users determi
     ['u-1'],
   );
 
+  // Quick search matches user ID (case-insensitive substring)
+  assert.deepEqual(
+    Array.from(filterUsers(sampleUsers, 'U-3', []).map((u) => u.id)),
+    ['u-3'],
+  );
+
   // Sorting across fields
   assert.deepEqual(Array.from(sortUsers(sampleUsers, 'name', 'desc').map((u) => u.id)), ['u-4', 'u-3', 'u-2', 'u-1']);
   assert.deepEqual(Array.from(sortUsers(sampleUsers, 'email', 'asc').map((u) => u.id)), ['u-1', 'u-2', 'u-3', 'u-4']);
@@ -1808,6 +1839,274 @@ test('UsersView renders client-side pagination (10-50), sort controls, and colla
   assert.match(filteredHtml, /Member 01/);
   assert.doesNotMatch(filteredHtml, /Member 02/);
   assert.match(filteredHtml, /1[^0-9]+1 of 1/);
+});
+
+test('UsersView multi-expand accordion displays complete metadata, disables memberships for inactive users, and gates audit logs modal', () => {
+  const activeUser = {
+    id: 'u-active-1',
+    name: 'Alice Active',
+    email: 'alice@example.com',
+    role: 'user',
+    created_at: '2026-01-10T08:00:00Z',
+    created_by_name: 'Root Creator',
+    created_by_email: 'root@example.com',
+    created_by_inactive: false,
+    updated_at: '2026-02-11T09:00:00Z',
+    last_modified_by_name: 'Old Editor',
+    last_modified_by_email: 'old@example.com',
+    last_modified_by_inactive: true,
+    last_login_at: '2026-03-01T10:00:00Z',
+    last_token_refresh_at: '2026-03-02T11:00:00Z',
+  };
+  const activeUserTwo = {
+    id: 'u-active-2',
+    name: 'Bob Second',
+    email: 'bob@example.com',
+    role: 'admin',
+    created_at: '2026-01-12T08:00:00Z',
+  };
+  const inactiveUser = {
+    id: 'u-inactive-1',
+    name: 'Charlie Inactive',
+    email: 'charlie@example.com',
+    role: 'user',
+    created_at: '2026-01-05T08:00:00Z',
+    deleted_at: '2026-04-01T12:00:00Z',
+    deleted_by_name: 'Admin Deleter',
+    deleted_by_email: 'deleter@example.com',
+    deleted_by_inactive: true,
+  };
+
+  // Multi-expand as superadmin shows both expanded detail rows + View Audit Logs
+  const superHarness = component('apps/hub/src/pages/UsersView.tsx', 'UsersView', {
+    users: [activeUser, activeUserTwo, inactiveUser],
+    expandedUserIds: ['u-active-1', 'u-active-2'],
+    copiedUserId: 'u-active-1',
+  });
+  superHarness.store.user = { id: 'sa-1', name: 'Root Super', email: 'root@example.com', role: 'superadmin' };
+  const superHtml = renderToStaticMarkup(superHarness.render());
+  assert.match(superHtml, /u-active-1/);
+  assert.match(superHtml, /u-active-2/);
+  assert.match(superHtml, /Copied/);
+  assert.match(superHtml, /Root Creator/);
+  assert.match(superHtml, /Old Editor/);
+  assert.match(superHtml, /Inactive/);
+  assert.match(superHtml, /View Teams &amp; Projects/);
+  assert.match(superHtml, /View Audit Logs/);
+
+  // As scoped admin, View Audit Logs must be hidden
+  const adminHarness = component('apps/hub/src/pages/UsersView.tsx', 'UsersView', {
+    users: [activeUser],
+    expandedUserIds: ['u-active-1'],
+  });
+  adminHarness.store.user = { id: 'ad-1', name: 'Scoped Admin', email: 'admin@example.com', role: 'admin' };
+  const adminHtml = renderToStaticMarkup(adminHarness.render());
+  assert.match(adminHtml, /View Teams &amp; Projects/);
+  assert.doesNotMatch(adminHtml, /View Audit Logs/);
+
+  // Inactive tab disables View Teams & Projects with tooltip and shows deactivation metadata
+  const inactiveHarness = component('apps/hub/src/pages/UsersView.tsx', 'UsersView', {
+    users: [inactiveUser],
+    userDirectoryTab: 'inactive',
+    expandedUserIds: ['u-inactive-1'],
+  });
+  inactiveHarness.store.user = { id: 'sa-1', name: 'Root Super', email: 'root@example.com', role: 'superadmin' };
+  const inactiveHtml = renderToStaticMarkup(inactiveHarness.render());
+  assert.match(inactiveHtml, /Admin Deleter/);
+  assert.match(inactiveHtml, /disabled=""[^>]*title="Team and project memberships are revoked when a user is deactivated\."/);
+});
+
+test('UsersView memberships and audit modals render backend hidden counts and support 2-tab actor/target audit queries', async () => {
+  const targetUser = {
+    id: 'u-1',
+    name: 'Alice Target',
+    email: 'alice@example.com',
+    role: 'user',
+  };
+
+  const membershipsHarness = component('apps/hub/src/pages/UsersView.tsx', 'UsersView', {
+    users: [targetUser],
+    membershipsModalUser: targetUser,
+    membershipsData: {
+      user_id: 'u-1',
+      teams: [
+        {
+          team_id: 't-1',
+          team_name: 'Platform Team',
+          role: 'member',
+          projects: [
+            { project_id: 'p-1', project_name: 'Core API', role: 'contributor' },
+          ],
+          hidden_projects_count: 1,
+        },
+      ],
+      hidden_teams_count: 2,
+      hidden_teams_projects_count: 3,
+      hidden_projects_count: 4,
+    },
+  });
+  membershipsHarness.store.user = { id: 'ad-1', name: 'Scoped Admin', email: 'admin@example.com', role: 'admin' };
+  const memHtml = renderToStaticMarkup(membershipsHarness.render());
+  assert.match(memHtml, /Platform Team/);
+  assert.match(memHtml, /Core API/);
+  assert.match(memHtml, /\+1 project hidden because you do not have permission\./);
+  assert.match(memHtml, /2 other teams \(3 projects\) are hidden because you do not have permission\./);
+
+  const auditCalls = [];
+  const auditHarness = component(
+    'apps/hub/src/pages/UsersView.tsx',
+    'UsersView',
+    {
+      users: [targetUser],
+      auditModalUser: targetUser,
+      auditModalTab: 'actor',
+      userAuditLogs: [
+        {
+          id: 'ev-1',
+          occurred_at: '2026-03-01T12:00:00Z',
+          actor: { id: 'u-1', name: 'Alice Target', email: 'alice@example.com', role: 'user' },
+          action: 'team.create',
+          target: { type: 'team', id: 't-1', name: 'Platform Team' },
+          scope: { team: { id: 't-1', name: 'Platform Team' } },
+          metadata: { source: 'hub' },
+        },
+      ],
+      userAuditHasMore: true,
+    },
+    {
+      apiListSecurityAuditLogs: async (_url, _token, params) => {
+        auditCalls.push(params);
+        return [];
+      },
+    }
+  );
+  auditHarness.store.user = { id: 'sa-1', name: 'Root Super', email: 'root@example.com', role: 'superadmin' };
+  const auditHtml = renderToStaticMarkup(auditHarness.render());
+  assert.match(auditHtml, /As Actor/);
+  assert.match(auditHtml, /As Target/);
+  assert.match(auditHtml, /team\.create/);
+  assert.match(auditHtml, /Platform Team/);
+  assert.match(auditHtml, /Load more/);
+
+  // Click As Target tab to verify target_id filter query is issued
+  const findButtonByText = (node, label) => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.type === 'button') {
+      const text = React.Children.toArray(node.props?.children)
+        .map((c) => (typeof c === 'string' ? c : ''))
+        .join('');
+      if (text.trim() === label) return node;
+    }
+    for (const child of React.Children.toArray(node.props?.children)) {
+      const found = findButtonByText(child, label);
+      if (found) return found;
+    }
+    return null;
+  };
+  const targetTabBtn = findButtonByText(auditHarness.render(), 'As Target');
+  assert.ok(targetTabBtn, 'Expected As Target tab button');
+  targetTabBtn.props.onClick();
+  await tick();
+  assert.equal(auditCalls.length, 1);
+  assert.equal(auditCalls[0].target_id, 'u-1');
+  assert.equal(auditCalls[0].actor_id, undefined);
+});
+
+test('TeamsView, ProjectsView, and UserMembershipsModal render expandable Added/Last Modified member audit details with dynamic colSpan', () => {
+  const sampleMember = {
+    id: 'm-1',
+    user_id: 'u-mem-1',
+    role: 'member',
+    created_at: '2026-01-10T08:00:00Z',
+    created_by_name: 'Creator Alice',
+    created_by_email: 'alice@example.com',
+    created_by_inactive: true,
+    updated_at: '2026-02-15T09:30:00Z',
+    last_modified_by_name: 'Updater Bob',
+    last_modified_by_email: 'bob@example.com',
+    last_modified_by_inactive: false,
+    user: { id: 'u-mem-1', name: 'Member One', email: 'member1@example.com', role: 'user' },
+  };
+
+  // TeamsView read-only (auditor) uses colSpan=3 and renders Added/Last Modified + Inactive badge
+  const teamsHarness = component('apps/hub/src/pages/TeamsView.tsx', 'TeamsView', {
+    teams: [{ id: 't', name: 'Core Team', user_role: null }],
+    members: [sampleMember],
+    expandedMemberIds: ['u-mem-1'],
+  });
+  teamsHarness.store.user = { id: 'aud-1', name: 'Auditor', email: 'aud@example.com', role: 'auditor' };
+  const teamsHtml = renderToStaticMarkup(teamsHarness.render());
+  assert.match(teamsHtml, /colSpan="3"/i);
+  assert.match(teamsHtml, /Added/);
+  assert.match(teamsHtml, /Last Modified/);
+  assert.match(teamsHtml, /Creator Alice/);
+  assert.match(teamsHtml, /Updater Bob/);
+  assert.match(teamsHtml, /\(inactive\)/i);
+
+  // ProjectsView admin uses colSpan=4 and renders Added/Last Modified
+  const projectsHarness = component('apps/hub/src/pages/ProjectsView.tsx', 'ProjectsView', {
+    teams: [{ id: 't', name: 'Core Team', user_role: 'admin' }],
+    projects: [{ id: 'p', team_id: 't', name: 'API Project', user_role: 'admin' }],
+    projectMembers: [{ ...sampleMember, role: 'contributor' }],
+    expandedMemberIds: ['u-mem-1'],
+  });
+  const projectsHtml = renderToStaticMarkup(projectsHarness.render());
+  assert.match(projectsHtml, /colSpan="4"/i);
+  assert.match(projectsHtml, /Added/);
+  assert.match(projectsHtml, /Creator Alice/);
+  assert.match(projectsHtml, /Updater Bob/);
+
+  // UserMembershipsModal expands both team and project items independently
+  const targetUser = { id: 'u-1', name: 'Alice Target', email: 'alice@example.com', role: 'user' };
+  const memHarness = component('apps/hub/src/pages/UsersView.tsx', 'UsersView', {
+    users: [targetUser],
+    membershipsModalUser: targetUser,
+    expandedMembershipKeys: ['team:t-1', 'project:p-1'],
+    membershipsData: {
+      user_id: 'u-1',
+      teams: [
+        {
+          team_id: 't-1',
+          team_name: 'Platform Team',
+          role: 'member',
+          created_at: '2026-01-10T08:00:00Z',
+          created_by_name: 'Team Adder',
+          created_by_email: 'teamadder@example.com',
+          created_by_inactive: false,
+          updated_at: '2026-01-12T08:00:00Z',
+          last_modified_by_name: 'Team Mod',
+          last_modified_by_email: 'teammod@example.com',
+          last_modified_by_inactive: true,
+          hidden_projects_count: 0,
+          projects: [
+            {
+              project_id: 'p-1',
+              project_name: 'Core API',
+              role: 'contributor',
+              created_at: '2026-02-01T08:00:00Z',
+              created_by_name: 'Proj Adder',
+              created_by_email: 'projadder@example.com',
+              created_by_inactive: false,
+              updated_at: '2026-02-02T08:00:00Z',
+              last_modified_by_name: 'Proj Mod',
+              last_modified_by_email: 'projmod@example.com',
+              last_modified_by_inactive: false,
+            },
+          ],
+        },
+      ],
+      hidden_teams_count: 0,
+      hidden_teams_projects_count: 0,
+      hidden_projects_count: 0,
+    },
+  });
+  memHarness.store.user = { id: 'sa-1', name: 'Root Super', email: 'root@example.com', role: 'superadmin' };
+  const memHtml = renderToStaticMarkup(memHarness.render());
+  assert.match(memHtml, /Team Adder/);
+  assert.match(memHtml, /Team Mod/);
+  assert.match(memHtml, /Proj Adder/);
+  assert.match(memHtml, /Proj Mod/);
+  assert.match(memHtml, /\(inactive\)/i);
 });
 
 test('TeamsView and ProjectsView exclude self from invite search/picker and show inline errors instead of browser alert()', async () => {

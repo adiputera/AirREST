@@ -1,6 +1,7 @@
 export const commonEnMessages = {
   'common.actions.confirm': 'Confirm',
   'common.actions.cancel': 'Cancel',
+  'common.actions.close': 'Close',
   'common.actions.reset': 'Reset',
   'common.actions.dismiss': 'Dismiss',
   'common.actions.tryAgain': 'Try Again',

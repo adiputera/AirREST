@@ -1,5 +1,6 @@
 import {
   User,
+  UserMembershipsSummary,
   Team,
   TeamMember,
   Project,
@@ -466,6 +467,25 @@ export async function apiListAllUsers(
     token,
     refreshToken,
     fallbackError: 'Failed to list users',
+  });
+}
+
+/**
+ * Fetches active team and project memberships for a target user scoped to the caller,
+ * including server-computed counts of memberships hidden by permissions.
+ */
+export async function apiGetUserMemberships(
+  apiUrl: string,
+  token: string,
+  userId: string,
+  refreshToken?: string,
+): Promise<UserMembershipsSummary> {
+  return sendHubJson<UserMembershipsSummary>(`/api/v1/admin/users/${encodeURIComponent(userId)}/memberships`, {
+    apiUrl,
+    token,
+    refreshToken,
+    fallbackError: 'Failed to load user memberships',
+    structuredError: true,
   });
 }
 

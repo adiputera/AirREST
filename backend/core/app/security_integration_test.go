@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -1903,6 +1904,425 @@ func TestSecurityIntegration(t *testing.T) {
 		}
 		if !afterRefresh.UpdatedAt.Equal(initialUpdatedAt) {
 			t.Fatalf("expected updated_at to remain %v after refresh, got %v", initialUpdatedAt, afterRefresh.UpdatedAt)
+		}
+	})
+
+	t.Run("Admin users directory exposes joined actor metadata and user memberships enforce scoping with backend hidden counts", func(t *testing.T) {
+		superAccess, _, err := tm.GenerateToken(admin.ID, admin.Email, string(admin.Role), admin.TokenVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Create actors and target user
+		createUser := func(email, name, role string) domain.AdminUser {
+			t.Helper()
+			resp := request("POST", "/api/v1/admin/users", superAccess, map[string]any{
+				"email":    email,
+				"password": "initial-test-password",
+				"name":     name,
+				"role":     role,
+			})
+			assertStatus(resp, 201)
+			var out struct {
+				Data domain.AdminUser `json:"data"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatal(err)
+			}
+			return out.Data
+		}
+
+		loginToken := func(email string) string {
+			t.Helper()
+			resp := request("POST", "/api/v1/auth/login", "", map[string]any{
+				"email":    email,
+				"password": "initial-test-password",
+			})
+			assertStatus(resp, 200)
+			var out struct {
+				Data struct {
+					Token string `json:"token"`
+				} `json:"data"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatal(err)
+			}
+			return out.Data.Token
+		}
+
+		scopedAdmin := createUser("mem-scoped-admin@example.com", "Scoped Admin", "admin")
+		targetUser := createUser("mem-target@example.com", "Target Member", "user")
+		outsiderUser := createUser("mem-outsider@example.com", "Outsider User", "user")
+		_ = createUser("mem-uam@example.com", "UAM Viewer", "access_manager")
+		auditorUser := createUser("mem-auditor@example.com", "Auditor Viewer", "auditor")
+
+		scopedAdminToken := loginToken("mem-scoped-admin@example.com")
+		uamToken := loginToken("mem-uam@example.com")
+		auditorToken := loginToken("mem-auditor@example.com")
+
+		// Verify creator/modifier metadata is joined on GET /api/v1/admin/users?status=all
+		dirResp := request("GET", "/api/v1/admin/users?status=all", superAccess, nil)
+		assertStatus(dirResp, 200)
+		var dirOut struct {
+			Data []domain.AdminUser `json:"data"`
+		}
+		if err := json.NewDecoder(dirResp.Body).Decode(&dirOut); err != nil {
+			t.Fatal(err)
+		}
+		var foundTarget *domain.AdminUser
+		for i := range dirOut.Data {
+			if dirOut.Data[i].ID == targetUser.ID {
+				foundTarget = &dirOut.Data[i]
+				break
+			}
+		}
+		if foundTarget == nil {
+			t.Fatal("target user not found in directory")
+		}
+		if foundTarget.CreatedByName == nil || *foundTarget.CreatedByName == "" || foundTarget.CreatedByEmail == nil || *foundTarget.CreatedByEmail != admin.Email {
+			t.Fatalf("expected joined creator metadata for %s, got name=%v email=%v", admin.Email, foundTarget.CreatedByName, foundTarget.CreatedByEmail)
+		}
+		if foundTarget.LastModifiedByName == nil || foundTarget.LastModifiedByEmail == nil || *foundTarget.LastModifiedByEmail != admin.Email {
+			t.Fatalf("expected joined modifier metadata for %s, got name=%v email=%v", admin.Email, foundTarget.LastModifiedByName, foundTarget.LastModifiedByEmail)
+		}
+
+		// Create Team A (shared, scopedAdmin is member), Team B (shared, scopedAdmin is team admin), Team C (hidden from scopedAdmin)
+		createTeam := func(name string) uuid.UUID {
+			t.Helper()
+			resp := request("POST", "/api/v1/teams", superAccess, map[string]any{"name": name})
+			assertStatus(resp, 201)
+			var out struct {
+				Data domain.Team `json:"data"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatal(err)
+			}
+			return out.Data.ID
+		}
+		createProject := func(teamID uuid.UUID, name string) uuid.UUID {
+			t.Helper()
+			resp := request("POST", "/api/v1/teams/"+teamID.String()+"/projects", superAccess, map[string]any{"name": name})
+			assertStatus(resp, 201)
+			var out struct {
+				Data domain.Project `json:"data"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatal(err)
+			}
+			return out.Data.ID
+		}
+		addTeamMember := func(teamID, userID uuid.UUID, role string) {
+			t.Helper()
+			assertStatus(request("POST", "/api/v1/teams/"+teamID.String()+"/members", superAccess, map[string]any{
+				"user_id": userID.String(),
+				"role":    role,
+			}), 200)
+		}
+		addProjectMember := func(projectID, userID uuid.UUID, role string) {
+			t.Helper()
+			assertStatus(request("POST", "/api/v1/projects/"+projectID.String()+"/members", superAccess, map[string]any{
+				"user_id": userID.String(),
+				"role":    role,
+			}), 200)
+		}
+
+		teamA := createTeam("Shared Member Team")
+		projAVisible := createProject(teamA, "Visible Project A1")
+		projAHidden := createProject(teamA, "Secret Project A2")
+		addTeamMember(teamA, scopedAdmin.ID, "member")
+		addTeamMember(teamA, targetUser.ID, "member")
+		addProjectMember(projAVisible, scopedAdmin.ID, "reader")
+		addProjectMember(projAVisible, targetUser.ID, "contributor")
+		addProjectMember(projAHidden, targetUser.ID, "maintainer")
+
+		teamB := createTeam("Shared Admin Team")
+		projB := createProject(teamB, "Admin Visible Project B1")
+		addTeamMember(teamB, scopedAdmin.ID, "admin")
+		addTeamMember(teamB, targetUser.ID, "member")
+		addProjectMember(projB, targetUser.ID, "reader")
+
+		teamC := createTeam("Private Secret Team")
+		projC1 := createProject(teamC, "Hidden Team Project C1")
+		projC2 := createProject(teamC, "Hidden Team Project C2")
+		addTeamMember(teamC, targetUser.ID, "admin")
+		addProjectMember(projC1, targetUser.ID, "admin")
+		addProjectMember(projC2, targetUser.ID, "contributor")
+
+		// Scoped admin receives only visible teams/projects + exact server-computed hidden counters and NO secret names/IDs
+		adminMemResp := request("GET", "/api/v1/admin/users/"+targetUser.ID.String()+"/memberships", scopedAdminToken, nil)
+		assertStatus(adminMemResp, 200)
+		adminMemBodyBytes, _ := io.ReadAll(adminMemResp.Body)
+		adminMemBody := string(adminMemBodyBytes)
+		if strings.Contains(adminMemBody, "Private Secret Team") || strings.Contains(adminMemBody, "Secret Project A2") || strings.Contains(adminMemBody, teamC.String()) || strings.Contains(adminMemBody, projAHidden.String()) {
+			t.Fatalf("scoped admin response leaked hidden resource identifiers: %s", adminMemBody)
+		}
+		var adminMemOut struct {
+			Data domain.UserMembershipsSummary `json:"data"`
+		}
+		if err := json.Unmarshal(adminMemBodyBytes, &adminMemOut); err != nil {
+			t.Fatal(err)
+		}
+		got := adminMemOut.Data
+		if len(got.Teams) != 2 || got.HiddenTeamsCount != 1 || got.HiddenTeamsProjectsCount != 2 || got.HiddenProjectsCount != 3 {
+			t.Fatalf("unexpected scoped admin summary: teams=%d hidden_teams=%d hidden_teams_projects=%d hidden_projects=%d",
+				len(got.Teams), got.HiddenTeamsCount, got.HiddenTeamsProjectsCount, got.HiddenProjectsCount)
+		}
+		for _, tmItem := range got.Teams {
+			if tmItem.TeamID == teamA {
+				if tmItem.HiddenProjectsCount != 1 || len(tmItem.Projects) != 1 || tmItem.Projects[0].ProjectID != projAVisible {
+					t.Fatalf("unexpected team A visibility for scoped admin: %+v", tmItem)
+				}
+			} else if tmItem.TeamID == teamB {
+				if tmItem.HiddenProjectsCount != 0 || len(tmItem.Projects) != 1 || tmItem.Projects[0].ProjectID != projB {
+					t.Fatalf("unexpected team B visibility for scoped admin: %+v", tmItem)
+				}
+			}
+		}
+
+		// Scoped admin cannot inspect unrelated outsider user
+		assertStatus(request("GET", "/api/v1/admin/users/"+outsiderUser.ID.String()+"/memberships", scopedAdminToken, nil), 403)
+
+		// Global viewers (superadmin, auditor, access_manager) see all 3 teams with 0 hidden counts
+		for name, tok := range map[string]string{
+			"superadmin":     superAccess,
+			"auditor":        auditorToken,
+			"access_manager": uamToken,
+		} {
+			globalResp := request("GET", "/api/v1/admin/users/"+targetUser.ID.String()+"/memberships", tok, nil)
+			assertStatus(globalResp, 200)
+			var globalOut struct {
+				Data domain.UserMembershipsSummary `json:"data"`
+			}
+			if err := json.NewDecoder(globalResp.Body).Decode(&globalOut); err != nil {
+				t.Fatal(err)
+			}
+			if len(globalOut.Data.Teams) != 3 || globalOut.Data.HiddenTeamsCount != 0 || globalOut.Data.HiddenProjectsCount != 0 {
+				t.Fatalf("%s expected full visibility (3 teams, 0 hidden), got %+v", name, globalOut.Data)
+			}
+		}
+
+		// access_manager can read superadmin/auditor memberships read-only
+		assertStatus(request("GET", "/api/v1/admin/users/"+auditorUser.ID.String()+"/memberships", uamToken, nil), 200)
+		assertStatus(request("GET", "/api/v1/admin/users/"+admin.ID.String()+"/memberships", uamToken, nil), 200)
+
+		// Non-existent user returns 404 for global viewers
+		assertStatus(request("GET", "/api/v1/admin/users/"+uuid.New().String()+"/memberships", superAccess, nil), 404)
+
+		// Deactivated user returns empty teams list and 0 hidden counts
+		assertStatus(request("DELETE", "/api/v1/admin/users/"+targetUser.ID.String(), superAccess, nil), 200)
+		inactiveResp := request("GET", "/api/v1/admin/users/"+targetUser.ID.String()+"/memberships", superAccess, nil)
+		assertStatus(inactiveResp, 200)
+		var inactiveOut struct {
+			Data domain.UserMembershipsSummary `json:"data"`
+		}
+		if err := json.NewDecoder(inactiveResp.Body).Decode(&inactiveOut); err != nil {
+			t.Fatal(err)
+		}
+		if len(inactiveOut.Data.Teams) != 0 || inactiveOut.Data.HiddenTeamsCount != 0 || inactiveOut.Data.HiddenProjectsCount != 0 {
+			t.Fatalf("expected empty memberships for deactivated user, got %+v", inactiveOut.Data)
+		}
+	})
+
+	t.Run("Team and project member audit trail preserves created_by on role updates and updates last_modified_by only on role change", func(t *testing.T) {
+		superAccess, _, err := tm.GenerateToken(admin.ID, admin.Email, string(admin.Role), admin.TokenVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		createUser := func(email, name, role string) domain.AdminUser {
+			t.Helper()
+			resp := request("POST", "/api/v1/admin/users", superAccess, map[string]any{
+				"email":    email,
+				"password": "initial-test-password",
+				"name":     name,
+				"role":     role,
+			})
+			assertStatus(resp, 201)
+			var out struct {
+				Data domain.AdminUser `json:"data"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatal(err)
+			}
+			return out.Data
+		}
+		loginToken := func(email string) string {
+			t.Helper()
+			resp := request("POST", "/api/v1/auth/login", "", map[string]any{
+				"email":    email,
+				"password": "initial-test-password",
+			})
+			assertStatus(resp, 200)
+			var out struct {
+				Data struct {
+					Token string `json:"token"`
+				} `json:"data"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatal(err)
+			}
+			return out.Data.Token
+		}
+
+		creatorAdmin := createUser("mat-creator@example.com", "Creator Admin", "admin")
+		updaterAdmin := createUser("mat-updater@example.com", "Updater Admin", "admin")
+		targetMember := createUser("mat-target@example.com", "Member Target", "user")
+
+		creatorToken := loginToken("mat-creator@example.com")
+		updaterToken := loginToken("mat-updater@example.com")
+
+		// Creator creates team and project -> initial admin rows record creatorAdmin as created_by and last_modified_by
+		teamResp := request("POST", "/api/v1/teams", creatorToken, map[string]any{"name": "Audit Trail Team"})
+		assertStatus(teamResp, 201)
+		var teamOut struct {
+			Data domain.Team `json:"data"`
+		}
+		if err := json.NewDecoder(teamResp.Body).Decode(&teamOut); err != nil {
+			t.Fatal(err)
+		}
+		teamID := teamOut.Data.ID
+
+		projResp := request("POST", "/api/v1/teams/"+teamID.String()+"/projects", creatorToken, map[string]any{"name": "Audit Trail Project"})
+		assertStatus(projResp, 201)
+		var projOut struct {
+			Data domain.Project `json:"data"`
+		}
+		if err := json.NewDecoder(projResp.Body).Decode(&projOut); err != nil {
+			t.Fatal(err)
+		}
+		projID := projOut.Data.ID
+
+		// Helper lookups
+		getTeamMember := func(userID uuid.UUID) domain.TeamMember {
+			t.Helper()
+			resp := request("GET", "/api/v1/teams/"+teamID.String()+"/members", superAccess, nil)
+			assertStatus(resp, 200)
+			var out struct {
+				Data []domain.TeamMember `json:"data"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range out.Data {
+				if m.UserID == userID {
+					return m
+				}
+			}
+			t.Fatalf("team member %s not found", userID)
+			return domain.TeamMember{}
+		}
+		getProjectMember := func(userID uuid.UUID) domain.ProjectMember {
+			t.Helper()
+			resp := request("GET", "/api/v1/projects/"+projID.String()+"/members", superAccess, nil)
+			assertStatus(resp, 200)
+			var out struct {
+				Data []domain.ProjectMember `json:"data"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range out.Data {
+				if m.UserID == userID {
+					return m
+				}
+			}
+			t.Fatalf("project member %s not found", userID)
+			return domain.ProjectMember{}
+		}
+
+		// Initial creator row has created_by and last_modified_by set
+		initTM := getTeamMember(creatorAdmin.ID)
+		if initTM.CreatedBy == nil || *initTM.CreatedBy != creatorAdmin.ID || initTM.LastModifiedBy == nil || *initTM.LastModifiedBy != creatorAdmin.ID {
+			t.Fatalf("expected initial team admin audit set to creator, got created_by=%v last_modified_by=%v", initTM.CreatedBy, initTM.LastModifiedBy)
+		}
+		initPM := getProjectMember(creatorAdmin.ID)
+		if initPM.CreatedBy == nil || *initPM.CreatedBy != creatorAdmin.ID || initPM.LastModifiedBy == nil || *initPM.LastModifiedBy != creatorAdmin.ID {
+			t.Fatalf("expected initial project admin audit set to creator, got created_by=%v last_modified_by=%v", initPM.CreatedBy, initPM.LastModifiedBy)
+		}
+
+		// Add updaterAdmin as team/project admin and targetMember via creatorAdmin
+		assertStatus(request("POST", "/api/v1/teams/"+teamID.String()+"/members", creatorToken, map[string]any{"user_id": updaterAdmin.ID.String(), "role": "admin"}), 200)
+		assertStatus(request("POST", "/api/v1/projects/"+projID.String()+"/members", creatorToken, map[string]any{"user_id": updaterAdmin.ID.String(), "role": "admin"}), 200)
+		assertStatus(request("POST", "/api/v1/teams/"+teamID.String()+"/members", creatorToken, map[string]any{"user_id": targetMember.ID.String(), "role": "member"}), 200)
+		assertStatus(request("POST", "/api/v1/projects/"+projID.String()+"/members", creatorToken, map[string]any{"user_id": targetMember.ID.String(), "role": "reader"}), 200)
+
+		tmAfterAdd := getTeamMember(targetMember.ID)
+		pmAfterAdd := getProjectMember(targetMember.ID)
+		if tmAfterAdd.CreatedBy == nil || *tmAfterAdd.CreatedBy != creatorAdmin.ID || tmAfterAdd.LastModifiedBy == nil || *tmAfterAdd.LastModifiedBy != creatorAdmin.ID {
+			t.Fatalf("unexpected team member add audit: %+v", tmAfterAdd)
+		}
+		if pmAfterAdd.CreatedBy == nil || *pmAfterAdd.CreatedBy != creatorAdmin.ID || pmAfterAdd.LastModifiedBy == nil || *pmAfterAdd.LastModifiedBy != creatorAdmin.ID {
+			t.Fatalf("unexpected project member add audit: %+v", pmAfterAdd)
+		}
+
+		// Re-posting the SAME role by updaterAdmin must NOT change last_modified_by or updated_at
+		time.Sleep(10 * time.Millisecond)
+		assertStatus(request("POST", "/api/v1/teams/"+teamID.String()+"/members", updaterToken, map[string]any{"user_id": targetMember.ID.String(), "role": "member"}), 200)
+		assertStatus(request("POST", "/api/v1/projects/"+projID.String()+"/members", updaterToken, map[string]any{"user_id": targetMember.ID.String(), "role": "reader"}), 200)
+
+		tmSameRole := getTeamMember(targetMember.ID)
+		pmSameRole := getProjectMember(targetMember.ID)
+		if tmSameRole.LastModifiedBy == nil || *tmSameRole.LastModifiedBy != creatorAdmin.ID || !tmSameRole.UpdatedAt.Equal(tmAfterAdd.UpdatedAt) {
+			t.Fatalf("same-role team upsert must preserve last_modified_by and updated_at: before=%v/%v after=%v/%v",
+				tmAfterAdd.LastModifiedBy, tmAfterAdd.UpdatedAt, tmSameRole.LastModifiedBy, tmSameRole.UpdatedAt)
+		}
+		if pmSameRole.LastModifiedBy == nil || *pmSameRole.LastModifiedBy != creatorAdmin.ID || !pmSameRole.UpdatedAt.Equal(pmAfterAdd.UpdatedAt) {
+			t.Fatalf("same-role project upsert must preserve last_modified_by and updated_at: before=%v/%v after=%v/%v",
+				pmAfterAdd.LastModifiedBy, pmAfterAdd.UpdatedAt, pmSameRole.LastModifiedBy, pmSameRole.UpdatedAt)
+		}
+
+		// Changing role via updaterAdmin MUST preserve created_by/created_at and update last_modified_by/updated_at
+		time.Sleep(10 * time.Millisecond)
+		assertStatus(request("POST", "/api/v1/teams/"+teamID.String()+"/members", updaterToken, map[string]any{"user_id": targetMember.ID.String(), "role": "admin"}), 200)
+		assertStatus(request("POST", "/api/v1/projects/"+projID.String()+"/members", updaterToken, map[string]any{"user_id": targetMember.ID.String(), "role": "contributor"}), 200)
+
+		tmChanged := getTeamMember(targetMember.ID)
+		pmChanged := getProjectMember(targetMember.ID)
+		if tmChanged.CreatedBy == nil || *tmChanged.CreatedBy != creatorAdmin.ID || !tmChanged.CreatedAt.Equal(tmAfterAdd.CreatedAt) {
+			t.Fatalf("role change must preserve team member created_by/created_at: %+v", tmChanged)
+		}
+		if tmChanged.LastModifiedBy == nil || *tmChanged.LastModifiedBy != updaterAdmin.ID || !tmChanged.UpdatedAt.After(tmAfterAdd.UpdatedAt) {
+			t.Fatalf("role change must update team member last_modified_by/updated_at: %+v", tmChanged)
+		}
+		if pmChanged.CreatedBy == nil || *pmChanged.CreatedBy != creatorAdmin.ID || !pmChanged.CreatedAt.Equal(pmAfterAdd.CreatedAt) {
+			t.Fatalf("role change must preserve project member created_by/created_at: %+v", pmChanged)
+		}
+		if pmChanged.LastModifiedBy == nil || *pmChanged.LastModifiedBy != updaterAdmin.ID || !pmChanged.UpdatedAt.After(pmAfterAdd.UpdatedAt) {
+			t.Fatalf("role change must update project member last_modified_by/updated_at: %+v", pmChanged)
+		}
+
+		// Deactivating creatorAdmin sets created_by_inactive=true in both member listings and user memberships endpoint
+		assertStatus(request("DELETE", "/api/v1/admin/users/"+creatorAdmin.ID.String(), superAccess, nil), 200)
+		tmAfterDeact := getTeamMember(targetMember.ID)
+		pmAfterDeact := getProjectMember(targetMember.ID)
+		if !tmAfterDeact.CreatedByInactive || tmAfterDeact.LastModifiedByInactive {
+			t.Fatalf("expected team member created_by_inactive=true and last_modified_by_inactive=false, got %+v", tmAfterDeact)
+		}
+		if !pmAfterDeact.CreatedByInactive || pmAfterDeact.LastModifiedByInactive {
+			t.Fatalf("expected project member created_by_inactive=true and last_modified_by_inactive=false, got %+v", pmAfterDeact)
+		}
+
+		memResp := request("GET", "/api/v1/admin/users/"+targetMember.ID.String()+"/memberships", superAccess, nil)
+		assertStatus(memResp, 200)
+		var memOut struct {
+			Data domain.UserMembershipsSummary `json:"data"`
+		}
+		if err := json.NewDecoder(memResp.Body).Decode(&memOut); err != nil {
+			t.Fatal(err)
+		}
+		if len(memOut.Data.Teams) != 1 || !memOut.Data.Teams[0].CreatedByInactive || memOut.Data.Teams[0].LastModifiedByInactive {
+			t.Fatalf("expected team membership audit flags in /memberships, got %+v", memOut.Data.Teams)
+		}
+		if len(memOut.Data.Teams[0].Projects) != 1 || !memOut.Data.Teams[0].Projects[0].CreatedByInactive || memOut.Data.Teams[0].Projects[0].LastModifiedByInactive {
+			t.Fatalf("expected project membership audit flags in /memberships, got %+v", memOut.Data.Teams[0].Projects)
+		}
+
+		// Removing and re-adding resets created_by/created_at to the new actor
+		assertStatus(request("DELETE", "/api/v1/teams/"+teamID.String()+"/members/"+targetMember.ID.String(), superAccess, nil), 200)
+		assertStatus(request("POST", "/api/v1/teams/"+teamID.String()+"/members", updaterToken, map[string]any{"user_id": targetMember.ID.String(), "role": "member"}), 200)
+		tmReAdded := getTeamMember(targetMember.ID)
+		if tmReAdded.CreatedBy == nil || *tmReAdded.CreatedBy != updaterAdmin.ID || tmReAdded.CreatedByInactive {
+			t.Fatalf("expected re-added team member created_by=updaterAdmin, got %+v", tmReAdded)
 		}
 	})
 	fmt.Fprintln(os.Stdout, "security integration suite verified with isolated schema and single-connection pool")

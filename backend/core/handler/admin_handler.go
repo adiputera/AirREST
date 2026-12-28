@@ -82,6 +82,39 @@ func (h *AdminHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 	response.JSON(w, http.StatusOK, adminUsers)
 }
 
+// GetUserMemberships returns active team and project memberships for the target user visible to the caller,
+// along with server-computed counts of memberships hidden by caller permissions.
+func (h *AdminHandler) GetUserMemberships(w http.ResponseWriter, r *http.Request) {
+	actor := middleware.GetUserFromContext(r.Context())
+	if actor == nil {
+		response.Error(w, http.StatusUnauthorized, "unauthenticated", "UNAUTHORIZED")
+		return
+	}
+
+	targetUserID, err := uuid.Parse(chi.URLParam(r, "userId"))
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid user id", "BAD_REQUEST")
+		return
+	}
+
+	summary, err := h.authService.GetUserMembershipsForActor(r.Context(), actor, targetUserID)
+	if err != nil {
+		if errors.Is(err, service.ErrForbidden) {
+			response.Error(w, http.StatusForbidden, err.Error(), "FORBIDDEN")
+			return
+		}
+		if errors.Is(err, postgres.ErrUserNotFound) {
+			response.Error(w, http.StatusNotFound, "user not found", "NOT_FOUND")
+			return
+		}
+		slog.Error("failed to get user memberships", "user_id", targetUserID, "error", err)
+		response.Error(w, http.StatusInternalServerError, "failed to load user memberships", "SERVER_ERROR")
+		return
+	}
+
+	response.JSON(w, http.StatusOK, summary)
+}
+
 // ListAuditLogs returns immutable security audit events for audit:read actors.
 func (h *AdminHandler) ListAuditLogs(w http.ResponseWriter, r *http.Request) {
 	actor := middleware.GetUserFromContext(r.Context())

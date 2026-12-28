@@ -3342,6 +3342,59 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/v1/admin/users/{userId}/memberships:
+    get:
+      tags:
+        - Admin Management
+      summary: Get user active team and project memberships (`users:read`)
+      description: Returns active team and project memberships for the target user filtered to the caller's visibility scope, along with server-computed counts of memberships hidden by permissions. `superadmin`, `auditor`, and `access_manager` receive all active memberships (read-only) with zero hidden counts. Scoped `admin` callers may only inspect users within their `ListScopedForAdmin` scope (`403` otherwise) and receive only visible teams/projects plus integer counters (`hidden_teams_count`, `hidden_teams_projects_count`, `hidden_projects_count`, and per-team `hidden_projects_count`). Hidden team/project identifiers are never returned.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Target user UUID.
+      responses:
+        '200':
+          description: User memberships summary retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserMembershipsSummaryEnvelope'
+        '400':
+          description: Invalid user ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: System permission `users:read` required or target user is outside caller scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Target user not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/admin/users/{userId}/password:
     put:
       tags:
@@ -4845,9 +4898,21 @@ components:
         created_by:
           type: [string, 'null']
           format: uuid
+        created_by_name:
+          type: [string, 'null']
+        created_by_email:
+          type: [string, 'null']
+        created_by_inactive:
+          type: boolean
         last_modified_by:
           type: [string, 'null']
           format: uuid
+        last_modified_by_name:
+          type: [string, 'null']
+        last_modified_by_email:
+          type: [string, 'null']
+        last_modified_by_inactive:
+          type: boolean
         created_at:
           type: string
           format: date-time
@@ -4866,6 +4931,8 @@ components:
           type: [string, 'null']
         deleted_by_email:
           type: [string, 'null']
+        deleted_by_inactive:
+          type: boolean
 
     AdminUser:
       allOf:
@@ -4882,6 +4949,139 @@ components:
               format: date-time
               description: Timestamp of the user's most recent successful rolling token refresh (`POST /api/v1/auth/refresh`), omitted when never refreshed. Exposed only on admin user directory listings.
               example: '2026-10-20T09:15:00Z'
+
+    UserProjectMembership:
+      type: object
+      required:
+        - project_id
+        - project_name
+        - role
+        - created_at
+        - updated_at
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        project_name:
+          type: string
+        role:
+          $ref: '#/components/schemas/ProjectRole'
+        created_by:
+          type: [string, 'null']
+          format: uuid
+        created_by_name:
+          type: [string, 'null']
+        created_by_email:
+          type: [string, 'null']
+        created_by_inactive:
+          type: boolean
+        last_modified_by:
+          type: [string, 'null']
+          format: uuid
+        last_modified_by_name:
+          type: [string, 'null']
+        last_modified_by_email:
+          type: [string, 'null']
+        last_modified_by_inactive:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    UserTeamMembership:
+      type: object
+      required:
+        - team_id
+        - team_name
+        - role
+        - created_at
+        - updated_at
+        - projects
+        - hidden_projects_count
+      properties:
+        team_id:
+          type: string
+          format: uuid
+        team_name:
+          type: string
+        role:
+          $ref: '#/components/schemas/TeamRole'
+        created_by:
+          type: [string, 'null']
+          format: uuid
+        created_by_name:
+          type: [string, 'null']
+        created_by_email:
+          type: [string, 'null']
+        created_by_inactive:
+          type: boolean
+        last_modified_by:
+          type: [string, 'null']
+          format: uuid
+        last_modified_by_name:
+          type: [string, 'null']
+        last_modified_by_email:
+          type: [string, 'null']
+        last_modified_by_inactive:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserProjectMembership'
+        hidden_projects_count:
+          type: integer
+          minimum: 0
+          description: Number of target user's active project memberships inside this visible team that are hidden from the caller due to permissions.
+
+    UserMembershipsSummary:
+      type: object
+      required:
+        - user_id
+        - teams
+        - hidden_teams_count
+        - hidden_teams_projects_count
+        - hidden_projects_count
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        teams:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserTeamMembership'
+        hidden_teams_count:
+          type: integer
+          minimum: 0
+          description: Number of target user's active team memberships outside the caller's visibility scope.
+        hidden_teams_projects_count:
+          type: integer
+          minimum: 0
+          description: Number of target user's active project memberships belonging to hidden teams.
+        hidden_projects_count:
+          type: integer
+          minimum: 0
+          description: Total number of target user's active project memberships hidden from the caller across both hidden and visible teams.
+
+    UserMembershipsSummaryEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: '#/components/schemas/UserMembershipsSummary'
 
     Workspace:
       type: object
@@ -5002,6 +5202,24 @@ components:
           format: uuid
         role:
           $ref: '#/components/schemas/TeamRole'
+        created_by:
+          type: [string, 'null']
+          format: uuid
+        created_by_name:
+          type: [string, 'null']
+        created_by_email:
+          type: [string, 'null']
+        created_by_inactive:
+          type: boolean
+        last_modified_by:
+          type: [string, 'null']
+          format: uuid
+        last_modified_by_name:
+          type: [string, 'null']
+        last_modified_by_email:
+          type: [string, 'null']
+        last_modified_by_inactive:
+          type: boolean
         created_at:
           type: string
           format: date-time
@@ -5104,6 +5322,24 @@ components:
           items:
             type: string
           example: ['collection:read', 'collection:write']
+        created_by:
+          type: [string, 'null']
+          format: uuid
+        created_by_name:
+          type: [string, 'null']
+        created_by_email:
+          type: [string, 'null']
+        created_by_inactive:
+          type: boolean
+        last_modified_by:
+          type: [string, 'null']
+          format: uuid
+        last_modified_by_name:
+          type: [string, 'null']
+        last_modified_by_email:
+          type: [string, 'null']
+        last_modified_by_inactive:
+          type: boolean
         created_at:
           type: string
           format: date-time

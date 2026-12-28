@@ -248,6 +248,39 @@ func (s *AuthService) ListUsersByStatusForActor(ctx context.Context, actor *doma
 	return s.userRepo.ListScopedForAdmin(ctx, actor.ID, status)
 }
 
+// GetUserMembershipsForActor returns active team/project memberships of targetUserID visible
+// to actor together with backend-computed hidden counts for memberships outside actor scope.
+func (s *AuthService) GetUserMembershipsForActor(ctx context.Context, actor *domain.User, targetUserID uuid.UUID) (*domain.UserMembershipsSummary, error) {
+	if actor == nil || !actor.HasCapability(domain.CapUsersRead) {
+		return nil, ErrForbidden
+	}
+	if s.userRepo == nil {
+		return nil, postgres.ErrUserNotFound
+	}
+
+	hasGlobalDirectory := actor.HasCapability(domain.CapUsersManageAll) || actor.HasCapability(domain.CapUsersReadAll)
+	if !hasGlobalDirectory {
+		canInspect, err := s.userRepo.CanAdminInspectUser(ctx, actor.ID, targetUserID)
+		if err != nil {
+			return nil, err
+		}
+		if !canInspect {
+			return nil, ErrForbidden
+		}
+	} else {
+		exists, err := s.userRepo.ExistsByID(ctx, targetUserID)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			return nil, postgres.ErrUserNotFound
+		}
+	}
+
+	globalVisibility := actor.HasCapability(domain.CapTeamsManageAll) || actor.HasCapability(domain.CapTeamsReadAll)
+	return s.userRepo.GetUserMembershipsForActor(ctx, targetUserID, actor.ID, globalVisibility)
+}
+
 // ListAuditLogs returns immutable security audit events for audit:read actors.
 func (s *AuthService) ListAuditLogs(ctx context.Context, actor *domain.User, filter postgres.AuditLogFilter) ([]*domain.SecurityAuditLog, error) {
 	if actor == nil || !actor.HasCapability(domain.CapAuditRead) {

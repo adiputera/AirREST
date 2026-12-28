@@ -2006,6 +2006,32 @@
           }
         },
         {
+          "name": "Get User Memberships",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/users/{{targetUserId}}/memberships",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users",
+                "{{targetUserId}}",
+                "memberships"
+              ]
+            }
+          }
+        },
+        {
           "name": "Provision User",
           "request": {
             "method": "POST",

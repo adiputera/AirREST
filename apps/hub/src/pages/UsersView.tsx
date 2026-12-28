@@ -21,10 +21,21 @@ import {
   ArrowDown,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
 } from 'lucide-react';
 import { useHubStore } from '../store/useHubStore';
-import { apiListAllUsers, apiProvisionUser, apiUpdateUser, apiUpdateUserRole, apiResetUserPassword, apiDeleteUser, apiReactivateUser } from '../lib/api';
-import { SystemRole, User } from '../types';
+import {
+  apiListAllUsers,
+  apiProvisionUser,
+  apiUpdateUser,
+  apiUpdateUserRole,
+  apiResetUserPassword,
+  apiDeleteUser,
+  apiReactivateUser,
+  apiGetUserMemberships,
+  apiListSecurityAuditLogs,
+} from '../lib/api';
+import { SecurityAuditLog, SystemRole, User, UserMembershipsSummary } from '../types';
 import { hasSystemCapability, canManageTargetUser } from '../lib/permissions';
 import {
   USER_PAGE_SIZE_OPTIONS,
@@ -44,6 +55,11 @@ import { t } from '@airrest/common/i18n';
 import { tRich } from '@airrest/common/i18n/rich';
 import { renderHubModal } from '../components/HubModal';
 import { toErrorMessage } from '../lib/hubHelpers';
+import { renderUserDetailRow } from '../components/users/UserDetailRow';
+import { renderUserMembershipsModal } from '../components/users/UserMembershipsModal';
+import { UserAuditModalTab, renderUserAuditLogsModal } from '../components/users/UserAuditLogsModal';
+
+const USER_AUDIT_MODAL_PAGE_SIZE = 25;
 
 export const UsersView: React.FC = () => {
   const apiUrl = useHubStore((state) => state.apiUrl);
@@ -97,12 +113,35 @@ export const UsersView: React.FC = () => {
   const [deleteErrorMsg, setDeleteErrorMsg] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // Accordion & Inspection Modals
+  const [expandedUserIds, setExpandedUserIds] = useState<string[]>([]);
+  const [copiedUserId, setCopiedUserId] = useState<string | null>(null);
+
+  const [membershipsModalUser, setMembershipsModalUser] = useState<User | null>(null);
+  const [membershipsData, setMembershipsData] = useState<UserMembershipsSummary | null>(null);
+  const [isLoadingMemberships, setIsLoadingMemberships] = useState(false);
+  const [membershipsError, setMembershipsError] = useState<string | null>(null);
+  const [expandedMembershipKeys, setExpandedMembershipKeys] = useState<string[]>([]);
+
+  const [auditModalUser, setAuditModalUser] = useState<User | null>(null);
+  const [auditModalTab, setAuditModalTab] = useState<UserAuditModalTab>('actor');
+  const [userAuditLogs, setUserAuditLogs] = useState<SecurityAuditLog[]>([]);
+  const [isLoadingUserAudit, setIsLoadingUserAudit] = useState(false);
+  const [userAuditError, setUserAuditError] = useState<string | null>(null);
+  const [userAuditHasMore, setUserAuditHasMore] = useState(false);
+
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const membershipsSeqRef = useRef(0);
+  const userAuditSeqRef = useRef(0);
 
   useEffect(() => {
     return () => {
       if (resetTimerRef.current !== null) {
         clearTimeout(resetTimerRef.current);
+      }
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
       }
     };
   }, []);
@@ -113,6 +152,7 @@ export const UsersView: React.FC = () => {
   const canManageAllUsers = hasSystemCapability(currentUser, 'users:manage_all');
   const canManageSystemSettings = hasSystemCapability(currentUser, 'system:settings');
   const canManageSuperadminAccounts = currentUser?.role === 'superadmin' || canManageSystemSettings;
+  const canViewAuditLogs = hasSystemCapability(currentUser, 'audit:read');
   const isAuditorReadOnly = !canCreateUsers && !canManageAllUsers && hasSystemCapability(currentUser, 'users:read_all');
   const usersLoadSeqRef = useRef(0);
 
@@ -322,6 +362,134 @@ export const UsersView: React.FC = () => {
     } finally {
       setReactivatingUserId(null);
     }
+  };
+
+  const handleToggleExpandUser = (userId: string) => {
+    setExpandedUserIds((prev) =>
+      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
+    );
+  };
+
+  const handleRowClick = (userId: string) => {
+    if (typeof window !== 'undefined' && typeof window.getSelection === 'function') {
+      const selectedText = window.getSelection()?.toString() ?? '';
+      if (selectedText.trim().length > 0) return;
+    }
+    handleToggleExpandUser(userId);
+  };
+
+  const handleCopyUserId = (userId: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      void navigator.clipboard.writeText(userId).catch(() => {
+        // Ignore clipboard denial in restricted contexts.
+      });
+    }
+    setCopiedUserId(userId);
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      setCopiedUserId((curr) => (curr === userId ? null : curr));
+    }, 1500);
+  };
+
+  const loadUserMemberships = async (targetUser: User) => {
+    const seq = ++membershipsSeqRef.current;
+    const live = useHubStore.getState();
+    if (!live.token) return;
+    setIsLoadingMemberships(true);
+    setMembershipsError(null);
+    try {
+      const summary = await apiGetUserMemberships(apiUrl, live.token, targetUser.id, live.refreshToken || undefined);
+      if (seq !== membershipsSeqRef.current) return;
+      setMembershipsData(summary);
+    } catch (err: unknown) {
+      if (seq !== membershipsSeqRef.current) return;
+      setMembershipsError(toErrorMessage(err, t('hub.users.membershipsLoadFailed')));
+    } finally {
+      if (seq === membershipsSeqRef.current) {
+        setIsLoadingMemberships(false);
+      }
+    }
+  };
+
+  const handleOpenMembershipsModal = (targetUser: User) => {
+    setMembershipsModalUser(targetUser);
+    setMembershipsData(null);
+    setMembershipsError(null);
+    setExpandedMembershipKeys([]);
+    void loadUserMemberships(targetUser);
+  };
+
+  const handleToggleMembershipExpandKey = (key: string) => {
+    setExpandedMembershipKeys((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
+    );
+  };
+
+  const handleCloseMembershipsModal = () => {
+    membershipsSeqRef.current += 1;
+    setMembershipsModalUser(null);
+    setMembershipsData(null);
+    setMembershipsError(null);
+    setExpandedMembershipKeys([]);
+    setIsLoadingMemberships(false);
+  };
+
+  const loadUserAuditLogs = async (targetUser: User, tab: UserAuditModalTab, append = false) => {
+    const seq = ++userAuditSeqRef.current;
+    const live = useHubStore.getState();
+    if (!live.token || !hasSystemCapability(live.user, 'audit:read')) return;
+    setIsLoadingUserAudit(true);
+    setUserAuditError(null);
+    try {
+      const before = append && userAuditLogs.length > 0 ? userAuditLogs[userAuditLogs.length - 1].occurred_at : undefined;
+      const params =
+        tab === 'actor'
+          ? { actor_id: targetUser.id, before, limit: USER_AUDIT_MODAL_PAGE_SIZE }
+          : { target_id: targetUser.id, before, limit: USER_AUDIT_MODAL_PAGE_SIZE };
+      const data = await apiListSecurityAuditLogs(apiUrl, live.token, params, live.refreshToken || undefined);
+      if (seq !== userAuditSeqRef.current) return;
+      const safeData = Array.isArray(data) ? data : [];
+      setUserAuditLogs((prev) => (append ? [...prev, ...safeData] : safeData));
+      setUserAuditHasMore(safeData.length >= USER_AUDIT_MODAL_PAGE_SIZE);
+    } catch (err: unknown) {
+      if (seq !== userAuditSeqRef.current) return;
+      setUserAuditError(toErrorMessage(err, t('hub.users.auditLoadFailed')));
+    } finally {
+      if (seq === userAuditSeqRef.current) {
+        setIsLoadingUserAudit(false);
+      }
+    }
+  };
+
+  const handleOpenAuditModal = (targetUser: User) => {
+    if (!canViewAuditLogs) return;
+    setAuditModalUser(targetUser);
+    setAuditModalTab('actor');
+    setUserAuditLogs([]);
+    setUserAuditError(null);
+    setUserAuditHasMore(false);
+    void loadUserAuditLogs(targetUser, 'actor', false);
+  };
+
+  const handleAuditModalTabChange = (tab: UserAuditModalTab) => {
+    if (!auditModalUser || tab === auditModalTab) return;
+    setAuditModalTab(tab);
+    setUserAuditLogs([]);
+    setUserAuditError(null);
+    setUserAuditHasMore(false);
+    void loadUserAuditLogs(auditModalUser, tab, false);
+  };
+
+  const handleCloseAuditModal = () => {
+    userAuditSeqRef.current += 1;
+    setAuditModalUser(null);
+    setAuditModalTab('actor');
+    setUserAuditLogs([]);
+    setUserAuditError(null);
+    setUserAuditHasMore(false);
+    setIsLoadingUserAudit(false);
   };
 
   const activeUsers = users.filter((u) => !u.deleted_at);
@@ -873,10 +1041,37 @@ export const UsersView: React.FC = () => {
                   paginated.items.map((u) => {
                     const canManageRow = canManageTargetUser(currentUser, u);
                     const isSelf = u.id === currentUser?.id;
+                    const isExpanded = expandedUserIds.includes(u.id);
                     return (
-                    <tr key={u.id} className="hover:bg-zinc-800/30 transition">
+                    <React.Fragment key={u.id}>
+                    <tr
+                      onClick={() => handleRowClick(u.id)}
+                      className={`cursor-pointer transition ${
+                        isExpanded ? 'bg-zinc-800/35' : 'hover:bg-zinc-800/30'
+                      }`}
+                    >
                       <td className="px-4 py-3 font-medium flex items-center gap-2">
-                        <div className="h-7 w-7 rounded-full bg-zinc-800 flex items-center justify-center font-bold text-[11px] text-zinc-300 border border-zinc-700/50">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleExpandUser(u.id);
+                          }}
+                          aria-expanded={isExpanded}
+                          aria-label={
+                            isExpanded
+                              ? t('hub.users.collapseRowAria', { name: u.name || u.email })
+                              : t('hub.users.expandRowAria', { name: u.name || u.email })
+                          }
+                          className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 transition shrink-0"
+                        >
+                          {isExpanded ? (
+                            <ChevronDown className="h-3.5 w-3.5 text-amber-400" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                        <div className="h-7 w-7 rounded-full bg-zinc-800 flex items-center justify-center font-bold text-[11px] text-zinc-300 border border-zinc-700/50 shrink-0">
                           {u.name ? u.name[0].toUpperCase() : 'U'}
                         </div>
                         <span>{u.name}</span>
@@ -922,7 +1117,7 @@ export const UsersView: React.FC = () => {
                           </td>
                         </>
                       )}
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                         {userDirectoryTab === 'active' ? (
                           <div className="flex items-center justify-end gap-2">
                             <button
@@ -999,6 +1194,17 @@ export const UsersView: React.FC = () => {
                         )}
                       </td>
                     </tr>
+                    {isExpanded &&
+                      renderUserDetailRow({
+                        user: u,
+                        colSpan: 6,
+                        copiedUserId,
+                        canViewAuditLogs,
+                        onCopyUserId: handleCopyUserId,
+                        onOpenMemberships: handleOpenMembershipsModal,
+                        onOpenAuditLogs: handleOpenAuditModal,
+                      })}
+                    </React.Fragment>
                   );
                   })
                 )}
@@ -1557,6 +1763,45 @@ export const UsersView: React.FC = () => {
           </>
         ),
       })}
+
+      {/* User Memberships Inspection Modal */}
+      {renderUserMembershipsModal({
+        user: membershipsModalUser,
+        data: membershipsData,
+        isLoading: isLoadingMemberships,
+        error: membershipsError,
+        expandedKeys: expandedMembershipKeys,
+        onToggleExpandKey: handleToggleMembershipExpandKey,
+        onClose: handleCloseMembershipsModal,
+        onRetry: () => {
+          if (membershipsModalUser) {
+            void loadUserMemberships(membershipsModalUser);
+          }
+        },
+      })}
+
+      {/* User Audit Logs Inspection Modal */}
+      {canViewAuditLogs &&
+        renderUserAuditLogsModal({
+          user: auditModalUser,
+          activeTab: auditModalTab,
+          logs: userAuditLogs,
+          isLoading: isLoadingUserAudit,
+          hasMore: userAuditHasMore,
+          error: userAuditError,
+          onTabChange: handleAuditModalTabChange,
+          onRefresh: () => {
+            if (auditModalUser) {
+              void loadUserAuditLogs(auditModalUser, auditModalTab, false);
+            }
+          },
+          onLoadMore: () => {
+            if (auditModalUser && userAuditHasMore && !isLoadingUserAudit) {
+              void loadUserAuditLogs(auditModalUser, auditModalTab, true);
+            }
+          },
+          onClose: handleCloseAuditModal,
+        })}
     </div>
   );
 };

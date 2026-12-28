@@ -12,6 +12,8 @@ export interface AuditMetadataBannerProps {
   lastModifiedByName?: string | null;
   lastModifiedByEmail?: string | null;
   lastModifiedByInactive?: boolean;
+  createdLabel?: string;
+  updatedLabel?: string;
 }
 
 interface AuditEntryProps {
@@ -77,6 +79,8 @@ export const AuditMetadataBanner: React.FC<AuditMetadataBannerProps> = ({
   lastModifiedByName,
   lastModifiedByEmail,
   lastModifiedByInactive,
+  createdLabel,
+  updatedLabel,
 }) => {
   const hasCreated = Boolean(formatAuditTimestamp(createdAt) || createdByName || createdByEmail);
   const hasUpdated = Boolean(formatAuditTimestamp(updatedAt) || lastModifiedByName || lastModifiedByEmail);
@@ -88,7 +92,7 @@ export const AuditMetadataBanner: React.FC<AuditMetadataBannerProps> = ({
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-6 border-t border-zinc-800/80 pt-3">
       <AuditEntry
-        label={t('hub.auditBanner.created')}
+        label={createdLabel ?? t('hub.auditBanner.created')}
         icon={<Calendar className="h-3 w-3 text-zinc-500" />}
         timestamp={createdAt}
         actorName={createdByName}
@@ -96,7 +100,7 @@ export const AuditMetadataBanner: React.FC<AuditMetadataBannerProps> = ({
         actorInactive={createdByInactive}
       />
       <AuditEntry
-        label={t('hub.auditBanner.lastModified')}
+        label={updatedLabel ?? t('hub.auditBanner.lastModified')}
         icon={<Clock className="h-3 w-3 text-zinc-500" />}
         timestamp={updatedAt}
         actorName={lastModifiedByName}

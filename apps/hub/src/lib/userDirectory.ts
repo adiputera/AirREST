@@ -74,7 +74,7 @@ export function matchesUserFilterRule(user: User, rule: UserFilterRule): boolean
 }
 
 /**
- * Filters users by quick search (name or email) and all active advanced filter rules (AND).
+ * Filters users by quick search (name, email, or user ID) and all active advanced filter rules (AND).
  */
 export function filterUsers(users: User[], quickSearch: string, rules: UserFilterRule[]): User[] {
   const normalizedSearch = quickSearch.trim().toLowerCase();
@@ -84,7 +84,8 @@ export function filterUsers(users: User[], quickSearch: string, rules: UserFilte
     if (normalizedSearch) {
       const nameMatch = (user.name || '').toLowerCase().includes(normalizedSearch);
       const emailMatch = (user.email || '').toLowerCase().includes(normalizedSearch);
-      if (!nameMatch && !emailMatch) return false;
+      const idMatch = (user.id || '').toLowerCase().includes(normalizedSearch);
+      if (!nameMatch && !emailMatch && !idMatch) return false;
     }
 
     for (const rule of activeRules) {

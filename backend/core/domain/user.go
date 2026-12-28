@@ -59,37 +59,97 @@ type User struct {
 	AvatarURL          *string    `json:"avatar_url,omitempty"`
 	Role               SystemRole `json:"role"`
 	Permissions        []string   `json:"permissions"`
-	CreatedBy          *uuid.UUID `json:"created_by,omitempty"`
-	LastModifiedBy     *uuid.UUID `json:"last_modified_by,omitempty"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
-	DeletedAt          *time.Time `json:"deleted_at,omitempty"`
-	DeletedBy          *uuid.UUID `json:"deleted_by,omitempty"`
-	DeletedByName      *string    `json:"deleted_by_name,omitempty"`
-	DeletedByEmail     *string    `json:"deleted_by_email,omitempty"`
-	LastLoginAt        *time.Time `json:"-"`
-	LastTokenRefreshAt *time.Time `json:"-"`
+	CreatedBy              *uuid.UUID `json:"created_by,omitempty"`
+	CreatedByName          *string    `json:"created_by_name,omitempty"`
+	CreatedByEmail         *string    `json:"created_by_email,omitempty"`
+	CreatedByInactive      bool       `json:"created_by_inactive,omitempty"`
+	LastModifiedBy         *uuid.UUID `json:"last_modified_by,omitempty"`
+	LastModifiedByName     *string    `json:"last_modified_by_name,omitempty"`
+	LastModifiedByEmail    *string    `json:"last_modified_by_email,omitempty"`
+	LastModifiedByInactive bool       `json:"last_modified_by_inactive,omitempty"`
+	CreatedAt              time.Time  `json:"created_at"`
+	UpdatedAt              time.Time  `json:"updated_at"`
+	DeletedAt              *time.Time `json:"deleted_at,omitempty"`
+	DeletedBy              *uuid.UUID `json:"deleted_by,omitempty"`
+	DeletedByName          *string    `json:"deleted_by_name,omitempty"`
+	DeletedByEmail         *string    `json:"deleted_by_email,omitempty"`
+	DeletedByInactive      bool       `json:"deleted_by_inactive,omitempty"`
+	LastLoginAt            *time.Time `json:"-"`
+	LastTokenRefreshAt     *time.Time `json:"-"`
 }
 
 // AdminUser represents a user record returned by admin user directory endpoints,
-// exposing authentication activity timestamps omitted from self-service responses.
+// exposing authentication activity timestamps and resolved audit actor details.
 type AdminUser struct {
-	ID                 uuid.UUID  `json:"id"`
-	Email              string     `json:"email"`
-	Name               string     `json:"name"`
-	AvatarURL          *string    `json:"avatar_url,omitempty"`
-	Role               SystemRole `json:"role"`
-	Permissions        []string   `json:"permissions"`
-	CreatedBy          *uuid.UUID `json:"created_by,omitempty"`
-	LastModifiedBy     *uuid.UUID `json:"last_modified_by,omitempty"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
-	DeletedAt          *time.Time `json:"deleted_at,omitempty"`
-	DeletedBy          *uuid.UUID `json:"deleted_by,omitempty"`
-	DeletedByName      *string    `json:"deleted_by_name,omitempty"`
-	DeletedByEmail     *string    `json:"deleted_by_email,omitempty"`
-	LastLoginAt        *time.Time `json:"last_login_at,omitempty"`
-	LastTokenRefreshAt *time.Time `json:"last_token_refresh_at,omitempty"`
+	ID                     uuid.UUID  `json:"id"`
+	Email                  string     `json:"email"`
+	Name                   string     `json:"name"`
+	AvatarURL              *string    `json:"avatar_url,omitempty"`
+	Role                   SystemRole `json:"role"`
+	Permissions            []string   `json:"permissions"`
+	CreatedBy              *uuid.UUID `json:"created_by,omitempty"`
+	CreatedByName          *string    `json:"created_by_name,omitempty"`
+	CreatedByEmail         *string    `json:"created_by_email,omitempty"`
+	CreatedByInactive      bool       `json:"created_by_inactive,omitempty"`
+	LastModifiedBy         *uuid.UUID `json:"last_modified_by,omitempty"`
+	LastModifiedByName     *string    `json:"last_modified_by_name,omitempty"`
+	LastModifiedByEmail    *string    `json:"last_modified_by_email,omitempty"`
+	LastModifiedByInactive bool       `json:"last_modified_by_inactive,omitempty"`
+	CreatedAt              time.Time  `json:"created_at"`
+	UpdatedAt              time.Time  `json:"updated_at"`
+	DeletedAt              *time.Time `json:"deleted_at,omitempty"`
+	DeletedBy              *uuid.UUID `json:"deleted_by,omitempty"`
+	DeletedByName          *string    `json:"deleted_by_name,omitempty"`
+	DeletedByEmail         *string    `json:"deleted_by_email,omitempty"`
+	DeletedByInactive      bool       `json:"deleted_by_inactive,omitempty"`
+	LastLoginAt            *time.Time `json:"last_login_at,omitempty"`
+	LastTokenRefreshAt     *time.Time `json:"last_token_refresh_at,omitempty"`
+}
+
+// UserProjectMembership represents an active project membership returned inside a team card.
+type UserProjectMembership struct {
+	ProjectID              uuid.UUID   `json:"project_id"`
+	ProjectName            string      `json:"project_name"`
+	Role                   ProjectRole `json:"role"`
+	CreatedBy              *uuid.UUID  `json:"created_by,omitempty"`
+	CreatedByName          *string     `json:"created_by_name,omitempty"`
+	CreatedByEmail         *string     `json:"created_by_email,omitempty"`
+	CreatedByInactive      bool        `json:"created_by_inactive,omitempty"`
+	LastModifiedBy         *uuid.UUID  `json:"last_modified_by,omitempty"`
+	LastModifiedByName     *string     `json:"last_modified_by_name,omitempty"`
+	LastModifiedByEmail    *string     `json:"last_modified_by_email,omitempty"`
+	LastModifiedByInactive bool        `json:"last_modified_by_inactive,omitempty"`
+	CreatedAt              time.Time   `json:"created_at"`
+	UpdatedAt              time.Time   `json:"updated_at"`
+}
+
+// UserTeamMembership represents an active team membership and its visible nested projects.
+type UserTeamMembership struct {
+	TeamID                 uuid.UUID               `json:"team_id"`
+	TeamName               string                  `json:"team_name"`
+	Role                   TeamRole                `json:"role"`
+	CreatedBy              *uuid.UUID              `json:"created_by,omitempty"`
+	CreatedByName          *string                 `json:"created_by_name,omitempty"`
+	CreatedByEmail         *string                 `json:"created_by_email,omitempty"`
+	CreatedByInactive      bool                    `json:"created_by_inactive,omitempty"`
+	LastModifiedBy         *uuid.UUID              `json:"last_modified_by,omitempty"`
+	LastModifiedByName     *string                 `json:"last_modified_by_name,omitempty"`
+	LastModifiedByEmail    *string                 `json:"last_modified_by_email,omitempty"`
+	LastModifiedByInactive bool                    `json:"last_modified_by_inactive,omitempty"`
+	CreatedAt              time.Time               `json:"created_at"`
+	UpdatedAt              time.Time               `json:"updated_at"`
+	Projects               []UserProjectMembership `json:"projects"`
+	HiddenProjectsCount    int                     `json:"hidden_projects_count"`
+}
+
+// UserMembershipsSummary describes a target user's active team/project memberships visible
+// to the caller alongside server-computed counts of memberships hidden by permissions.
+type UserMembershipsSummary struct {
+	UserID                   uuid.UUID            `json:"user_id"`
+	Teams                    []UserTeamMembership `json:"teams"`
+	HiddenTeamsCount         int                  `json:"hidden_teams_count"`
+	HiddenTeamsProjectsCount int                  `json:"hidden_teams_projects_count"`
+	HiddenProjectsCount      int                  `json:"hidden_projects_count"`
 }
 
 // NewAdminUser converts a domain User into an AdminUser directory response item.
@@ -102,22 +162,29 @@ func NewAdminUser(u *User) *AdminUser {
 		perms = SystemPermissionsForRole(u.Role)
 	}
 	return &AdminUser{
-		ID:                 u.ID,
-		Email:              u.Email,
-		Name:               u.Name,
-		AvatarURL:          u.AvatarURL,
-		Role:               u.Role,
-		Permissions:        perms,
-		CreatedBy:          u.CreatedBy,
-		LastModifiedBy:     u.LastModifiedBy,
-		CreatedAt:          u.CreatedAt,
-		UpdatedAt:          u.UpdatedAt,
-		DeletedAt:          u.DeletedAt,
-		DeletedBy:          u.DeletedBy,
-		DeletedByName:      u.DeletedByName,
-		DeletedByEmail:     u.DeletedByEmail,
-		LastLoginAt:        u.LastLoginAt,
-		LastTokenRefreshAt: u.LastTokenRefreshAt,
+		ID:                     u.ID,
+		Email:                  u.Email,
+		Name:                   u.Name,
+		AvatarURL:              u.AvatarURL,
+		Role:                   u.Role,
+		Permissions:            perms,
+		CreatedBy:              u.CreatedBy,
+		CreatedByName:          u.CreatedByName,
+		CreatedByEmail:         u.CreatedByEmail,
+		CreatedByInactive:      u.CreatedByInactive,
+		LastModifiedBy:         u.LastModifiedBy,
+		LastModifiedByName:     u.LastModifiedByName,
+		LastModifiedByEmail:    u.LastModifiedByEmail,
+		LastModifiedByInactive: u.LastModifiedByInactive,
+		CreatedAt:              u.CreatedAt,
+		UpdatedAt:              u.UpdatedAt,
+		DeletedAt:              u.DeletedAt,
+		DeletedBy:              u.DeletedBy,
+		DeletedByName:          u.DeletedByName,
+		DeletedByEmail:         u.DeletedByEmail,
+		DeletedByInactive:      u.DeletedByInactive,
+		LastLoginAt:            u.LastLoginAt,
+		LastTokenRefreshAt:     u.LastTokenRefreshAt,
 	}
 }
 

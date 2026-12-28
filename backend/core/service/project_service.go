@@ -286,10 +286,13 @@ func (s *ProjectService) AddProjectMember(ctx context.Context, user *domain.User
 		return fmt.Errorf("%w: access managers cannot assign peer access_manager accounts without explicit project admin access", ErrForbidden)
 	}
 
+	actorID := user.ID
 	if err := s.projectRepo.AddMember(ctx, &domain.ProjectMember{
-		ProjectID: projectID,
-		UserID:    targetUserID,
-		Role:      role,
+		ProjectID:      projectID,
+		UserID:         targetUserID,
+		Role:           role,
+		CreatedBy:      &actorID,
+		LastModifiedBy: &actorID,
 	}); err != nil {
 		return err
 	}

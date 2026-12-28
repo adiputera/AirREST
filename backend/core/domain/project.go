@@ -119,13 +119,21 @@ type Project struct {
 }
 
 type ProjectMember struct {
-	ID          uuid.UUID    `json:"id"`
-	ProjectID   uuid.UUID    `json:"project_id"`
-	UserID      uuid.UUID    `json:"user_id"`
-	Role        ProjectRole  `json:"role"`
-	Permissions []string     `json:"permissions,omitempty"`
-	CreatedAt   time.Time    `json:"created_at"`
-	UpdatedAt   time.Time    `json:"updated_at"`
+	ID                     uuid.UUID   `json:"id"`
+	ProjectID              uuid.UUID   `json:"project_id"`
+	UserID                 uuid.UUID   `json:"user_id"`
+	Role                   ProjectRole `json:"role"`
+	Permissions            []string    `json:"permissions,omitempty"`
+	CreatedBy              *uuid.UUID  `json:"created_by,omitempty"`
+	CreatedByName          *string     `json:"created_by_name,omitempty"`
+	CreatedByEmail         *string     `json:"created_by_email,omitempty"`
+	CreatedByInactive      bool        `json:"created_by_inactive,omitempty"`
+	LastModifiedBy         *uuid.UUID  `json:"last_modified_by,omitempty"`
+	LastModifiedByName     *string     `json:"last_modified_by_name,omitempty"`
+	LastModifiedByEmail    *string     `json:"last_modified_by_email,omitempty"`
+	LastModifiedByInactive bool        `json:"last_modified_by_inactive,omitempty"`
+	CreatedAt              time.Time   `json:"created_at"`
+	UpdatedAt              time.Time   `json:"updated_at"`
 
 	// Populated in queries
 	User *User `json:"user,omitempty"`

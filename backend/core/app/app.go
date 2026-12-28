@@ -400,6 +400,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 				r.With(middleware.RequireCapability(domain.CapTrashRead)).Get("/trash/{entity}", trashHandler.List)
 				r.With(middleware.RequireCapability(domain.CapSystemSettings)).Post("/trash/cleanup", trashHandler.Cleanup)
 				r.With(middleware.RequireCapability(domain.CapUsersRead)).Get("/users", adminHandler.ListUsers)
+				r.With(middleware.RequireCapability(domain.CapUsersRead)).Get("/users/{userId}/memberships", adminHandler.GetUserMemberships)
 				r.With(middleware.RequireCapability(domain.CapUsersCreate)).Post("/users", adminHandler.CreateUser)
 				r.With(middleware.RequireCapability(domain.CapUsersUpdate)).Put("/users/{userId}", adminHandler.UpdateUser)
 				r.With(middleware.RequireCapability(domain.CapUsersUpdate)).Put("/users/{userId}/password", adminHandler.ResetUserPassword)
