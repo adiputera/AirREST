@@ -54,7 +54,11 @@ test('Collection Permission: Sidebar integrates Permission option in 3-dots menu
   for (const filePath of [
     'packages/common/src/components/Sidebar.tsx',
   ]) {
-    const content = fs.readFileSync(new URL(`../${filePath}`, import.meta.url), 'utf8');
+    const content = [
+      fs.readFileSync(new URL(`../${filePath}`, import.meta.url), 'utf8'),
+      fs.readFileSync(new URL('../packages/common/src/components/sidebar/CollectionTreeCard.tsx', import.meta.url), 'utf8'),
+      fs.readFileSync(new URL('../packages/common/src/components/sidebar/SidebarModals.tsx', import.meta.url), 'utf8'),
+    ].join('\n');
 
     // Verify canManageCollectionPermission calculation
     assert.match(content, /canManageCollectionPermission\s*=\s*isProjectScope\s*&&\s*\(isProjectAdmin\s*\|\|\s*isProjectMaintainer\)/);
@@ -76,7 +80,7 @@ test('Collection Permission: Sidebar integrates Permission option in 3-dots menu
 
 test('Collection Permission: store and cloudApi support updating min_role', () => {
   for (const filePath of [
-    'packages/common/src/store/slices/collectionCrudMoveSlice.ts',
+    'packages/common/src/store/slices/collection/collectionLifecycleSlice.ts',
   ]) {
     const content = fs.readFileSync(new URL(`../${filePath}`, import.meta.url), 'utf8');
     assert.match(content, /updateCollectionPermission:\s*async\s*\(collectionId,\s*minRole\)/);
@@ -84,7 +88,7 @@ test('Collection Permission: store and cloudApi support updating min_role', () =
   }
 
   for (const filePath of [
-    'packages/common/src/lib/cloudApi.ts',
+    'packages/common/src/lib/cloudApi/collections.ts',
   ]) {
     const content = fs.readFileSync(new URL(`../${filePath}`, import.meta.url), 'utf8');
     assert.match(content, /export async function updateScopeCollectionPermission/);

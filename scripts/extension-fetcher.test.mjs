@@ -591,6 +591,64 @@ function loadDownload(response, blobs, saveFile, rawBodies = new Map(), options 
       });
       return tpExports;
     })(),
+    './response-viewer/ResponseResizeHandle': {
+      createResponseResizeHandlers: () => ({
+        handleStartResponseResize: () => {},
+        handleTouchStartResponseResize: () => {},
+      }),
+    },
+    './response-viewer/ResponseExpandedModal': (() => {
+      const emSource = fs.readFileSync(
+        new URL('../packages/common/src/components/response-viewer/ResponseExpandedModal.tsx', import.meta.url),
+        'utf8',
+      );
+      const emCompiled = ts.transpileModule(emSource, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+      }).outputText;
+      const emExports = {};
+      vm.runInNewContext(emCompiled, {
+        exports: emExports,
+        require: (modId) => {
+          if (modId === 'react') return { ...react, default: react };
+          if (modId === 'react/jsx-runtime') return { jsx, jsxs: jsx };
+          if (modId === 'lucide-react') return new Proxy({}, { get: (_, name) => name });
+          if (modId === '../../i18n') return i18nMod;
+          if (modId === '../../i18n/rich') return i18nRichMod;
+          if (modId === './ResponseTabPanels') {
+            const tpSource = fs.readFileSync(
+              new URL('../packages/common/src/components/response-viewer/ResponseTabPanels.tsx', import.meta.url),
+              'utf8',
+            );
+            const tpCompiled = ts.transpileModule(tpSource, {
+              compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+            }).outputText;
+            const tpExports = {};
+            vm.runInNewContext(tpCompiled, {
+              exports: tpExports,
+              require: (subId) => {
+                if (subId === 'react') return { ...react, default: react };
+                if (subId === 'react/jsx-runtime') return { jsx, jsxs: jsx };
+                if (subId === 'lucide-react') return new Proxy({}, { get: (_, name) => name });
+                if (subId === '../../i18n') return i18nMod;
+                if (subId === '../../i18n/rich') return i18nRichMod;
+                return {};
+              },
+              Date,
+              console,
+            });
+            return tpExports;
+          }
+          return {};
+        },
+        Date,
+        Object,
+        console,
+      });
+      return emExports;
+    })(),
+    './response-viewer/SaveResponseExampleModal': {
+      renderSaveResponseExampleModal: () => null,
+    },
   };
   const exports = {};
   vm.runInNewContext(compiled, {

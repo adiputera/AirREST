@@ -297,17 +297,17 @@ test('UI contract: RequestEditor description leftmost, Sidebar chevron isolated,
   const paramsIdx = requestEditorSrc.indexOf("handleTabClick('params')");
   assert.ok(descIdx > 0 && paramsIdx > descIdx, 'Description tab must be rendered before Params in RequestEditor');
 
-  const sidebarSrc = fs.readFileSync(
-    new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url),
-    'utf8',
-  );
+  const sidebarSrc = [
+    fs.readFileSync(new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url), 'utf8'),
+    fs.readFileSync(new URL('../packages/common/src/components/sidebar/CollectionTreeCard.tsx', import.meta.url), 'utf8'),
+  ].join('\n');
   const folderItemSrc = fs.readFileSync(
     new URL('../packages/common/src/components/sidebar/FolderItem.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(sidebarSrc, /openCollectionTab\(col\.id\)/);
+  assert.match(sidebarSrc, /onOpenCollectionTab\(col\.id\)/);
   assert.match(folderItemSrc, /onOpenFolderTab\?\.\(collectionId, item\.id\)/);
-  assert.match(sidebarSrc, /toggleCollectionCollapse\(col\)/);
+  assert.match(sidebarSrc, /onToggleCollectionCollapse\(col\)/);
 
   const containerSrc = fs.readFileSync(
     new URL('../packages/common/src/components/ContainerTabView.tsx', import.meta.url),

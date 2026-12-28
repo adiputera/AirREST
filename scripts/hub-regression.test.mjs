@@ -5,6 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
+import { loadTsGraph } from './helpers/loadTsGraph.mjs';
 
 const require = createRequire(import.meta.url);
 const React = require('react');
@@ -60,6 +61,16 @@ function loadI18nModule(relPath, reactLib) {
 
 // Use the same TypeScript/VM approach as security-client.test.mjs. No server or credentials required.
 function load(file, overrides = {}, globals = {}) {
+  if (file === 'packages/common/src/lib/cloudApi.ts') {
+    return loadTsGraph(path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', file), {
+      transformSource: (src) => src.replaceAll('import.meta.env', 'VITE_ENV'),
+      globals: {
+        console, Headers, Response, Request, TextEncoder, TextDecoder, URL, URLSearchParams,
+        AbortController, Blob, Error, VITE_ENV: {}, ...globals,
+      },
+      externalRequire: (id) => (id in overrides ? overrides[id] : require(id)),
+    });
+  }
   const source = read(file).replaceAll('import.meta.env', 'VITE_ENV');
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -407,6 +418,46 @@ function component(file, exportName, initialState = {}, api = {}, extraOverrides
     }, globals),
     '../components/ConfirmModal': { ConfirmModal: () => null },
     './AccountModal': stub('AccountModal'),
+    './projects/projectViewHelpers': load('apps/hub/src/pages/projects/projectViewHelpers.ts', {}, globals),
+    './projects/ProjectMembersTab': load('apps/hub/src/pages/projects/ProjectMembersTab.tsx', {
+      react: reactOverride,
+      '../../lib/permissions': load('apps/hub/src/lib/permissions.ts', {}, globals),
+      '../../components/MemberAuditDetailRow': load('apps/hub/src/components/MemberAuditDetailRow.tsx', {
+        react: reactOverride,
+        './AuditMetadataBanner': auditMetadataBannerExports,
+      }, globals),
+    }, globals),
+    './projects/ProjectCollectionsTab': load('apps/hub/src/pages/projects/ProjectCollectionsTab.tsx', {
+      react: reactOverride,
+      './projectViewHelpers': load('apps/hub/src/pages/projects/projectViewHelpers.ts', {}, globals),
+      '../../components/AuditMetadataBanner': auditMetadataBannerExports,
+    }, globals),
+    './projects/ProjectEnvironmentsTab': load('apps/hub/src/pages/projects/ProjectEnvironmentsTab.tsx', {
+      react: reactOverride,
+      './projectViewHelpers': load('apps/hub/src/pages/projects/projectViewHelpers.ts', {}, globals),
+      '../../components/AuditMetadataBanner': auditMetadataBannerExports,
+      '../../lib/environmentVariables': load('apps/hub/src/lib/environmentVariables.ts', {}, globals),
+    }, globals),
+    './projects/ProjectFormModals': {
+      CreateProjectModal: () => null,
+      EditProjectModal: () => null,
+    },
+    './projects/ProjectMemberModals': load('apps/hub/src/pages/projects/ProjectMemberModals.tsx', {
+      react: reactOverride,
+      '../../lib/permissions': load('apps/hub/src/lib/permissions.ts', {}, globals),
+      '../../components/HubModal': hubModalExports,
+      '../../components/MemberMultiSelectPicker': load('apps/hub/src/components/MemberMultiSelectPicker.tsx', {
+        react: reactOverride,
+      }, globals),
+    }, globals),
+    './projects/CollectionPermissionModal': load('apps/hub/src/pages/projects/CollectionPermissionModal.tsx', {
+      react: reactOverride,
+      '../../components/HubModal': hubModalExports,
+    }, globals),
+    './projects/MoveCollectionModal': load('apps/hub/src/pages/projects/MoveCollectionModal.tsx', {
+      react: reactOverride,
+      '../../components/HubModal': hubModalExports,
+    }, globals),
   };
   for (const name of ['Navbar', 'Sidebar']) overrides[`./components/${name}`] = stub(name);
   for (const name of ['LoginView', 'TeamsView', 'ProjectsView', 'UsersView', 'FeaturePolicyView', 'AuditLogsView', 'TrashView']) overrides[`./pages/${name}`] = stub(name);
@@ -1487,7 +1538,10 @@ test('HUB-02 & HUB-03: live token provider prevents stale-token 401 loops, and P
   await apiMod.apiListTeams('https://hub.example.com', 'access-1');
   assert.deepEqual(authHeadersSeen, ['Bearer access-2']);
 
-  const projectsSrc = read('apps/hub/src/pages/ProjectsView.tsx');
+  const projectsSrc = [
+    read('apps/hub/src/pages/ProjectsView.tsx'),
+    read('apps/hub/src/pages/projects/ProjectCollectionsTab.tsx'),
+  ].join('\n');
   assert.match(projectsSrc, /deleted_at/);
   assert.match(projectsSrc, /sort_order/);
   assert.match(projectsSrc, /ROLE_RANK/);

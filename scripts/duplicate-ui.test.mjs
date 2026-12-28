@@ -355,18 +355,19 @@ function loadDuplicateItemModal(harness, storeState, overrides = {}) {
 }
 
 test('E01/E02 Sidebar source wires Duplicate Collection, Folder, and Request menus with write gating and reveal expansion', () => {
-  const sidebarSrc = fs.readFileSync(
-    path.join(ROOT, 'packages/common/src/components/Sidebar.tsx'),
-    'utf8',
-  );
+  const sidebarSrc = [
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/Sidebar.tsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/sidebar/CollectionTreeCard.tsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/sidebar/SidebarModals.tsx'), 'utf8'),
+  ].join('\n');
   const folderItemSrc = fs.readFileSync(
     path.join(ROOT, 'packages/common/src/components/sidebar/FolderItem.tsx'),
     'utf8',
   );
 
   // Icons & modals imported and mounted
-  assert.match(sidebarSrc, /import\s*\{\s*DuplicateCollectionModal\s*\}\s*from\s*'\.\/DuplicateCollectionModal'/);
-  assert.match(sidebarSrc, /import\s*\{\s*DuplicateItemModal\s*\}\s*from\s*'\.\/DuplicateItemModal'/);
+  assert.match(sidebarSrc, /import\s*\{\s*DuplicateCollectionModal\s*\}\s*from\s*'\.\.?\/DuplicateCollectionModal'/);
+  assert.match(sidebarSrc, /import\s*\{\s*DuplicateItemModal\s*\}\s*from\s*'\.\.?\/DuplicateItemModal'/);
   assert.match(sidebarSrc, /import\s*\{\s*PendingDuplicateRecovery\s*\}\s*from\s*'\.\/PendingDuplicateRecovery'/);
   assert.match(sidebarSrc, /<PendingDuplicateRecovery\s*\/>/);
   assert.match(sidebarSrc, /<DuplicateCollectionModal[\s\S]*?returnFocusTo=\{collectionToDuplicate\?\.trigger\}/);

@@ -5,7 +5,10 @@ import vm from 'node:vm';
 import ts from 'typescript';
 
 test('Sidebar component implements smart upward/downward dropdown detection', () => {
-  const sidebarContent = fs.readFileSync(new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  const sidebarContent = [
+    fs.readFileSync(new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url), 'utf8'),
+    fs.readFileSync(new URL('../packages/common/src/components/sidebar/CollectionTreeCard.tsx', import.meta.url), 'utf8'),
+  ].join('\n');
   const folderContent = fs.readFileSync(new URL('../packages/common/src/components/sidebar/FolderItem.tsx', import.meta.url), 'utf8');
   const utilsContent = fs.readFileSync(new URL('../packages/common/src/components/sidebar/sidebarUtils.ts', import.meta.url), 'utf8');
 

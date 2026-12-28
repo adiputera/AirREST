@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
 import vm from 'node:vm';
+import { loadTsGraph } from './helpers/loadTsGraph.mjs';
 
 function loadI18nModules(reactStub) {
   const i18nDir = path.resolve(new URL('../packages/common/src/i18n', import.meta.url).pathname);
@@ -31,29 +32,25 @@ function loadI18nModules(reactStub) {
 }
 
 function loadCloudApi() {
-  const source = fs.readFileSync(new URL('../packages/common/src/lib/cloudApi.ts', import.meta.url), 'utf8')
-    .replaceAll('import.meta.env', '({})');
-  const compiled = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const exports = {};
-  vm.runInNewContext(compiled, {
-    exports,
-    fetch: () => { throw new Error('default fetch should not be called'); },
-    Headers,
-    Response,
-    Request,
-    URL,
-    TextEncoder,
-    TextDecoder,
-    Blob,
-    CompressionStream,
-    AbortController,
-    AbortSignal,
-    setTimeout,
-    clearTimeout,
-  }, { filename: 'packages/common/src/lib/cloudApi.ts' });
-  return exports;
+  return loadTsGraph(new URL('../packages/common/src/lib/cloudApi.ts', import.meta.url).pathname, {
+    transformSource: (source) => source.replaceAll('import.meta.env', '({})'),
+    globals: {
+      fetch: () => { throw new Error('default fetch should not be called'); },
+      Headers,
+      Response,
+      Request,
+      URL,
+      URLSearchParams,
+      TextEncoder,
+      TextDecoder,
+      Blob,
+      CompressionStream,
+      AbortController,
+      AbortSignal,
+      setTimeout,
+      clearTimeout,
+    },
+  });
 }
 
 test('cloud clients keep their transports isolated from each other and from the legacy default', async () => {

@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import test from 'node:test';
 
 test('Sidebar component has updated search placeholder and clear button', () => {
-  const sidebarContent = fs.readFileSync(
-    new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url),
-    'utf8'
-  );
+  const sidebarContent = [
+    fs.readFileSync(new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url), 'utf8'),
+    fs.readFileSync(new URL('../packages/common/src/components/sidebar/useSidebarCollectionActions.ts', import.meta.url), 'utf8'),
+  ].join('\n');
   const utilsContent = fs.readFileSync(
     new URL('../packages/common/src/components/sidebar/sidebarUtils.ts', import.meta.url),
     'utf8'

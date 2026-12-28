@@ -234,6 +234,7 @@ test('native credential scopes require both deployment and signed-in identity', 
 test('native platforms redact cloud tokens from shared persistence while extensions retain their current storage', () => {
   const source = [
     fs.readFileSync(new URL('../packages/common/src/store/useApiStore.ts', import.meta.url), 'utf8'),
+    fs.readFileSync(new URL('../packages/common/src/store/slices/workspace/nativeCredentialSlice.ts', import.meta.url), 'utf8'),
     fs.readFileSync(new URL('../packages/common/src/store/slices/cloudAuthWorkspaceSlice.ts', import.meta.url), 'utf8'),
   ].join('\n');
   assert.match(source, /const persistCloudCredentials = credentialStorage === undefined/);
@@ -244,6 +245,7 @@ test('native platforms redact cloud tokens from shared persistence while extensi
 test('native migration retains a public identity, retries cleanup, and requires both legacy copies', () => {
   const store = [
     fs.readFileSync(new URL('../packages/common/src/store/useApiStore.ts', import.meta.url), 'utf8'),
+    fs.readFileSync(new URL('../packages/common/src/store/slices/workspace/nativeCredentialSlice.ts', import.meta.url), 'utf8'),
     fs.readFileSync(new URL('../packages/common/src/store/slices/cloudAuthWorkspaceSlice.ts', import.meta.url), 'utf8'),
   ].join('\n');
   const storage = fs.readFileSync(new URL('../packages/common/src/lib/storage.ts', import.meta.url), 'utf8');
@@ -255,7 +257,7 @@ test('native migration retains a public identity, retries cleanup, and requires 
   assert.match(store, /persistNativeCredentialState/);
   assert.match(store, /nativeCredentialCleanupPending/);
   assert.match(store, /nativeCredentialQueue/);
-  assert.match(store, /operation !== nativeCredentialOperation/);
+  assert.match(store, /operation !== credState\.operation/);
   assert.match(store, /phase: 'cleanup-pending'/);
   assert.match(store, /Protected credential storage did not confirm the migrated session/);
   assert.match(storage, /export async function setItemInAllPersistenceCopies/);
@@ -285,7 +287,7 @@ test('the native shell waits for credential recovery before exposing the applica
 test('both UserMenu and ScopeSwitcher route sign-out through the unified credential-clearing action', () => {
   const userMenu = fs.readFileSync(new URL('../packages/common/src/components/UserMenu.tsx', import.meta.url), 'utf8');
   const scopeSwitcher = fs.readFileSync(new URL('../packages/common/src/components/ScopeSwitcher.tsx', import.meta.url), 'utf8');
-  const store = fs.readFileSync(new URL('../packages/common/src/store/slices/cloudAuthWorkspaceSlice.ts', import.meta.url), 'utf8');
+  const store = fs.readFileSync(new URL('../packages/common/src/store/slices/workspace/nativeCredentialSlice.ts', import.meta.url), 'utf8');
 
   assert.match(userMenu, /signOutCloud/);
   assert.match(scopeSwitcher, /signOutCloud/);

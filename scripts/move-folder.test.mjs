@@ -300,7 +300,7 @@ test('Folder move execution: moves folders cleanly across collections and subfol
 
 test('Static contract: useApiStore exports moveFolder with RBAC and cloud sync', () => {
   const storeTypesPath = path.resolve(rootDir, 'packages/common/src/store/storeTypes.ts');
-  const collectionSlicePath = path.resolve(rootDir, 'packages/common/src/store/slices/collectionCrudMoveSlice.ts');
+  const collectionSlicePath = path.resolve(rootDir, 'packages/common/src/store/slices/collection/collectionMoveReorderSlice.ts');
   const content = [
     fs.readFileSync(storeTypesPath, 'utf-8'),
     fs.readFileSync(collectionSlicePath, 'utf-8'),
@@ -356,11 +356,14 @@ test('Static contract: MoveFolderModal component contract and UI safeguards', ()
 test('Static contract: Sidebar.tsx integrates Move Folder menu item and modal', () => {
   const sidebarPath = path.resolve(rootDir, 'packages/common/src/components/Sidebar.tsx');
   const folderItemPath = path.resolve(rootDir, 'packages/common/src/components/sidebar/FolderItem.tsx');
-  const content = fs.readFileSync(sidebarPath, 'utf-8');
+  const content = [
+    fs.readFileSync(sidebarPath, 'utf-8'),
+    fs.readFileSync(path.resolve(rootDir, 'packages/common/src/components/sidebar/SidebarModals.tsx'), 'utf-8'),
+  ].join('\n');
   const folderContent = fs.readFileSync(folderItemPath, 'utf-8');
 
   // Must import MoveFolderModal
-  assert.match(content, /import\s*\{\s*MoveFolderModal\s*\}\s*from\s*'\.\/MoveFolderModal'/);
+  assert.match(content, /import\s*\{\s*MoveFolderModal\s*\}\s*from\s*'\.\.?\/MoveFolderModal'/);
 
   // FolderItemProps must declare onRequestMoveFolder
   assert.match(folderContent, /onRequestMoveFolder\?:\s*\(item:\s*CollectionItem,\s*collectionId:\s*string\)\s*=>\s*void/);

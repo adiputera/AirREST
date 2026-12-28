@@ -316,10 +316,11 @@ test('isJsonCandidateFile & isEditableTarget & formatBatchImportSummary', () => 
 });
 
 test('UI & adapter contracts: multi-file input, checklist preview, Skip conflict action, and global catch-all', () => {
-  const importModalSrc = fs.readFileSync(
-    path.join(ROOT, 'packages/common/src/components/ImportModal.tsx'),
-    'utf8'
-  );
+  const importModalSrc = [
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/ImportModal.tsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/import/useImportFileIngestion.ts'), 'utf8'),
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/import/BatchImportChecklistStep.tsx'), 'utf8'),
+  ].join('\n');
   const appSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/App.tsx'), 'utf8');
   const chromeAdapterSrc = fs.readFileSync(
     path.join(ROOT, 'apps/extension/src/adapters/chromeAdapter.ts'),
@@ -564,10 +565,11 @@ test('F01: captureImportTarget/isImportTargetMatching bind imports to origin sco
 });
 
 test('F01 & F02: ImportModal cancels remaining queue on close/scope change and treats pending drafts as conflicts', async () => {
-  const importModalSrc = fs.readFileSync(
-    path.join(ROOT, 'packages/common/src/components/ImportModal.tsx'),
-    'utf8'
-  );
+  const importModalSrc = [
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/ImportModal.tsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/import/useImportFileIngestion.ts'), 'utf8'),
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/import/BatchImportChecklistStep.tsx'), 'utf8'),
+  ].join('\n');
   const appSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/App.tsx'), 'utf8');
   const moveReqSrc = fs.readFileSync(
     path.join(ROOT, 'packages/common/src/components/MoveRequestModal.tsx'),
@@ -902,7 +904,55 @@ test('F01 & F02 ImportModal component harness: close/scope-switch cancellation, 
           pickReportFileContent: async () => null,
         }),
       },
+      './import/useImportFileIngestion': {
+        useImportFileIngestion: ({ fileInputRef, openFilesIntoReview, hasExistingBatch, setErrorMsg, setSuccessMsg }) => ({
+          handleFileUpload: async () => { },
+          handleFileDrop: async () => { },
+          handleChooseFileClick: async () => {
+            setErrorMsg(null);
+            setSuccessMsg(null);
+            void hasExistingBatch;
+            void openFilesIntoReview;
+            fileInputRef.current?.click();
+          },
+        }),
+      },
+      './import/EnvironmentConflictStep': {},
+      './import/CollectionConflictStep': {},
+      './import/BatchImportChecklistStep': {},
+      './import/ImportSourceInputStep': {},
     };
+    const stepRequire = (id) => {
+      const norm = id.startsWith('../../') ? id.replace('../../', '../') : id === '../MethodBadge' ? './MethodBadge' : id;
+      return norm in mocks ? mocks[norm] : require(norm);
+    };
+    const loadStepComponent = (relPath, exportName) => {
+      const m = { exports: {} };
+      new Function('require', 'module', 'exports', compileCjs(relPath))(stepRequire, m, m.exports);
+      return m.exports[exportName];
+    };
+    mocks['./import/EnvironmentConflictStep'].EnvironmentConflictStep = loadStepComponent(
+      'packages/common/src/components/import/EnvironmentConflictStep.tsx',
+      'EnvironmentConflictStep',
+    );
+    mocks['./import/CollectionConflictStep'].CollectionConflictStep = loadStepComponent(
+      'packages/common/src/components/import/CollectionConflictStep.tsx',
+      'CollectionConflictStep',
+    );
+    mocks['./import/BatchImportChecklistStep'].BatchImportChecklistStep = loadStepComponent(
+      'packages/common/src/components/import/BatchImportChecklistStep.tsx',
+      'BatchImportChecklistStep',
+    );
+    mocks['./import/ImportSourceInputStep'].ImportSourceInputStep = loadStepComponent(
+      'packages/common/src/components/import/ImportSourceInputStep.tsx',
+      'ImportSourceInputStep',
+    );
+    const stepComponents = new Set([
+      mocks['./import/EnvironmentConflictStep'].EnvironmentConflictStep,
+      mocks['./import/CollectionConflictStep'].CollectionConflictStep,
+      mocks['./import/BatchImportChecklistStep'].BatchImportChecklistStep,
+      mocks['./import/ImportSourceInputStep'].ImportSourceInputStep,
+    ]);
     fn(
       (id) => (id in mocks ? mocks[id] : require(id)),
       mod,
@@ -916,6 +966,10 @@ test('F01 & F02 ImportModal component harness: close/scope-switch cancellation, 
       if (!node || typeof node !== 'object') return out;
       if (Array.isArray(node)) {
         node.forEach((child) => findElements(child, pred, out));
+        return out;
+      }
+      if (stepComponents.has(node.type)) {
+        findElements(node.type(node.props), pred, out);
         return out;
       }
       if (pred(node)) out.push(node);

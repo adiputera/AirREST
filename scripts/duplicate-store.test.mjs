@@ -155,7 +155,7 @@ function createStoreHarness({ cloudClientOverrides = {}, storage: customStorageO
     fetchFeaturePolicy: async () => ({ flags: { 'collection.move': true, 'collection.delete': true, 'collection.export': true }, revision: 1, updated_at: '2026-11-24T00:00:00Z' }),
     ...cloudClientOverrides,
   };
-  modules.cloudApi.CloudApiError = modules.cloudApi.CloudApiError;
+  // Preserve the live CloudApiError class from the cloudApi module
 
   const storeMod = loadTsModule('../packages/common/src/store/useApiStore.ts');
   const createStore = async () => {

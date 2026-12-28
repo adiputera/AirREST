@@ -3,10 +3,18 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
+import { loadTsGraph } from './helpers/loadTsGraph.mjs';
 
 // Exercise the actual TypeScript API modules with controlled HTTP responses.
 // import.meta.env is supplied by Vite in production; tests use its empty default.
 function loadClient(file, fetch) {
+  const isCloudApi = file === 'packages/common/src/lib/cloudApi.ts';
+  if (isCloudApi) {
+    return loadTsGraph(new URL(`../${file}`, import.meta.url).pathname, {
+      transformSource: (source) => source.replaceAll('import.meta.env', '({})'),
+      globals: { fetch, Headers, Response, TextEncoder, TextDecoder, URL, URLSearchParams, AbortController, Blob, console },
+    });
+  }
   const source = fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').replaceAll('import.meta.env', '({})');
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};

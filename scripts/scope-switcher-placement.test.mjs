@@ -14,7 +14,10 @@ test('Responsive Header and Sidebar layout parity (Mobile vs Desktop)', () => {
   for (const { scopeSwitcher, header, sidebar } of targetFiles) {
     const scopeContent = fs.readFileSync(new URL(`../${scopeSwitcher}`, import.meta.url), 'utf8');
     const headerContent = fs.readFileSync(new URL(`../${header}`, import.meta.url), 'utf8');
-    const sidebarContent = fs.readFileSync(new URL(`../${sidebar}`, import.meta.url), 'utf8');
+    const sidebarContent = [
+      fs.readFileSync(new URL(`../${sidebar}`, import.meta.url), 'utf8'),
+      fs.readFileSync(new URL('../packages/common/src/components/sidebar/SidebarMobileHeader.tsx', import.meta.url), 'utf8'),
+    ].join('\n');
 
     // 1. Verify Header is fixed single-line (h-14, no flex-wrap)
     assert.match(

@@ -432,10 +432,16 @@ test('importBatch multi-file parsing handles .http/.rest & http-client.env.json'
 test('UI & adapter integration contracts for .http/.rest import & ExportModal', () => {
   const exportModalSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/ExportModal.tsx'), 'utf8');
   const indexSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/index.ts'), 'utf8');
-  const importModalSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/ImportModal.tsx'), 'utf8');
+  const importModalSrc = [
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/ImportModal.tsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/import/BatchImportChecklistStep.tsx'), 'utf8'),
+  ].join('\n');
   const appSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/App.tsx'), 'utf8');
   const envModalSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/EnvironmentModal.tsx'), 'utf8');
-  const sidebarSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/Sidebar.tsx'), 'utf8');
+  const sidebarSrc = [
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/Sidebar.tsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/sidebar/SidebarModals.tsx'), 'utf8'),
+  ].join('\n');
   const folderItemSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/sidebar/FolderItem.tsx'), 'utf8');
   const reqEditorSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/RequestEditor.tsx'), 'utf8');
   const tauriAdapterSrc = fs.readFileSync(path.join(ROOT, 'apps/native/src/adapters/tauriAdapter.ts'), 'utf8');

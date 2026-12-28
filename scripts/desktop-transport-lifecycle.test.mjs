@@ -6,6 +6,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
 import ts from 'typescript';
+import { loadTsGraph } from './helpers/loadTsGraph.mjs';
 
 const DESKTOP_TEST_DIR = path.dirname(new URL(import.meta.url).pathname);
 const STORE_MODULE_ROOT = path.resolve(DESKTOP_TEST_DIR, '../packages/common/src/store');
@@ -102,29 +103,27 @@ function loadProductionFetcher() {
 }
 
 function loadProductionCloudApi() {
-  const cloudSrc = fs.readFileSync(new URL('../packages/common/src/lib/cloudApi.ts', import.meta.url), 'utf8')
-    .replaceAll('import.meta.env', '({})');
-  const compiled = ts.transpileModule(cloudSrc, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const exports = {};
-  vm.runInNewContext(
-    compiled,
+  const exports = loadTsGraph(
+    path.resolve(DESKTOP_TEST_DIR, '../packages/common/src/lib/cloudApi.ts'),
     {
-      exports,
-      fetch,
-      Headers,
-      Response,
-      Request,
-      URL,
-      TextEncoder,
-      console,
-      AbortController,
-      AbortSignal,
-      setTimeout,
-      clearTimeout,
+      transformSource: (src) => src.replaceAll('import.meta.env', '({})'),
+      globals: {
+        fetch,
+        Headers,
+        Response,
+        Request,
+        URL,
+        URLSearchParams,
+        TextEncoder,
+        TextDecoder,
+        Blob,
+        console,
+        AbortController,
+        AbortSignal,
+        setTimeout,
+        clearTimeout,
+      },
     },
-    { filename: 'cloudApi.ts' }
   );
 
   return {
@@ -888,6 +887,8 @@ test('D3 (P2): Multi-runtime isolation with production runtime and store instanc
       if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts', sandbox);
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts', sandbox);
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
+      if (id.startsWith('./cloudApi/')) return runModule(`../packages/common/src/lib/cloudApi/${id.slice('./cloudApi/'.length)}.ts`, sandbox);
+      if (id.startsWith('./') && filePath.includes('/cloudApi/')) return runModule(`../packages/common/src/lib/cloudApi/${id.slice(2)}.ts`, sandbox);
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts', sandbox);
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts', sandbox);
       if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts', sandbox);
@@ -1126,7 +1127,9 @@ test('V1 (P1): Cross-origin refresh isolation - separate origins do not join or 
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
         if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
         if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
-        if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
+        if (id.startsWith('./cloudApi/')) return runModule(`../packages/common/src/lib/cloudApi/${id.slice('./cloudApi/'.length)}.ts`);
+      if (id.startsWith('./') && filePath.includes('/cloudApi/')) return runModule(`../packages/common/src/lib/cloudApi/${id.slice(2)}.ts`);
+      if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
         if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
       if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
       if (id.includes('chainStorage')) return { listSavedChains: async () => [], saveSavedChain: async () => {}, deleteSavedChain: async () => {} };
@@ -1286,6 +1289,8 @@ test('V2 (P2): Retried 401 after silent token rotation evicts the rotated token 
       if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
+      if (id.startsWith('./cloudApi/')) return runModule(`../packages/common/src/lib/cloudApi/${id.slice('./cloudApi/'.length)}.ts`);
+      if (id.startsWith('./') && filePath.includes('/cloudApi/')) return runModule(`../packages/common/src/lib/cloudApi/${id.slice(2)}.ts`);
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
       if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
@@ -1505,6 +1510,8 @@ test('V5 (P2): runtime.dispose() aborts in-flight request signals and prevents l
       if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
+      if (id.startsWith('./cloudApi/')) return runModule(`../packages/common/src/lib/cloudApi/${id.slice('./cloudApi/'.length)}.ts`);
+      if (id.startsWith('./') && filePath.includes('/cloudApi/')) return runModule(`../packages/common/src/lib/cloudApi/${id.slice(2)}.ts`);
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
       if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
@@ -1665,6 +1672,8 @@ test('R2 (P2): debounced environment cloud sync pending in transport is aborted 
       if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
+      if (id.startsWith('./cloudApi/')) return runModule(`../packages/common/src/lib/cloudApi/${id.slice('./cloudApi/'.length)}.ts`);
+      if (id.startsWith('./') && filePath.includes('/cloudApi/')) return runModule(`../packages/common/src/lib/cloudApi/${id.slice(2)}.ts`);
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
       if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');
@@ -1834,6 +1843,8 @@ export async function setupRuntimeModules(customStorage = null) {
       if (id.includes('variables')) return runModule('../packages/common/src/lib/variables.ts');
       if (id.includes('examples')) return runModule('../packages/common/src/lib/examples.ts');
       if (id.includes('passwordAuthProvider')) return { createPasswordAuthProvider: () => ({}) };
+      if (id.startsWith('./cloudApi/')) return runModule(`../packages/common/src/lib/cloudApi/${id.slice('./cloudApi/'.length)}.ts`);
+      if (id.startsWith('./') && filePath.includes('/cloudApi/')) return runModule(`../packages/common/src/lib/cloudApi/${id.slice(2)}.ts`);
       if (id.includes('cloudApi')) return runModule('../packages/common/src/lib/cloudApi.ts');
       if (id.includes('treeHelper')) return runModule('../packages/common/src/lib/treeHelper.ts');
       if (id.includes('markdownRenderer')) return runModule('../packages/common/src/lib/markdownRenderer.ts');

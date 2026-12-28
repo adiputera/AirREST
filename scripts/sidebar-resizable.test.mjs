@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import test from 'node:test';
 
 test('Sidebar component exports and implements clampSidebarWidth correctly', async () => {
-  const sidebarContent = fs.readFileSync(
-    new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url),
-    'utf8'
-  );
+  const sidebarContent = [
+    fs.readFileSync(new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url), 'utf8'),
+    fs.readFileSync(new URL('../packages/common/src/components/sidebar/useSidebarResize.ts', import.meta.url), 'utf8'),
+  ].join('\n');
 
   // Verify exported constants and functions exist
   assert.match(sidebarContent, /export const DEFAULT_SIDEBAR_WIDTH = 288;/);
@@ -37,10 +37,10 @@ test('Sidebar component exports and implements clampSidebarWidth correctly', asy
 });
 
 test('Sidebar has drag-to-resize handle with storage persistence and accessibility', () => {
-  const sidebarContent = fs.readFileSync(
-    new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url),
-    'utf8'
-  );
+  const sidebarContent = [
+    fs.readFileSync(new URL('../packages/common/src/components/Sidebar.tsx', import.meta.url), 'utf8'),
+    fs.readFileSync(new URL('../packages/common/src/components/sidebar/useSidebarResize.ts', import.meta.url), 'utf8'),
+  ].join('\n');
 
   // LocalStorage persistence key
   assert.match(sidebarContent, /'airrest:sidebar_width'/);
@@ -60,8 +60,8 @@ test('Sidebar has drag-to-resize handle with storage persistence and accessibili
   assert.match(sidebarContent, /handleTouchStartSidebarResize/);
 
   // Double-click reset
-  assert.match(sidebarContent, /onDoubleClick=\{\(\) => \{/);
-  assert.match(sidebarContent, /setSidebarWidth\(DEFAULT_SIDEBAR_WIDTH\)/);
+  assert.match(sidebarContent, /onDoubleClick=\{resetSidebarWidth\}/);
+  assert.match(sidebarContent, /setSidebarWidth\(defaultWidth\)/);
 
   // Keyboard accessibility
   assert.match(sidebarContent, /e\.key === 'ArrowLeft'/);

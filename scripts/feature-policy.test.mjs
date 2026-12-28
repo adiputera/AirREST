@@ -3,31 +3,27 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { loadTsGraph } from './helpers/loadTsGraph.mjs';
 
 function loadCloudApi() {
-  const source = fs.readFileSync(new URL('../packages/common/src/lib/cloudApi.ts', import.meta.url), 'utf8');
-  const compiled = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const exports = {};
-  vm.runInNewContext(compiled, {
-    exports,
-    AbortController,
-    Blob,
-    CompressionStream,
-    Headers,
-    Map,
-    Promise,
-    Response,
-    Set,
-    TextEncoder,
-    TextDecoder,
-    URL,
-    URLSearchParams,
-    console,
-    fetch,
-  }, { filename: 'packages/common/src/lib/cloudApi.ts' });
-  return exports;
+  return loadTsGraph(new URL('../packages/common/src/lib/cloudApi.ts', import.meta.url).pathname, {
+    globals: {
+      AbortController,
+      Blob,
+      CompressionStream,
+      Headers,
+      Map,
+      Promise,
+      Response,
+      Set,
+      TextEncoder,
+      TextDecoder,
+      URL,
+      URLSearchParams,
+      console,
+      fetch,
+    },
+  });
 }
 
 const enabledPolicy = {

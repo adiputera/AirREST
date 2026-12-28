@@ -22,8 +22,6 @@ import {
   Minimize2,
   GripHorizontal,
   BookmarkPlus,
-  Loader2,
-  X,
   FlaskConical,
   Cookie,
 } from 'lucide-react';
@@ -49,7 +47,6 @@ import { canModifyCollection, hasScopePermission } from '../lib/jwt';
 import {
   buildDefaultExampleName,
   evaluateResponseExampleEligibility,
-  MAX_SAVED_EXAMPLE_NAME_RUNES,
   validateSavedExampleName,
 } from '../lib/examples';
 import {
@@ -57,6 +54,9 @@ import {
   renderResponseHeadersTable,
   renderResponseTestsPanel,
 } from './response-viewer/ResponseTabPanels';
+import { createResponseResizeHandlers } from './response-viewer/ResponseResizeHandle';
+import { renderResponseExpandedModal } from './response-viewer/ResponseExpandedModal';
+import { renderSaveResponseExampleModal } from './response-viewer/SaveResponseExampleModal';
 import {
   getExtensionFromMime,
   getFileNameFromHeaders,
@@ -294,73 +294,13 @@ export const ResponseViewer: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isExpandedModalOpen]);
 
-  // Response height mouse drag handler
-  const handleStartResponseResize = (clientY: number) => {
-    isResizingResponseRef.current = true;
-    startResponseYRef.current = clientY;
-    startResponseHeightRef.current = responseHeight;
-
-    const onMouseMove = (e: MouseEvent) => {
-      if (!isResizingResponseRef.current) return;
-      const deltaY = e.clientY - startResponseYRef.current;
-      const newHeight = Math.max(160, Math.min(1000, startResponseHeightRef.current + deltaY));
-      setResponseHeight(newHeight);
-    };
-
-    const onMouseUp = () => {
-      if (!isResizingResponseRef.current) return;
-      isResizingResponseRef.current = false;
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-      document.body.style.removeProperty('user-select');
-      document.body.style.removeProperty('cursor');
-      try {
-        setResponseHeight((curr) => {
-          localStorage.setItem('airrest:response_editor_height', String(curr));
-          return curr;
-        });
-      } catch {
-        // ignore
-      }
-    };
-
-    document.body.style.userSelect = 'none';
-    document.body.style.cursor = 'row-resize';
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-  };
-
-  // Response height touch drag handler
-  const handleTouchStartResponseResize = (e: React.TouchEvent) => {
-    const touch = e.touches[0];
-    if (!touch) return;
-    const startY = touch.clientY;
-    const startH = responseHeight;
-
-    const onTouchMove = (ev: TouchEvent) => {
-      const t = ev.touches[0];
-      if (!t) return;
-      const deltaY = t.clientY - startY;
-      const newHeight = Math.max(160, Math.min(1000, startH + deltaY));
-      setResponseHeight(newHeight);
-    };
-
-    const onTouchEnd = () => {
-      window.removeEventListener('touchmove', onTouchMove);
-      window.removeEventListener('touchend', onTouchEnd);
-      try {
-        setResponseHeight((curr) => {
-          localStorage.setItem('airrest:response_editor_height', String(curr));
-          return curr;
-        });
-      } catch {
-        // ignore
-      }
-    };
-
-    window.addEventListener('touchmove', onTouchMove, { passive: true });
-    window.addEventListener('touchend', onTouchEnd);
-  };
+  const { handleStartResponseResize, handleTouchStartResponseResize } = createResponseResizeHandlers({
+    responseHeight,
+    isResizingResponseRef,
+    startResponseYRef,
+    startResponseHeightRef,
+    setResponseHeight,
+  });
 
   useEffect(() => {
     setImgDimensions(null);
@@ -1620,370 +1560,45 @@ export const ResponseViewer: React.FC = () => {
         )}
       </div>
 
-      {/* EXPANDED FULL-SCREEN / LARGE RESPONSE MODAL */}
-      {isExpandedModalOpen && activeResponse && (
-        <div data-modal="true" role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 md:p-6 animate-in fade-in duration-150">
-          <div className="flex flex-col w-full max-w-6xl h-[92vh] max-h-[960px] rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden">
-            {/* Modal Header */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3 bg-element/40 shrink-0">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="text-sm font-bold uppercase tracking-wider text-tx-primary">{t('response.header.title')}</span>
-                {getStatusBadge(activeResponse.status, activeResponse.statusText)}
+      {isExpandedModalOpen && activeResponse &&
+        renderResponseExpandedModal({
+          activeResponse,
+          effectiveActiveTab,
+          setActiveTab,
+          hasCookiesTab,
+          hasScriptsActivity,
+          parsedSetCookies,
+          isJson,
+          viewMode,
+          setViewMode,
+          prettyJson,
+          responseLanguage,
+          copied,
+          downloadError,
+          onDismissDownloadError: () => setDownloadError(null),
+          isSyntheticError,
+          exampleEligible: Boolean(exampleEligibility?.eligible),
+          saveExampleDisabledReason,
+          isSavingExample,
+          modalResponseEditorRef,
+          getStatusBadge,
+          formatBytes,
+          resolveSafeImagePreviewSrc,
+          onCopy: handleCopy,
+          onOpenSaveExample: handleOpenSaveExample,
+          onDownload: handleDownload,
+          onClose: () => setIsExpandedModalOpen(false),
+        })}
 
-                <div className="flex items-center gap-1 whitespace-nowrap font-mono text-xs text-tx-muted">
-                  <Clock className="h-3.5 w-3.5 text-tx-faint" />
-                  <span>{t('response.tests.durationMs', { ms: activeResponse.timeMs })}</span>
-                </div>
-
-                <div className="flex items-center gap-1 whitespace-nowrap font-mono text-xs text-tx-muted">
-                  <HardDrive className="h-3.5 w-3.5 text-tx-faint" />
-                  <span>{formatBytes(activeResponse.sizeBytes)}</span>
-                </div>
-
-                {/* Subtabs inside Modal Header */}
-                <div className="flex items-center gap-3 ml-2 border-l border-line pl-3 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('body')}
-                    className={`flex items-center gap-1 pb-0.5 border-b-2 font-medium transition ${
-                      effectiveActiveTab === 'body'
-                        ? 'border-sky-500 text-tx-primary font-semibold'
-                        : 'border-transparent text-tx-muted hover:text-tx-secondary'
-                    }`}
-                  >
-                    <Code2 className="h-3.5 w-3.5" />
-                    <span>{t('response.tabs.body')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('headers')}
-                    className={`flex items-center gap-1 pb-0.5 border-b-2 font-medium transition ${
-                      effectiveActiveTab === 'headers'
-                        ? 'border-sky-500 text-tx-primary font-semibold'
-                        : 'border-transparent text-tx-muted hover:text-tx-secondary'
-                    }`}
-                  >
-                    <FileText className="h-3.5 w-3.5" />
-                    <span>{t('response.tabs.headers')}</span>
-                    <span className="rounded-full bg-element px-1 text-[10px] text-tx-muted">
-                      {Object.keys(activeResponse.headers || {}).length}
-                    </span>
-                  </button>
-                  {hasCookiesTab && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('cookies')}
-                      className={`flex items-center gap-1 pb-0.5 border-b-2 font-medium transition ${
-                        effectiveActiveTab === 'cookies'
-                          ? 'border-sky-500 text-tx-primary font-semibold'
-                          : 'border-transparent text-tx-muted hover:text-tx-secondary'
-                      }`}
-                    >
-                      <Cookie className="h-3.5 w-3.5" />
-                      <span>{t('response.tabs.cookies')}</span>
-                      <span className="rounded-full bg-element px-1 text-[10px] text-tx-muted">
-                        {parsedSetCookies.length}
-                      </span>
-                    </button>
-                  )}
-                  {hasScriptsActivity && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('scripts')}
-                      className={`flex items-center gap-1 pb-0.5 border-b-2 font-medium transition ${
-                        effectiveActiveTab === 'scripts'
-                          ? 'border-sky-500 text-tx-primary font-semibold'
-                          : 'border-transparent text-tx-muted hover:text-tx-secondary'
-                      }`}
-                    >
-                      <span>{t('response.tabs.scripts')}</span>
-                    </button>
-                  )}
-                  {activeResponse.testResults && activeResponse.testResults.length > 0 && (() => {
-                    const passed = activeResponse.testResults.filter((result) => result.passed).length;
-                    const total = activeResponse.testResults.length;
-                    const allPassed = passed === total;
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('tests')}
-                        className={`flex items-center gap-1 pb-0.5 border-b-2 font-medium transition ${
-                          effectiveActiveTab === 'tests'
-                            ? 'border-sky-500 text-tx-primary font-semibold'
-                            : 'border-transparent text-tx-muted hover:text-tx-secondary'
-                        }`}
-                      >
-                        <FlaskConical className="h-3.5 w-3.5" />
-                        <span>{t('response.tabs.testResults')}</span>
-                        <span
-                          className={`rounded-full px-1 text-[10px] font-semibold ${
-                            allPassed
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                              : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                          }`}
-                        >
-                          {passed}/{total}
-                        </span>
-                      </button>
-                    );
-                  })()}
-                </div>
-
-                {effectiveActiveTab === 'body' && isJson && (
-                  <div className="flex rounded-lg border border-line bg-element p-0.5 text-xs ml-1">
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('pretty')}
-                      className={`rounded px-2 py-0.5 transition ${
-                        viewMode === 'pretty'
-                          ? 'bg-card text-sky-600 dark:text-sky-400 font-semibold shadow-sm'
-                          : 'text-tx-muted hover:text-tx-primary'
-                      }`}
-                    >
-                      {t('response.example.viewPretty')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('raw')}
-                      className={`rounded px-2 py-0.5 transition ${
-                        viewMode === 'raw'
-                          ? 'bg-card text-sky-600 dark:text-sky-400 font-semibold shadow-sm'
-                          : 'text-tx-muted hover:text-tx-primary'
-                      }`}
-                    >
-                      {t('response.example.viewRaw')}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Modal Actions */}
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer"
-                  title={t('response.header.copyTitle')}
-                >
-                  {copied ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />
-                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{t('response.console.copied')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5 text-tx-muted" />
-                      <span>{t('response.console.copy')}</span>
-                    </>
-                  )}
-                </button>
-
-                {exampleEligibility?.eligible && (
-                  <button
-                    type="button"
-                    onClick={handleOpenSaveExample}
-                    disabled={Boolean(saveExampleDisabledReason) || isSavingExample}
-                    className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-tx-secondary"
-                    title={saveExampleDisabledReason || t('response.exampleSave.title')}
-                  >
-                    <BookmarkPlus className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-                    <span>{t('response.exampleSave.button')}</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleDownload}
-                  disabled={isSyntheticError}
-                  className="flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-tx-secondary hover:bg-hover hover:text-tx-primary transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-card disabled:hover:text-tx-secondary"
-                  title={isSyntheticError ? t('response.download.disabledTitle') : t('response.download.title')}
-                >
-                  <Download className="h-3.5 w-3.5 text-tx-muted" />
-                  <span>{t('response.download.button')}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsExpandedModalOpen(false)}
-                  className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-semibold text-tx-primary hover:bg-hover transition cursor-pointer ml-1"
-                  title={t('response.modal.minimizeTitle')}
-                >
-                  <Minimize2 className="h-3.5 w-3.5 text-tx-muted" />
-                  <span>{t('response.modal.minimizeButton')}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Modal Body */}
-            <div className="flex-1 min-h-0 p-5 overflow-auto bg-app">
-              {downloadError && (
-                <div className="mb-4 flex items-center justify-between rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" />
-                    <span>{downloadError}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setDownloadError(null)}
-                    className="text-rose-500 dark:text-rose-400 hover:text-tx-primary transition"
-                  >
-                    ✕
-                  </button>
-                </div>
-              )}
-              {effectiveActiveTab === 'body' ? (
-                (() => {
-                  const modalImageSrc = resolveSafeImagePreviewSrc(activeResponse);
-                  if (modalImageSrc) {
-                    return (
-                      <div className="flex min-h-[400px] h-full items-center justify-center overflow-auto rounded-xl border border-line bg-card/60 p-6">
-                        <img
-                          src={modalImageSrc}
-                          alt={t('response.image.alt')}
-                          className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
-                        />
-                      </div>
-                    );
-                  }
-                  if (activeResponse.isBinary) {
-                    return (
-                      <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-line bg-card/40 p-8 text-center">
-                        <FileDown className="h-10 w-10 text-amber-500" />
-                        <p className="mt-3 text-sm font-semibold">
-                          {t('response.binary.modalSummary', { size: formatBytes(activeResponse.sizeBytes) })}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={handleDownload}
-                          className="mt-4 flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 font-semibold text-xs text-white"
-                        >
-                          <Download className="h-4 w-4" />
-                          <span>{t('response.binary.downloadFile')}</span>
-                        </button>
-                      </div>
-                    );
-                  }
-                  return (
-                    <CodeEditor
-                      ref={modalResponseEditorRef}
-                      value={viewMode === 'pretty' ? prettyJson : activeResponse.data}
-                      readOnly={true}
-                      language={responseLanguage}
-                      height="100%"
-                      className="h-full w-full"
-                    />
-                  );
-                })()
-              ) : effectiveActiveTab === 'scripts' ? (
-                <div className="space-y-3 overflow-y-auto h-full pr-1">
-                  {activeResponse.scriptError && (
-                    <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-700 dark:text-rose-200">
-                      {activeResponse.scriptError}
-                    </div>
-                  )}
-                  <ScriptConsolePanel logs={activeResponse.scriptLogs} />
-                </div>
-              ) : effectiveActiveTab === 'cookies' ? (
-                renderResponseCookiesTable(parsedSetCookies, 'overflow-x-auto rounded-xl border border-line bg-surface')
-              ) : effectiveActiveTab === 'tests' ? (
-                renderResponseTestsPanel(activeResponse.testResults, 'space-y-2 overflow-y-auto h-full pr-1')
-              ) : (
-                renderResponseHeadersTable(activeResponse.headers, 'overflow-hidden rounded-xl border border-line bg-surface')
-              )}
-            </div>
-
-            {/* Modal Footer */}
-            <div className="flex items-center justify-between border-t border-line px-5 py-2.5 bg-element/30 text-xs text-tx-muted shrink-0">
-              <span className="text-[11px]">
-                {tRich('response.modal.footerHint', undefined, {
-                  kbd: (chunks) => (
-                    <kbd className="rounded border border-line bg-card px-1.5 py-0.5 font-mono text-[10px] text-tx-primary">
-                      {chunks}
-                    </kbd>
-                  ),
-                  b: (chunks) => <b>{chunks}</b>,
-                })}
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsExpandedModalOpen(false)}
-                className="rounded-lg bg-sky-500 hover:bg-sky-600 text-white font-medium px-4 py-1 text-xs transition shadow-sm cursor-pointer"
-              >
-                {t('response.example.collapse')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {isExampleNameModalOpen && (
-        <div
-          data-modal="true"
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-        >
-          <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-5 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-line pb-3">
-              <div className="flex items-center gap-2">
-                <BookmarkPlus className="h-4 w-4 text-sky-500" />
-                <h3 className="text-sm font-semibold text-tx-primary">{t('response.exampleModal.title')}</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsExampleNameModalOpen(false)}
-                className="rounded p-1 text-tx-muted hover:bg-hover hover:text-tx-primary"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-4 space-y-3">
-              <label className="block text-xs font-medium text-tx-secondary">
-                {t('response.exampleModal.nameLabel')}
-              </label>
-              <input
-                type="text"
-                autoFocus
-                maxLength={MAX_SAVED_EXAMPLE_NAME_RUNES}
-                value={exampleNameInput}
-                onChange={(e) => setExampleNameInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !isSavingExample) {
-                    void handleConfirmSaveExample();
-                  } else if (e.key === 'Escape') {
-                    setIsExampleNameModalOpen(false);
-                  }
-                }}
-                placeholder={t('response.exampleModal.namePlaceholder')}
-                className="w-full rounded-lg border border-line bg-card px-3 py-2 text-xs text-tx-primary focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
-              />
-              {exampleSaveError && (
-                <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">
-                  {exampleSaveError}
-                </div>
-              )}
-            </div>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsExampleNameModalOpen(false)}
-                className="rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-tx-secondary hover:bg-hover transition"
-              >
-                {t('common.actions.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={isSavingExample}
-                onClick={() => void handleConfirmSaveExample()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-600 transition disabled:opacity-50"
-              >
-                {isSavingExample && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>{t('response.exampleModal.saveButton')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {renderSaveResponseExampleModal({
+        isOpen: isExampleNameModalOpen,
+        exampleNameInput,
+        exampleSaveError,
+        isSavingExample,
+        onNameChange: setExampleNameInput,
+        onClose: () => setIsExampleNameModalOpen(false),
+        onConfirm: () => void handleConfirmSaveExample(),
+      })}
 
       {saveToCollectionModalRequest && (
         <SaveToCollectionModal
