@@ -759,11 +759,20 @@ export const hubEnMessages = {
   'hub.landing.openHub': 'Open Hub',
   'hub.landing.openHubWorkspace': 'Open Hub Workspace',
   'hub.landing.signInToHub': 'Sign in to Hub',
-  'hub.landing.viewAllPlatforms': 'View All Platforms',
+  'hub.landing.exploreFeatures': 'Explore Features',
+  'hub.landing.viewReleaseNotes': 'Release Notes',
   'hub.landing.downloadFor': 'Download for {os}',
   'hub.landing.downloadDefaultTitle': 'Download AirREST',
   'hub.landing.latestReleaseMeta': 'Latest active release v{version} • Published {date}',
   'hub.landing.installersSubtitle': 'Self-hosted Desktop & Android installers',
+  'hub.landing.platformTabsAria': 'Select operating system',
+  'hub.landing.platformUnavailableSuffix': '(not available)',
+  'hub.landing.detectedBadge': 'Detected',
+  'hub.landing.recommendedBadge': 'Recommended',
+  'hub.landing.unavailableTitle': 'Not available for {os} in v{version}',
+  'hub.landing.unavailableDesc':
+    'This release does not include installers for {os} yet. You can check back later or pick another available platform below.',
+  'hub.landing.availableOtherPlatforms': 'Available downloads:',
   'hub.landing.refreshAria': 'Refresh release metadata',
   'hub.landing.checkingLatest': 'Checking latest active release...',
   'hub.landing.loadErrorFallback': 'Unable to load installer information.',
@@ -772,9 +781,9 @@ export const hubEnMessages = {
   'hub.landing.emptyDesc':
     'Once a release is registered and activated, download links for Desktop and Android will appear here automatically.',
   'hub.landing.shaCopied': 'SHA-256 copied',
-  'hub.landing.allPlatformsTitle': 'All Platforms & Installers',
   'hub.landing.download': 'Download',
   'hub.landing.releaseNotesTitle': 'Release Notes (v{version})',
+  'hub.landing.releaseNotesSubtitle': 'Published {date}',
   'hub.landing.noReleaseNotes': 'No release notes provided for this version.',
   'hub.landing.installHint.windows':
     'Run the .exe installer for automatic background updates, or use the .msi package for managed deployment.',
@@ -784,18 +793,100 @@ export const hubEnMessages = {
     'AppImage supports in-app auto-updates (chmod +x to run). Debian/Ubuntu (.deb) and Fedora/RHEL (.rpm) packages are also provided.',
   'hub.landing.installHint.android':
     'Download the APK on your device, open it from Downloads, and allow installation from your browser if prompted.',
-  'hub.landing.feature.syncTitle': 'Team Sync & RBAC',
-  'hub.landing.feature.syncDesc':
-    'Collaborate on collections and environments across workspaces with role-based permissions and optimistic concurrency.',
-  'hub.landing.feature.perfTitle': 'Performance & Stress Runner',
-  'hub.landing.feature.perfDesc':
-    'Run Load, Stress, Functional, and Chained API suites with high concurrency natively on Desktop.',
-  'hub.landing.feature.authTitle': 'Modern Auth Protocols',
-  'hub.landing.feature.authDesc':
-    'Built-in OAuth 2.0 OIDC discovery, JWT inspector, AWS SigV4, Digest, mTLS, and secret redaction on exports.',
-  'hub.landing.feature.governanceTitle': 'Governance',
-  'hub.landing.feature.governanceDesc':
-    'Centralized feature policies, role-based access controls, and security audit trails.',
+
+  // Landing Page — Detailed App Features Showcase
+  'hub.landing.features.badge': 'Inside the AirREST App',
+  'hub.landing.features.title': 'Everything you need to design, test, and share APIs',
+  'hub.landing.features.subtitle':
+    'AirREST brings request building, automated scripting, auth workflows, load testing, and team collaboration into one fast client.',
+
+  'hub.landing.features.builder.title': 'Request Builder & Multi-Tab Studio',
+  'hub.landing.features.builder.summary':
+    'Work across multiple APIs at once with real-time URL syncing, structured body editors, and safe unsaved-change tracking.',
+  'hub.landing.features.builder.item1':
+    'Multi-tab workspace with undo/redo history, context menus, split-pane resizing, and dirty-tab close prompts.',
+  'hub.landing.features.builder.item2':
+    'Live two-way sync between URL, query params, and path variables (:param), plus Bulk Edit and header autocomplete.',
+  'hub.landing.features.builder.item3':
+    'Visual JSON & XML Payload Builder alongside raw code folding, JSONC comments, GraphQL, multipart form-data, and binary uploads.',
+  'hub.landing.features.builder.item4':
+    'Instant cURL paste anywhere to open a new request tab, plus one-click Copy as cURL and .http snippets.',
+
+  'hub.landing.features.collections.title': 'Collections, Environments & Variables',
+  'hub.landing.features.collections.summary':
+    'Organize complex API suites with full import/export interoperability and safe secret separation.',
+  'hub.landing.features.collections.item1':
+    'Nested folders with drag-and-drop reordering, Move & Duplicate actions, global search, and Saved Examples.',
+  'hub.landing.features.collections.item2':
+    'Postman v2.1 and VS Code / JetBrains .http & environment import/export with diff previews before replacing.',
+  'hub.landing.features.collections.item3':
+    'Collection & Environment variables separating shared Initial Values from local Current Values, plus 22 built-in dynamic tokens.',
+  'hub.landing.features.collections.item4':
+    'Overview tabs with Markdown descriptions, formatting toolbar, audit timestamps, and {{ variable autocomplete.',
+
+  'hub.landing.features.auth.title': 'Authentication & Transport Security',
+  'hub.landing.features.auth.summary':
+    'Configure modern API authentication once at the collection or folder level and catch misconfigurations before sending.',
+  'hub.landing.features.auth.item1':
+    'Inherit auth plus Bearer, Basic, API Key, OAuth 2.0 (PKCE, Device Flow, OIDC Discovery, JWT Bearer), OAuth 1.0, AWS SigV4, JWT, Digest, Hawk, EdgeGrid, ASAP, and NTLM.',
+  'hub.landing.features.auth.item2':
+    'Pre-flight auth health & decoded JWT claim inspector, secret leak warnings, and optional secret redaction on copy/export.',
+  'hub.landing.features.auth.item3':
+    'Domain-scoped mTLS client certificates and custom HTTP/HTTPS proxy rules with bypass lists (Desktop only).',
+  'hub.landing.features.auth.item4':
+    'Interactive Cookie Manager, per-request SSL & redirect settings, and encrypted OS credential storage (Native app only).',
+
+  'hub.landing.features.scripting.title': 'Automated Scripting & Response Inspector',
+  'hub.landing.features.scripting.summary':
+    'Chain tokens, assert responses, and inspect formatted payloads inside a safe, isolated script runtime.',
+  'hub.landing.features.scripting.item1':
+    'Pre-request and post-response JavaScript (pm.* and legacy postman.*) with pm.test(), pm.expect(), and built-in CryptoJS.',
+  'hub.landing.features.scripting.item2':
+    'Guarded pm.sendRequest() sub-requests, pm.cookies jar access, one-click snippet helpers, and captured console logs.',
+  'hub.landing.features.scripting.item3':
+    'Pretty & Raw response views with code folding, image previews, binary file downloads, headers, and parsed Set-Cookie tables.',
+  'hub.landing.features.scripting.item4':
+    'Clear network and self-signed SSL troubleshooting guidance with in-session per-tab response caching.',
+
+  'hub.landing.features.runner.title': 'Functional, Load & Stress Runner',
+  'hub.landing.features.runner.summary':
+    'Validate entire collections sequentially or benchmark endpoint resilience with real-time metrics and shareable reports.',
+  'hub.landing.features.runner.item1':
+    'Functional runs with CSV/JSON data files, conditional step branching, console inspection, and Re-run Failed support.',
+  'hub.landing.features.runner.item2':
+    'Load Test profiles (Fixed, Ramp, Spike, Peak, draggable Staircase) and Stress Test step-up with Breaking Point analysis.',
+  'hub.landing.features.runner.item3':
+    'Pre-run auth setup, live token refresh, SLA pass/fail thresholds, and side-by-side baseline run comparisons.',
+  'hub.landing.features.runner.item4':
+    'Export standalone HTML, JSON, CSV, JUnit XML, or shareable .airrest-report.json bundles with optional Cloud report sync.',
+
+  'hub.landing.features.sync.title': 'Workspaces, Team Sync & Updates',
+  'hub.landing.features.sync.summary':
+    'Work 100% offline or connect to AirREST Hub to share collections safely across your team.',
+  'hub.landing.features.sync.item1':
+    'Switch cleanly between isolated Offline Workspaces, Personal Cloud Workspaces, and Team Projects with per-scope history and tabs.',
+  'hub.landing.features.sync.item2':
+    'Granular role-based access (Admin, Maintainer, Contributor, Reader) and minimum-role controls per collection and environment.',
+  'hub.landing.features.sync.item3':
+    'Version-checked cloud sync with visual side-by-side conflict resolution, plus Light, Dark, and System theme modes.',
+  'hub.landing.features.sync.item4':
+    'Built-in update checks with automatic background installs on Desktop and direct APK update prompts on Android.',
+
+  'hub.landing.platforms.title': 'Built for every environment you work in',
+  'hub.landing.platforms.desktop.title': 'Desktop App',
+  'hub.landing.platforms.desktop.badge': 'Windows, macOS & Linux',
+  'hub.landing.platforms.desktop.desc':
+    'Full offline & cloud studio with mTLS client certificates, custom proxy rules, NTLM auth, high-concurrency load testing, OS credential storage, and automatic updates.',
+  'hub.landing.platforms.android.title': 'Android App',
+  'hub.landing.platforms.android.badge': 'Mobile',
+  'hub.landing.platforms.android.desc':
+    'Carry your collections, environments, and scripts on the go with offline local storage, encrypted device credential storage, and in-app APK update checks.',
+  'hub.landing.platforms.browser.title': 'Browser Extension',
+  'hub.landing.platforms.browser.badge': 'Browser runtimes',
+  'hub.landing.platforms.browser.desc':
+    'Lightweight extension available in Full (Cloud + Offline) and 100% Offline editions for instant request testing directly inside your browser.',
+
+  'hub.landing.footer': 'AirREST • Self-hosted API studio & team hub',
 
   // Releases Management View (Admin)
   'hub.nav.releases': 'Releases',

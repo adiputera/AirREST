@@ -2882,3 +2882,98 @@ test('Hub extra tabs fail closed when requiredServerCapability is missing or fal
   };
   assert.match(renderToStaticMarkup(sidebar.render({})), /Share Links/);
 });
+
+test('Landing downloader keeps detected OS active when unavailable instead of falling back to Windows', () => {
+  const releasesMod = load('apps/hub/src/lib/releases.ts');
+  const { resolveInitialTabOS, groupAssetsByOS } = releasesMod;
+
+  assert.equal(resolveInitialTabOS('linux', ['windows']), 'linux');
+  assert.equal(resolveInitialTabOS('macos', ['windows', 'android']), 'macos');
+  assert.equal(resolveInitialTabOS('android', []), 'android');
+  assert.equal(resolveInitialTabOS('windows', ['windows']), 'windows');
+  assert.equal(resolveInitialTabOS('unknown', ['macos', 'linux']), 'macos');
+  assert.equal(resolveInitialTabOS('unknown', []), 'windows');
+
+  const release = {
+    version: '1.28.0',
+    notes: '### Added\n- Initial self-hosted release',
+    pub_date: '2026-12-28T04:00:00Z',
+    assets: [
+      {
+        os_family: 'windows',
+        platform: 'windows-x86_64',
+        installer_type: 'nsis',
+        arch_label: 'x64',
+        file_name: 'AirREST_1.28.0_x64-setup.exe',
+        download_url: 'https://example.com/AirREST_1.28.0_x64-setup.exe',
+        size_bytes: 12345678,
+        sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      },
+    ],
+  };
+  const groupedAssets = groupAssetsByOS(release.assets);
+  const availableOS = releasesMod.OS_ORDER.filter((os) => groupedAssets[os].length > 0);
+  const card = component(
+    'apps/hub/src/components/landing/LandingDownloaderCard.tsx',
+    'LandingDownloaderCard',
+    {},
+    {},
+    { '../../lib/releases': releasesMod },
+  );
+
+  // Detected Linux with only Windows asset -> explicit unavailable notice, never "Download for Windows"
+  const linuxHtml = renderToStaticMarkup(
+    card.render({
+      release,
+      groupedAssets,
+      availableOS,
+      detectedOS: 'linux',
+      selectedTabOS: 'linux',
+      isLoading: false,
+      errorMsg: null,
+      copiedSha: null,
+      onSelectTab: () => {},
+      onRetry: () => {},
+      onCopySha: () => {},
+    }),
+  );
+  assert.match(linuxHtml, /role="tablist"/);
+  assert.match(linuxHtml, /id="landing-os-tab-linux"[^>]*aria-selected="true"/);
+  assert.match(linuxHtml, /Not available for Linux in v1\.28\.0/);
+  assert.match(linuxHtml, /Available downloads:/);
+  assert.doesNotMatch(linuxHtml, /Download for Windows/);
+  assert.doesNotMatch(linuxHtml, /Download Installer \(\.exe\)/);
+
+  // Switching to Windows tab shows the installer and hint
+  const winHtml = renderToStaticMarkup(
+    card.render({
+      release,
+      groupedAssets,
+      availableOS,
+      detectedOS: 'linux',
+      selectedTabOS: 'windows',
+      isLoading: false,
+      errorMsg: null,
+      copiedSha: null,
+      onSelectTab: () => {},
+      onRetry: () => {},
+      onCopySha: () => {},
+    }),
+  );
+  assert.match(winHtml, /Download for Windows/);
+  assert.match(winHtml, /Download Installer \(\.exe\)/);
+  assert.match(winHtml, /AirREST_1\.28\.0_x64-setup\.exe/);
+
+  // Features section renders rich app overview using plain language without internal jargon
+  const features = component('apps/hub/src/components/landing/LandingFeaturesSection.tsx', 'LandingFeaturesSection');
+  const featuresHtml = renderToStaticMarkup(features.render({}));
+  assert.match(featuresHtml, /Request Builder &amp; Multi-Tab Studio/);
+  assert.match(featuresHtml, /Functional, Load &amp; Stress Runner/);
+  assert.match(featuresHtml, /Desktop only/);
+  assert.match(featuresHtml, /Native app only/);
+  assert.match(featuresHtml, /Browser runtimes/);
+  assert.doesNotMatch(
+    featuresHtml,
+    /Hybrid Engine|Native Rust Engine|JS Worker Pool|fast-path|bounded JS sandbox|rustls-tls|IndexedDB|fetch\(\)/i,
+  );
+});

@@ -13,7 +13,21 @@ export interface ReleaseNotesBlock {
   text: string;
 }
 
-const OS_ORDER: readonly ReleaseOSFamily[] = ['windows', 'macos', 'linux', 'android'];
+export const OS_ORDER: readonly ReleaseOSFamily[] = ['windows', 'macos', 'linux', 'android'];
+
+/**
+ * Selects the initial downloader tab without silently falling back to another OS when the
+ * visitor's operating system was detected but has no build in the active release.
+ */
+export function resolveInitialTabOS(
+  detectedOS: ClientOS,
+  availableOS: readonly ReleaseOSFamily[],
+): ReleaseOSFamily {
+  if (detectedOS !== 'unknown') {
+    return detectedOS;
+  }
+  return availableOS[0] ?? 'windows';
+}
 
 export const OS_METADATA: Record<
   ReleaseOSFamily,
