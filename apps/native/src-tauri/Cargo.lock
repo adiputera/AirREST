@@ -39,6 +39,7 @@ dependencies = [
  "keyring",
  "keyring-core",
  "libc",
+ "objc2",
  "reqwest 0.13.5",
  "serde",
  "serde_json",

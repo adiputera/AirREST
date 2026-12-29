@@ -35,6 +35,7 @@ keyring = { version = "4.2.0", features = ["apple-native-keyring-store", "v1"] }
 [target.'cfg(target_os = "ios")'.dependencies]
 apple-native-keyring-store = { version = "1.0.3", features = ["protected"] }
 keyring-core = "1.1.0"
+objc2 = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "4.2.0", features = ["zbus-secret-service-keyring-store", "v1"] }

@@ -220,6 +220,30 @@ fn register_app_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Bu
     ])
 }
 
+#[cfg(target_os = "ios")]
+fn configure_ios_webview_insets(app: &tauri::App) {
+    use tauri::Manager as _;
+
+    // Prevent WKWebView from applying automatic safe-area scroll insets on top of CSS
+    // `env(safe-area-inset-*)`, which leaves an uncovered gap at the bottom on iOS.
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.with_webview(|platform_webview| {
+            let webview_ptr = platform_webview.inner().cast::<objc2::runtime::AnyObject>();
+            if webview_ptr.is_null() {
+                return;
+            }
+            unsafe {
+                let scroll_view: *mut objc2::runtime::AnyObject =
+                    objc2::msg_send![webview_ptr, scrollView];
+                if !scroll_view.is_null() {
+                    // UIScrollViewContentInsetAdjustmentBehavior::Never = 2
+                    let _: () = objc2::msg_send![scroll_view, setContentInsetAdjustmentBehavior: 2isize];
+                }
+            }
+        });
+    }
+}
+
 #[cfg(not(desktop))]
 fn register_app_invoke_handler(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder.invoke_handler(tauri::generate_handler![])
@@ -317,6 +341,8 @@ pub fn run() {
         if let Ok(cache_dir) = app.path().app_cache_dir() {
             let _ = std::fs::remove_file(cache_dir.join(".cookies"));
         }
+        #[cfg(target_os = "ios")]
+        configure_ios_webview_insets(app);
         Ok(())
     });
 
