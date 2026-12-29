@@ -117,9 +117,10 @@ function classifyReleaseFile(fileName) {
       visibleDefault: true,
     };
   }
-  const androidMatch = /^airrest-[^/\\]+-android-(arm64|armeabi-v7a|x86_64)\.apk$/.exec(fileName);
+  const androidMatch = /(?:^|[-_.])(arm64-v8a|arm64|armeabi-v7a|x86_64)\.apk$/i.exec(fileName);
   if (androidMatch) {
-    const arch = androidMatch[1];
+    const rawArch = androidMatch[1].toLowerCase();
+    const arch = rawArch === 'arm64-v8a' ? 'arm64' : rawArch;
     return {
       os_family: 'android',
       platform: `android-${arch}`,

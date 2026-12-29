@@ -112,7 +112,7 @@ internal object UpdatePolicy {
      */
     internal fun isSafeApkFileName(name: String): Boolean =
         name.length > 4 &&
-            name.endsWith(".apk") &&
+            name.endsWith(".apk", ignoreCase = true) &&
             !name.contains('/') &&
             !name.contains('\\') &&
             !name.contains("..")

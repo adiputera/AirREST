@@ -30,6 +30,9 @@ test('buildReleasePayload classifies multi-OS installers, macOS dmg/app split, a
       'linux/AirREST_1.25.1_amd64.deb': 'deb-bytes',
       'linux/AirREST_1.25.1_amd64.deb.sig': VALID_SIG,
       'android/airrest-1.25.1-android-arm64.apk': 'apk-arm64-bytes',
+      'android/custom-client-1.25.1-X86_64.APK': 'apk-x86_64-bytes',
+      'android/my-app_armeabi-v7a.apk': 'apk-armv7-bytes',
+      'android/unclassified.apk': 'apk-no-arch-bytes',
     };
     for (const [rel, content] of Object.entries(files)) {
       const full = path.join(dir, rel);
@@ -41,7 +44,7 @@ test('buildReleasePayload classifies multi-OS installers, macOS dmg/app split, a
     assert.equal(payload.version, '1.25.1');
     assert.equal(payload.published_by, 'ci');
     assert.equal(payload.activate, true);
-    assert.equal(payload.assets.length, 6);
+    assert.equal(payload.assets.length, 8);
 
     const byType = Object.fromEntries(payload.assets.map((a) => [`${a.platform}:${a.installer_type}`, a]));
     assert.equal(byType['windows-x86_64:nsis'].storage_path, 'releases/v1.25.1/AirREST_1.25.1_x64-setup.exe');
@@ -53,6 +56,8 @@ test('buildReleasePayload classifies multi-OS installers, macOS dmg/app split, a
     assert.equal(byType['linux-x86_64:deb'].is_updater_artifact, true);
     assert.equal(byType['android-arm64:apk'].is_updater_artifact, false);
     assert.equal(byType['android-arm64:apk'].file_name, 'airrest-1.25.1-android-arm64.apk');
+    assert.equal(byType['android-x86_64:apk'].file_name, 'custom-client-1.25.1-X86_64.APK');
+    assert.equal(byType['android-armeabi-v7a:apk'].file_name, 'my-app_armeabi-v7a.apk');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

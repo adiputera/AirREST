@@ -75,7 +75,7 @@ function isSafeApkFileName(name: unknown): name is string {
   return (
     typeof name === 'string' &&
     name.length > 4 &&
-    name.endsWith('.apk') &&
+    name.toLowerCase().endsWith('.apk') &&
     !name.includes('/') &&
     !name.includes('\\') &&
     !name.includes('..')
@@ -85,7 +85,7 @@ function isSafeApkFileName(name: unknown): name is string {
 function isValidApkDownloadUrl(rawUrl: string, url: URL, fileName: string): boolean {
   const rawPath = rawUrl.split('?')[0].split('#')[0];
   if (rawPath.split('/').includes('..') || url.pathname.split('/').includes('..')) return false;
-  return url.pathname.endsWith('.apk') && url.pathname.endsWith(`/${fileName}`);
+  return url.pathname.toLowerCase().endsWith('.apk') && url.pathname.endsWith(`/${fileName}`);
 }
 
 function validateNormalizedAssets(

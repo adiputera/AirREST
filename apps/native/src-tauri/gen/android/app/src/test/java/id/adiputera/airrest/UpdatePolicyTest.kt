@@ -130,8 +130,8 @@ class UpdatePolicyTest {
     @Test fun selectsSelfHostedCustomApkByPlatformWhileKeepingGitHubStrict() {
         val downloadOrigins = UpdatePolicy.parseAllowedOrigins("https://storage.example.com")
         val customArm64 = UpdateAsset(
-            "custom-client-1.8.0-arm64.apk",
-            "https://storage.example.com/releases/v1.8.0/custom-client-1.8.0-arm64.apk",
+            "custom-client-1.8.0-ARM64.APK",
+            "https://storage.example.com/releases/v1.8.0/custom-client-1.8.0-ARM64.APK",
             2048,
             null,
             platform = "android-arm64",
