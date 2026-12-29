@@ -126,4 +126,48 @@ class UpdatePolicyTest {
             }
         }
     }
+
+    @Test fun selectsSelfHostedCustomApkByPlatformWhileKeepingGitHubStrict() {
+        val downloadOrigins = UpdatePolicy.parseAllowedOrigins("https://storage.example.com")
+        val customArm64 = UpdateAsset(
+            "custom-client-1.8.0-arm64.apk",
+            "https://storage.example.com/releases/v1.8.0/custom-client-1.8.0-arm64.apk",
+            2048,
+            null,
+            platform = "android-arm64",
+        )
+        val unsafeName = customArm64.copy(
+            name = "../evil.apk",
+            url = "https://storage.example.com/releases/v1.8.0/../evil.apk",
+        )
+        val nonApk = customArm64.copy(
+            name = "custom-client-1.8.0-arm64.aab",
+            url = "https://storage.example.com/releases/v1.8.0/custom-client-1.8.0-arm64.aab",
+        )
+
+        assertEquals(
+            customArm64,
+            UpdatePolicy.selectAsset(
+                listOf(unsafeName, nonApk, customArm64),
+                "v1.8.0",
+                listOf("arm64-v8a"),
+                downloadOrigins,
+            ),
+        )
+        assertNull(
+            UpdatePolicy.selectAssetOrNull(
+                listOf(customArm64),
+                "v1.8.0",
+                listOf("x86_64"),
+                downloadOrigins,
+            ),
+        )
+        assertNull(
+            UpdatePolicy.selectAssetOrNull(
+                listOf(customArm64),
+                "v1.8.0",
+                listOf("arm64-v8a"),
+            ),
+        )
+    }
 }

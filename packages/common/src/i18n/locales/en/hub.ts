@@ -768,7 +768,6 @@ export const hubEnMessages = {
   'hub.landing.platformTabsAria': 'Select operating system',
   'hub.landing.platformUnavailableSuffix': '(not available)',
   'hub.landing.detectedBadge': 'Detected',
-  'hub.landing.recommendedBadge': 'Recommended',
   'hub.landing.unavailableTitle': 'Not available for {os} in v{version}',
   'hub.landing.unavailableDesc':
     'This release does not include installers for {os} yet. You can check back later or pick another available platform below.',

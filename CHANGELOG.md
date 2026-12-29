@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Cloud Lock Server Visibility with Locked Backend URL (Extension, Desktop & Android)**: Hid the **Server** URL row on the Cloud Workspace soft-lock overlay when custom server URL editing is disabled (`allowCustomUrl: false`).
 - **Desktop Update Banner Layering & Heading Casing (Desktop)**: Kept the floating update download banner above all modals, overlays, and autocomplete popups so automatic download progress and update actions remain visible while dialogs are open, and preserved proper `AirREST Update` / `AirREST Updated` casing instead of forcing uppercase. Android keeps the update banner behind modal overlays.
+- **Self-Hosted Android APK Matching (Android)**: Matched self-hosted update downloads by device platform metadata instead of requiring a fixed `airrest-` filename prefix, so custom-named `.apk` installers open directly in the browser while preserving safe filename checks and strict official GitHub release validation.
 
 ## [1.27.0] - 2026-12-27
 

@@ -400,9 +400,10 @@ test('self-hosted Android endpoint parser normalizes sha256, accepts SAS query U
         assets: [
           {
             os_family: 'android',
+            platform: 'ANDROID-ARM64',
             installer_type: 'apk',
-            file_name: 'airrest-1.8.0-android-arm64.apk',
-            download_url: 'https://storage.example.com/releases/v1.8.0/airrest-1.8.0-android-arm64.apk?sv=2024&sig=xyz',
+            file_name: 'custom-client-1.8.0-arm64.apk',
+            download_url: 'https://storage.example.com/releases/v1.8.0/custom-client-1.8.0-arm64.apk?sv=2024&sig=xyz',
             size_bytes: 12345678,
             sha256: hex,
           },
@@ -424,6 +425,8 @@ test('self-hosted Android endpoint parser normalizes sha256, accepts SAS query U
   assert.equal(parsed.release.tag_name, 'v1.8.0');
   assert.equal(parsed.release.html_url, 'https://hub.example.com/?release=v1.8.0');
   assert.equal(parsed.release.assets.length, 1);
+  assert.equal(parsed.release.assets[0].name, 'custom-client-1.8.0-arm64.apk');
+  assert.equal(parsed.release.assets[0].platform, 'android-arm64');
   assert.equal(parsed.release.assets[0].digest, `sha256:${hex}`);
 
   assert.equal(parseSelfHostedRelease({ data: { release: null } })?.kind, 'empty');
@@ -463,7 +466,9 @@ test('self-hosted Android endpoint parser normalizes sha256, accepts SAS query U
 
   // Cache isolation between GitHub repo and self-hosted endpoint
   const endpointCache = JSON.stringify({ sourceKey: endpoint, checkedAt: 1000, release: parsed.release });
-  assert.equal(readCachedRelease(endpointCache, endpoint, 'endpoint').release.tag_name, 'v1.8.0');
+  const cachedEndpointRelease = readCachedRelease(endpointCache, endpoint, 'endpoint').release;
+  assert.equal(cachedEndpointRelease.tag_name, 'v1.8.0');
+  assert.equal(cachedEndpointRelease.assets[0].platform, 'android-arm64');
   assert.equal(readCachedRelease(endpointCache, 'adiputera/AirREST', 'github'), null);
 
   // Explicit release: null clears stale cache and hides banner

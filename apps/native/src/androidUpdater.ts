@@ -6,6 +6,7 @@ export interface GitHubAsset {
   browser_download_url: string;
   size: number;
   digest?: string | null;
+  platform?: string | null;
 }
 
 export interface GitHubRelease {
@@ -112,11 +113,16 @@ function validateNormalizedAssets(
     }
     const digest = normalizeSha256Digest(asset.digest);
     if (digest === undefined) continue;
+    const platform =
+      mode === 'endpoint' && typeof asset.platform === 'string' && asset.platform.trim()
+        ? asset.platform.trim().toLowerCase()
+        : undefined;
     assets.push({
       name: asset.name,
       browser_download_url: asset.browser_download_url,
       size: asset.size,
       digest,
+      ...(platform ? { platform } : {}),
     });
   }
   return assets;
@@ -175,11 +181,16 @@ export function parseSelfHostedRelease(value: unknown): SelfHostedReleaseParseRe
     }
     const digest = normalizeSha256Digest(asset.sha256);
     if (digest === undefined) continue;
+    const platform =
+      typeof asset.platform === 'string' && asset.platform.trim()
+        ? asset.platform.trim().toLowerCase()
+        : undefined;
     assets.push({
       name: asset.file_name,
       browser_download_url: parsedDownload.toString(),
       size: asset.size_bytes,
       digest,
+      ...(platform ? { platform } : {}),
     });
   }
   return assets.length

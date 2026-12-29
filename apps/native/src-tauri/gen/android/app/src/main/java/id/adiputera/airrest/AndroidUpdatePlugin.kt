@@ -86,11 +86,17 @@ class AndroidUpdatePlugin(private val activity: Activity) : Plugin(activity) {
             val list = args.getJSONArray("assets")
             val assets = (0 until list.length()).map { index ->
                 val asset = list.getJSONObject(index)
+                val platform = if (asset.has("platform") && !asset.isNull("platform")) {
+                    asset.getString("platform").trim().ifEmpty { null }
+                } else {
+                    null
+                }
                 UpdateAsset(
                     asset.getString("name"),
                     asset.getString("browser_download_url"),
                     asset.optLong("size", 0),
                     if (asset.isNull("digest")) null else asset.getString("digest"),
+                    platform,
                 )
             }
             val asset = UpdatePolicy.selectAssetOrNull(

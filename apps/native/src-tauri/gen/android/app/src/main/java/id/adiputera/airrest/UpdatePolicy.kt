@@ -2,7 +2,13 @@ package id.adiputera.airrest
 
 import java.net.URI
 
-internal data class UpdateAsset(val name: String, val url: String, val size: Long, val digest: String?)
+internal data class UpdateAsset(
+    val name: String,
+    val url: String,
+    val size: Long,
+    val digest: String?,
+    val platform: String? = null,
+)
 
 /** Release validation and ABI selection rules without Android I/O, also used by JVM tests. */
 internal object UpdatePolicy {
@@ -101,6 +107,16 @@ internal object UpdatePolicy {
         return url
     }
 
+    /**
+     * Checks that an APK file name ends with `.apk` and contains no path separators or traversal segments.
+     */
+    internal fun isSafeApkFileName(name: String): Boolean =
+        name.length > 4 &&
+            name.endsWith(".apk") &&
+            !name.contains('/') &&
+            !name.contains('\\') &&
+            !name.contains("..")
+
     fun selectAssetOrNull(
         assets: List<UpdateAsset>,
         release: String,
@@ -117,7 +133,15 @@ internal object UpdatePolicy {
             }
         }
         val asset = architectures.firstNotNullOfOrNull { arch ->
-            assets.find { it.name == "airrest-$version-android-$arch.apk" }
+            if (allowedDownloadOrigins.isNotEmpty()) {
+                val expectedPlatform = "android-$arch"
+                assets.find {
+                    it.platform?.equals(expectedPlatform, ignoreCase = true) == true &&
+                        isSafeApkFileName(it.name)
+                } ?: assets.find { it.name == "airrest-$version-android-$arch.apk" }
+            } else {
+                assets.find { it.name == "airrest-$version-android-$arch.apk" }
+            }
         } ?: return null
         if (allowedDownloadOrigins.isEmpty()) {
             validateGitHubUri(
@@ -133,7 +157,7 @@ internal object UpdatePolicy {
             )
             val path = uri.rawPath ?: ""
             require(
-                asset.name.endsWith(".apk") &&
+                isSafeApkFileName(asset.name) &&
                     !path.split('/').contains("..") &&
                     path.endsWith("/${asset.name}")
             ) {
