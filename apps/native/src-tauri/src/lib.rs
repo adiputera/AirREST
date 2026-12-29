@@ -6,6 +6,8 @@ mod crypto_utils;
 mod digest_auth;
 #[cfg(desktop)]
 mod hawk_edgegrid;
+#[cfg(any(target_os = "ios", test))]
+mod ios_auth;
 #[cfg(desktop)]
 mod jwt_hs;
 #[cfg(desktop)]
@@ -291,6 +293,26 @@ pub fn run() {
             })
             .build(),
     );
+
+    #[cfg(target_os = "ios")]
+    let builder = builder
+        .manage(ios_auth::WebAuthSessionManager::new(std::sync::Arc::new(
+            ios_auth::AppleWebAuthSessionLauncher,
+        )))
+        .on_page_load(|webview, _payload| {
+            use tauri::Manager as _;
+            webview
+                .state::<ios_auth::WebAuthSessionManager>()
+                .cancel(None);
+        })
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("ios-auth")
+                .invoke_handler(tauri::generate_handler![
+                    ios_auth::authenticate,
+                    ios_auth::cancel,
+                ])
+                .build(),
+        );
 
     #[cfg(any(desktop, target_os = "ios"))]
     let builder = builder.plugin(

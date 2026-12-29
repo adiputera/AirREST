@@ -49,6 +49,7 @@ Whenever changes, features, refactors, or bug fixes are made to the codebase:
      - `apps/hub/package.json`
      - `apps/native/package.json`, `apps/native/src-tauri/tauri.conf.json`, & `apps/native/src-tauri/Cargo.toml`
      - `apps/native/src-tauri/gen/android/app/tauri.properties` (if Android is initialized; computes `tauri.android.versionCode` as `major * 1000000 + minor * 1000 + patch`)
+     - `apps/native/src-tauri/gen/apple/project.yml` & `apps/native/src-tauri/gen/apple/*_iOS/Info.plist` (if iOS is initialized; generically discovers `*_iOS/Info.plist` directories and updates `CFBundleShortVersionString` and `CFBundleVersion`)
      - `packages/common/package.json` & `packages/common/src/lib/postman.ts` (`_postman_exported_using: 'AirREST/<version>'`)
      - `README.md` (Version shield badge)
    - After running the script, keep workspace versions in `package-lock.json` synchronized (e.g., via `npm install --package-lock-only`) and verify with `npm run test:version-bumper` and `npm run test:release-notes`.

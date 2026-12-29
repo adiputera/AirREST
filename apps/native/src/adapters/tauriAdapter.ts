@@ -51,6 +51,10 @@ import {
 import type { NativeCredentialStorage } from '@airrest/common/platform';
 import { desktopUpdaterAdapter } from '../desktopUpdaterBridge';
 import { androidUpdaterAdapter } from '../androidUpdaterBridge';
+import {
+  createTauriIosAuthSessionClient,
+  extractCustomCallbackScheme,
+} from './iosAuthSession';
 
 export const MAX_IMPORT_FILE_BYTES = 16 * 1024 * 1024; // 16 MiB
 export const MAX_IMPORT_BATCH_FILES = 50;
@@ -1164,7 +1168,39 @@ export const tauriAdapter: PlatformAdapter = {
     }
   },
   launchOAuthBrowserFlow: async (request: OAuthBrowserFlowRequest): Promise<OAuthBrowserFlowResult> => {
-    if (IS_MOBILE) {
+    if (IS_IOS) {
+      const callbackScheme = extractCustomCallbackScheme(request.callbackUrl);
+      if (!callbackScheme) {
+        await openUrl(request.authorizationUrl);
+        return { status: 'manual_required' };
+      }
+      const iosAuthClient = createTauriIosAuthSessionClient(invoke);
+      const onAbort = () => {
+        void iosAuthClient.cancel(request.flowId).catch(() => {});
+      };
+      if (request.signal?.aborted) {
+        onAbort();
+        return { status: 'cancelled', error: 'Authorization flow cancelled.' };
+      }
+      request.signal?.addEventListener('abort', onAbort, { once: true });
+      try {
+        return await iosAuthClient.authenticate({
+          flowId: request.flowId,
+          url: request.authorizationUrl,
+          callbackScheme,
+          timeoutMs: request.timeoutMs,
+        });
+      } catch (err) {
+        return {
+          status: 'cancelled',
+          error: err instanceof Error ? err.message : 'iOS authentication session failed.',
+        };
+      } finally {
+        request.signal?.removeEventListener('abort', onAbort);
+      }
+    }
+
+    if (IS_ANDROID) {
       await openUrl(request.authorizationUrl);
       return { status: 'manual_required' };
     }

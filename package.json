@@ -1,6 +1,6 @@
 {
   "name": "airrest",
-  "version": "1.29.0",
+  "version": "1.30.0",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -73,8 +73,9 @@
     "test:tauri-files": "node --test scripts/tauri-file-adapter.test.mjs",
     "test:android-back": "node --test scripts/android-back-navigation.test.mjs",
     "test:android-update": "node --test scripts/android-update-banner.test.mjs",
+    "test:ios-auth": "node --test scripts/ios-auth-session.test.mjs",
     "test:tauri-http-scope": "node --test scripts/tauri-http-scope.test.mjs",
-    "test:native": "npm run test:desktop-sandbox && npm run test:desktop-transport && npm run test:desktop-updater && npm run test:tauri-files && npm run test:android-back && npm run test:android-update && npm run test:tauri-http-scope",
+    "test:native": "npm run test:desktop-sandbox && npm run test:desktop-transport && npm run test:desktop-updater && npm run test:tauri-files && npm run test:android-back && npm run test:android-update && npm run test:ios-auth && npm run test:tauri-http-scope",
     "test:desktop": "npm run test:native",
     "test:sidebar-search": "node --test scripts/sidebar-search.test.mjs",
     "test:sidebar-dropdown-placement": "node --test scripts/sidebar-dropdown-placement.test.mjs",

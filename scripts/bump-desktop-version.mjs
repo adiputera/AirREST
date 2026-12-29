@@ -16,6 +16,75 @@ export function calculateVersionCode(version) {
   return major * 1000000 + minor * 1000 + patch;
 }
 
+const IOS_BUNDLE_VERSION_KEYS = ['CFBundleShortVersionString', 'CFBundleVersion'];
+
+export function findIosInfoPlistPaths(appleDir) {
+  if (!fs.existsSync(appleDir)) {
+    return [];
+  }
+  return fs.readdirSync(appleDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name.endsWith('_iOS'))
+    .map((entry) => entry.name)
+    .sort()
+    .map((dirName) => path.join(appleDir, dirName, 'Info.plist'))
+    .filter((plistPath) => fs.existsSync(plistPath));
+}
+
+export function updateYamlBundleVersions(content, targetVersion) {
+  let updated = content;
+  let matched = false;
+  for (const key of IOS_BUNDLE_VERSION_KEYS) {
+    const pattern = new RegExp(`^([ \\t]*${key}:[ \\t]*)(["']?)[^\\s"']+\\2`, 'gm');
+    updated = updated.replace(pattern, (_match, prefix, quote) => {
+      matched = true;
+      return `${prefix}${quote}${targetVersion}${quote}`;
+    });
+  }
+  return { content: updated, matched };
+}
+
+export function updatePlistBundleVersions(content, targetVersion) {
+  let updated = content;
+  let matched = false;
+  for (const key of IOS_BUNDLE_VERSION_KEYS) {
+    const pattern = new RegExp(`(<key>${key}<\\/key>\\s*<string>)[^<]*(<\\/string>)`, 'g');
+    updated = updated.replace(pattern, (_match, prefix, suffix) => {
+      matched = true;
+      return `${prefix}${targetVersion}${suffix}`;
+    });
+  }
+  return { content: updated, matched };
+}
+
+export function updateIosVersionTargets(targetVersion, workspaceRoot = rootDir, options = {}) {
+  const appleDir = options.appleDir ?? path.join(workspaceRoot, 'apps/native/src-tauri/gen/apple');
+  const findPlists = options.findInfoPlistPaths ?? findIosInfoPlistPaths;
+  const projectYmlPath = path.join(appleDir, 'project.yml');
+  const updatedPaths = [];
+
+  if (fs.existsSync(projectYmlPath)) {
+    const original = fs.readFileSync(projectYmlPath, 'utf8');
+    const result = updateYamlBundleVersions(original, targetVersion);
+    if (result.matched && result.content !== original) {
+      fs.writeFileSync(projectYmlPath, result.content);
+      updatedPaths.push(projectYmlPath);
+      console.log(`✓ Updated ${path.relative(workspaceRoot, projectYmlPath)} -> ${targetVersion}`);
+    }
+  }
+
+  for (const infoPlistPath of findPlists(appleDir)) {
+    const original = fs.readFileSync(infoPlistPath, 'utf8');
+    const result = updatePlistBundleVersions(original, targetVersion);
+    if (result.matched && result.content !== original) {
+      fs.writeFileSync(infoPlistPath, result.content);
+      updatedPaths.push(infoPlistPath);
+      console.log(`✓ Updated ${path.relative(workspaceRoot, infoPlistPath)} -> ${targetVersion}`);
+    }
+  }
+
+  return updatedPaths;
+}
+
 const isDirectRun = Boolean(process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]));
 
 export function updateVersionTargets(targetVersion, workspaceRoot = rootDir) {
@@ -68,7 +137,10 @@ export function updateVersionTargets(targetVersion, workspaceRoot = rootDir) {
     console.log(`✓ Updated Android tauri.properties: ${targetVersion} (code: ${newCode})`);
   }
 
-  // 9. README.md version badge
+  // 9. apps/native/src-tauri/gen/apple/project.yml & *_iOS/Info.plist (if iOS initialized)
+  updateIosVersionTargets(targetVersion, rootDir);
+
+  // 10. README.md version badge
   const readmePath = path.join(rootDir, 'README.md');
   if (fs.existsSync(readmePath)) {
     let readme = fs.readFileSync(readmePath, 'utf8');
@@ -77,7 +149,7 @@ export function updateVersionTargets(targetVersion, workspaceRoot = rootDir) {
     console.log(`✓ Updated README.md version badge -> ${targetVersion}`);
   }
 
-  // 10. packages/common/src/lib/postman.ts export metadata
+  // 11. packages/common/src/lib/postman.ts export metadata
   const postmanLibPath = path.join(rootDir, 'packages/common/src/lib/postman.ts');
   if (fs.existsSync(postmanLibPath)) {
     let postmanLib = fs.readFileSync(postmanLibPath, 'utf8');

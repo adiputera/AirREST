@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.30.0] - 2026-12-30
+
+### Added
+- **In-App Authentication Callback Support (iOS)**: Added native in-app browser authentication support on iOS.
+
+### Changed
+- **Mobile Capability & Command Scoping (iOS & Android)**: Scoped desktop-only performance runner and local OAuth loopback commands strictly to desktop builds so mobile builds only expose supported platform capabilities.
+
 ## [1.29.0] - 2026-12-29
 
 ### Fixed

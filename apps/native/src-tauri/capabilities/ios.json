@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/iOS-schema.json",
+  "identifier": "ios",
+  "description": "iOS authentication session and callback operations from the main window",
+  "platforms": ["iOS"],
+  "windows": ["main"],
+  "permissions": [
+    "ios-auth:allow-authenticate",
+    "ios-auth:allow-cancel"
+  ]
+}
