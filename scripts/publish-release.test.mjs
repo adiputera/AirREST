@@ -50,7 +50,7 @@ test('buildReleasePayload classifies multi-OS installers, macOS dmg/app split, a
     assert.equal(byType['windows-x86_64:nsis'].storage_path, 'releases/v1.25.1/AirREST_1.25.1_x64-setup.exe');
     assert.equal(byType['windows-x86_64:nsis'].is_updater_artifact, true);
     assert.equal(byType['darwin-aarch64:app'].is_updater_artifact, true);
-    assert.equal(byType['darwin-aarch64:app'].is_download_visible, false);
+    assert.equal(byType['darwin-aarch64:app'].is_download_visible, true);
     assert.equal(byType['darwin-aarch64:dmg'].is_updater_artifact, false);
     assert.equal(byType['darwin-aarch64:dmg'].is_download_visible, true);
     assert.equal(byType['linux-x86_64:deb'].is_updater_artifact, true);

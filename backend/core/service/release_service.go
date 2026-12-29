@@ -59,6 +59,7 @@ type ReleaseStore interface {
 	List(ctx context.Context) ([]*domain.AppRelease, error)
 	Activate(ctx context.Context, releaseID uuid.UUID) (*domain.AppRelease, error)
 	UpdateNotes(ctx context.Context, releaseID uuid.UUID, notes string) (*domain.AppRelease, error)
+	UpdateAssetVisibility(ctx context.Context, releaseID, assetID uuid.UUID, isDownloadVisible bool) (*domain.AppRelease, error)
 	UpdateAssetVerification(ctx context.Context, assetID uuid.UUID, update domain.ReleaseAssetVerificationUpdate) error
 	IncrementAssetDownloadCount(ctx context.Context, assetID uuid.UUID) error
 	Delete(ctx context.Context, releaseID uuid.UUID) (*domain.AppRelease, error)
@@ -572,6 +573,42 @@ func (s *ReleaseService) UpdateNotes(ctx context.Context, releaseID uuid.UUID, n
 	s.recordReleaseAudit(ctx, actor, domain.AuditActionReleaseUpdate, rel.ID, map[string]any{
 		"version": rel.Version,
 	})
+	return rel, nil
+}
+
+// UpdateAssetVisibility toggles whether a release asset is listed on the public download page.
+// Updater artifact availability is unaffected when an updater bundle is hidden from public downloads.
+func (s *ReleaseService) UpdateAssetVisibility(ctx context.Context, releaseID, assetID uuid.UUID, isDownloadVisible bool, actor *domain.User) (*domain.AppRelease, error) {
+	if s == nil || s.store == nil {
+		return nil, ErrReleaseUnavailable
+	}
+	if releaseID == uuid.Nil || assetID == uuid.Nil {
+		return nil, ErrReleaseNotFound
+	}
+	rel, err := s.store.UpdateAssetVisibility(ctx, releaseID, assetID, isDownloadVisible)
+	if errors.Is(err, postgres.ErrReleaseNotFound) {
+		return nil, ErrReleaseNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrReleaseUnavailable, err)
+	}
+	s.populateAssetURLs(rel)
+	var fileName string
+	for _, asset := range rel.Assets {
+		if asset.ID == assetID {
+			fileName = asset.FileName
+			break
+		}
+	}
+	auditMeta := map[string]any{
+		"version":             rel.Version,
+		"asset_id":            assetID.String(),
+		"is_download_visible": isDownloadVisible,
+	}
+	if fileName != "" {
+		auditMeta["file_name"] = fileName
+	}
+	s.recordReleaseAudit(ctx, actor, domain.AuditActionReleaseUpdate, rel.ID, auditMeta)
 	return rel, nil
 }
 

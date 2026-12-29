@@ -4,6 +4,14 @@ All notable changes to the AirREST backend service and REST API are documented i
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.29.0] - 2026-12-29
+
+### Added
+- **Release asset visibility endpoint**: Added `PATCH /api/v1/admin/releases/{releaseId}/assets/{assetId}` (`system:settings`) to show or hide individual release assets from the public download feed (`is_download_visible`) with security audit logging, without affecting desktop auto-updater manifests or updater downloads.
+
+### Changed
+- **All release assets visible by default on publish**: Automated release publishing now marks macOS `.app.tar.gz` bundles as visible alongside `.dmg` installers by default, leaving per-asset hiding under administrator control in the Hub.
+
 ## [1.28.0] - 2026-12-28
 
 ### Added

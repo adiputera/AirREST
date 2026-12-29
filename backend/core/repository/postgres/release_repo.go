@@ -443,6 +443,45 @@ func (r *ReleaseRepository) UpdateNotes(ctx context.Context, releaseID uuid.UUID
 	return &rel, nil
 }
 
+// UpdateAssetVisibility updates whether a release asset is shown on the public download page.
+func (r *ReleaseRepository) UpdateAssetVisibility(ctx context.Context, releaseID, assetID uuid.UUID, isDownloadVisible bool) (*domain.AppRelease, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin update release asset visibility: %w", err)
+	}
+	defer rollbackReleaseTx(ctx, tx, "update_release_asset_visibility")
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE app_release_assets
+		SET is_download_visible = $3
+		WHERE release_id = $1 AND id = $2
+	`, releaseID, assetID, isDownloadVisible)
+	if err != nil {
+		return nil, fmt.Errorf("update release asset visibility: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, ErrReleaseNotFound
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE app_releases
+		SET updated_at = NOW()
+		WHERE id = $1
+	`, releaseID); err != nil {
+		return nil, fmt.Errorf("touch release updated_at: %w", err)
+	}
+
+	rel, err := r.getByIDTx(ctx, tx, releaseID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit update release asset visibility: %w", err)
+	}
+	return rel, nil
+}
+
 // Delete removes an inactive or draft release. Active releases cannot be deleted.
 func (r *ReleaseRepository) Delete(ctx context.Context, releaseID uuid.UUID) (*domain.AppRelease, error) {
 	tx, err := r.pool.Begin(ctx)

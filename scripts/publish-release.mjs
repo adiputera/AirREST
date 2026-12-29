@@ -73,7 +73,7 @@ function classifyReleaseFile(fileName) {
       installer_type: 'app',
       arch_label: isArm ? 'Apple Silicon' : 'Intel x64',
       supportsUpdater: true,
-      visibleDefault: false, // Shown only when no matching .dmg is present
+      visibleDefault: true,
     };
   }
   if (lower.endsWith('.dmg')) {
@@ -158,15 +158,11 @@ export function buildReleasePayload({
     }
   }
 
-  const dmgPlatforms = new Set();
   const candidates = [];
   for (const filePath of allFiles) {
     const fileName = path.basename(filePath);
     const meta = classifyReleaseFile(fileName);
     if (!meta) continue;
-    if (meta.os_family === 'macos' && meta.installer_type === 'dmg') {
-      dmgPlatforms.add(meta.platform);
-    }
     candidates.push({ filePath, fileName, meta });
   }
 
@@ -196,10 +192,7 @@ export function buildReleasePayload({
     }
 
     const isUpdaterArtifact = Boolean(signature && meta.supportsUpdater);
-    const isDownloadVisible =
-      meta.os_family === 'macos' && meta.installer_type === 'app'
-        ? !dmgPlatforms.has(meta.platform)
-        : meta.visibleDefault;
+    const isDownloadVisible = meta.visibleDefault;
 
     assets.push({
       os_family: meta.os_family,

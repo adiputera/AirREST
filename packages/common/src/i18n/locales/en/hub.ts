@@ -786,10 +786,30 @@ export const hubEnMessages = {
   'hub.landing.noReleaseNotes': 'No release notes provided for this version.',
   'hub.landing.installHint.windows':
     'Run the .exe installer for automatic background updates, or use the .msi package for managed deployment.',
+  'hub.landing.installHint.windowsExeOnly':
+    'Run the .exe installer for automatic background updates.',
+  'hub.landing.installHint.windowsMsiOnly':
+    'Use the .msi package for managed deployment.',
   'hub.landing.installHint.macos':
-    'Open the .dmg matching your Mac (Apple Silicon M-series or Intel) and drag AirREST to Applications.',
-  'hub.landing.installHint.linux':
-    'AppImage supports in-app auto-updates (chmod +x to run). Debian/Ubuntu (.deb) and Fedora/RHEL (.rpm) packages are also provided.',
+    'Open the .dmg matching your Mac and drag AirREST to Applications.',
+  'hub.landing.installHint.macosApp':
+    'Or extract the .app.tar.gz archive and move AirREST.app to Applications.',
+  'hub.landing.installHint.macosAppOnly':
+    'Extract the .app.tar.gz archive and move AirREST.app to Applications.',
+  'hub.landing.installHint.linuxAppImage':
+    'AppImage supports in-app auto-updates (chmod +x to run).',
+  'hub.landing.installHint.linuxDebRpm':
+    'Debian/Ubuntu (.deb) and Fedora/RHEL (.rpm) packages are also provided.',
+  'hub.landing.installHint.linuxDebRpmOnly':
+    'Install the Debian/Ubuntu (.deb) or Fedora/RHEL (.rpm) package matching your distribution.',
+  'hub.landing.installHint.linuxDeb':
+    'Debian/Ubuntu (.deb) package is also provided.',
+  'hub.landing.installHint.linuxDebOnly':
+    'Install the Debian/Ubuntu (.deb) package.',
+  'hub.landing.installHint.linuxRpm':
+    'Fedora/RHEL (.rpm) package is also provided.',
+  'hub.landing.installHint.linuxRpmOnly':
+    'Install the Fedora/RHEL (.rpm) package.',
   'hub.landing.installHint.android':
     'Download the APK on your device, open it from Downloads, and allow installation from your browser if prompted.',
 
@@ -919,9 +939,29 @@ export const hubEnMessages = {
   'hub.releases.colSize': 'Size',
   'hub.releases.colDownloads': 'Downloads',
   'hub.releases.colIntegrity': 'Integrity',
+  'hub.releases.colVisibility': 'Download Page',
   'hub.releases.colUpdater': 'Updater',
   'hub.releases.colChecksum': 'SHA-256',
   'hub.releases.colAction': 'Action',
+  'hub.releases.visibilityShown': 'Shown',
+  'hub.releases.visibilityHidden': 'Hidden',
+  'hub.releases.hideAssetTitle': 'Hide from public download section',
+  'hub.releases.hideUpdaterAssetTitle': 'Hide from public download section (auto-updates stay active)',
+  'hub.releases.showAssetTitle': 'Show in public download section',
+  'hub.releases.confirmHideAssetTitle': 'Hide {fileName}?',
+  'hub.releases.confirmShowAssetTitle': 'Show {fileName}?',
+  'hub.releases.confirmHideAssetButton': 'Hide Asset',
+  'hub.releases.confirmShowAssetButton': 'Show Asset',
+  'hub.releases.confirmHideAssetActiveBody':
+    'This will immediately hide <code>{fileName}</code> from the public download section for active release <strong>v{version}</strong>.',
+  'hub.releases.confirmHideAssetInactiveBody':
+    'This will hide <code>{fileName}</code> for inactive release <strong>v{version}</strong> if it is activated later.',
+  'hub.releases.confirmShowAssetActiveBody':
+    'This will immediately show <code>{fileName}</code> in the public download section for active release <strong>v{version}</strong>.',
+  'hub.releases.confirmShowAssetInactiveBody':
+    'This will show <code>{fileName}</code> for inactive release <strong>v{version}</strong> if it is activated later.',
+  'hub.releases.confirmHideUpdaterNote':
+    'Auto-updates are unaffected — this file will remain in Desktop <code>latest.json</code> and stay downloadable by the updater.',
   'hub.releases.download': 'Download',
   'hub.releases.downloadActiveOnly': 'Only assets on the active release can be downloaded',
   'hub.releases.downloadUnavailable': 'Download URL unavailable',

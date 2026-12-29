@@ -4,6 +4,18 @@ All notable changes to the AirREST Admin Hub web portal are documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.29.0] - 2026-12-29
+
+### Added
+- **Download page visibility toggle**: Added a **Download Page** (`Shown` / `Hidden`) toggle with confirmation dialog per installer asset inside the **Releases** management view so administrators can control which builds appear in the public download section without affecting auto-updates.
+
+### Changed
+- **Uniform installer cards**: Removed the `Recommended` badge and primary highlight styling from the first installer option on the landing page so all available downloads have equal visual weight.
+- **Dynamic install hints**: Landing page install instructions now detect which artifacts are actually available for each OS (Windows `.exe`/`.msi`, macOS `.dmg` and `.app.tar.gz` extraction guidance, Linux `.AppImage`/`.deb`/`.rpm`) instead of mentioning missing package formats.
+
+### Fixed
+- **Landing page mobile download layout**: Prevented horizontal overflow on narrow screens, kept all four OS tabs visible side-by-side without clipped scrolling, wrapped long installer filenames cleanly, moved the SHA-256 copy control onto its own touch-friendly row, and sized mobile download, refresh, and fallback controls for comfortable tapping.
+
 ## [1.28.0] - 2026-12-28
 
 ### Added

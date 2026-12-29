@@ -4080,6 +4080,62 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/releases/{releaseId}/assets/{assetId}:
+    patch:
+      tags:
+        - Release Distribution
+      summary: Toggle public download visibility for a release asset
+      description: Shows or hides an individual release asset on the public Hub landing page download section without affecting desktop auto-updater manifests. Requires `system:settings` capability.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: releaseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: assetId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateReleaseAssetVisibilityRequest'
+      responses:
+        '200':
+          description: Updated release with the toggled asset visibility.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppReleaseResponseEnvelope'
+        '400':
+          description: Invalid release UUID, asset UUID, or payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden; requires `system:settings` capability.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Release asset not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/admin/releases/{releaseId}:
     patch:
       tags:
@@ -8420,6 +8476,14 @@ components:
       properties:
         notes:
           type: string
+    UpdateReleaseAssetVisibilityRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - is_download_visible
+      properties:
+        is_download_visible:
+          type: boolean
     AppReleaseResponseEnvelope:
       type: object
       required:

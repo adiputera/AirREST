@@ -119,6 +119,22 @@ func (f *fakeReleaseStore) UpdateNotes(_ context.Context, id uuid.UUID, notes st
 	return cloneRelease(target), nil
 }
 
+func (f *fakeReleaseStore) UpdateAssetVisibility(_ context.Context, releaseID, assetID uuid.UUID, isDownloadVisible bool) (*domain.AppRelease, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	target, ok := f.releases[releaseID]
+	if !ok {
+		return nil, postgres.ErrReleaseNotFound
+	}
+	for i := range target.Assets {
+		if target.Assets[i].ID == assetID {
+			target.Assets[i].IsDownloadVisible = isDownloadVisible
+			return cloneRelease(target), nil
+		}
+	}
+	return nil, postgres.ErrReleaseNotFound
+}
+
 func (f *fakeReleaseStore) UpdateAssetVerification(_ context.Context, assetID uuid.UUID, update domain.ReleaseAssetVerificationUpdate) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

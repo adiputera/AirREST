@@ -413,6 +413,7 @@ func NewWithOptions(ctx context.Context, options Options) (*App, error) {
 					r.With(middleware.RequireCapability(domain.CapSystemSettings)).Post("/{releaseId}/activate", releaseHandler.ActivateAdmin)
 					r.With(middleware.RequireCapability(domain.CapSystemSettings)).Post("/{releaseId}/verify", releaseHandler.VerifyAdmin)
 					r.With(middleware.RequireCapability(domain.CapSystemSettings), middleware.RequireSingleJSONDocument).Patch("/{releaseId}", releaseHandler.UpdateNotesAdmin)
+					r.With(middleware.RequireCapability(domain.CapSystemSettings), middleware.RequireSingleJSONDocument).Patch("/{releaseId}/assets/{assetId}", releaseHandler.UpdateAssetVisibilityAdmin)
 					r.With(middleware.RequireCapability(domain.CapSystemSettings)).Delete("/{releaseId}", releaseHandler.DeleteAdmin)
 				})
 			})

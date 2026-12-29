@@ -2884,6 +2884,41 @@
           }
         },
         {
+          "name": "Update Release Asset Visibility",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_download_visible\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/releases/{{releaseId}}/assets/{{assetId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "releases",
+                "{{releaseId}}",
+                "assets",
+                "{{assetId}}"
+              ]
+            }
+          }
+        },
+        {
           "name": "Delete Inactive Release",
           "request": {
             "method": "DELETE",

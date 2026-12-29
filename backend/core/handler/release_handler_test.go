@@ -82,6 +82,19 @@ func (f *handlerFakeReleaseStore) UpdateNotes(_ context.Context, id uuid.UUID, n
 	r.Notes = notes
 	return r, nil
 }
+func (f *handlerFakeReleaseStore) UpdateAssetVisibility(_ context.Context, releaseID, assetID uuid.UUID, isDownloadVisible bool) (*domain.AppRelease, error) {
+	r, ok := f.releases[releaseID]
+	if !ok {
+		return nil, postgres.ErrReleaseNotFound
+	}
+	for i := range r.Assets {
+		if r.Assets[i].ID == assetID {
+			r.Assets[i].IsDownloadVisible = isDownloadVisible
+			return r, nil
+		}
+	}
+	return nil, postgres.ErrReleaseNotFound
+}
 func (f *handlerFakeReleaseStore) UpdateAssetVerification(_ context.Context, _ uuid.UUID, _ domain.ReleaseAssetVerificationUpdate) error {
 	return nil
 }
@@ -135,6 +148,7 @@ func TestReleaseHandlerLifecycleAndRedirect(t *testing.T) {
 	r.Get("/api/v1/releases/download/{version}/{fileName}", h.DownloadReleaseAsset)
 	r.Post("/api/v1/internal/releases", h.PublishInternal)
 	r.Get("/api/v1/admin/releases", h.ListAdmin)
+	r.Patch("/api/v1/admin/releases/{releaseId}/assets/{assetId}", h.UpdateAssetVisibilityAdmin)
 
 	// Empty state returns 204 for desktop updater manifest
 	rec := httptest.NewRecorder()
@@ -216,5 +230,73 @@ func TestReleaseHandlerLifecycleAndRedirect(t *testing.T) {
 	}
 	if len(adminEnvelope.Data.Releases) != 1 || adminEnvelope.Data.Releases[0].TotalDownloadCount != 1 || adminEnvelope.Data.Releases[0].Assets[0].DownloadCount != 1 {
 		t.Fatalf("expected download_count=1 and total_download_count=1, got %+v", adminEnvelope.Data.Releases)
+	}
+
+	// Hide/show asset visibility rejects missing field and updates public feed when toggled
+	relID := adminEnvelope.Data.Releases[0].ID.String()
+	assetID := adminEnvelope.Data.Releases[0].Assets[0].ID.String()
+	badVisRec := httptest.NewRecorder()
+	r.ServeHTTP(badVisRec, httptest.NewRequest(http.MethodPatch, "/api/v1/admin/releases/"+relID+"/assets/"+assetID, strings.NewReader(`{}`)))
+	if badVisRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when is_download_visible missing, got %d: %s", badVisRec.Code, badVisRec.Body.String())
+	}
+
+	missingVisRec := httptest.NewRecorder()
+	r.ServeHTTP(missingVisRec, httptest.NewRequest(http.MethodPatch, "/api/v1/admin/releases/"+relID+"/assets/"+uuid.NewString(), strings.NewReader(`{"is_download_visible":false}`)))
+	if missingVisRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown asset, got %d: %s", missingVisRec.Code, missingVisRec.Body.String())
+	}
+
+	hideRec := httptest.NewRecorder()
+	r.ServeHTTP(hideRec, httptest.NewRequest(http.MethodPatch, "/api/v1/admin/releases/"+relID+"/assets/"+assetID, strings.NewReader(`{"is_download_visible":false}`)))
+	if hideRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 hiding asset, got %d: %s", hideRec.Code, hideRec.Body.String())
+	}
+	var hiddenEnvelope struct {
+		Data domain.AppRelease `json:"data"`
+	}
+	if err := json.Unmarshal(hideRec.Body.Bytes(), &hiddenEnvelope); err != nil {
+		t.Fatalf("decode hide asset response: %v", err)
+	}
+	if hiddenEnvelope.Data.Assets[0].IsDownloadVisible {
+		t.Fatalf("expected asset is_download_visible=false after hide")
+	}
+
+	// Public latest omits hidden assets
+	latAfterHideRec := httptest.NewRecorder()
+	r.ServeHTTP(latAfterHideRec, httptest.NewRequest(http.MethodGet, "https://api.example.com/api/v1/releases/latest", nil))
+	if latAfterHideRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on latest after hide, got %d", latAfterHideRec.Code)
+	}
+	var hiddenLatest struct {
+		Data struct {
+			Release *domain.PublicRelease `json:"release"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(latAfterHideRec.Body.Bytes(), &hiddenLatest); err != nil {
+		t.Fatalf("decode latest after hide: %v", err)
+	}
+	if hiddenLatest.Data.Release != nil {
+		t.Fatalf("expected nil public release when all assets are hidden, got %+v", hiddenLatest.Data.Release)
+	}
+
+	// Re-show restores asset in public latest
+	showRec := httptest.NewRecorder()
+	r.ServeHTTP(showRec, httptest.NewRequest(http.MethodPatch, "/api/v1/admin/releases/"+relID+"/assets/"+assetID, strings.NewReader(`{"is_download_visible":true}`)))
+	if showRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 showing asset, got %d: %s", showRec.Code, showRec.Body.String())
+	}
+	latAfterShowRec := httptest.NewRecorder()
+	r.ServeHTTP(latAfterShowRec, httptest.NewRequest(http.MethodGet, "https://api.example.com/api/v1/releases/latest", nil))
+	var shownLatest struct {
+		Data struct {
+			Release *domain.PublicRelease `json:"release"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(latAfterShowRec.Body.Bytes(), &shownLatest); err != nil {
+		t.Fatalf("decode latest after show: %v", err)
+	}
+	if shownLatest.Data.Release == nil || len(shownLatest.Data.Release.Assets) != 1 {
+		t.Fatalf("expected 1 visible asset after re-show, got %+v", shownLatest.Data.Release)
 	}
 }

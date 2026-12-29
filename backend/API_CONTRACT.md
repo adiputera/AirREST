@@ -513,6 +513,7 @@ Release storage is abstracted behind the pluggable `releasestorage.Provider` int
 - `POST /api/v1/admin/releases/{releaseId}/activate` *(`system:settings`)* — Atomically activates/rolls back to the target release.
 - `POST /api/v1/admin/releases/{releaseId}/verify` *(`system:settings`)* — Synchronously streams SHA-256 verification for all assets of the release from an integrity-capable release storage provider, persists updated verification metadata, invalidates the download `HEAD` cache, records `system.release_verify`, and returns the updated `AppRelease`. Returns `503 RELEASE_VERIFICATION_UNAVAILABLE` when no release storage provider is configured or the provider does not support integrity checks.
 - `PATCH /api/v1/admin/releases/{releaseId}` *(`system:settings`)* — Updates release `notes`.
+- `PATCH /api/v1/admin/releases/{releaseId}/assets/{assetId}` *(`system:settings`)* — Updates `{ "is_download_visible": boolean }` for a single asset belonging to the release to show or hide it in the public download section without affecting auto-updater manifests (`latest.json`) or updater artifact downloads. Returns the updated `AppRelease`, `400 BAD_REQUEST` if `is_download_visible` is missing/invalid, or `404 NOT_FOUND` if the release/asset pair does not exist.
 - `DELETE /api/v1/admin/releases/{releaseId}` *(`system:settings`)* — Deletes an inactive or draft release; returns `409 CONFLICT` if `is_active` is `true`.
 
 ---

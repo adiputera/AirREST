@@ -13,6 +13,8 @@ import {
   ChevronRight,
   Clock,
   Download,
+  Eye,
+  EyeOff,
   Loader2,
   Package,
   Pencil,
@@ -31,6 +33,7 @@ import {
   apiActivateRelease,
   apiDeleteRelease,
   apiListAdminReleases,
+  apiUpdateReleaseAssetVisibility,
   apiUpdateReleaseNotes,
   apiVerifyRelease,
 } from '../lib/releasesApi';
@@ -122,6 +125,13 @@ export const ReleasesView: React.FC = () => {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [verifyingReleaseId, setVerifyingReleaseId] = useState<string | null>(null);
+  const [togglingAssetId, setTogglingAssetId] = useState<string | null>(null);
+  const [visibilityTarget, setVisibilityTarget] = useState<{
+    release: AppRelease;
+    asset: AppReleaseAsset;
+    nextVisible: boolean;
+  } | null>(null);
+  const [visibilityError, setVisibilityError] = useState<string | null>(null);
 
   const loadReleases = async () => {
     const live = useHubStore.getState();
@@ -202,6 +212,32 @@ export const ReleasesView: React.FC = () => {
       setErrorMsg(err instanceof Error ? err.message : `Failed to verify v${release.version}`);
     } finally {
       setVerifyingReleaseId(null);
+    }
+  };
+
+  const handleConfirmToggleAssetVisibility = async () => {
+    if (!visibilityTarget) return;
+    const { release, asset, nextVisible } = visibilityTarget;
+    const live = useHubStore.getState();
+    const activeToken = live.token || token;
+    if (!activeToken || togglingAssetId) return;
+    setTogglingAssetId(asset.id);
+    setVisibilityError(null);
+    try {
+      const updated = await apiUpdateReleaseAssetVisibility(
+        apiUrl,
+        activeToken,
+        release.id,
+        asset.id,
+        nextVisible,
+        live.refreshToken || refreshToken || undefined,
+      );
+      setReleases((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      setVisibilityTarget(null);
+    } catch (err: unknown) {
+      setVisibilityError(err instanceof Error ? err.message : `Failed to update visibility for ${asset.file_name}`);
+    } finally {
+      setTogglingAssetId(null);
     }
   };
 
@@ -408,6 +444,7 @@ export const ReleasesView: React.FC = () => {
                             <th className="py-2 pr-3">{t('hub.releases.colSize')}</th>
                             <th className="py-2 pr-3">{t('hub.releases.colDownloads')}</th>
                             <th className="py-2 pr-3">{t('hub.releases.colIntegrity')}</th>
+                            <th className="py-2 pr-3">{t('hub.releases.colVisibility')}</th>
                             <th className="py-2 pr-3">{t('hub.releases.colUpdater')}</th>
                             <th className="py-2 pr-3">{t('hub.releases.colChecksum')}</th>
                             <th className="py-2 text-right">{t('hub.releases.colAction')}</th>
@@ -417,6 +454,12 @@ export const ReleasesView: React.FC = () => {
                           {(rel.assets ?? []).map((asset) => {
                             const hasSafeURL = isSafeDownloadURL(asset.download_url);
                             const canDownload = rel.is_active && hasSafeURL;
+                            const isTogglingVisibility = togglingAssetId === asset.id;
+                            const visibilityTitle = asset.is_download_visible
+                              ? asset.is_updater_artifact
+                                ? t('hub.releases.hideUpdaterAssetTitle')
+                                : t('hub.releases.hideAssetTitle')
+                              : t('hub.releases.showAssetTitle');
                             return (
                               <tr key={asset.id} className="text-zinc-300">
                                 <td className="py-2 pr-3 font-mono">{asset.file_name}</td>
@@ -424,6 +467,40 @@ export const ReleasesView: React.FC = () => {
                                 <td className="py-2 pr-3">{formatBytes(asset.size_bytes)}</td>
                                 <td className="py-2 pr-3 font-mono text-zinc-200">{(asset.download_count ?? 0).toLocaleString()}</td>
                                 <td className="py-2 pr-3">{renderVerificationBadge(asset)}</td>
+                                <td className="py-2 pr-3">
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(togglingAssetId)}
+                                    aria-pressed={asset.is_download_visible}
+                                    title={visibilityTitle}
+                                    onClick={() => {
+                                      setVisibilityError(null);
+                                      setVisibilityTarget({
+                                        release: rel,
+                                        asset,
+                                        nextVisible: !asset.is_download_visible,
+                                      });
+                                    }}
+                                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium transition disabled:opacity-50 disabled:cursor-not-allowed ${
+                                      asset.is_download_visible
+                                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                                        : 'border-zinc-700 bg-zinc-800/80 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                                    }`}
+                                  >
+                                    {isTogglingVisibility ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : asset.is_download_visible ? (
+                                      <Eye className="h-3 w-3" />
+                                    ) : (
+                                      <EyeOff className="h-3 w-3" />
+                                    )}
+                                    <span>
+                                      {asset.is_download_visible
+                                        ? t('hub.releases.visibilityShown')
+                                        : t('hub.releases.visibilityHidden')}
+                                    </span>
+                                  </button>
+                                </td>
                                 <td className="py-2 pr-3">{asset.is_updater_artifact ? 'Yes' : 'No'}</td>
                                 <td className="py-2 pr-3 font-mono text-zinc-500">{asset.sha256.slice(0, 16)}…</td>
                                 <td className="py-2 text-right">
@@ -487,6 +564,71 @@ export const ReleasesView: React.FC = () => {
                 )}
               </p>
               <p className="text-amber-300/90">{t('hub.releases.confirmActivateNote')}</p>
+            </div>
+          )
+        }
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(visibilityTarget)}
+        onClose={() => {
+          if (!togglingAssetId) {
+            setVisibilityError(null);
+            setVisibilityTarget(null);
+          }
+        }}
+        onConfirm={() => void handleConfirmToggleAssetVisibility()}
+        title={
+          visibilityTarget
+            ? t(
+                visibilityTarget.nextVisible
+                  ? 'hub.releases.confirmShowAssetTitle'
+                  : 'hub.releases.confirmHideAssetTitle',
+                { fileName: visibilityTarget.asset.file_name },
+              )
+            : ''
+        }
+        variant={visibilityTarget?.nextVisible ? 'info' : 'warning'}
+        confirmText={
+          visibilityTarget?.nextVisible
+            ? t('hub.releases.confirmShowAssetButton')
+            : t('hub.releases.confirmHideAssetButton')
+        }
+        isLoading={Boolean(togglingAssetId)}
+        error={visibilityError}
+        message={
+          visibilityTarget && (
+            <div className="space-y-2">
+              <p>
+                {tRich(
+                  visibilityTarget.nextVisible
+                    ? visibilityTarget.release.is_active
+                      ? 'hub.releases.confirmShowAssetActiveBody'
+                      : 'hub.releases.confirmShowAssetInactiveBody'
+                    : visibilityTarget.release.is_active
+                      ? 'hub.releases.confirmHideAssetActiveBody'
+                      : 'hub.releases.confirmHideAssetInactiveBody',
+                  {
+                    fileName: visibilityTarget.asset.file_name,
+                    version: visibilityTarget.release.version,
+                  },
+                  {
+                    code: (children) => <code className="break-all">{children}</code>,
+                    strong: (children) => <strong>{children}</strong>,
+                  },
+                )}
+              </p>
+              {!visibilityTarget.nextVisible && visibilityTarget.asset.is_updater_artifact && (
+                <p className="text-amber-300/90">
+                  {tRich(
+                    'hub.releases.confirmHideUpdaterNote',
+                    undefined,
+                    {
+                      code: (children) => <code>{children}</code>,
+                    },
+                  )}
+                </p>
+              )}
             </div>
           )
         }

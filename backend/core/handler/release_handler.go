@@ -36,6 +36,10 @@ type updateReleaseNotesRequest struct {
 	Notes string `json:"notes"`
 }
 
+type updateReleaseAssetVisibilityRequest struct {
+	IsDownloadVisible *bool `json:"is_download_visible"`
+}
+
 // GetDesktopLatestJSON serves the raw Tauri v2 updater JSON manifest (or 204 No Content when none).
 func (h *ReleaseHandler) GetDesktopLatestJSON(w http.ResponseWriter, r *http.Request) {
 	startedAt := time.Now()
@@ -249,6 +253,50 @@ func (h *ReleaseHandler) UpdateNotesAdmin(w http.ResponseWriter, r *http.Request
 	}
 	if err != nil {
 		slog.Error("update release notes failed", "operation", "update_release_notes", "release_id", releaseID, "error", err)
+		response.Error(w, http.StatusServiceUnavailable, "release registry unavailable", "RELEASE_UNAVAILABLE")
+		return
+	}
+	response.JSON(w, http.StatusOK, rel)
+}
+
+// UpdateAssetVisibilityAdmin toggles whether a specific release asset is shown on the public download page.
+func (h *ReleaseHandler) UpdateAssetVisibilityAdmin(w http.ResponseWriter, r *http.Request) {
+	releaseID, err := uuid.Parse(chi.URLParam(r, "releaseId"))
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid release id", "BAD_REQUEST")
+		return
+	}
+	assetID, err := uuid.Parse(chi.URLParam(r, "assetId"))
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid asset id", "BAD_REQUEST")
+		return
+	}
+
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var req updateReleaseAssetVisibilityRequest
+	if err := decoder.Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid asset visibility payload", "BAD_REQUEST")
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		response.Error(w, http.StatusBadRequest, "invalid asset visibility payload", "BAD_REQUEST")
+		return
+	}
+	if req.IsDownloadVisible == nil {
+		response.Error(w, http.StatusBadRequest, "is_download_visible is required", "BAD_REQUEST")
+		return
+	}
+
+	actor := middleware.GetUserFromContext(r.Context())
+	rel, err := h.service.UpdateAssetVisibility(r.Context(), releaseID, assetID, *req.IsDownloadVisible, actor)
+	if errors.Is(err, service.ErrReleaseNotFound) {
+		response.Error(w, http.StatusNotFound, "release asset not found", "NOT_FOUND")
+		return
+	}
+	if err != nil {
+		slog.Error("update release asset visibility failed", "operation", "update_release_asset_visibility", "release_id", releaseID, "asset_id", assetID, "error", err)
 		response.Error(w, http.StatusServiceUnavailable, "release registry unavailable", "RELEASE_UNAVAILABLE")
 		return
 	}

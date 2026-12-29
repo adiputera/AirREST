@@ -108,6 +108,31 @@ export async function apiUpdateReleaseNotes(
 }
 
 /**
+ * Toggles whether a specific release asset is shown on the public download page.
+ */
+export async function apiUpdateReleaseAssetVisibility(
+  apiUrl: string,
+  token: string,
+  releaseId: string,
+  assetId: string,
+  isDownloadVisible: boolean,
+  refreshToken?: string,
+): Promise<AppRelease> {
+  return sendHubJson<AppRelease>(
+    `/api/v1/admin/releases/${encodeURIComponent(releaseId)}/assets/${encodeURIComponent(assetId)}`,
+    {
+      apiUrl,
+      token,
+      refreshToken,
+      method: 'PATCH',
+      body: { is_download_visible: isDownloadVisible },
+      fallbackError: 'Failed to update asset visibility',
+      structuredError: true,
+    },
+  );
+}
+
+/**
  * Deletes an inactive or draft release record.
  */
 export async function apiDeleteRelease(

@@ -142,6 +142,22 @@ func TestReleaseRepositoryAtomicActivationAndDeleteGuard(t *testing.T) {
 		t.Fatalf("expected preserved download counts after identical republish, got asset=%d total=%d", republished.Assets[0].DownloadCount, republished.TotalDownloadCount)
 	}
 
+	// Toggle public download visibility off and back on
+	hidden, err := repo.UpdateAssetVisibility(ctx, republished.ID, republished.Assets[0].ID, false)
+	if err != nil {
+		t.Fatalf("hide asset visibility: %v", err)
+	}
+	if hidden.Assets[0].IsDownloadVisible {
+		t.Fatalf("expected asset is_download_visible=false after hide")
+	}
+	shown, err := repo.UpdateAssetVisibility(ctx, republished.ID, republished.Assets[0].ID, true)
+	if err != nil {
+		t.Fatalf("show asset visibility: %v", err)
+	}
+	if !shown.Assets[0].IsDownloadVisible {
+		t.Fatalf("expected asset is_download_visible=true after show")
+	}
+
 	// Roll back to v1.25.0 and delete inactive v1.25.1
 	rolled, err := repo.Activate(ctx, rel1.ID)
 	if err != nil || !rolled.IsActive {

@@ -29,39 +29,95 @@ export function resolveInitialTabOS(
   return availableOS[0] ?? 'windows';
 }
 
+export type InstallHintKey =
+  | 'hub.landing.installHint.windows'
+  | 'hub.landing.installHint.windowsExeOnly'
+  | 'hub.landing.installHint.windowsMsiOnly'
+  | 'hub.landing.installHint.macos'
+  | 'hub.landing.installHint.macosApp'
+  | 'hub.landing.installHint.macosAppOnly'
+  | 'hub.landing.installHint.linuxAppImage'
+  | 'hub.landing.installHint.linuxDebRpm'
+  | 'hub.landing.installHint.linuxDebRpmOnly'
+  | 'hub.landing.installHint.linuxDeb'
+  | 'hub.landing.installHint.linuxDebOnly'
+  | 'hub.landing.installHint.linuxRpm'
+  | 'hub.landing.installHint.linuxRpmOnly'
+  | 'hub.landing.installHint.android';
+
 export const OS_METADATA: Record<
   ReleaseOSFamily,
   {
     label: string;
     shortLabel: string;
-    installHintKey:
-      | 'hub.landing.installHint.windows'
-      | 'hub.landing.installHint.macos'
-      | 'hub.landing.installHint.linux'
-      | 'hub.landing.installHint.android';
   }
 > = {
   windows: {
     label: 'Windows',
     shortLabel: 'Windows',
-    installHintKey: 'hub.landing.installHint.windows',
   },
   macos: {
     label: 'macOS',
     shortLabel: 'macOS',
-    installHintKey: 'hub.landing.installHint.macos',
   },
   linux: {
     label: 'Linux',
     shortLabel: 'Linux',
-    installHintKey: 'hub.landing.installHint.linux',
   },
   android: {
     label: 'Android',
     shortLabel: 'Android',
-    installHintKey: 'hub.landing.installHint.android',
   },
 };
+
+/**
+ * Returns localized install hint message keys matching only the installer artifacts present for the OS.
+ */
+export function getInstallHintKeys(
+  os: ReleaseOSFamily,
+  assets: readonly PublicReleaseAsset[],
+): InstallHintKey[] {
+  const types = new Set(assets.map((asset) => asset.installer_type));
+  switch (os) {
+    case 'windows': {
+      const hasNsis = types.has('nsis');
+      const hasMsi = types.has('msi');
+      if (hasNsis && hasMsi) return ['hub.landing.installHint.windows'];
+      if (hasNsis) return ['hub.landing.installHint.windowsExeOnly'];
+      if (hasMsi) return ['hub.landing.installHint.windowsMsiOnly'];
+      return [];
+    }
+    case 'macos': {
+      const hasDmg = types.has('dmg');
+      const hasApp = types.has('app');
+      const keys: InstallHintKey[] = [];
+      if (hasDmg) keys.push('hub.landing.installHint.macos');
+      if (hasApp) {
+        keys.push(hasDmg ? 'hub.landing.installHint.macosApp' : 'hub.landing.installHint.macosAppOnly');
+      }
+      return keys;
+    }
+    case 'linux': {
+      const hasAppImage = types.has('appimage');
+      const hasDeb = types.has('deb');
+      const hasRpm = types.has('rpm');
+      const keys: InstallHintKey[] = [];
+      if (hasAppImage) keys.push('hub.landing.installHint.linuxAppImage');
+      if (hasDeb && hasRpm) {
+        keys.push(hasAppImage ? 'hub.landing.installHint.linuxDebRpm' : 'hub.landing.installHint.linuxDebRpmOnly');
+      } else if (hasDeb) {
+        keys.push(hasAppImage ? 'hub.landing.installHint.linuxDeb' : 'hub.landing.installHint.linuxDebOnly');
+      } else if (hasRpm) {
+        keys.push(hasAppImage ? 'hub.landing.installHint.linuxRpm' : 'hub.landing.installHint.linuxRpmOnly');
+      }
+      return keys;
+    }
+    case 'android':
+      return types.has('apk') ? ['hub.landing.installHint.android'] : [];
+    default:
+      return [];
+  }
+}
 
 /**
  * Best-effort OS family detection from browser User-Agent / UA-CH platform without architecture guessing.

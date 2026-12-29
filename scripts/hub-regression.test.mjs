@@ -3031,3 +3031,210 @@ test('Landing downloader keeps detected OS active when unavailable instead of fa
     /Hybrid Engine|Native Rust Engine|JS Worker Pool|fast-path|bounded JS sandbox|rustls-tls|IndexedDB|fetch\(\)/i,
   );
 });
+
+test('ReleasesView confirms Shown/Hidden download visibility toggle before calling API', async () => {
+  const releasesMod = load('apps/hub/src/lib/releases.ts');
+  const calls = [];
+  const sampleAsset = {
+    id: 'asset-1',
+    release_id: 'rel-1',
+    os_family: 'macos',
+    platform: 'darwin-aarch64',
+    installer_type: 'app',
+    arch_label: 'Apple Silicon',
+    file_name: 'AirREST_aarch64.app.tar.gz',
+    storage_path: 'releases/v1.28.0/AirREST_aarch64.app.tar.gz',
+    download_url: 'https://example.com/AirREST_aarch64.app.tar.gz',
+    size_bytes: 12345678,
+    sha256: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+    is_updater_artifact: true,
+    is_download_visible: true,
+    download_count: 5,
+    verification_status: 'verified',
+    created_at: '2026-12-28T04:00:00Z',
+  };
+  const sampleRelease = {
+    id: 'rel-1',
+    version: '1.28.0',
+    notes: '',
+    pub_date: '2026-12-28T04:00:00Z',
+    is_active: true,
+    published_by: 'ci',
+    total_download_count: 5,
+    created_at: '2026-12-28T04:00:00Z',
+    updated_at: '2026-12-28T04:00:00Z',
+    assets: [sampleAsset],
+  };
+
+  const view = component(
+    'apps/hub/src/pages/ReleasesView.tsx',
+    'ReleasesView',
+    { releases: [sampleRelease], expandedId: 'rel-1' },
+    {},
+    {
+      '../lib/releases': releasesMod,
+      '../components/ConfirmModal': {
+        ConfirmModal: ({ isOpen, title, message, confirmText, onConfirm, onClose }) =>
+          isOpen
+            ? React.createElement(
+                'div',
+                { 'data-testid': 'confirm-modal' },
+                React.createElement('h3', null, title),
+                React.createElement('div', null, message),
+                React.createElement('button', { type: 'button', onClick: onClose }, 'Cancel'),
+                React.createElement('button', { type: 'button', onClick: onConfirm }, confirmText),
+              )
+            : null,
+      },
+      '../lib/releasesApi': {
+        apiListAdminReleases: async () => [sampleRelease],
+        apiActivateRelease: async () => sampleRelease,
+        apiVerifyRelease: async () => sampleRelease,
+        apiUpdateReleaseNotes: async () => sampleRelease,
+        apiUpdateReleaseAssetVisibility: async (_url, _token, releaseId, assetId, visible) => {
+          calls.push({ releaseId, assetId, visible });
+          return {
+            ...sampleRelease,
+            assets: [{ ...sampleAsset, is_download_visible: visible }],
+          };
+        },
+        apiDeleteRelease: async () => {},
+      },
+    },
+  );
+
+  const tree = view.render({});
+  const html = renderToStaticMarkup(tree);
+  assert.match(html, /Download Page/);
+  assert.match(html, /Shown/);
+  assert.match(html, /aria-pressed="true"/);
+
+  // Clicking the row toggle must open the confirmation modal without mutating immediately
+  const toggleBtn = findElements(
+    tree,
+    (el) => el.type === 'button' && el.props?.['aria-pressed'] === true,
+  )[0];
+  assert.ok(toggleBtn, 'expected Shown visibility toggle button');
+  toggleBtn.props.onClick();
+  assert.equal(calls.length, 0);
+
+  const confirmTree = view.render({});
+  const confirmHtml = renderToStaticMarkup(confirmTree);
+  assert.match(confirmHtml, /Hide AirREST_aarch64\.app\.tar\.gz\?/);
+  assert.match(confirmHtml, /latest\.json/);
+
+  // Confirming inside the modal invokes the API and updates the row state
+  const confirmModalEl = findElements(
+    confirmTree,
+    (el) => el.props?.title === 'Hide AirREST_aarch64.app.tar.gz?',
+  )[0];
+  assert.ok(confirmModalEl, 'expected visibility ConfirmModal element');
+  confirmModalEl.props.onConfirm();
+  await tick();
+
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls, [{ releaseId: 'rel-1', assetId: 'asset-1', visible: false }]);
+  const updatedHtml = renderToStaticMarkup(view.render({}));
+  assert.match(updatedHtml, /Hidden/);
+  assert.match(updatedHtml, /aria-pressed="false"/);
+});
+
+test('getInstallHintKeys adapts install hints strictly to visible artifacts per OS', () => {
+  const { getInstallHintKeys } = load('apps/hub/src/lib/releases.ts');
+  const hintKeys = (os, list) => Array.from(getInstallHintKeys(os, list));
+  const asset = (os_family, platform, installer_type) => ({
+    os_family,
+    platform,
+    installer_type,
+    arch_label: '',
+    file_name: `${platform}.${installer_type}`,
+    download_url: 'https://example.com/file',
+    size_bytes: 100,
+    sha256: 'a'.repeat(64),
+  });
+
+  // Windows
+  assert.deepEqual(hintKeys('windows', [asset('windows', 'windows-x86_64', 'nsis')]), [
+    'hub.landing.installHint.windowsExeOnly',
+  ]);
+  assert.deepEqual(hintKeys('windows', [asset('windows', 'windows-x86_64', 'msi')]), [
+    'hub.landing.installHint.windowsMsiOnly',
+  ]);
+  assert.deepEqual(
+    hintKeys('windows', [
+      asset('windows', 'windows-x86_64', 'nsis'),
+      asset('windows', 'windows-x86_64', 'msi'),
+    ]),
+    ['hub.landing.installHint.windows'],
+  );
+
+  // macOS
+  assert.deepEqual(
+    hintKeys('macos', [
+      asset('macos', 'darwin-aarch64', 'dmg'),
+      asset('macos', 'darwin-x86_64', 'dmg'),
+    ]),
+    ['hub.landing.installHint.macos'],
+  );
+  assert.deepEqual(hintKeys('macos', [asset('macos', 'darwin-aarch64', 'dmg')]), [
+    'hub.landing.installHint.macos',
+  ]);
+  assert.deepEqual(hintKeys('macos', [asset('macos', 'darwin-x86_64', 'dmg')]), [
+    'hub.landing.installHint.macos',
+  ]);
+  assert.deepEqual(hintKeys('macos', [asset('macos', 'darwin-aarch64', 'app')]), [
+    'hub.landing.installHint.macosAppOnly',
+  ]);
+  assert.deepEqual(
+    hintKeys('macos', [
+      asset('macos', 'darwin-aarch64', 'dmg'),
+      asset('macos', 'darwin-aarch64', 'app'),
+    ]),
+    ['hub.landing.installHint.macos', 'hub.landing.installHint.macosApp'],
+  );
+
+  // Linux
+  assert.deepEqual(hintKeys('linux', [asset('linux', 'linux-x86_64', 'appimage')]), [
+    'hub.landing.installHint.linuxAppImage',
+  ]);
+  assert.deepEqual(hintKeys('linux', [asset('linux', 'linux-x86_64', 'deb')]), [
+    'hub.landing.installHint.linuxDebOnly',
+  ]);
+  assert.deepEqual(hintKeys('linux', [asset('linux', 'linux-x86_64', 'rpm')]), [
+    'hub.landing.installHint.linuxRpmOnly',
+  ]);
+  assert.deepEqual(
+    hintKeys('linux', [
+      asset('linux', 'linux-x86_64', 'appimage'),
+      asset('linux', 'linux-x86_64', 'deb'),
+    ]),
+    ['hub.landing.installHint.linuxAppImage', 'hub.landing.installHint.linuxDeb'],
+  );
+  assert.deepEqual(
+    hintKeys('linux', [
+      asset('linux', 'linux-x86_64', 'appimage'),
+      asset('linux', 'linux-x86_64', 'rpm'),
+    ]),
+    ['hub.landing.installHint.linuxAppImage', 'hub.landing.installHint.linuxRpm'],
+  );
+  assert.deepEqual(
+    hintKeys('linux', [
+      asset('linux', 'linux-x86_64', 'deb'),
+      asset('linux', 'linux-x86_64', 'rpm'),
+    ]),
+    ['hub.landing.installHint.linuxDebRpmOnly'],
+  );
+  assert.deepEqual(
+    hintKeys('linux', [
+      asset('linux', 'linux-x86_64', 'appimage'),
+      asset('linux', 'linux-x86_64', 'deb'),
+      asset('linux', 'linux-x86_64', 'rpm'),
+    ]),
+    ['hub.landing.installHint.linuxAppImage', 'hub.landing.installHint.linuxDebRpm'],
+  );
+
+  // Android
+  assert.deepEqual(hintKeys('android', [asset('android', 'android-arm64', 'apk')]), [
+    'hub.landing.installHint.android',
+  ]);
+});
