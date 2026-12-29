@@ -272,6 +272,8 @@ export async function startPerformanceTest(params: StartPerformanceRunParams): P
     );
   } else if (platformId === 'android') {
     warnings.push(`Android mode is capped at ${limits.maxVUs} VUs for device stability.`);
+  } else if (platformId === 'ios') {
+    warnings.push(`iOS mode is capped at ${limits.maxVUs} VUs for device stability.`);
   } else if (clampedPeakVu > limits.strongWarnThreshold) {
     warnings.push(
       `High load configured (${clampedPeakVu} VUs): higher virtual users consume significant CPU, memory, and OS sockets.`

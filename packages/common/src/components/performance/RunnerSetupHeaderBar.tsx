@@ -161,7 +161,7 @@ export const RunnerSetupHeaderBar: React.FC<RunnerSetupHeaderBarProps> = ({
                 : platformId === 'desktop'
                   ? t('runner.tab.subtitleDesktop')
                   : t('runner.tab.subtitleOther', {
-                      runtime: platformId === 'android' ? t('runner.tab.runtimeMobile') : t('runner.tab.runtimeBrowser'),
+                      runtime: platformId === 'android' || platformId === 'ios' ? t('runner.tab.runtimeMobile') : t('runner.tab.runtimeBrowser'),
                       maxVUs,
                     })}
           </p>

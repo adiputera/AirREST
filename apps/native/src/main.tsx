@@ -23,6 +23,7 @@ const authProvider = nativeExtensions.createAuthProvider?.({
   adapter: tauriAdapter,
   distributionConfig: nativeDistributionConfig,
   isAndroid: __AIRREST_ANDROID__,
+  isIos: __AIRREST_IOS__,
 });
 
 const runtime = createAirrestRuntime({
@@ -41,7 +42,7 @@ if (__AIRREST_ANDROID__) {
     if (canGoBack) window.history.back();
     else void exit(0);
   }).catch((error) => console.error('Unable to register Android Back handler:', error));
-} else {
+} else if (!__AIRREST_IOS__) {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
   const platform = nav.userAgentData?.platform || navigator.platform || '';
   const isAppleDesktop = /Mac|iPod|iPhone|iPad/i.test(platform);
@@ -91,7 +92,7 @@ void runtime.credentialReady.finally(() => {
           <AndroidUpdateBanner repo={androidReleaseRepository} endpoint={androidUpdateEndpoint} />
         )}
         <App />
-        {!__AIRREST_ANDROID__ && <DesktopUpdateBanner />}
+        {!__AIRREST_ANDROID__ && !__AIRREST_IOS__ && <DesktopUpdateBanner />}
       </AirrestProvider>
     </React.StrictMode>,
   );

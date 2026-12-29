@@ -32,7 +32,7 @@ import { PlatformGuardrailBanner } from './PlatformGuardrailBanner';
 interface LoadProfileEditorProps {
   loadProfile: LoadProfileConfig;
   network: PerformanceNetworkOptions;
-  platformId: 'extension' | 'desktop' | 'android' | 'web';
+  platformId: 'extension' | 'desktop' | 'android' | 'ios' | 'web';
   onChangeLoadProfile: (next: LoadProfileConfig) => void;
   onChangeNetwork: (next: PerformanceNetworkOptions) => void;
   onValidationChange?: (error: string | null) => void;

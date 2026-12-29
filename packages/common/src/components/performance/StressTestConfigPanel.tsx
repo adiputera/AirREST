@@ -22,7 +22,7 @@ import { PlatformGuardrailBanner } from './PlatformGuardrailBanner';
 interface StressTestConfigPanelProps {
   config: StressTestConfig;
   network: PerformanceNetworkOptions;
-  platformId?: 'extension' | 'desktop' | 'android' | 'web';
+  platformId?: 'extension' | 'desktop' | 'android' | 'ios' | 'web';
   onChangeConfig: (next: StressTestConfig) => void;
   onChangeNetwork: (next: PerformanceNetworkOptions) => void;
   onValidationChange?: (error: string | null) => void;

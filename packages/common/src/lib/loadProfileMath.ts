@@ -14,7 +14,7 @@ export interface PlatformPerformanceLimits {
 }
 
 export function getPlatformPerformanceLimits(
-  platformId: 'extension' | 'desktop' | 'android' | 'web' | undefined
+  platformId: 'extension' | 'desktop' | 'android' | 'ios' | 'web' | undefined
 ): PlatformPerformanceLimits {
   switch (platformId) {
     case 'desktop':
@@ -26,6 +26,7 @@ export function getPlatformPerformanceLimits(
         isBoundedJsOnly: false,
       };
     case 'android':
+    case 'ios':
       return {
         maxVUs: 15,
         warnThreshold: 10,

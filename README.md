@@ -440,7 +440,7 @@ npm run build:offline
 1. Navigate to `chrome://extensions/` and enable **Developer mode**.
 2. Click **Load unpacked** and select `apps/extension/dist/` (or `apps/extension/dist-offline/`).
 
-### 2. Desktop & Android Native Studio (Tauri v2)
+### 2. Desktop, Android & iOS Native Studio (Tauri v2)
 
 ```bash
 # Run Desktop studio in development mode
@@ -454,7 +454,14 @@ npm run dev:android
 
 # Build ARM64 Android release APK
 npm run build:android
+
+# Initialize and build iOS app manually (macOS + Xcode only; no GitHub release workflow)
+npm run ios:init
+npm run dev:ios
+npm run build:ios
 ```
+
+See [BUILD.md](BUILD.md#3b-ios-application-tauri-v2) for full iOS prerequisites, simulator builds, code signing, Keychain, and ATS setup.
 
 ### 3. AirREST Hub Web Portal (Optional)
 

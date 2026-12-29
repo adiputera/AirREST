@@ -79,7 +79,7 @@ interface AttachedTargetInfo {
 function buildLaunchConfigForTarget(
   target: AttachedTargetInfo,
   runnerMode: RunnerMode,
-  platformId: 'extension' | 'desktop' | 'android' | 'web'
+  platformId: 'extension' | 'desktop' | 'android' | 'ios' | 'web'
 ): Omit<OpenPerformanceTab, 'id' | 'createdAt' | 'viewMode'> {
   if (target.targetType === 'chain' && target.targetChain) {
     return buildSavedChainLaunchConfig(target.targetChain, platformId);
@@ -107,7 +107,7 @@ function buildLaunchConfigForTarget(
 function buildSessionOnlyLaunchConfig(
   kind: 'performance' | 'functional' | 'chained',
   report: PerformanceRunReport | FunctionalRunReport | ChainedRunReport,
-  platformId: 'extension' | 'desktop' | 'android' | 'web',
+  platformId: 'extension' | 'desktop' | 'android' | 'ios' | 'web',
   sessionReason: string
 ): Omit<OpenPerformanceTab, 'id' | 'createdAt'> & { id: string } {
   const runnerMode: RunnerMode =

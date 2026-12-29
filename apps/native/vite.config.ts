@@ -20,6 +20,7 @@ export default defineConfig(() => ({
   },
   define: {
     __AIRREST_ANDROID__: JSON.stringify(process.env.TAURI_ENV_PLATFORM === 'android'),
+    __AIRREST_IOS__: JSON.stringify(process.env.TAURI_ENV_PLATFORM === 'ios'),
     __AIRREST_VERSION__: JSON.stringify(pkg.version),
     __AIRREST_API_URL__: JSON.stringify(apiUrl),
     __AIRREST_ALLOW_CUSTOM_URL__: JSON.stringify(allowCustomUrl),

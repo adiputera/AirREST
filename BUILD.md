@@ -1,6 +1,6 @@
 # AirREST Build & Deployment Guide
 
-> Comprehensive guide for building, packaging, running, and deploying AirREST across all supported target platforms: **Google Chrome Extension (Manifest V3)**, **Desktop Application (macOS, Windows, Linux)**, **Android Application (APK & AAB)**, **AirREST Hub Portal**, and the **Go Synchronization Backend**.
+> Comprehensive guide for building, packaging, running, and deploying AirREST across all supported target platforms: **Google Chrome Extension (Manifest V3)**, **Desktop Application (macOS, Windows, Linux)**, **Android Application (APK & AAB)**, **iOS Application (Xcode / IPA — manual local build)**, **AirREST Hub Portal**, and the **Go Synchronization Backend**.
 
 ---
 
@@ -22,6 +22,13 @@
   - [Android Development & Emulation](#android-development--emulation)
   - [Building Release APK & App Bundle (AAB)](#building-release-apk--app-bundle-aab)
   - [Release Signing & Versioning](#release-signing--versioning)
+- [3b. iOS Application (Tauri v2)](#3b-ios-application-tauri-v2)
+  - [iOS Prerequisites (macOS Only)](#ios-prerequisites-macos-only)
+  - [Initializing the Xcode Project](#initializing-the-xcode-project)
+  - [iOS Development & Simulator Builds](#ios-development--simulator-builds)
+  - [Building Release Archive & IPA](#building-release-archive--ipa)
+  - [Code Signing, Keychain, & App Transport Security](#code-signing-keychain--app-transport-security)
+  - [Versioning & Distribution Notes](#versioning--distribution-notes)
 - [4. AirREST Hub Management Portal](#4-airrest-hub-management-portal)
   - [Local Development](#local-development)
   - [Production Bundle](#production-bundle)
@@ -49,10 +56,11 @@ Before building AirREST, ensure your system has the following tools installed:
 |---|---|---|
 | **Node.js** | `>= 20.0.0` | Extension, Hub, Native frontend, common package |
 | **npm** | `>= 10.0.0` | Workspace dependency management |
-| **Rust & Cargo** | `>= 1.77.0` | Tauri v2 Desktop and Android targets |
+| **Rust & Cargo** | `>= 1.77.0` | Tauri v2 Desktop, Android, and iOS targets |
 | **Go** | `>= 1.22` (1.26 recommended) | Backend synchronization service |
 | **Docker & Compose** | Latest | Local PostgreSQL database instance |
 | **Android SDK / NDK** | API 36 / NDK 27 | Android APK & AAB builds |
+| **Xcode & Command Line Tools** | macOS + Xcode 15+ (iOS 15.0+ deployment target) | iOS Simulator & IPA builds (manual local build only) |
 
 ---
 
@@ -229,6 +237,122 @@ npm run --prefix apps/native tauri -- android build --apk --aab --target aarch64
 ```
 
 Tauri automatically derives `versionCode` from `tauri.conf.json` using the formula `major * 1000000 + minor * 1000 + patch` (e.g., `1.3.2` becomes `1003002`).
+
+---
+
+## 3b. iOS Application (Tauri v2)
+
+The iOS target shares the universal React application in `packages/common` with mobile-adapted layouts, native file pickers, an isolated QuickJS WebAssembly script engine, and Apple Protected Data Keychain storage (`apple-native-keyring-store`). Desktop-only features (mTLS client certificates, custom HTTP proxy, NTLM, OAuth loopback server, and desktop/Android updaters) are automatically disabled on iOS.
+
+> [!NOTE]
+> iOS builds are intentionally **not** wired into GitHub Actions releases yet. Build and sign iOS artifacts manually on a macOS machine with Xcode.
+
+### iOS Prerequisites (macOS Only)
+
+1. A Mac running macOS with **Xcode** (15 or later) and Xcode Command Line Tools installed:
+   ```bash
+   xcode-select --install
+   sudo xcodebuild -license accept
+   ```
+2. Install the iOS Simulator runtime in Xcode (**Settings -> Components / Platforms -> iOS**).
+3. Install **CocoaPods** (required by Tauri's generated Xcode workspace if prompted) and **ios-deploy** (optional, for physical device deploys):
+   ```bash
+   brew install cocoapods
+   ```
+4. Install the Rust iOS targets via `rustup`:
+   ```bash
+   # Physical devices (iPhone / iPad)
+   rustup target add aarch64-apple-ios
+
+   # Apple Silicon Mac Simulator (M1/M2/M3/M4)
+   rustup target add aarch64-apple-ios-sim
+
+   # Intel Mac Simulator (optional)
+   rustup target add x86_64-apple-ios
+   ```
+5. Install monorepo dependencies:
+   ```bash
+   npm install
+   ```
+
+### Initializing the Xcode Project
+
+`apps/native/src-tauri/gen/apple/` is **not** pre-generated in the repository (Tauri's `ios` CLI subcommand is only available on macOS). Generate the Xcode project once on your Mac:
+
+```bash
+# Set your 10-character Apple Developer Team ID (required for device signing)
+export APPLE_DEVELOPMENT_TEAM="YOUR_TEAM_ID"
+
+npm run ios:init
+```
+
+This creates `apps/native/src-tauri/gen/apple/` using the existing iOS app icons in `apps/native/src-tauri/icons/ios/`, bundle identifier `id.adiputera.airrest`, and `bundle.iOS.minimumSystemVersion: "15.0"` from `apps/native/src-tauri/tauri.conf.json`.
+
+> [!TIP]
+> Avoid committing `APPLE_DEVELOPMENT_TEAM` or personal signing certificates to `apps/native/src-tauri/tauri.conf.json`. Keep `developmentTeam` in the `APPLE_DEVELOPMENT_TEAM` environment variable or select your team locally inside Xcode. Build caches (`build/`, `DerivedData/`, `Externals/`, `xcuserdata/`, `*.ipa`, `*.xcarchive`) are already ignored in `.gitignore`.
+
+### iOS Development & Simulator Builds
+
+```bash
+# Run on a connected iPhone/iPad or booted iOS Simulator with hot reload
+npm run dev:ios
+
+# Or explicitly target a simulator (Apple Silicon Mac)
+npm run --prefix apps/native tauri -- ios dev --target aarch64-sim
+
+# Build a debug app for the Apple Silicon iOS Simulator
+npm run build:ios:sim
+
+# Intel Mac Simulator debug build
+npm run --prefix apps/native tauri -- ios build --debug --target x86_64
+```
+
+When testing against a backend running on your Mac from the iOS Simulator, `localhost` points to your Mac directly. On a physical device, use a LAN/reachable HTTPS URL.
+
+### Building Release Archive & IPA
+
+To build a release `.ipa` for a physical device:
+
+```bash
+export APPLE_DEVELOPMENT_TEAM="YOUR_TEAM_ID"
+
+# Build ARM64 release (produces .ipa / archive under apps/native/src-tauri/gen/apple/build/)
+npm run build:ios
+
+# Optional: specify an explicit Xcode export method
+npm run --prefix apps/native tauri -- ios build --target aarch64 --export-method app-store-connect
+# Supported export methods: app-store-connect, release-testing, debugging
+```
+
+Alternatively, open the generated project directly in Xcode to archive, configure provisioning profiles, and distribute via TestFlight / App Store Connect / Ad-Hoc:
+
+```bash
+npm run --prefix apps/native tauri -- ios dev --open
+# Or open apps/native/src-tauri/gen/apple/airrest.xcodeproj (or .xcworkspace) directly
+```
+
+To lock the iOS build to a self-hosted backend API URL (same injection variables as Desktop/Android):
+
+```bash
+export AIRREST_API_URL="https://api.example.com"
+export AIRREST_ALLOW_CUSTOM_URL="false"
+export APPLE_DEVELOPMENT_TEAM="YOUR_TEAM_ID"
+
+npm run build:ios
+```
+
+### Code Signing, Keychain, & App Transport Security
+
+- **Protected Credential Storage (Keychain)**: On iOS, AirREST stores cloud credentials using Apple's **Protected Data Keychain** via `apple-native-keyring-store` (`protected` feature). The app **must** be code-signed with a valid provisioning profile / development team; unsigned runs can fail with Keychain entitlement error `-34018`.
+- **App Transport Security (ATS) for Plain `http://` APIs**: By default, iOS blocks plain `http://` requests (ATS). The repository includes `apps/native/src-tauri/Info.ios.plist` with `NSAllowsArbitraryLoads` enabled so AirREST can test non-HTTPS local, staging, and internal HTTP endpoints (Tauri merges `Info.ios.plist` automatically into the generated Xcode project). For App Store submissions, Apple requires justification for `NSAllowsArbitraryLoads`—if you only need local network HTTP testing, replace it with `NSAllowsLocalNetworking`.
+- **File Import / Export**: AirREST uses the native iOS document picker via `tauri-plugin-dialog` and `tauri-plugin-fs` to import and export collections, environments, and reports through the Files app.
+
+### Versioning & Distribution Notes
+
+- **App Version**: `CFBundleShortVersionString` is synchronized from `apps/native/src-tauri/tauri.conf.json` (`version`).
+- **Build Number (`CFBundleVersion`)**: For repeated TestFlight or App Store uploads of the same version, set `bundle.iOS.bundleVersion` in `apps/native/src-tauri/tauri.conf.json` (or increment the build number inside Xcode) before archiving.
+- **Updates**: In-app self-updating is disabled on iOS; distribute updates via TestFlight, the App Store, or MDM/Ad-Hoc provisioning.
+- **No Automated Release**: `.github/workflows/desktop-release.yml` only builds Desktop and Android artifacts. All iOS builds, signing, and distribution are performed manually.
 
 ---
 
@@ -462,6 +586,10 @@ Product variants should use `@airrest/common/configuration` to validate backend 
 | `npm run build:android` | Builds ARM64 release APK |
 | `npm run build:android:bundle` | Builds ARM64 release Android App Bundle (AAB) |
 | `npm run build:android:emulator` | Builds debug APK for x86_64 emulator |
+| `npm run ios:init` | Initializes the iOS Xcode project in `apps/native/src-tauri/gen/apple/` (macOS only) |
+| `npm run dev:ios` | Runs iOS app in development mode on simulator/device (macOS only) |
+| `npm run build:ios` | Builds ARM64 iOS release app / IPA (macOS only, manual signing) |
+| `npm run build:ios:sim` | Builds debug iOS app for Apple Silicon Simulator (macOS only) |
 | `npm run dev:hub` | Runs Vite dev server for AirREST Hub |
 | `npm run build:hub` | Builds production bundle for AirREST Hub (`apps/hub/dist/`) |
 | `npm run build:all` | Compiles Extension, Offline Extension, and Hub |

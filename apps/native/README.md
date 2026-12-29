@@ -1,8 +1,9 @@
 # AirREST native app
 
-The desktop and Android targets share the React application and services in
+The desktop, Android, and iOS targets share the React application and services in
 `packages/common`. Platform-specific HTTP, file dialogs, and script execution are
-provided by the Tauri adapter. The desktop updater is enabled only on desktop.
+provided by the Tauri adapter. The desktop updater is enabled only on desktop,
+and the Android APK updater is enabled only on Android.
 
 ## Desktop development & auto-updater
 
@@ -109,3 +110,17 @@ provides `10.0.2.2` as the host loopback alias. On a physical device, use an
 address reachable from the device. HTTP, custom certificates, native file
 pickers, background/resume, and QuickJS worker execution should be verified on
 the actual target device before release. Local draft data is device-specific.
+
+## iOS development (macOS only)
+
+iOS builds are prepared for manual local builds on macOS with Xcode (no GitHub
+Actions release workflow). Credentials use Apple's Protected Data Keychain via
+`apple-native-keyring-store`, and desktop-only features (mTLS, custom proxy,
+NTLM, OAuth loopback, auto-update) are disabled automatically.
+
+Run `npm run ios:init` once on macOS to generate `src-tauri/gen/apple/`, then
+use `npm run dev:ios`, `npm run build:ios:sim`, or `npm run build:ios`.
+`src-tauri/Info.ios.plist` is included to configure ATS (`NSAllowsArbitraryLoads`)
+for testing plain HTTP endpoints and is merged automatically by Tauri. See
+`BUILD.md` (section **3b. iOS Application (Tauri v2)**) for complete
+prerequisites, signing, and IPA export steps.

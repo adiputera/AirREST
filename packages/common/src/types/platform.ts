@@ -473,7 +473,7 @@ export interface AndroidUpdaterAdapter {
 }
 
 export interface PlatformAdapter {
-  platformId: 'extension' | 'desktop' | 'android' | 'web';
+  platformId: 'extension' | 'desktop' | 'android' | 'ios' | 'web';
   capabilities: PlatformCapabilities;
   desktopUpdater?: DesktopUpdaterAdapter;
   androidUpdater?: AndroidUpdaterAdapter;

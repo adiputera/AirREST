@@ -3218,6 +3218,26 @@ test('T-NAT-LIFECYCLE: tauriAdapter.dispose aborts active workers, dialogFilters
   exports.tauriAdapter.dispose();
   assert.equal(executorDisposed, true);
   assert.equal(exports.tauriAdapter.platformId, 'android');
+
+  // 4. Verify iOS build disables desktop-only capabilities and sets platformId to 'ios'
+  const iosExports = {};
+  vm.runInNewContext(compiled, {
+    exports: iosExports,
+    require: () => ({}),
+    __AIRREST_ANDROID__: false,
+    __AIRREST_IOS__: true,
+    console,
+    AbortSignal,
+    AbortController,
+  });
+  assert.equal(iosExports.tauriAdapter.platformId, 'ios');
+  assert.equal(iosExports.tauriAdapter.capabilities.supportsClientCertificates, false);
+  assert.equal(iosExports.tauriAdapter.capabilities.supportsCustomProxy, false);
+  assert.equal(iosExports.tauriAdapter.capabilities.supportsNtlm, false);
+  assert.equal(iosExports.tauriAdapter.capabilities.supportsAutoUpdate, false);
+  assert.equal(iosExports.tauriAdapter.desktopUpdater, undefined);
+  assert.equal(iosExports.tauriAdapter.androidUpdater, undefined);
+  assert.equal(iosExports.tauriAdapter.performanceRunner, undefined);
 });
 
 test('T-NAT-AUTH-HEADERS: nativeRequestHeaders preserves single Auth value when manual authorization has different casing', async () => {

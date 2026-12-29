@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  iOS Info.plist overrides automatically merged by Tauri into the generated Xcode project.
+  Allows plain HTTP requests so AirREST can test local, staging, and internal HTTP APIs.
+  For App Store submissions, replace NSAllowsArbitraryLoads with NSAllowsLocalNetworking
+  unless arbitrary HTTP access can be justified during App Review.
+
+  @author Yusuf F. Adiputera
+-->
+<plist version="1.0">
+<dict>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoads</key>
+    <true/>
+  </dict>
+</dict>
+</plist>

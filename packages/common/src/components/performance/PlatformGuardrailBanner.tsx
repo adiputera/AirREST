@@ -4,7 +4,7 @@ import type { PlatformPerformanceLimits } from '../../lib/loadProfileMath';
 import { t } from '../../i18n';
 
 interface PlatformGuardrailBannerProps {
-  platformId?: 'extension' | 'desktop' | 'android' | 'web';
+  platformId?: 'extension' | 'desktop' | 'android' | 'ios' | 'web';
   limits: PlatformPerformanceLimits;
   goalLabel?: string;
 }
@@ -27,6 +27,12 @@ function getGuardrailBannerCopy(
     return {
       title: t('runner.guardrail.androidTitle', { maxVUs: limits.maxVUs }),
       body: t('runner.guardrail.androidBody', { goalLabel }),
+    };
+  }
+  if (platformId === 'ios') {
+    return {
+      title: t('runner.guardrail.iosTitle', { maxVUs: limits.maxVUs }),
+      body: t('runner.guardrail.iosBody', { goalLabel }),
     };
   }
   return {

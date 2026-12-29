@@ -67,6 +67,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const isDesktopNative = adapter?.platformId === 'desktop';
   const isAndroidNative = adapter?.platformId === 'android';
+  const isIosNative = adapter?.platformId === 'ios';
+  const isMobileNative = isAndroidNative || isIosNative;
   const desktopUpdater = isDesktopNative && adapter?.capabilities?.supportsAutoUpdate
     ? adapter.desktopUpdater
     : undefined;
@@ -74,11 +76,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const supportsUpdatesTab = Boolean(desktopUpdater || androidUpdater);
   const appVersionBadge = formatAppVersionBadge(getAppVersion());
   const resolveAllowedInitialTab = (): 'certificates' | 'proxy' | 'defaults' | 'updates' => {
-    if (isAndroidNative && (initialTab === 'certificates' || initialTab === 'proxy')) {
+    if (isMobileNative && (initialTab === 'certificates' || initialTab === 'proxy')) {
       return 'defaults';
     }
     if (initialTab === 'updates' && !supportsUpdatesTab) {
-      return isAndroidNative ? 'defaults' : 'certificates';
+      return isMobileNative ? 'defaults' : 'certificates';
     }
     return initialTab;
   };
@@ -126,10 +128,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setActiveTab(
-      isAndroidNative && (initialTab === 'certificates' || initialTab === 'proxy')
+      isMobileNative && (initialTab === 'certificates' || initialTab === 'proxy')
         ? 'defaults'
         : initialTab === 'updates' && !supportsUpdatesTab
-          ? (isAndroidNative ? 'defaults' : 'certificates')
+          ? (isMobileNative ? 'defaults' : 'certificates')
           : initialTab
     );
     setCertError(null);
@@ -167,7 +169,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     supportsUpdatesTab,
     desktopUpdater,
     androidUpdater,
-    isAndroidNative,
+    isMobileNative,
   ]);
 
   useEffect(() => {
@@ -334,7 +336,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-tx-primary">{t('settings.title')}</h2>
               <p className="text-[11px] text-tx-muted truncate sm:whitespace-normal">
-                {isAndroidNative
+                {isMobileNative
                   ? t('settings.subtitle.android')
                   : t('settings.subtitle.default')}
               </p>
@@ -366,7 +368,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Tabs */}
         <div className="flex items-center gap-1 px-4 sm:px-5 pt-2.5 border-b border-line bg-element/20 overflow-x-auto whitespace-nowrap">
-          {!isAndroidNative && (
+          {!isMobileNative && (
             <>
               <button
                 type="button"

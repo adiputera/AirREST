@@ -15,7 +15,7 @@ interface FunctionalConfigPanelProps {
   selectedRequestCount: number;
   dataFile?: PerformanceDataFileMeta;
   activeEnvironmentName?: string | null;
-  platformId: 'desktop' | 'extension' | 'android' | 'web';
+  platformId: 'desktop' | 'extension' | 'android' | 'ios' | 'web';
   onChange: (next: FunctionalRunnerConfig) => void;
   onValidationChange?: (error: string | null) => void;
 }

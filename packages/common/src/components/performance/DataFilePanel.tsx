@@ -7,7 +7,7 @@ import { getDataFileLimits, parsePerformanceDataFile } from '../../lib/perfDataF
 
 interface DataFilePanelProps {
   runnerMode?: RunnerMode;
-  platformId: 'desktop' | 'extension' | 'android' | 'web';
+  platformId: 'desktop' | 'extension' | 'android' | 'ios' | 'web';
   dataFile?: PerformanceDataFileMeta;
   hasRowsInMemory: boolean;
   onSelectNativeFile?: () => Promise<{ filename: string; content: string } | null>;

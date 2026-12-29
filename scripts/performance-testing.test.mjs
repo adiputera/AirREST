@@ -133,6 +133,7 @@ test('loadProfileMath evaluates all 5 curve profiles, clamps handles, and enforc
   assert.equal(loadProfileMath.getPlatformPerformanceLimits('desktop').maxVUs, 10000);
   assert.equal(loadProfileMath.getPlatformPerformanceLimits('extension').maxVUs, 30);
   assert.equal(loadProfileMath.getPlatformPerformanceLimits('android').maxVUs, 15);
+  assert.equal(loadProfileMath.getPlatformPerformanceLimits('ios').maxVUs, 15);
 
   const baseCfg = loadProfileMath.createDefaultLoadProfileConfig(10000);
   const spikeCfg = {

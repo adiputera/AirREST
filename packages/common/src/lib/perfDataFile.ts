@@ -58,7 +58,7 @@ registerPerfDataRowsCleanup((tabId) => {
   }
 });
 
-export function getDataFileLimits(platformId: 'desktop' | 'extension' | 'android' | 'web'): PerformanceDataFileLimits {
+export function getDataFileLimits(platformId: 'desktop' | 'extension' | 'android' | 'ios' | 'web'): PerformanceDataFileLimits {
   if (platformId === 'desktop') {
     return { maxRows: 50_000, maxBytes: 10 * 1024 * 1024 };
   }
@@ -300,7 +300,7 @@ export function detectDataFileFormat(filename: string, rawContent: string): Perf
 export function parsePerformanceDataFile(
   filename: string,
   content: string,
-  platformId: 'desktop' | 'extension' | 'android' | 'web',
+  platformId: 'desktop' | 'extension' | 'android' | 'ios' | 'web',
   readMode: PerformanceDataFileReadMode = 'sequential'
 ): { meta: PerformanceDataFileMeta; rows: Array<Record<string, string>>; rawRows?: Array<Record<string, unknown>> } {
   const limits = getDataFileLimits(platformId);

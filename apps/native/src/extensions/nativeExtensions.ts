@@ -10,6 +10,7 @@ export interface NativeExtensions {
     adapter: PlatformAdapter;
     distributionConfig: ApplicationDistributionConfig;
     isAndroid: boolean;
+    isIos?: boolean;
   }) => AuthProvider | undefined;
 }
 

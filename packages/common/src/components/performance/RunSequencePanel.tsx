@@ -28,7 +28,7 @@ interface RunSequencePanelProps {
   setupItemIds: string[];
   setupRefresh?: PerformanceSetupRefreshConfig;
   runInLoopScripts: boolean;
-  platformId: 'extension' | 'desktop' | 'android' | 'web';
+  platformId: 'extension' | 'desktop' | 'android' | 'ios' | 'web';
   sourceCollection?: Collection | null;
   onChangeItems: (next: PerformanceRequestDescriptor[]) => void;
   onChangeExecutionMode: (mode: PerformanceExecutionMode) => void;

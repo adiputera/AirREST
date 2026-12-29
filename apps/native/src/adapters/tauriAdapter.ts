@@ -57,6 +57,8 @@ export const MAX_IMPORT_BATCH_FILES = 50;
 export const MAX_IMPORT_BATCH_TOTAL_BYTES = 64 * 1024 * 1024; // 64 MiB
 
 const IS_ANDROID = typeof __AIRREST_ANDROID__ !== 'undefined' && __AIRREST_ANDROID__;
+const IS_IOS = typeof __AIRREST_IOS__ !== 'undefined' && __AIRREST_IOS__;
+const IS_MOBILE = IS_ANDROID || IS_IOS;
 
 const preparedOAuthLoopbackFlows = new Set<string>();
 
@@ -315,10 +317,10 @@ export const tauriTestTransport: TestTransport = {
     const headers = nativeRequestHeaders(init.headers);
     const runtimeNet = typeof getRuntimeNetworkSettings === 'function' ? getRuntimeNetworkSettings() : undefined;
     const resolvedProxy =
-      !IS_ANDROID && runtimeNet && typeof buildResolvedProxyConfig === 'function'
+      !IS_MOBILE && runtimeNet && typeof buildResolvedProxyConfig === 'function'
         ? buildResolvedProxyConfig(runtimeNet.proxy, runtimeNet.proxyPassword)
         : undefined;
-    const certRules = !IS_ANDROID && runtimeNet?.clientCertificates ? runtimeNet.clientCertificates : [];
+    const certRules = !IS_MOBILE && runtimeNet?.clientCertificates ? runtimeNet.clientCertificates : [];
 
     const dispatchSingleHop = async (
       hopUrl: string,
@@ -330,7 +332,7 @@ export const tauriTestTransport: TestTransport = {
         typeof findMatchingClientCertificate === 'function'
           ? findMatchingClientCertificate(certRules, hopUrl)
           : null;
-      const ntlmCfg = !IS_ANDROID ? options?.ntlmAuth : undefined;
+      const ntlmCfg = !IS_MOBILE ? options?.ntlmAuth : undefined;
       if (matchedCert || ntlmCfg) {
         const effectiveProxy =
           resolvedProxy && !(typeof matchesProxyBypass === 'function' && matchesProxyBypass(hopUrl, resolvedProxy.bypassList))
@@ -996,26 +998,26 @@ export const tauriPerformanceRunner: NativePerformanceRunner = {
 };
 
 export const tauriAdapter: PlatformAdapter = {
-  platformId: IS_ANDROID ? 'android' : 'desktop',
+  platformId: IS_ANDROID ? 'android' : IS_IOS ? 'ios' : 'desktop',
   capabilities: {
     supportsCustomForbiddenHeaders: true,
     supportsIgnoreSslErrors: true,
     supportsNativeFileSystem: true,
     supportsManualRedirectResponse: true,
-    supportsClientCertificates: !IS_ANDROID,
-    supportsCustomProxy: !IS_ANDROID,
+    supportsClientCertificates: !IS_MOBILE,
+    supportsCustomProxy: !IS_MOBILE,
     supportsRawCookies: true,
-    supportsNtlm: !IS_ANDROID,
-    supportsAutoUpdate: !IS_ANDROID,
+    supportsNtlm: !IS_MOBILE,
+    supportsAutoUpdate: !IS_MOBILE,
   },
-  desktopUpdater: IS_ANDROID ? undefined : desktopUpdaterAdapter,
+  desktopUpdater: IS_MOBILE ? undefined : desktopUpdaterAdapter,
   androidUpdater: IS_ANDROID ? androidUpdaterAdapter : undefined,
   transport: tauriTestTransport,
   cloudTransport: tauriCloudTransport,
   credentialStorage: tauriCredentialStorage,
   scriptExecutor: tauriScriptExecutor,
   perfScriptExecutor: tauriPerfScriptExecutor,
-  performanceRunner: IS_ANDROID ? undefined : tauriPerformanceRunner,
+  performanceRunner: IS_MOBILE ? undefined : tauriPerformanceRunner,
   saveFile: async (filename: string, content: string | Uint8Array, options?: FileOptions & { mimeType?: string }) => {
     const filterOptions = IS_ANDROID
       ? { ...options, mimeType: resolveAndroidSaveMimeType(filename, options?.mimeType) }
@@ -1108,7 +1110,7 @@ export const tauriAdapter: PlatformAdapter = {
     return selected;
   },
   validateClientCertificate: async (paths) => {
-    if (IS_ANDROID) return;
+    if (IS_MOBILE) return;
     await invoke('validate_client_certificate_files', {
       certPath: paths.certPath,
       keyPath: paths.keyPath,
@@ -1116,7 +1118,7 @@ export const tauriAdapter: PlatformAdapter = {
     });
   },
   resolveProxyPassword: async () => {
-    if (IS_ANDROID) return null;
+    if (IS_MOBILE) return null;
     try {
       const scope = DESKTOP_PROXY_PASSWORD_KEYRING_SCOPE || '__airrest_desktop_proxy_password_v1__';
       const res = await invoke<AndroidCredentialReadResult>('plugin:native-credential|read', { scope });
@@ -1126,7 +1128,7 @@ export const tauriAdapter: PlatformAdapter = {
     }
   },
   saveProxyPassword: async (password: string) => {
-    if (IS_ANDROID) return;
+    if (IS_MOBILE) return;
     const scope = DESKTOP_PROXY_PASSWORD_KEYRING_SCOPE || '__airrest_desktop_proxy_password_v1__';
     if (!password) {
       await invoke('plugin:native-credential|remove', { scope }).catch(() => {});
@@ -1135,7 +1137,7 @@ export const tauriAdapter: PlatformAdapter = {
     await invoke('plugin:native-credential|write', { scope, value: password });
   },
   clearProxyPassword: async () => {
-    if (IS_ANDROID) return;
+    if (IS_MOBILE) return;
     const scope = DESKTOP_PROXY_PASSWORD_KEYRING_SCOPE || '__airrest_desktop_proxy_password_v1__';
     await invoke('plugin:native-credential|remove', { scope }).catch(() => {});
   },
@@ -1143,7 +1145,7 @@ export const tauriAdapter: PlatformAdapter = {
     await openUrl(url);
   },
   prepareOAuthLoopbackCallback: async (options) => {
-    if (IS_ANDROID) return null;
+    if (IS_MOBILE) return null;
     try {
       const prepared = await invoke<{ actualCallbackUrl: string; port: number }>(
         'prepare_oauth_loopback',
@@ -1162,7 +1164,7 @@ export const tauriAdapter: PlatformAdapter = {
     }
   },
   launchOAuthBrowserFlow: async (request: OAuthBrowserFlowRequest): Promise<OAuthBrowserFlowResult> => {
-    if (IS_ANDROID) {
+    if (IS_MOBILE) {
       await openUrl(request.authorizationUrl);
       return { status: 'manual_required' };
     }

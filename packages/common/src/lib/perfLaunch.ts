@@ -286,7 +286,7 @@ export function replaceRunnerTabTitleMode(title: string, nextMode: RunnerMode): 
 
 export function buildCollectionPerformanceLaunchConfig(
   collection: Collection,
-  platformId?: 'extension' | 'desktop' | 'android' | 'web',
+  platformId?: 'extension' | 'desktop' | 'android' | 'ios' | 'web',
   runnerMode: RunnerMode = 'performance'
 ): Omit<OpenPerformanceTab, 'id' | 'createdAt' | 'viewMode'> {
   const limits = getPlatformPerformanceLimits(platformId);
@@ -321,7 +321,7 @@ export function buildCollectionPerformanceLaunchConfig(
 export function buildFolderPerformanceLaunchConfig(
   collectionId: string,
   folder: CollectionItem,
-  platformId?: 'extension' | 'desktop' | 'android' | 'web',
+  platformId?: 'extension' | 'desktop' | 'android' | 'ios' | 'web',
   runnerMode: RunnerMode = 'performance',
   inheritedAuth: AuthConfig = { type: 'none' }
 ): Omit<OpenPerformanceTab, 'id' | 'createdAt' | 'viewMode'> {
@@ -361,7 +361,7 @@ export function buildFolderPerformanceLaunchConfig(
 export function buildSingleRequestPerformanceLaunchConfig(
   request: ApiRequest,
   collectionId?: string,
-  platformId?: 'extension' | 'desktop' | 'android' | 'web',
+  platformId?: 'extension' | 'desktop' | 'android' | 'ios' | 'web',
   runnerMode: RunnerMode = 'performance'
 ): Omit<OpenPerformanceTab, 'id' | 'createdAt' | 'viewMode'> {
   const limits = getPlatformPerformanceLimits(platformId);
@@ -406,7 +406,7 @@ export function buildSingleRequestPerformanceLaunchConfig(
 
 export function buildSavedChainLaunchConfig(
   chain: SavedChain,
-  platformId?: 'extension' | 'desktop' | 'android' | 'web'
+  platformId?: 'extension' | 'desktop' | 'android' | 'ios' | 'web'
 ): Omit<OpenPerformanceTab, 'id' | 'createdAt' | 'viewMode'> {
   const limits = getPlatformPerformanceLimits(platformId);
   const loadProfile = createDefaultLoadProfileConfig(limits.maxVUs);

@@ -23,10 +23,10 @@ mod perf_runner;
 #[cfg(desktop)]
 mod tls_proxy;
 
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "ios"))]
 const CREDENTIAL_SERVICE: &str = "airrest.native.credentials.v1";
 
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "ios"))]
 fn validate_credential_scope(scope: &str) -> Result<(), String> {
     if scope.is_empty() || scope.len() > 512 || scope.chars().any(char::is_control) {
         return Err("Invalid protected credential scope.".to_owned());
@@ -41,24 +41,41 @@ fn credential_entry(scope: &str) -> Result<keyring::Entry, String> {
         .map_err(|_| "Protected credential storage is unavailable.".to_owned())
 }
 
+#[cfg(target_os = "ios")]
+fn credential_entry(scope: &str) -> Result<keyring_core::Entry, String> {
+    use keyring_core::api::CredentialStoreApi as _;
+    validate_credential_scope(scope)?;
+    let store = apple_native_keyring_store::protected::Store::new()
+        .map_err(|_| "Protected credential storage is unavailable.".to_owned())?;
+    store
+        .build(CREDENTIAL_SERVICE, scope, None)
+        .map_err(|_| "Protected credential storage is unavailable.".to_owned())
+}
+
 #[cfg(desktop)]
+type KeyringError = keyring::Error;
+
+#[cfg(target_os = "ios")]
+type KeyringError = keyring_core::Error;
+
+#[cfg(any(desktop, target_os = "ios"))]
 #[derive(serde::Serialize)]
 struct CredentialReadResult {
     value: Option<String>,
 }
 
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "ios"))]
 #[tauri::command(rename = "read")]
 fn credential_read(scope: String) -> Result<CredentialReadResult, String> {
     let entry = credential_entry(&scope)?;
     match entry.get_password() {
         Ok(value) => Ok(CredentialReadResult { value: Some(value) }),
-        Err(keyring::Error::NoEntry) => Ok(CredentialReadResult { value: None }),
+        Err(KeyringError::NoEntry) => Ok(CredentialReadResult { value: None }),
         Err(_) => Err("Could not read protected credentials.".to_owned()),
     }
 }
 
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "ios"))]
 #[tauri::command(rename = "write")]
 fn credential_write(scope: String, value: String) -> Result<(), String> {
     if value.is_empty() || value.len() > 16 * 1024 {
@@ -69,12 +86,12 @@ fn credential_write(scope: String, value: String) -> Result<(), String> {
         .map_err(|_| "Could not save protected credentials.".to_owned())
 }
 
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "ios"))]
 #[tauri::command(rename = "remove")]
 fn credential_remove(scope: String) -> Result<(), String> {
     let entry = credential_entry(&scope)?;
     match entry.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
         Err(_) => Err("Could not remove protected credentials.".to_owned()),
     }
 }
@@ -251,6 +268,17 @@ pub fn run() {
             .build(),
     );
 
+    #[cfg(any(desktop, target_os = "ios"))]
+    let builder = builder.plugin(
+        tauri::plugin::Builder::<tauri::Wry>::new("native-credential")
+            .invoke_handler(tauri::generate_handler![
+                credential_read,
+                credential_write,
+                credential_remove,
+            ])
+            .build(),
+    );
+
     #[cfg(desktop)]
     let builder = {
         use tauri::Manager as _;
@@ -279,15 +307,6 @@ pub fn run() {
                 webview.state::<oauth_loopback::OAuthLoopbackManager>().cancel_all();
                 webview.state::<native_http::NativeHttpManager>().cancel_all();
             })
-            .plugin(
-                tauri::plugin::Builder::<tauri::Wry>::new("native-credential")
-                    .invoke_handler(tauri::generate_handler![
-                        credential_read,
-                        credential_write,
-                        credential_remove,
-                    ])
-                    .build(),
-            )
             .plugin(tauri_plugin_process::init())
             .plugin(updater_builder.build())
     };

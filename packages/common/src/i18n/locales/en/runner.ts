@@ -5,6 +5,9 @@ export const runnerEnMessages = {
   'runner.guardrail.androidTitle': 'Android Smoke Mode (Max {maxVUs} VUs)',
   'runner.guardrail.androidBody':
     'Meant only for preview and quick smoke checks, not real performance testing. Mobile runtimes cap virtual users for stability—use AirREST Desktop for {goalLabel} up to 10,000 VUs.',
+  'runner.guardrail.iosTitle': 'iOS Smoke Mode (Max {maxVUs} VUs)',
+  'runner.guardrail.iosBody':
+    'Meant only for preview and quick smoke checks, not real performance testing. Mobile runtimes cap virtual users for stability—use AirREST Desktop for {goalLabel} up to 10,000 VUs.',
   'runner.guardrail.webTitle': 'Web Guardrail (Max {maxVUs} VUs)',
   'runner.guardrail.webBody':
     'Web runtimes cap virtual users for stability. Use AirREST Desktop for {goalLabel} up to 10,000 VUs.',
@@ -19,7 +22,7 @@ export const runnerEnMessages = {
   'runner.network.followRedirectsHelp': 'Automatically follow 3xx redirect responses.',
   'runner.network.ignoreSslLabel': 'Ignore SSL certificate errors',
   'runner.network.ignoreSslHelpSupported': 'Allow self-signed / staging certificates during local load tests.',
-  'runner.network.ignoreSslHelpUnsupported': 'Only supported on AirREST Desktop & Android.',
+  'runner.network.ignoreSslHelpUnsupported': 'Only supported on AirREST native apps (Desktop, Android, and iOS).',
 
   'runner.sessionOnly.title': 'Temporary Session-Only Report — Read-Only',
   'runner.sessionOnly.body':

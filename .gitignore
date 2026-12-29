@@ -76,6 +76,14 @@ apps/native/src-tauri/gen/android/app/src/main/jniLibs/
 apps/native/src-tauri/gen/android/local.properties
 apps/native/src-tauri/gen/android/tauri.settings.gradle
 
+# iOS local & build caches
+apps/native/src-tauri/gen/apple/build/
+apps/native/src-tauri/gen/apple/DerivedData/
+apps/native/src-tauri/gen/apple/Externals/
+apps/native/src-tauri/gen/apple/**/xcuserdata/
+*.ipa
+*.xcarchive
+
 # Sensitive credentials & private keys
 *.pem
 *.key

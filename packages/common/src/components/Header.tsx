@@ -27,12 +27,15 @@ export const Header: React.FC<{ onOpenSidebar?: () => void }> = ({ onOpenSidebar
   const runtimeAdapter = usePlatformAdapter();
   const isDesktop = runtimeAdapter?.platformId === 'desktop';
   const isAndroid = runtimeAdapter?.platformId === 'android';
+  const isIos = runtimeAdapter?.platformId === 'ios';
   const platformLabel = isOfflineOnly
     ? 'Offline Edition'
     : isDesktop
     ? 'Desktop App'
     : isAndroid
     ? 'Android App'
+    : isIos
+    ? 'iOS App'
     : 'Extension';
   const versionBadge = formatAppVersionBadge(getAppVersion());
   const [isImportOpen, setIsImportOpen] = useState(false);

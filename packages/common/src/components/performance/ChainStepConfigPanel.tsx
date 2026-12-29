@@ -52,7 +52,7 @@ interface ChainStepConfigPanelProps {
   dataFile?: PerformanceDataFileMeta;
   activeEnvironmentName?: string | null;
   availableConditionVariables?: ChainConditionVariableOption[];
-  platformId: 'desktop' | 'extension' | 'android' | 'web';
+  platformId: 'desktop' | 'extension' | 'android' | 'ios' | 'web';
   onUpdateStep: (stepId: string, updater: (prev: ChainStepDefinition) => ChainStepDefinition) => void;
   onChangeConfig: (next: ChainedRunnerConfig) => void;
   onValidationChange?: (error: string | null) => void;

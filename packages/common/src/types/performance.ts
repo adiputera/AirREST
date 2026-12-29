@@ -289,7 +289,7 @@ export interface PerformanceRunReport {
   durationMs: number;
   status: 'running' | 'completed' | 'stopped' | 'failed';
   engineMode: PerformanceEngineMode;
-  platformId: 'desktop' | 'extension' | 'android' | 'web';
+  platformId: 'desktop' | 'extension' | 'android' | 'ios' | 'web';
   executionMode: PerformanceExecutionMode;
   setupResults?: PerformanceSetupStepResult[];
   setupRefreshStats?: PerformanceSetupRefreshStats;

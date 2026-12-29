@@ -57,7 +57,7 @@ export interface RunnerSetupSplitPaneProps {
   initialItems: OpenPerformanceTab['items'];
   loopEndpoints: OpenPerformanceTab['items'];
   dataRowsInMemory: Record<string, string>[] | undefined;
-  platformId: 'desktop' | 'extension' | 'android' | 'web';
+  platformId: 'desktop' | 'extension' | 'android' | 'ios' | 'web';
   adapter: PlatformAdapter | null | undefined;
   onSelectChainStep: (stepId: string | null) => void;
   onUpdateChainSteps: (steps: ChainStepDefinition[]) => void;
