@@ -87,12 +87,11 @@ void runtime.credentialReady.finally(() => {
   ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <React.StrictMode>
       <AirrestProvider runtime={runtime}>
-        {__AIRREST_ANDROID__ ? (
+        {__AIRREST_ANDROID__ && (
           <AndroidUpdateBanner repo={androidReleaseRepository} endpoint={androidUpdateEndpoint} />
-        ) : (
-          <DesktopUpdateBanner />
         )}
         <App />
+        {!__AIRREST_ANDROID__ && <DesktopUpdateBanner />}
       </AirrestProvider>
     </React.StrictMode>,
   );

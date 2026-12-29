@@ -358,6 +358,14 @@ test('T-UPDATER-8: Desktop update banner preserves compact floating toast layout
     path.join(rootDir, 'apps/native/src/components/DesktopUpdateBanner.tsx'),
     'utf8',
   );
+  const androidBannerSrc = fs.readFileSync(
+    path.join(rootDir, 'apps/native/src/components/AndroidUpdateBanner.tsx'),
+    'utf8',
+  );
+  const nativeMainSrc = fs.readFileSync(
+    path.join(rootDir, 'apps/native/src/main.tsx'),
+    'utf8',
+  );
   const indexCss = fs.readFileSync(
     path.join(rootDir, 'apps/native/src/index.css'),
     'utf8',
@@ -368,9 +376,24 @@ test('T-UPDATER-8: Desktop update banner preserves compact floating toast layout
   assert.ok(bannerSrc.includes('role="status"'));
   assert.ok(bannerSrc.includes('!h-auto'));
   assert.ok(bannerSrc.includes('!flex-none'));
+  // Desktop update banner must stay above all modals, overlays, and autocomplete portals
+  assert.ok(bannerSrc.includes('z-[10050]'));
+  assert.ok(!bannerSrc.includes('fixed bottom-4 right-4 z-50'));
+  assert.ok(
+    nativeMainSrc.indexOf('<App />') < nativeMainSrc.indexOf('<DesktopUpdateBanner />'),
+    'DesktopUpdateBanner should render after <App /> so it stays topmost in DOM order',
+  );
+  // Android update banner stays behind modal overlays
+  assert.ok(androidBannerSrc.includes('sticky top-0 z-50'));
+  assert.ok(
+    nativeMainSrc.indexOf('<AndroidUpdateBanner') < nativeMainSrc.indexOf('<App />'),
+    'AndroidUpdateBanner should remain before <App /> so modal overlays cover it',
+  );
   assert.ok(bannerSrc.includes("t('updates.desktop.banner.headingUpdated')"));
   assert.ok(bannerSrc.includes("t('updates.desktop.actions.viewChangelog')"));
+  assert.equal(commonI18n.t('updates.desktop.banner.headingDefault'), 'AirREST Update');
   assert.equal(commonI18n.t('updates.desktop.banner.headingUpdated'), 'AirREST Updated');
+  assert.ok(!bannerSrc.includes('uppercase'), 'Desktop update banner heading should preserve AirREST casing');
   assert.equal(commonI18n.t('updates.desktop.actions.viewChangelog'), 'View changelog');
   assert.ok(bannerSrc.includes('openUrl'));
   // Root CSS selector must never stretch fixed overlays or toasts

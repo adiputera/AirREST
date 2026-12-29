@@ -1,9 +1,12 @@
 # Chrome Web Store Listings — AirREST
 
-> Last Updated: 2026-12-25
+> Last Updated: 2026-12-29
 > Store URL: https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld
 
 > Chrome Web Store release notes describe browser-extension changes only. Do not include backend, Hub, or desktop release notes here.
+
+> **v1.29.0:**
+> 1.29.0: Hid the **Server** URL row on the Cloud Workspace soft-lock screen when custom server URL editing is disabled (`allowCustomUrl: false`).
 
 > **v1.26.0 (Unreleased):**
 > 1.26.0: Added extensible server-advertised capability detection to Cloud Mode feature policy checks (failing closed whenever a capability is omitted, disabled, or unavailable) so features requiring newer or custom self-hosted backends stay hidden until supported.

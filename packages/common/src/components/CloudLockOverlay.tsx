@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { AlertTriangle, HardDrive, Loader2, LogOut, RefreshCw, ShieldAlert } from 'lucide-react';
-import { useAuthProvider, useProductPolicy } from '../context';
+import { useAuthProvider, useBackendConfig, useProductPolicy } from '../context';
 import { useStoreContext } from '../store/storeContext';
 import { useApiStore } from '../store/useApiStore';
 import { getCloudLockMessage } from '../workspace/sessionLease';
@@ -37,6 +37,7 @@ export const CloudLockOverlay: React.FC = () => {
   const contextStore = useStoreContext();
   const activeStore = contextStore || useApiStore;
   const productPolicy = useProductPolicy();
+  const backendConfig = typeof useBackendConfig === 'function' ? useBackendConfig() : { allowCustomUrl: true };
   const authProvider = useAuthProvider();
 
   const cloudConfig = activeStore((state) => state.cloudConfig);
@@ -187,6 +188,7 @@ export const CloudLockOverlay: React.FC = () => {
     };
   }, [clearAtMs, activeStore]);
 
+  const allowCustomServerUrl = backendConfig.allowCustomUrl !== false;
   const allowsOffline = productPolicy.workspace.offline !== false;
   const reasonMessage = getCloudLockMessage(cloudLockState?.reason);
   const lastVerifiedLabel = lastOnlineVerifiedAt
@@ -271,7 +273,7 @@ export const CloudLockOverlay: React.FC = () => {
               <span className="truncate font-mono text-tx-secondary">{cloudConfig.user.email}</span>
             </div>
           )}
-          {cloudConfig.apiUrl && (
+          {allowCustomServerUrl && cloudConfig.apiUrl && (
             <div className="flex items-center justify-between gap-2">
               <span>{t('account.cloudLock.serverLabel')}</span>
               <span className="truncate font-mono text-tx-secondary">{cloudConfig.apiUrl}</span>

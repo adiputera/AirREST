@@ -674,3 +674,86 @@ test('runtime airrest:check-session-lease immediately wipes matching expired sto
   runtime.dispose();
   assert.equal(listeners.get('airrest:check-session-lease')?.size, 0);
 });
+
+test('CloudLockOverlay hides server row when allowCustomUrl is false and shows it when true', () => {
+  const source = fs.readFileSync(path.join(root, 'components/CloudLockOverlay.tsx'), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.React,
+      esModuleInterop: true,
+    },
+  }).outputText;
+
+  const createElement = (type, props, ...children) => ({ type, props: props || {}, children });
+  const react = {
+    __esModule: true,
+    default: { createElement, Fragment: 'fragment' },
+    useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useMemo: (factory) => factory(),
+    useRef: (initial) => ({ current: initial }),
+    useEffect: () => {},
+  };
+  const i18nLabels = {
+    'account.cloudLock.serverLabel': 'Server:',
+    'account.cloudLock.accountLabel': 'Account:',
+    'account.cloudLock.lastVerifiedLabel': 'Last verified:',
+  };
+  const state = {
+    cloudConfig: { apiUrl: 'https://locked.example.com', user: { email: 'u@example.com' } },
+    cloudLockState: { locked: true, reason: 'offline_grace_expired', lockedAt: Date.now() },
+    lastOnlineVerifiedAt: null,
+    lastSyncedAt: null,
+    lastKnownSessionPolicy: null,
+    sessionPolicyStatus: 'unknown',
+    workspaceMode: 'cloud',
+    collections: [],
+    environments: [],
+    tabs: [],
+    openContainerTabs: [],
+    containerDescriptionDrafts: {},
+    containerAuthDrafts: {},
+    scopeCache: {},
+    verifyCloudSessionOnline: async () => ({ verified: false }),
+    setWorkspaceMode: () => {},
+    signOutCloud: async () => ({ success: true }),
+  };
+  const store = (selector) => selector(state);
+  const renderWithBackendConfig = (backendConfig) => {
+    const modules = {
+      react,
+      '../i18n': { t: (key) => i18nLabels[key] || key },
+      'lucide-react': {},
+      '../context': {
+        useAuthProvider: () => ({}),
+        useBackendConfig: () => backendConfig,
+        useProductPolicy: () => ({ workspace: { offline: true, cloud: true } }),
+      },
+      '../store/storeContext': { useStoreContext: () => store },
+      '../store/useApiStore': { useApiStore: store },
+      '../workspace/sessionLease': { getCloudLockMessage: () => 'Locked' },
+      '../workspace/cloudLockSummary': {
+        CHECK_SESSION_LEASE_EVENT: 'airrest:check-session-lease',
+        detectCloudPendingAndUnsavedChanges: () => ({ hasPendingSync: false, hasUnsavedChanges: false }),
+        formatHardWipeCountdown: () => null,
+        getHardWipeTimerDelayMs: () => 0,
+        resolveHardWipeDeadlineMs: () => null,
+      },
+      '../lib/dateFormat': { formatDateTimeOrFallback: () => 'Unknown' },
+      './ConfirmModal': { ConfirmModal: () => null },
+    };
+    const exports = {};
+    vm.runInNewContext(compiled, { exports, require: (id) => modules[id], Date }, { filename: 'CloudLockOverlay.tsx' });
+    return exports.CloudLockOverlay({});
+  };
+
+  const lockedTree = JSON.stringify(renderWithBackendConfig({ apiUrl: 'https://locked.example.com', allowCustomUrl: false }));
+  assert.ok(!lockedTree.includes('account.cloudLock.serverLabel') && !lockedTree.includes('Server:'));
+  assert.ok(!lockedTree.includes('https://locked.example.com'));
+  assert.ok(lockedTree.includes('u@example.com'));
+
+  const customTree = JSON.stringify(renderWithBackendConfig({ allowCustomUrl: true }));
+  assert.ok(customTree.includes('Server:'));
+  assert.ok(customTree.includes('https://locked.example.com'));
+});
