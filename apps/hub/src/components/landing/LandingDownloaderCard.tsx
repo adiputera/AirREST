@@ -272,7 +272,7 @@ export const LandingDownloaderCard: React.FC<LandingDownloaderCardProps> = ({
                       key={`${asset.platform}-${asset.installer_type}`}
                       className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5 min-w-0"
                     >
-                      <div className="min-w-0 space-y-1.5 sm:space-y-1">
+                      <div className="flex-1 min-w-0 space-y-1.5 sm:space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                           <span className="text-xs font-semibold text-zinc-100">
                             {formatInstallerButtonLabel(asset)}
@@ -281,26 +281,25 @@ export const LandingDownloaderCard: React.FC<LandingDownloaderCardProps> = ({
                             {formatBytes(asset.size_bytes)}
                           </span>
                         </div>
-                        <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-2 min-w-0 text-[11px] sm:text-[10px] text-zinc-500 font-mono">
-                          <span className="w-full sm:w-auto break-all sm:break-normal sm:truncate">
+                        <div className="flex flex-col items-start gap-1.5 min-w-0 text-[11px] sm:text-[10px] text-zinc-500 font-mono">
+                          <span className="w-full break-all">
                             {asset.file_name}
                           </span>
-                          <span className="hidden sm:inline shrink-0" aria-hidden="true">•</span>
                           <button
                             type="button"
                             onClick={() => onCopySha(asset)}
-                            className="inline-flex min-h-[28px] sm:min-h-0 items-center gap-1.5 sm:gap-1 rounded-md border border-zinc-800 bg-zinc-900/80 px-2 py-1 text-[10px] text-zinc-300 hover:border-zinc-700 hover:text-sky-400 sm:border-0 sm:bg-transparent sm:p-0 sm:text-zinc-400 transition shrink-0"
+                            className="inline-flex max-w-full min-h-[28px] sm:min-h-0 items-start gap-1.5 sm:gap-1 rounded-md border border-zinc-800 bg-zinc-900/80 px-2 py-1 text-left text-[10px] leading-snug text-zinc-300 hover:border-zinc-700 hover:text-sky-400 sm:border-0 sm:bg-transparent sm:p-0 sm:text-zinc-400 transition"
                             title={`SHA-256: ${asset.sha256}`}
                           >
                             {copiedSha === asset.file_name ? (
                               <>
-                                <Check className="h-3 w-3 text-emerald-400" />
+                                <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" />
                                 <span className="text-emerald-400">{t('hub.landing.shaCopied')}</span>
                               </>
                             ) : (
                               <>
-                                <Copy className="h-3 w-3" />
-                                <span>SHA-256: {asset.sha256.slice(0, 12)}…</span>
+                                <Copy className="mt-0.5 h-3 w-3 shrink-0" />
+                                <span className="break-all">SHA-256: {asset.sha256}</span>
                               </>
                             )}
                           </button>
