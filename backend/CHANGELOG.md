@@ -4,6 +4,14 @@ All notable changes to the AirREST backend service and REST API are documented i
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.30.0] - 2026-12-30
+
+### Added
+- **Release publish reconciliation `mode` (`upsert` | `replace`)**: `POST /api/v1/internal/releases` (and the release publisher CLI via `--mode`) now accepts an optional `mode` field defaulting to `upsert`. In `upsert` mode, publishing a subset of platforms merges submitted assets into the existing release without removing untouched platforms and preserves existing release notes when omitted/empty. In `replace` mode, existing assets omitted from the payload are removed and notes are overwritten directly. Invalid values return `400 BAD_REQUEST`.
+
+### Changed
+- **Scoped integrity checks and in-place asset updates on publish**: Both publish modes update matching `(platform, installer_type)` assets in place—preserving `download_count` when `sha256` is unchanged and resetting it when `sha256` changes—and run `HEAD` and background SHA-256 verification only for the assets submitted in the request.
+
 ## [1.29.0] - 2026-12-29
 
 ### Added
