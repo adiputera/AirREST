@@ -3934,7 +3934,7 @@ paths:
       tags:
         - Release Distribution
       summary: Register or upsert a unified Desktop and Android release from CI
-      description: "Registers or idempotently updates a release by version along with its platform assets, optionally activating it atomically (defaults to `activate = true`). Protected by `X-Release-Token` (static secret or short-lived `HS256`/`EdDSA` JWT with required `iat`, `exp`, `iss`, `aud`, and bounded max TTL) or Superadmin Bearer JWT (`system:settings`) when `X-Release-Token` is omitted."
+      description: "Registers or idempotently updates a release by version according to `mode` (`upsert` by default, or `replace`), optionally activating it atomically (defaults to `activate = true`). In `upsert` mode, merges submitted assets by `(platform, installer_type)` without removing untouched assets for other platforms and preserves existing `notes` when omitted/empty. In `replace` mode, removes existing assets omitted from `assets` and overwrites `notes` directly. In both modes, preserves `download_count` when `sha256` matches and resets `download_count` when `sha256` changes. Integrity checks (`HEAD` and background SHA-256 streaming) run only for the submitted assets. Protected by `X-Release-Token` (static secret or short-lived `HS256`/`EdDSA` JWT with required `iat`, `exp`, `iss`, `aud`, and bounded max TTL) or Superadmin Bearer JWT (`system:settings`) when `X-Release-Token` is omitted."
       security:
         - ReleaseTokenAuth: []
         - BearerAuth: []
@@ -8463,6 +8463,11 @@ components:
           type: string
         activate:
           type: [boolean, 'null']
+        mode:
+          type: [string, 'null']
+          enum: [upsert, replace, null]
+          default: upsert
+          description: Asset reconciliation mode (`upsert` merges submitted assets while preserving untouched platforms; `replace` removes omitted assets and overwrites `notes`). Defaults to `upsert` when omitted.
         assets:
           type: array
           minItems: 1

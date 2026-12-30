@@ -45,6 +45,12 @@ const (
 	ReleaseVerificationError    = "error"
 )
 
+// Release publish asset reconciliation mode constants.
+const (
+	ReleasePublishModeUpsert  = "upsert"
+	ReleasePublishModeReplace = "replace"
+)
+
 // AppReleaseAsset represents a single platform installer or updater bundle belonging to a release.
 type AppReleaseAsset struct {
 	ID                 uuid.UUID  `json:"id"`

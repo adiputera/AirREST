@@ -2758,7 +2758,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"version\": \"1.25.1\",\n  \"notes\": \"Initial self-hosted release\",\n  \"activate\": true,\n  \"assets\": []\n}"
+              "raw": "{\n  \"version\": \"1.25.1\",\n  \"notes\": \"Initial self-hosted release\",\n  \"activate\": true,\n  \"mode\": \"upsert\",\n  \"assets\": []\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/internal/releases",

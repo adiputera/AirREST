@@ -53,7 +53,7 @@ var (
 
 // ReleaseStore defines persistence operations required by ReleaseService.
 type ReleaseStore interface {
-	UpsertAndMaybeActivate(ctx context.Context, release *domain.AppRelease, assets []domain.AppReleaseAsset, activate bool) (*domain.AppRelease, error)
+	UpsertAndMaybeActivate(ctx context.Context, release *domain.AppRelease, assets []domain.AppReleaseAsset, activate bool, mode string) (*domain.AppRelease, error)
 	GetByID(ctx context.Context, releaseID uuid.UUID) (*domain.AppRelease, error)
 	GetActive(ctx context.Context) (*domain.AppRelease, error)
 	List(ctx context.Context) ([]*domain.AppRelease, error)
@@ -87,6 +87,7 @@ type PublishReleaseInput struct {
 	PubDate     *time.Time                 `json:"pub_date,omitempty"`
 	PublishedBy string                     `json:"published_by,omitempty"`
 	Activate    *bool                      `json:"activate,omitempty"`
+	Mode        string                     `json:"mode,omitempty"`
 	Assets      []PublishReleaseAssetInput `json:"assets"`
 }
 
@@ -177,6 +178,10 @@ func (s *ReleaseService) Publish(ctx context.Context, input PublishReleaseInput,
 	if len(input.Assets) == 0 {
 		return nil, fmt.Errorf("%w: at least one release asset is required", ErrInvalidReleaseInput)
 	}
+	mode, err := normalizeReleasePublishMode(input.Mode)
+	if err != nil {
+		return nil, err
+	}
 
 	pubDate := s.now()
 	if input.PubDate != nil && !input.PubDate.IsZero() {
@@ -235,7 +240,7 @@ func (s *ReleaseService) Publish(ctx context.Context, input PublishReleaseInput,
 		PublishedBy: publishedBy,
 	}
 
-	stored, err := s.store.UpsertAndMaybeActivate(ctx, rel, assets, activate)
+	stored, err := s.store.UpsertAndMaybeActivate(ctx, rel, assets, activate, mode)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrReleaseUnavailable, err)
 	}
@@ -244,6 +249,10 @@ func (s *ReleaseService) Publish(ctx context.Context, input PublishReleaseInput,
 		s.integrity.invalidateRelease(stored.Version)
 		if s.hasIntegrityCheck() {
 			for _, asset := range stored.Assets {
+				key := asset.Platform + "::" + asset.InstallerType
+				if _, submitted := seen[key]; !submitted {
+					continue
+				}
 				s.enqueueAssetVerification(stored.Version, asset, "publish")
 			}
 		}
@@ -251,9 +260,11 @@ func (s *ReleaseService) Publish(ctx context.Context, input PublishReleaseInput,
 
 	s.populateAssetURLs(stored)
 	auditMeta := map[string]any{
-		"version":     stored.Version,
-		"activate":    activate,
-		"asset_count": len(stored.Assets),
+		"version":              stored.Version,
+		"mode":                 mode,
+		"activate":             activate,
+		"asset_count":          len(stored.Assets),
+		"upserted_asset_count": len(assets),
 	}
 	if actor == nil && hasPublisherAuth && publisherAuth.AuthMode != "" {
 		auditMeta["auth_mode"] = publisherAuth.AuthMode
@@ -757,6 +768,17 @@ func updaterInstallerPrecedence(osFamily, installerType string) int {
 		}
 	}
 	return 99
+}
+
+func normalizeReleasePublishMode(raw string) (string, error) {
+	mode := strings.ToLower(strings.TrimSpace(raw))
+	if mode == "" {
+		return domain.ReleasePublishModeUpsert, nil
+	}
+	if mode == domain.ReleasePublishModeUpsert || mode == domain.ReleasePublishModeReplace {
+		return mode, nil
+	}
+	return "", fmt.Errorf("%w: mode must be \"upsert\" or \"replace\"", ErrInvalidReleaseInput)
 }
 
 func validateReleaseAsset(raw PublishReleaseAssetInput) (domain.AppReleaseAsset, error) {

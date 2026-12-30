@@ -29,9 +29,12 @@ func newFakeReleaseStore() *fakeReleaseStore {
 	return &fakeReleaseStore{releases: make(map[uuid.UUID]*domain.AppRelease)}
 }
 
-func (f *fakeReleaseStore) UpsertAndMaybeActivate(_ context.Context, rel *domain.AppRelease, assets []domain.AppReleaseAsset, activate bool) (*domain.AppRelease, error) {
+func (f *fakeReleaseStore) UpsertAndMaybeActivate(_ context.Context, rel *domain.AppRelease, assets []domain.AppReleaseAsset, activate bool, mode string) (*domain.AppRelease, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if mode == "" {
+		mode = domain.ReleasePublishModeUpsert
+	}
 	var existing *domain.AppRelease
 	for _, r := range f.releases {
 		if r.Version == rel.Version {
@@ -45,22 +48,65 @@ func (f *fakeReleaseStore) UpsertAndMaybeActivate(_ context.Context, rel *domain
 		existing = &domain.AppRelease{ID: id, Version: rel.Version, CreatedAt: now}
 		f.releases[id] = existing
 	}
-	existing.Notes = rel.Notes
+	if mode == domain.ReleasePublishModeReplace || rel.Notes != "" {
+		existing.Notes = rel.Notes
+	}
 	existing.PubDate = rel.PubDate
 	existing.PublishedBy = rel.PublishedBy
 	existing.UpdatedAt = now
-	existing.Assets = make([]domain.AppReleaseAsset, len(assets))
-	for i, a := range assets {
-		a.ID = uuid.New()
-		a.ReleaseID = existing.ID
-		a.CreatedAt = now
-		existing.Assets[i] = a
+	byKey := make(map[string]domain.AppReleaseAsset, len(existing.Assets))
+	for _, a := range existing.Assets {
+		byKey[a.Platform+"::"+a.InstallerType] = a
+	}
+	if mode == domain.ReleasePublishModeReplace {
+		replaced := make([]domain.AppReleaseAsset, 0, len(assets))
+		for _, a := range assets {
+			if prev, exists := byKey[a.Platform+"::"+a.InstallerType]; exists {
+				a.ID = prev.ID
+				a.ReleaseID = existing.ID
+				a.CreatedAt = prev.CreatedAt
+				if prev.SHA256 == a.SHA256 && prev.DownloadCount > a.DownloadCount {
+					a.DownloadCount = prev.DownloadCount
+				}
+			} else {
+				a.ID = uuid.New()
+				a.ReleaseID = existing.ID
+				a.CreatedAt = now
+			}
+			replaced = append(replaced, a)
+		}
+		existing.Assets = replaced
+	} else {
+		idxByKey := make(map[string]int, len(existing.Assets))
+		for i, a := range existing.Assets {
+			idxByKey[a.Platform+"::"+a.InstallerType] = i
+		}
+		for _, a := range assets {
+			key := a.Platform + "::" + a.InstallerType
+			if idx, exists := idxByKey[key]; exists {
+				prev := existing.Assets[idx]
+				a.ID = prev.ID
+				a.ReleaseID = existing.ID
+				a.CreatedAt = prev.CreatedAt
+				if prev.SHA256 == a.SHA256 && prev.DownloadCount > a.DownloadCount {
+					a.DownloadCount = prev.DownloadCount
+				}
+				existing.Assets[idx] = a
+			} else {
+				a.ID = uuid.New()
+				a.ReleaseID = existing.ID
+				a.CreatedAt = now
+				existing.Assets = append(existing.Assets, a)
+				idxByKey[key] = len(existing.Assets) - 1
+			}
+		}
 	}
 	if activate {
 		for _, r := range f.releases {
 			r.IsActive = r.ID == existing.ID
 		}
 	}
+	existing.ComputeTotalDownloadCount()
 	return cloneRelease(existing), nil
 }
 
@@ -464,5 +510,134 @@ func TestReleaseServiceUsesPublisherAuthActor(t *testing.T) {
 	}
 	if rel.PublishedBy != "github-actions" {
 		t.Fatalf("expected published_by=github-actions, got %q", rel.PublishedBy)
+	}
+}
+
+func TestReleaseServicePartialUpsertPreservesAssetsAndScopesVerification(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeReleaseStore()
+	pubProvider, err := releasestorage.NewPublicURLProvider("https://cdn.example.com/releases")
+	if err != nil {
+		t.Fatalf("new public provider: %v", err)
+	}
+	probe := &fakeBlobProbe{
+		headRes: map[string]BlobHeadResult{
+			"airrest-1.30.0-android-arm64.apk": {ETag: `"apk-1"`, ContentLength: 9, StatusCode: http.StatusOK},
+			"AirREST_1.30.0_x64-setup.exe":     {ETag: `"win-1"`, ContentLength: 9, StatusCode: http.StatusOK},
+		},
+		data: map[string]string{
+			"airrest-1.30.0-android-arm64.apk": "apk-bytes",
+			"AirREST_1.30.0_x64-setup.exe":     "exe-bytes",
+		},
+	}
+	svc := NewReleaseService(store, pubProvider, "https://hub.example.com")
+	svc.SetIntegrityChecker(ReleaseIntegrityConfig{Enabled: true, CacheTTL: time.Minute, HeadTimeout: time.Second}, probe)
+	defer svc.Close()
+
+	// Publish Android first
+	rel1, err := svc.Publish(ctx, PublishReleaseInput{
+		Version: "1.30.0",
+		Notes:   "Initial release notes",
+		Assets: []PublishReleaseAssetInput{
+			{
+				OSFamily:      "android",
+				Platform:      "android-arm64",
+				InstallerType: "apk",
+				ArchLabel:     "ARM64",
+				FileName:      "airrest-1.30.0-android-arm64.apk",
+				StoragePath:   "releases/v1.30.0/airrest-1.30.0-android-arm64.apk",
+				SizeBytes:     9,
+				SHA256:        sha256Hex("apk-bytes"),
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("publish android: %v", err)
+	}
+	svc.integrity.wg.Wait()
+
+	headsAfterFirst := probe.heads
+	sig := validMinisignSig()
+	// Publish Windows only later with empty notes
+	rel2, err := svc.Publish(ctx, PublishReleaseInput{
+		Version: "1.30.0",
+		Notes:   "",
+		Assets: []PublishReleaseAssetInput{
+			{
+				OSFamily:          "windows",
+				Platform:          "windows-x86_64",
+				InstallerType:     "nsis",
+				ArchLabel:         "x64",
+				FileName:          "AirREST_1.30.0_x64-setup.exe",
+				StoragePath:       "releases/v1.30.0/AirREST_1.30.0_x64-setup.exe",
+				Signature:         &sig,
+				SizeBytes:         9,
+				SHA256:            sha256Hex("exe-bytes"),
+				IsUpdaterArtifact: true,
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("publish windows only: %v", err)
+	}
+	svc.integrity.wg.Wait()
+
+	if rel2.ID != rel1.ID {
+		t.Fatalf("expected same release ID on partial upsert")
+	}
+	if rel2.Notes != "Initial release notes" {
+		t.Fatalf("expected existing notes to be preserved, got %q", rel2.Notes)
+	}
+	if len(rel2.Assets) != 2 {
+		t.Fatalf("expected 2 merged assets, got %d", len(rel2.Assets))
+	}
+	if probe.heads-headsAfterFirst != 1 {
+		t.Fatalf("expected HEAD probe only for the submitted Windows asset, got %d probes", probe.heads-headsAfterFirst)
+	}
+
+	// Invalid mode rejected
+	if _, err := svc.Publish(ctx, PublishReleaseInput{
+		Version: "1.30.0",
+		Mode:    "merge_invalid",
+		Assets: []PublishReleaseAssetInput{
+			{
+				OSFamily:      "android",
+				Platform:      "android-arm64",
+				InstallerType: "apk",
+				ArchLabel:     "ARM64",
+				FileName:      "airrest-1.30.0-android-arm64.apk",
+				StoragePath:   "releases/v1.30.0/airrest-1.30.0-android-arm64.apk",
+				SizeBytes:     9,
+				SHA256:        sha256Hex("apk-bytes"),
+			},
+		},
+	}, nil); !errors.Is(err, ErrInvalidReleaseInput) {
+		t.Fatalf("expected ErrInvalidReleaseInput for invalid mode, got %v", err)
+	}
+
+	// Replace mode drops omitted Windows asset and updates notes even when empty
+	rel3, err := svc.Publish(ctx, PublishReleaseInput{
+		Version: "1.30.0",
+		Mode:    "replace",
+		Notes:   "",
+		Assets: []PublishReleaseAssetInput{
+			{
+				OSFamily:      "android",
+				Platform:      "android-arm64",
+				InstallerType: "apk",
+				ArchLabel:     "ARM64",
+				FileName:      "airrest-1.30.0-android-arm64.apk",
+				StoragePath:   "releases/v1.30.0/airrest-1.30.0-android-arm64.apk",
+				SizeBytes:     9,
+				SHA256:        sha256Hex("apk-bytes"),
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("publish replace mode: %v", err)
+	}
+	svc.integrity.wg.Wait()
+	if len(rel3.Assets) != 1 || rel3.Assets[0].Platform != "android-arm64" || rel3.Notes != "" {
+		t.Fatalf("expected replace mode to keep only android asset and clear notes, got %+v", rel3)
 	}
 }

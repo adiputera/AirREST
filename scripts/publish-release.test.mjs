@@ -44,7 +44,12 @@ test('buildReleasePayload classifies multi-OS installers, macOS dmg/app split, a
     assert.equal(payload.version, '1.25.1');
     assert.equal(payload.published_by, 'ci');
     assert.equal(payload.activate, true);
+    assert.equal(payload.mode, 'upsert');
     assert.equal(payload.assets.length, 8);
+
+    const replacePayload = buildReleasePayload({ dir, version: 'v1.25.1', notes: 'Release notes', mode: 'REPLACE' });
+    assert.equal(replacePayload.mode, 'replace');
+    assert.throws(() => buildReleasePayload({ dir, version: 'v1.25.1', notes: 'Release notes', mode: 'append' }), /expected upsert or replace/);
 
     const byType = Object.fromEntries(payload.assets.map((a) => [`${a.platform}:${a.installer_type}`, a]));
     assert.equal(byType['windows-x86_64:nsis'].storage_path, 'releases/v1.25.1/AirREST_1.25.1_x64-setup.exe');

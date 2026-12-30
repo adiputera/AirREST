@@ -38,13 +38,22 @@ func rollbackReleaseTx(ctx context.Context, tx pgx.Tx, op string) {
 	}
 }
 
-// UpsertAndMaybeActivate registers or updates a release by version, replaces its assets, and optionally marks it active.
+// UpsertAndMaybeActivate registers or updates a release by version, reconciles its assets
+// according to mode ("upsert" merges by platform/installer_type; "replace" removes omitted assets),
+// and optionally marks it active.
 func (r *ReleaseRepository) UpsertAndMaybeActivate(
 	ctx context.Context,
 	release *domain.AppRelease,
 	assets []domain.AppReleaseAsset,
 	activate bool,
+	mode string,
 ) (*domain.AppRelease, error) {
+	if mode == "" {
+		mode = domain.ReleasePublishModeUpsert
+	}
+	if mode != domain.ReleasePublishModeUpsert && mode != domain.ReleasePublishModeReplace {
+		return nil, fmt.Errorf("invalid release publish mode %q", mode)
+	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin release upsert: %w", err)
@@ -57,16 +66,31 @@ func (r *ReleaseRepository) UpsertAndMaybeActivate(
 	}
 
 	var stored domain.AppRelease
-	err = tx.QueryRow(ctx, `
-		INSERT INTO app_releases (version, notes, pub_date, is_active, published_by)
-		VALUES ($1, $2, $3, FALSE, $4)
-		ON CONFLICT (version) DO UPDATE SET
-			notes = EXCLUDED.notes,
-			pub_date = EXCLUDED.pub_date,
-			published_by = EXCLUDED.published_by,
-			updated_at = NOW()
-		RETURNING id, version, notes, pub_date, is_active, published_by, created_at, updated_at
-	`, release.Version, release.Notes, pubDate, release.PublishedBy).Scan(
+	var upsertSQL string
+	if mode == domain.ReleasePublishModeReplace {
+		upsertSQL = `
+			INSERT INTO app_releases (version, notes, pub_date, is_active, published_by)
+			VALUES ($1, $2, $3, FALSE, $4)
+			ON CONFLICT (version) DO UPDATE SET
+				notes = EXCLUDED.notes,
+				pub_date = EXCLUDED.pub_date,
+				published_by = EXCLUDED.published_by,
+				updated_at = NOW()
+			RETURNING id, version, notes, pub_date, is_active, published_by, created_at, updated_at
+		`
+	} else {
+		upsertSQL = `
+			INSERT INTO app_releases (version, notes, pub_date, is_active, published_by)
+			VALUES ($1, $2, $3, FALSE, $4)
+			ON CONFLICT (version) DO UPDATE SET
+				notes = CASE WHEN EXCLUDED.notes <> '' THEN EXCLUDED.notes ELSE app_releases.notes END,
+				pub_date = EXCLUDED.pub_date,
+				published_by = EXCLUDED.published_by,
+				updated_at = NOW()
+			RETURNING id, version, notes, pub_date, is_active, published_by, created_at, updated_at
+		`
+	}
+	err = tx.QueryRow(ctx, upsertSQL, release.Version, release.Notes, pubDate, release.PublishedBy).Scan(
 		&stored.ID,
 		&stored.Version,
 		&stored.Notes,
@@ -80,58 +104,52 @@ func (r *ReleaseRepository) UpsertAndMaybeActivate(
 		return nil, fmt.Errorf("upsert app_releases: %w", err)
 	}
 
-	// Preserve existing download counts when re-publishing the exact same asset checksum.
-	existingCounts := make(map[string]int64)
-	countRows, err := tx.Query(ctx, `
-		SELECT platform, installer_type, sha256, download_count
-		FROM app_release_assets
-		WHERE release_id = $1
-	`, stored.ID)
-	if err != nil {
-		return nil, fmt.Errorf("query existing release asset download counts: %w", err)
-	}
-	for countRows.Next() {
-		var platform, installerType, sha string
-		var count int64
-		if err := countRows.Scan(&platform, &installerType, &sha, &count); err != nil {
-			countRows.Close()
-			return nil, fmt.Errorf("scan existing release asset download count: %w", err)
+	if mode == domain.ReleasePublishModeReplace {
+		assetKeys := make([]string, 0, len(assets))
+		for _, asset := range assets {
+			assetKeys = append(assetKeys, asset.Platform+"::"+asset.InstallerType)
 		}
-		existingCounts[platform+"::"+installerType+"::"+sha] = count
-	}
-	if err := countRows.Err(); err != nil {
-		countRows.Close()
-		return nil, fmt.Errorf("iterate existing release asset download counts: %w", err)
-	}
-	countRows.Close()
-
-	if _, err := tx.Exec(ctx, `DELETE FROM app_release_assets WHERE release_id = $1`, stored.ID); err != nil {
-		return nil, fmt.Errorf("clear existing release assets: %w", err)
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM app_release_assets
+			WHERE release_id = $1
+			  AND NOT ((platform || '::' || installer_type) = ANY($2::text[]))
+		`, stored.ID, assetKeys); err != nil {
+			return nil, fmt.Errorf("prune omitted release assets: %w", err)
+		}
 	}
 
-	storedAssets := make([]domain.AppReleaseAsset, 0, len(assets))
 	for _, asset := range assets {
 		status := asset.VerificationStatus
 		if status == "" {
 			status = domain.ReleaseVerificationPending
 		}
-		downloadCount := asset.DownloadCount
-		if prevCount, ok := existingCounts[asset.Platform+"::"+asset.InstallerType+"::"+asset.SHA256]; ok && prevCount > downloadCount {
-			downloadCount = prevCount
-		}
-		var saved domain.AppReleaseAsset
-		err = tx.QueryRow(ctx, `
+		if _, err = tx.Exec(ctx, `
 			INSERT INTO app_release_assets (
 				release_id, os_family, platform, installer_type, arch_label,
 				file_name, storage_path, signature, size_bytes, sha256,
 				is_updater_artifact, is_download_visible, download_count,
 				verified_etag, verification_status, verified_at, verification_error, last_checked_at
 			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
-			RETURNING id, release_id, os_family, platform, installer_type, arch_label,
-			          file_name, storage_path, signature, size_bytes, sha256,
-			          is_updater_artifact, is_download_visible, download_count,
-			          verified_etag, verification_status, verified_at, verification_error, last_checked_at,
-			          created_at
+			ON CONFLICT (release_id, platform, installer_type) DO UPDATE SET
+				os_family = EXCLUDED.os_family,
+				arch_label = EXCLUDED.arch_label,
+				file_name = EXCLUDED.file_name,
+				storage_path = EXCLUDED.storage_path,
+				signature = EXCLUDED.signature,
+				size_bytes = EXCLUDED.size_bytes,
+				sha256 = EXCLUDED.sha256,
+				is_updater_artifact = EXCLUDED.is_updater_artifact,
+				is_download_visible = EXCLUDED.is_download_visible,
+				download_count = CASE
+					WHEN app_release_assets.sha256 = EXCLUDED.sha256
+						THEN GREATEST(app_release_assets.download_count, EXCLUDED.download_count)
+					ELSE EXCLUDED.download_count
+				END,
+				verified_etag = EXCLUDED.verified_etag,
+				verification_status = EXCLUDED.verification_status,
+				verified_at = EXCLUDED.verified_at,
+				verification_error = EXCLUDED.verification_error,
+				last_checked_at = EXCLUDED.last_checked_at
 		`,
 			stored.ID,
 			asset.OSFamily,
@@ -145,38 +163,15 @@ func (r *ReleaseRepository) UpsertAndMaybeActivate(
 			asset.SHA256,
 			asset.IsUpdaterArtifact,
 			asset.IsDownloadVisible,
-			downloadCount,
+			asset.DownloadCount,
 			asset.VerifiedETag,
 			status,
 			asset.VerifiedAt,
 			asset.VerificationError,
 			asset.LastCheckedAt,
-		).Scan(
-			&saved.ID,
-			&saved.ReleaseID,
-			&saved.OSFamily,
-			&saved.Platform,
-			&saved.InstallerType,
-			&saved.ArchLabel,
-			&saved.FileName,
-			&saved.StoragePath,
-			&saved.Signature,
-			&saved.SizeBytes,
-			&saved.SHA256,
-			&saved.IsUpdaterArtifact,
-			&saved.IsDownloadVisible,
-			&saved.DownloadCount,
-			&saved.VerifiedETag,
-			&saved.VerificationStatus,
-			&saved.VerifiedAt,
-			&saved.VerificationError,
-			&saved.LastCheckedAt,
-			&saved.CreatedAt,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("insert app_release_assets: %w", err)
+		); err != nil {
+			return nil, fmt.Errorf("upsert app_release_assets: %w", err)
 		}
-		storedAssets = append(storedAssets, saved)
 	}
 
 	if activate {
@@ -186,10 +181,18 @@ func (r *ReleaseRepository) UpsertAndMaybeActivate(
 		stored.IsActive = true
 	}
 
+	assetMap, err := r.listAssetsByReleaseIDs(ctx, tx, []uuid.UUID{stored.ID})
+	if err != nil {
+		return nil, err
+	}
+	stored.Assets = assetMap[stored.ID]
+	if stored.Assets == nil {
+		stored.Assets = []domain.AppReleaseAsset{}
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit release upsert: %w", err)
 	}
-	stored.Assets = storedAssets
 	stored.ComputeTotalDownloadCount()
 	return &stored, nil
 }

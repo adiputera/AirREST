@@ -133,6 +133,19 @@ function classifyReleaseFile(fileName) {
   return null;
 }
 
+const VALID_RELEASE_PUBLISH_MODES = new Set(['upsert', 'replace']);
+
+/**
+ * Validates and normalizes the release publish reconciliation mode.
+ */
+export function normalizeReleasePublishMode(mode = 'upsert') {
+  const normalized = String(mode ?? '').trim().toLowerCase() || 'upsert';
+  if (!VALID_RELEASE_PUBLISH_MODES.has(normalized)) {
+    throw new Error(`Invalid release publish mode "${mode}" (expected upsert or replace).`);
+  }
+  return normalized;
+}
+
 /**
  * Discovers staged installer binaries and `.sig` files and constructs the backend publish payload.
  */
@@ -141,9 +154,11 @@ export function buildReleasePayload({
   version,
   notes,
   activate = true,
+  mode = 'upsert',
   publishedBy = 'ci',
   storagePrefix,
 }) {
+  const resolvedMode = normalizeReleasePublishMode(mode);
   const cleanVersion = String(version ?? '').trim().replace(/^(desktop-|android-)?v/, '');
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(cleanVersion)) {
     throw new Error(`Invalid semantic version: ${version}`);
@@ -220,6 +235,7 @@ export function buildReleasePayload({
     pub_date: new Date().toISOString(),
     published_by: publishedBy,
     activate: Boolean(activate),
+    mode: resolvedMode,
     assets,
   };
 }
@@ -439,6 +455,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
         'api-url': { type: 'string' },
         'published-by': { type: 'string', default: 'ci' },
         'storage-prefix': { type: 'string' },
+        mode: { type: 'string', default: 'upsert' },
         draft: { type: 'boolean', default: false },
         'dry-run': { type: 'boolean', default: false },
       },
@@ -449,6 +466,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       dir: values.dir,
       version,
       activate: !values.draft,
+      mode: values.mode,
       publishedBy: values['published-by'],
       storagePrefix: values['storage-prefix'],
     });

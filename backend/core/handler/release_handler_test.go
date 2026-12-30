@@ -23,24 +23,77 @@ type handlerFakeReleaseStore struct {
 	releases map[uuid.UUID]*domain.AppRelease
 }
 
-func (f *handlerFakeReleaseStore) UpsertAndMaybeActivate(_ context.Context, rel *domain.AppRelease, assets []domain.AppReleaseAsset, activate bool) (*domain.AppRelease, error) {
-	id := uuid.New()
-	saved := *rel
-	saved.ID = id
-	saved.IsActive = activate
-	saved.Assets = make([]domain.AppReleaseAsset, len(assets))
-	for i, a := range assets {
-		a.ID = uuid.New()
-		a.ReleaseID = id
-		saved.Assets[i] = a
+func (f *handlerFakeReleaseStore) UpsertAndMaybeActivate(_ context.Context, rel *domain.AppRelease, assets []domain.AppReleaseAsset, activate bool, mode string) (*domain.AppRelease, error) {
+	if mode == "" {
+		mode = domain.ReleasePublishModeUpsert
+	}
+	var existing *domain.AppRelease
+	for _, r := range f.releases {
+		if r.Version == rel.Version {
+			existing = r
+			break
+		}
+	}
+	if existing == nil {
+		id := uuid.New()
+		existing = &domain.AppRelease{ID: id, Version: rel.Version}
+		f.releases[id] = existing
+	}
+	if mode == domain.ReleasePublishModeReplace || rel.Notes != "" {
+		existing.Notes = rel.Notes
+	}
+	existing.PubDate = rel.PubDate
+	existing.PublishedBy = rel.PublishedBy
+	if mode == domain.ReleasePublishModeReplace {
+		prevByKey := make(map[string]domain.AppReleaseAsset, len(existing.Assets))
+		for _, a := range existing.Assets {
+			prevByKey[a.Platform+"::"+a.InstallerType] = a
+		}
+		replaced := make([]domain.AppReleaseAsset, 0, len(assets))
+		for _, a := range assets {
+			if prev, exists := prevByKey[a.Platform+"::"+a.InstallerType]; exists {
+				a.ID = prev.ID
+				a.ReleaseID = existing.ID
+				if prev.SHA256 == a.SHA256 && prev.DownloadCount > a.DownloadCount {
+					a.DownloadCount = prev.DownloadCount
+				}
+			} else {
+				a.ID = uuid.New()
+				a.ReleaseID = existing.ID
+			}
+			replaced = append(replaced, a)
+		}
+		existing.Assets = replaced
+	} else {
+		byKey := make(map[string]int, len(existing.Assets))
+		for i, a := range existing.Assets {
+			byKey[a.Platform+"::"+a.InstallerType] = i
+		}
+		for _, a := range assets {
+			key := a.Platform + "::" + a.InstallerType
+			if idx, exists := byKey[key]; exists {
+				prev := existing.Assets[idx]
+				a.ID = prev.ID
+				a.ReleaseID = existing.ID
+				if prev.SHA256 == a.SHA256 && prev.DownloadCount > a.DownloadCount {
+					a.DownloadCount = prev.DownloadCount
+				}
+				existing.Assets[idx] = a
+			} else {
+				a.ID = uuid.New()
+				a.ReleaseID = existing.ID
+				existing.Assets = append(existing.Assets, a)
+				byKey[key] = len(existing.Assets) - 1
+			}
+		}
 	}
 	if activate {
 		for _, r := range f.releases {
-			r.IsActive = false
+			r.IsActive = r.ID == existing.ID
 		}
 	}
-	f.releases[id] = &saved
-	return &saved, nil
+	existing.ComputeTotalDownloadCount()
+	return existing, nil
 }
 func (f *handlerFakeReleaseStore) GetByID(_ context.Context, id uuid.UUID) (*domain.AppRelease, error) {
 	r, ok := f.releases[id]
@@ -298,5 +351,84 @@ func TestReleaseHandlerLifecycleAndRedirect(t *testing.T) {
 	}
 	if shownLatest.Data.Release == nil || len(shownLatest.Data.Release.Assets) != 1 {
 		t.Fatalf("expected 1 visible asset after re-show, got %+v", shownLatest.Data.Release)
+	}
+
+	// Publishing a second platform asset for the same version merges instead of replacing
+	winSum := sha256.Sum256([]byte("exe"))
+	winBody := `{
+		"version":"1.25.1",
+		"assets":[{
+			"os_family":"windows",
+			"platform":"windows-x86_64",
+			"installer_type":"nsis",
+			"arch_label":"x64",
+			"file_name":"AirREST_1.25.1_x64-setup.exe",
+			"storage_path":"releases/v1.25.1/AirREST_1.25.1_x64-setup.exe",
+			"size_bytes":3,
+			"sha256":"` + hex.EncodeToString(winSum[:]) + `",
+			"is_updater_artifact":false
+		}]
+	}`
+	winRec := httptest.NewRecorder()
+	r.ServeHTTP(winRec, httptest.NewRequest(http.MethodPost, "/api/v1/internal/releases", strings.NewReader(winBody)))
+	if winRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 on partial upsert, got %d: %s", winRec.Code, winRec.Body.String())
+	}
+	var mergedEnvelope struct {
+		Data domain.AppRelease `json:"data"`
+	}
+	if err := json.Unmarshal(winRec.Body.Bytes(), &mergedEnvelope); err != nil {
+		t.Fatalf("decode merged release response: %v", err)
+	}
+	if len(mergedEnvelope.Data.Assets) != 2 || mergedEnvelope.Data.Notes != "Initial release" || mergedEnvelope.Data.TotalDownloadCount != 1 {
+		t.Fatalf("expected 2 merged assets with preserved notes and download count=1, got %+v", mergedEnvelope.Data)
+	}
+
+	// Invalid mode returns 400 BAD_REQUEST
+	badModeRec := httptest.NewRecorder()
+	r.ServeHTTP(badModeRec, httptest.NewRequest(http.MethodPost, "/api/v1/internal/releases", strings.NewReader(`{
+		"version":"1.25.1",
+		"mode":"unknown",
+		"assets":[{
+			"os_family":"windows",
+			"platform":"windows-x86_64",
+			"installer_type":"nsis",
+			"file_name":"AirREST_1.25.1_x64-setup.exe",
+			"storage_path":"releases/v1.25.1/AirREST_1.25.1_x64-setup.exe",
+			"size_bytes":3,
+			"sha256":"`+hex.EncodeToString(winSum[:])+`"
+		}]
+	}`)))
+	if badModeRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid publish mode, got %d: %s", badModeRec.Code, badModeRec.Body.String())
+	}
+
+	// Explicit mode=replace removes omitted assets
+	replaceRec := httptest.NewRecorder()
+	r.ServeHTTP(replaceRec, httptest.NewRequest(http.MethodPost, "/api/v1/internal/releases", strings.NewReader(`{
+		"version":"1.25.1",
+		"mode":"replace",
+		"notes":"Replaced release",
+		"assets":[{
+			"os_family":"windows",
+			"platform":"windows-x86_64",
+			"installer_type":"nsis",
+			"file_name":"AirREST_1.25.1_x64-setup.exe",
+			"storage_path":"releases/v1.25.1/AirREST_1.25.1_x64-setup.exe",
+			"size_bytes":3,
+			"sha256":"`+hex.EncodeToString(winSum[:])+`"
+		}]
+	}`)))
+	if replaceRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for replace mode, got %d: %s", replaceRec.Code, replaceRec.Body.String())
+	}
+	var replacedEnvelope struct {
+		Data domain.AppRelease `json:"data"`
+	}
+	if err := json.Unmarshal(replaceRec.Body.Bytes(), &replacedEnvelope); err != nil {
+		t.Fatalf("decode replaced release response: %v", err)
+	}
+	if len(replacedEnvelope.Data.Assets) != 1 || replacedEnvelope.Data.Assets[0].Platform != "windows-x86_64" || replacedEnvelope.Data.Notes != "Replaced release" {
+		t.Fatalf("expected only Windows asset after replace mode, got %+v", replacedEnvelope.Data)
 	}
 }
