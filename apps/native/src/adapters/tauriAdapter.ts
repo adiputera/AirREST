@@ -560,6 +560,7 @@ export function dialogFilters(options?: FileOptions & { mimeType?: string }): Fi
         const lower = extension.toLowerCase();
         if (lower === 'json') return 'application/json';
         if (lower === 'csv') return 'text/csv';
+        if (lower === 'yaml' || lower === 'yml') return 'application/yaml';
         if (lower === 'http' || lower === 'rest') return 'text/plain';
         return extension;
       }),

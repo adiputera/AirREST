@@ -3,11 +3,6 @@ import { useApiStore } from '../store/useApiStore';
 import { useStoreContext } from '../store/storeContext';
 import { parseCurlCommand } from '../lib/curl';
 import {
-  importPostmanCollectionWithSummary,
-  importPostmanEnvironment,
-  detectPostmanJsonType,
-} from '../lib/postman';
-import {
   ImportBatchItem,
   ImportBatchItemOutcome,
   ImportBatchStats,
@@ -23,11 +18,7 @@ import {
   formatBatchImportSummary,
   isImportCandidateFile,
   readBrowserFiles,
-  MAX_IMPORT_FILE_BYTES,
-  getImportUtf8ByteLength,
 } from '../lib/importBatch';
-import { isStrictHttpFileText, parseHttpFile } from '../lib/httpFile';
-import { isHttpClientEnvJson, importHttpClientEnvironments } from '../lib/httpEnv';
 import {
   compareCollections,
   generateCopyCollectionName,
@@ -47,10 +38,10 @@ import {
   queueInitialRequestEditorSection,
   resolveInitialCurlSection,
 } from './requestEditorSectionState';
-import { parseShareableReportJson } from '../lib/reportShare';
 import { ReportImportResolveModal } from './performance/ReportImportResolveModal';
 import { useReportImporter } from './performance/useReportImporter';
 import { useImportFileIngestion } from './import/useImportFileIngestion';
+import { usePasteImport } from './import/usePasteImport';
 import { EnvironmentConflictStep } from './import/EnvironmentConflictStep';
 import { CollectionConflictStep } from './import/CollectionConflictStep';
 import { BatchImportChecklistStep } from './import/BatchImportChecklistStep';
@@ -750,291 +741,29 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
     }
   };
 
-  const handleImportPostman = async () => {
-    setErrorMsg(null);
-    setSuccessMsg(null);
-
-    if (!jsonText.trim()) {
-      setErrorMsg(t('import.errors.pasteOrSelectFirst'));
-      return;
-    }
-    if (getImportUtf8ByteLength(jsonText) > MAX_IMPORT_FILE_BYTES) {
-      setErrorMsg(t('import.errors.maxSizeExceeded'));
-      return;
-    }
-
-    const runId = ++importRunIdRef.current;
-    const target = captureImportTarget(activeStore.getState());
-    activeTargetRef.current = target;
-
-    setIsImporting(true);
-    batchImportedIdsRef.current = new Set();
-    try {
-      const liveState = activeStore.getState();
-      const detected = detectPostmanJsonType(jsonText);
-
-      if (detected === 'unknown') {
-        const parsedReport = parseShareableReportJson(jsonText);
-        if (!parsedReport.error && parsedReport.kind) {
-          const reportRes = typeof reportImporter.importParsedReport === 'function'
-            ? await reportImporter.importParsedReport(parsedReport, {
-              filename: 'pasted.airrest-report.json',
-            })
-            : await reportImporter.importReportContent(jsonText, {
-              filename: 'pasted.airrest-report.json',
-            });
-          if (!isRunCurrent(runId, target)) return;
-          if (reportRes.cancelled) return;
-          if (!reportRes.ok) {
-            setErrorMsg(reportRes.error || t('import.errors.reportJsonFailed'));
-            return;
-          }
-          setSuccessMsg(reportRes.message || t('import.success.reportImported'));
-          clearCloseTimer();
-          closeTimerRef.current = setTimeout(() => {
-            if (!isRunCurrent(runId, target)) return;
-            setJsonText('');
-            handleModalClose();
-          }, 900);
-          return;
-        }
-
-        if (isHttpClientEnvJson(jsonText)) {
-          const parsedEnvs = importHttpClientEnvironments(jsonText, { filename: 'http-client.env.json' });
-          if (parsedEnvs.length > 1) {
-            invalidateActiveRun();
-            openFilesIntoReview([{ filename: 'http-client.env.json', content: jsonText }], 'replace');
-            return;
-          }
-          if (parsedEnvs.length === 1) {
-            if (
-              !hasScopePermission(
-                liveState.cloudConfig.activeScope,
-                'env:write',
-                liveState.workspaceMode,
-                liveState.cloudConfig.user?.role
-              )
-            ) {
-              setErrorMsg(t('import.errors.noEnvWritePerm'));
-              return;
-            }
-            const incomingEnv = parsedEnvs[0];
-            const existingEnv = liveState.environments.find(
-              (e) =>
-                String(e.name ?? '').trim().toLowerCase() ===
-                String(incomingEnv.name ?? '').trim().toLowerCase()
-            );
-            if (existingEnv) {
-              const diff = compareEnvironments(existingEnv, incomingEnv);
-              setConflict({
-                type: 'environment',
-                existingEnv,
-                incomingEnv,
-                diff,
-              });
-              return;
-            }
-            await addEnvironment(incomingEnv, { target });
-            if (!isRunCurrent(runId, target)) return;
-            setSuccessMsg(t('import.success.httpEnvImported', { name: incomingEnv.name }));
-            clearCloseTimer();
-            closeTimerRef.current = setTimeout(() => {
-              if (!isRunCurrent(runId, target)) return;
-              setJsonText('');
-              handleModalClose();
-            }, 900);
-            return;
-          }
-        }
-
-        if (!jsonText.trim().startsWith('{') && isStrictHttpFileText(jsonText)) {
-          if (
-            !hasScopePermission(
-              liveState.cloudConfig.activeScope,
-              'collection:write',
-              liveState.workspaceMode,
-              liveState.cloudConfig.user?.role
-            )
-          ) {
-            setErrorMsg(t('import.errors.noColWritePerm'));
-            return;
-          }
-          const { collection: incomingCol, requestCount, warnings } = parseHttpFile(jsonText, {
-            filename: 'pasted.http',
-          });
-          if (requestCount === 0) {
-            invalidateActiveRun();
-            setErrorMsg(t('import.errors.noHttpRequestsFound'));
-            return;
-          }
-          const existingCol = liveState.collections.find(
-            (c) =>
-              String(c.name ?? '').trim().toLowerCase() ===
-              String(incomingCol.name ?? '').trim().toLowerCase()
-          );
-          if (existingCol) {
-            const diff = compareCollections(existingCol, incomingCol);
-            setConflict({
-              type: 'collection',
-              existingCol,
-              incomingCol,
-              diff,
-            });
-            return;
-          }
-          await addCollection(incomingCol, { target });
-          if (!isRunCurrent(runId, target)) return;
-          const warnNote =
-            warnings.length > 0
-              ? ` (${warnings.length === 1
-                  ? t('import.batch.warningSingle', { count: warnings.length })
-                  : t('import.batch.warningPlural', { count: warnings.length })}: ${warnings[0]})`
-              : '';
-          setSuccessMsg(
-            t('import.success.httpCollectionImported', {
-              name: incomingCol.name,
-              count: requestCount,
-              warnNote,
-            }),
-          );
-          clearCloseTimer();
-          closeTimerRef.current = setTimeout(() => {
-            if (!isRunCurrent(runId, target)) return;
-            setJsonText('');
-            handleModalClose();
-          }, 900);
-          return;
-        }
-
-        invalidateActiveRun();
-        setErrorMsg(t('import.errors.unrecognizedFormat'));
-        return;
-      }
-
-      if (detected === 'environment') {
-        if (
-          !hasScopePermission(
-            liveState.cloudConfig.activeScope,
-            'env:write',
-            liveState.workspaceMode,
-            liveState.cloudConfig.user?.role
-          )
-        ) {
-          setErrorMsg(t('import.errors.noEnvWritePerm'));
-          return;
-        }
-
-        const incomingEnv = importPostmanEnvironment(jsonText);
-        const existingEnv = liveState.environments.find(
-          (e) =>
-            String(e.name ?? '').trim().toLowerCase() ===
-            String(incomingEnv.name ?? '').trim().toLowerCase()
-        );
-
-        if (existingEnv) {
-          const diff = compareEnvironments(existingEnv, incomingEnv);
-          setConflict({
-            type: 'environment',
-            existingEnv,
-            incomingEnv,
-            diff,
-          });
-          return;
-        }
-
-        await addEnvironment(incomingEnv, { target });
-        if (!isRunCurrent(runId, target)) return;
-        setSuccessMsg(t('import.success.postmanEnvImported', { name: incomingEnv.name }));
-        clearCloseTimer();
-        closeTimerRef.current = setTimeout(() => {
-          if (!isRunCurrent(runId, target)) return;
-          setJsonText('');
-          handleModalClose();
-        }, 900);
-      } else {
-        if (
-          !hasScopePermission(
-            liveState.cloudConfig.activeScope,
-            'collection:write',
-            liveState.workspaceMode,
-            liveState.cloudConfig.user?.role
-          )
-        ) {
-          setErrorMsg(t('import.errors.noColWritePerm'));
-          return;
-        }
-
-        const { collection: incomingCol, exampleImportSummary, authImportSummary } = importPostmanCollectionWithSummary(jsonText);
-        const existingCol = liveState.collections.find(
-          (c) =>
-            String(c.name ?? '').trim().toLowerCase() ===
-            String(incomingCol.name ?? '').trim().toLowerCase()
-        );
-
-        if (existingCol) {
-          const diff = compareCollections(existingCol, incomingCol);
-          setConflict({
-            type: 'collection',
-            existingCol,
-            incomingCol,
-            diff,
-          });
-          return;
-        }
-
-        await addCollection(incomingCol, { target });
-        if (!isRunCurrent(runId, target)) return;
-        const notes: string[] = [];
-        if (exampleImportSummary.skipped > 0) {
-          notes.push(
-            t('import.notes.skippedExamples', {
-              count: exampleImportSummary.skipped,
-              noun:
-                exampleImportSummary.skipped === 1
-                  ? t('import.notes.exampleSingular')
-                  : t('import.notes.examplePlural'),
-              reason:
-                exampleImportSummary.skippedReasons.length > 0
-                  ? `: ${exampleImportSummary.skippedReasons[0]}`
-                  : '',
-            }),
-          );
-        }
-        if (authImportSummary.unsupportedCount > 0) {
-          notes.push(
-            t('import.notes.unsupportedAuth', {
-              count: authImportSummary.unsupportedCount,
-              noun:
-                authImportSummary.unsupportedCount === 1
-                  ? t('import.notes.itemSingular')
-                  : t('import.notes.itemPlural'),
-              types: authImportSummary.unsupportedTypes.join(', '),
-            }),
-          );
-        }
-        const notesSuffix = notes.length > 0 ? ` (${notes.join('; ')})` : '';
-        setSuccessMsg(
-          t('import.success.postmanCollectionImported', {
-            name: incomingCol.name,
-            notes: notesSuffix,
-          }),
-        );
-        clearCloseTimer();
-        closeTimerRef.current = setTimeout(() => {
-          if (!isRunCurrent(runId, target)) return;
-          setJsonText('');
-          handleModalClose();
-        }, 900);
-      }
-    } catch (err: unknown) {
-      if (!isRunCurrent(runId, target)) return;
-      setErrorMsg(err instanceof Error ? err.message : t('import.errors.postmanParseFailed'));
-    } finally {
-      if (importRunIdRef.current === runId && isMountedRef.current && isOpenRef.current) {
-        setIsImporting(false);
-      }
-    }
-  };
+  const { handleImportPastedContent: handleImportPostman } = usePasteImport({
+    jsonText,
+    setJsonText,
+    activeStore,
+    reportImporter,
+    addCollection,
+    addEnvironment,
+    openFilesIntoReview,
+    setConflict,
+    setIsImporting,
+    setErrorMsg,
+    setSuccessMsg,
+    handleModalClose,
+    importRunIdRef,
+    activeTargetRef,
+    batchImportedIdsRef,
+    closeTimerRef,
+    isMountedRef,
+    isOpenRef,
+    clearCloseTimer,
+    invalidateActiveRun,
+    isRunCurrent,
+  });
 
   const handleBackFromConflict = () => {
     invalidateActiveRun();
@@ -1364,7 +1093,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, initi
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".json,.http,.rest,application/json,text/plain"
+          accept=".json,.http,.rest,.yaml,.yml,application/json,application/yaml,text/plain"
           onChange={handleFileUpload}
           onClick={(e) => e.stopPropagation()}
           className="hidden"

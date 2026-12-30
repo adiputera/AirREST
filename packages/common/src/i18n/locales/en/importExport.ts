@@ -21,7 +21,7 @@ export const importExportEnMessages = {
   'import.success.httpCollectionImported':
     'HTTP Collection "{name}" imported ({count} requests)!{warnNote}',
   'import.errors.unrecognizedFormat':
-    'Unrecognized format. Expected a Postman Collection, Environment, AirREST Report JSON, or .http/.rest content.',
+    'Unrecognized format. Expected a Postman Collection, Environment, Swagger/OpenAPI (JSON/YAML), AirREST Report JSON, or .http/.rest content.',
   'import.success.postmanEnvImported': 'Postman Environment "{name}" imported and activated!',
   'import.notes.skippedExamples': '{count} invalid/unsupported response {noun} skipped{reason}',
   'import.notes.unsupportedAuth':
@@ -32,6 +32,8 @@ export const importExportEnMessages = {
   'import.notes.itemPlural': 'items',
   'import.success.postmanCollectionImported':
     'Postman Collection "{name}" imported and synced!{notes}',
+  'import.success.openApiCollectionImported':
+    'OpenAPI Collection "{name}" imported and synced!{notes}',
   'import.errors.postmanParseFailed': 'Failed to parse Postman file.',
   'import.errors.noCopyColPerm':
     'Insufficient permission to create collection copies in this scope (requires collection:write).',
@@ -76,8 +78,10 @@ export const importExportEnMessages = {
   'import.batch.selectedOfTotal': '{selected} of {total} selected',
   'import.batch.addFilesButton': 'Add Files',
   'import.batch.typeCollectionHttp': 'Collection (.http)',
+  'import.batch.typeCollectionOpenApi': 'Collection (OpenAPI)',
   'import.batch.typeCollection': 'Collection',
   'import.batch.typeHttpEnv': 'HTTP Env',
+  'import.batch.typeOpenApiEnv': 'OpenAPI Env',
   'import.batch.typeEnvironment': 'Environment',
   'import.batch.typePerfReport': 'Perf Report',
   'import.batch.typeFuncReport': 'Func Report',
@@ -97,16 +101,16 @@ export const importExportEnMessages = {
 
   'import.main.title': 'Import Files, Reports & Requests',
   'import.main.subtitle':
-    'Import Postman Collections, Environments, AirREST Reports, or cURL commands',
-  'import.main.tabFiles': 'Collection, HTTP File, Env, or Report',
+    'Import Postman, Swagger/OpenAPI, HTTP files, Environments, Reports, or cURL',
+  'import.main.tabFiles': 'Collection, OpenAPI, HTTP, Env, or Report',
   'import.main.tabCurl': 'cURL Command',
-  'import.main.dropzoneTitle': 'Choose or drag .json, .http, or .rest files',
+  'import.main.dropzoneTitle': 'Choose or drag .json, .yaml, .yml, .http, or .rest files',
   'import.main.dropzoneSubtitle':
-    'Supports Postman JSON, VS Code / JetBrains .http / .rest, http-client.env.json, and .airrest-report.json',
+    'Supports Postman JSON, Swagger 2.0 / OpenAPI 3.x (JSON/YAML), .http / .rest, http-client.env.json, and reports',
   'import.main.pasteJsonLabel':
-    'Or paste JSON (.json / http-client.env.json) or .http / .rest content directly:',
+    'Or paste JSON, YAML (Swagger/OpenAPI), or .http / .rest content directly:',
   'import.main.pasteJsonPlaceholder':
-    'Paste Postman JSON, http-client.env.json, AirREST Report JSON, or .http/.rest requests. Auto-detected!',
+    'Paste Postman JSON, Swagger/OpenAPI (JSON or YAML), http-client.env.json, report JSON, or .http/.rest requests.',
   'import.main.pasteCurlLabel':
     'Paste raw cURL command from terminal, DevTools, or documentation:',
   'import.main.importJsonButton': 'Import JSON File',

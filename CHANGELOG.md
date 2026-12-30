@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.31.0] - 2026-12-30
+
+### Added
+- **Swagger 2.0 & OpenAPI 3.0 / 3.1 Import (Extension, Desktop & Android)**: Added support for importing Swagger 2.0 and OpenAPI 3.0 / 3.1 specifications in both JSON (`.json`) and YAML (`.yaml`, `.yml`) formats via file picker, drag-and-drop, and direct paste. Automatically maps `{{baseUrl}}` collection variables, tag-based folders with descriptions, normalized path variables, required/optional query and header parameters, authorization schemes, `[Deprecated]` endpoint notes, request body samples generated from schemas (prioritizing explicit examples), and Saved Examples strictly from explicit response examples. Multi-server OpenAPI 3.x specs also offer opt-in per-server environments in the batch import checklist.
+
 ## [1.30.0] - 2026-12-30
 
 ### Added

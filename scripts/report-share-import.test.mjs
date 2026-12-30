@@ -689,7 +689,11 @@ test('RUN-01/RUN-02/RUN-04: redacts authority/fragment/JSON secrets and sanitize
   );
   assert.equal(sessionFunc.tabId, `perf:imported:${sessionFunc.id}`);
 
-  const importModalSrc = fs.readFileSync(path.resolve(ROOT, 'packages/common/src/components/ImportModal.tsx'), 'utf8');
+  const importModalSrc = [
+    fs.readFileSync(path.resolve(ROOT, 'packages/common/src/components/ImportModal.tsx'), 'utf8'),
+    fs.readFileSync(path.resolve(ROOT, 'packages/common/src/components/import/usePasteImport.ts'), 'utf8'),
+    fs.readFileSync(path.resolve(ROOT, 'packages/common/src/lib/importHandlers/reportHandler.ts'), 'utf8'),
+  ].join('\n');
   const importBatchSrc = fs.readFileSync(path.resolve(ROOT, 'packages/common/src/lib/importBatch.ts'), 'utf8');
   assert.match(importModalSrc, /parseShareableReportJson\(jsonText\)/);
   assert.doesNotMatch(importModalSrc, /isStrictAirrestReportJson/);

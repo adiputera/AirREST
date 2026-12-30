@@ -8,7 +8,7 @@
 
 [![GitHub Repository](https://img.shields.io/badge/GitHub-adiputera%2FAirREST-181717?logo=github)](https://github.com/adiputera/AirREST)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld)
-[![Version](https://img.shields.io/badge/Version-1.30.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.31.0-blue.svg)](CHANGELOG.md)
 [![Manifest V3](https://img.shields.io/badge/Chrome%20Extension-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -67,7 +67,8 @@ AirREST is a complete API testing studio that runs directly inside Google Chrome
 - **Binary Upload (`bodyType = 'binary'`)**: Drag-and-drop dropzone for raw files (images, PDFs, archives, firmware) displaying file name, size, and MIME type.
 
 ### 3. 📁 Postman v2.1 Collection Support & Management
-- **Full Schema Interoperability**: Imports and exports collections following the Postman Collection v2.1.0 schema, alongside VS Code REST Client & JetBrains HTTP Client **`.http` / `.rest`** files and **`http-client.env.json` / `.private.env.json`** environments (`httpFile.ts`, `httpEnv.ts`, `ExportModal.tsx`).
+- **Full Schema Interoperability**: Imports and exports collections following the Postman Collection v2.1.0 schema, alongside **Swagger 2.0 / OpenAPI 3.0 & 3.1** (`.json`, `.yaml`, `.yml`) import support, VS Code REST Client & JetBrains HTTP Client **`.http` / `.rest`** files, and **`http-client.env.json` / `.private.env.json`** environments.
+- **Swagger 2.0 & OpenAPI 3.x Import**: Import Swagger 2.0 and OpenAPI 3.0 / 3.1 specs (JSON or YAML) via file picker, drag-and-drop, or paste—automatically creating `{{baseUrl}}` collection variables, tag-based folders, `:pathVar` parameters, required/optional query and header rows, authorization mappings, `[Deprecated]` markers, schema-synthesized request body samples (preferring explicit examples), explicit-only response Saved Examples, and opt-in per-server environments for multi-server specs.
 - **Unified Export Modal & `.http` Quick Copy (`ExportModal.tsx`, `RequestEditor.tsx`)**: Export any **Collection** (`Postman v2.1 .json` or `.http` / `.rest`), **Folder** (`.http` / `.rest`), **Request** (`.http` / `.rest`), or **Environment** (`Postman Environment .json` or `http-client.env.json` single/all) with live preview, clipboard copy, and native/browser file save—strictly writing `Initial Value`s only and never leaking local `Current Value` secrets—plus a 1-click **`.http`** copy button beside **`cURL`** in the Request toolbar.
 - **Hierarchy Preservation**: Retains nested folders, headers, query parameters, authorization settings, request payloads, and pre-request/test scripts.
 - **Flexible Import Methods**: Import files via drag-and-drop or direct JSON text paste.

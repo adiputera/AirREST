@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "airrest-desktop"
-version = "1.30.0"
+version = "1.31.0"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.23.1",

@@ -1,41 +1,32 @@
 import {
-  ChainedRunReport,
   Collection,
-  CollectionItem,
   Environment,
-  FunctionalRunReport,
-  PerformanceRunReport,
 } from '../types/api';
 import { OpenedFileResult } from '../types/platform';
+import { isHttpCandidateFile } from './httpFile';
+import { isYamlCandidateFile } from './openapi';
 import {
-  detectPostmanJsonType,
-  importPostmanCollectionWithSummary,
-  importPostmanEnvironment,
-} from './postman';
-import {
-  importHttpClientEnvironments,
-  isHttpClientEnvJson,
-  isPrivateHttpEnvFilename,
-} from './httpEnv';
-import {
-  isHttpCandidateFile,
-  isStrictHttpFileText,
-  parseHttpFile,
-} from './httpFile';
-import { AirRESTReportSourceMeta, parseShareableReportJson } from './reportShare';
+  DEFAULT_IMPORT_FORMAT_HANDLERS,
+  normalizeImportName,
+  resolveImportFormatHandler,
+  type ImportBatchItem,
+  type ImportBatchItemOutcome,
+  type ImportBatchItemType,
+  type ImportFormatHandler,
+  type ImportSourceFormat,
+} from './importHandlers';
+
+export type {
+  ImportBatchItem,
+  ImportBatchItemOutcome,
+  ImportBatchItemType,
+  ImportFormatHandler,
+  ImportSourceFormat,
+};
 
 export const MAX_IMPORT_FILE_BYTES = 16 * 1024 * 1024; // 16 MiB
 export const MAX_IMPORT_BATCH_FILES = 50;
 export const MAX_IMPORT_BATCH_TOTAL_BYTES = 64 * 1024 * 1024; // 64 MiB
-
-export type ImportBatchItemType =
-  | 'collection'
-  | 'environment'
-  | 'performance_report'
-  | 'functional_report'
-  | 'chained_report'
-  | 'invalid';
-export type ImportBatchItemOutcome = 'imported' | 'skipped' | 'failed';
 
 export interface ImportTargetBinding {
   workspaceMode: 'offline' | 'cloud';
@@ -60,32 +51,6 @@ export interface ImportTargetStateLike {
   };
 }
 
-export interface ImportBatchItem {
-  id: string;
-  filename: string;
-  name: string;
-  type: ImportBatchItemType;
-  sourceFormat?: 'postman' | 'http' | 'http-env' | 'airrest-report';
-  checked: boolean;
-  disabled: boolean;
-  hasConflict: boolean;
-  itemCountLabel?: string;
-  importWarnings?: string[];
-  skippedExamplesCount?: number;
-  skippedExamplesReasons?: string[];
-  error?: string;
-  outcome?: ImportBatchItemOutcome;
-  retryCollectionId?: string;
-  retryEnvironmentId?: string;
-  retryTargetKey?: string;
-  parsedCollection?: Collection;
-  parsedEnvironment?: Environment;
-  parsedPerfReport?: PerformanceRunReport;
-  parsedFuncReport?: FunctionalRunReport;
-  parsedChainedReport?: ChainedRunReport;
-  reportSourceMeta?: AirRESTReportSourceMeta;
-}
-
 export interface ParseImportBatchContext {
   existingCollections: Collection[];
   existingEnvironments: Environment[];
@@ -93,6 +58,8 @@ export interface ParseImportBatchContext {
   canWriteEnvironment: boolean;
   existingBatchItems?: ImportBatchItem[];
   targetKey?: string;
+  /** Optional custom handler registry override for extensibility and testing. */
+  handlers?: readonly ImportFormatHandler[];
 }
 
 export interface ImportBatchStats {
@@ -117,26 +84,6 @@ function generateBatchItemId(): string {
     return crypto.randomUUID();
   }
   return `import-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
-function normalizeImportName(name: string): string {
-  return String(name || '').trim().toLowerCase();
-}
-
-function countCollectionRequests(items: CollectionItem[]): number {
-  let count = 0;
-  for (const item of items) {
-    if (item.type === 'folder') {
-      count += countCollectionRequests(item.items || []);
-    } else if (item.type === 'request') {
-      count += 1;
-    }
-  }
-  return count;
-}
-
-function countEnvironmentVariables(env: Environment): number {
-  return (env.variables || []).filter((v) => String(v?.key ?? '').trim() !== '').length;
 }
 
 function createInvalidBatchItem(filename: string, error: string): ImportBatchItem {
@@ -241,6 +188,8 @@ export function parseImportBatchFiles(
     }
   }
 
+  const handlers = context.handlers ?? DEFAULT_IMPORT_FORMAT_HANDLERS;
+
   return files.flatMap<ImportBatchItem>((file): ImportBatchItem[] => {
     const filename = (file.filename || '').trim() || 'import.json';
 
@@ -254,223 +203,34 @@ export function parseImportBatchFiles(
       return [createInvalidBatchItem(filename, 'Selected file exceeds maximum allowed limit of 16 MB.')];
     }
 
-    const trimmed = file.content.trim();
-    const treatAsHttpFile =
-      isHttpCandidateFile({ name: filename }) ||
-      (!trimmed.startsWith('{') && !trimmed.startsWith('[') && isStrictHttpFileText(file.content));
-
-    if (treatAsHttpFile) {
-      try {
-        const parsedHttp = parseHttpFile(file.content, { filename });
-        const parsedCol = parsedHttp.collection;
-        const normalized = normalizeImportName(parsedCol.name);
-        const hasConflict = normalized !== '' && seenCollectionNames.has(normalized);
-        if (normalized) seenCollectionNames.add(normalized);
-
-        const reqCount = parsedHttp.requestCount;
-        const varCount = parsedHttp.variableCount;
-        const canWrite = context.canWriteCollection;
-        const countLabel =
-          varCount > 0
-            ? `${reqCount} ${reqCount === 1 ? 'request' : 'requests'} • ${varCount} ${varCount === 1 ? 'var' : 'vars'}`
-            : `${reqCount} ${reqCount === 1 ? 'request' : 'requests'}`;
-
-        return [
-          {
-            id: generateBatchItemId(),
-            filename,
-            name: parsedCol.name,
-            type: 'collection',
-            sourceFormat: 'http',
-            checked: canWrite,
-            disabled: !canWrite,
-            hasConflict,
-            itemCountLabel: countLabel,
-            ...(parsedHttp.warnings.length > 0 ? { importWarnings: parsedHttp.warnings } : {}),
-            error: canWrite
-              ? undefined
-              : 'Insufficient permission to import collections into this scope (requires collection:write).',
-            parsedCollection: parsedCol,
-          },
-        ];
-      } catch (err: unknown) {
-        return [
-          createInvalidBatchItem(
-            filename,
-            err instanceof Error ? err.message : 'Failed to parse HTTP file.'
-          ),
-        ];
-      }
-    }
-
+    const input = { filename, content: file.content };
     try {
-      const detected = detectPostmanJsonType(file.content);
-      if (detected === 'unknown') {
-        const parsedReport = parseShareableReportJson(file.content);
-        if (!parsedReport.error && parsedReport.perfReport) {
-          const perfReport = parsedReport.perfReport;
-          return [
-            {
-              id: generateBatchItemId(),
-              filename,
-              name: perfReport.title || 'Performance Report',
-              type: 'performance_report',
-              sourceFormat: 'airrest-report',
-              checked: true,
-              disabled: false,
-              hasConflict: false,
-              itemCountLabel: `${perfReport.summary.totalRequests} reqs • Performance`,
-              parsedPerfReport: perfReport,
-              reportSourceMeta: parsedReport.sourceMeta,
-            },
-          ];
-        }
-        if (!parsedReport.error && parsedReport.funcReport) {
-          const funcReport = parsedReport.funcReport;
-          return [
-            {
-              id: generateBatchItemId(),
-              filename,
-              name: funcReport.title || 'Functional Report',
-              type: 'functional_report',
-              sourceFormat: 'airrest-report',
-              checked: true,
-              disabled: false,
-              hasConflict: false,
-              itemCountLabel: `${funcReport.totalTests} tests • Functional`,
-              parsedFuncReport: funcReport,
-              reportSourceMeta: parsedReport.sourceMeta,
-            },
-          ];
-        }
-        if (!parsedReport.error && parsedReport.chainedReport) {
-          const chainedReport = parsedReport.chainedReport;
-          return [
-            {
-              id: generateBatchItemId(),
-              filename,
-              name: chainedReport.title || 'Chained Report',
-              type: 'chained_report',
-              sourceFormat: 'airrest-report',
-              checked: true,
-              disabled: false,
-              hasConflict: false,
-              itemCountLabel: `${chainedReport.totalStepsExecuted} steps • Chained`,
-              parsedChainedReport: chainedReport,
-              reportSourceMeta: parsedReport.sourceMeta,
-            },
-          ];
-        }
-
-        if (isHttpClientEnvJson(file.content, filename)) {
-          const parsedEnvs = importHttpClientEnvironments(file.content, { filename });
-          const isPrivate = isPrivateHttpEnvFilename(filename);
-          const canWrite = context.canWriteEnvironment;
-          return parsedEnvs.map((parsedEnv): ImportBatchItem => {
-            const normalized = normalizeImportName(parsedEnv.name);
-            const hasConflict = normalized !== '' && seenEnvironmentNames.has(normalized);
-            if (normalized) seenEnvironmentNames.add(normalized);
-            const varCount = countEnvironmentVariables(parsedEnv);
-            return {
-              id: generateBatchItemId(),
-              filename,
-              name: parsedEnv.name,
-              type: 'environment',
-              sourceFormat: 'http-env',
-              checked: canWrite,
-              disabled: !canWrite,
-              hasConflict,
-              itemCountLabel: `${varCount} ${varCount === 1 ? 'variable' : 'variables'}${isPrivate ? ' • private' : ''}`,
-              ...(isPrivate
-                ? {
-                    importWarnings: [
-                      'Private HTTP env values were placed into Current Value only (local-only, never pushed to cloud).',
-                    ],
-                  }
-                : {}),
-              error: canWrite
-                ? undefined
-                : 'Insufficient permission to import environments into this scope (requires env:write).',
-              parsedEnvironment: parsedEnv,
-            };
-          });
-        }
-
+      const handler = resolveImportFormatHandler(input, handlers);
+      if (!handler) {
         return [
           createInvalidBatchItem(
             filename,
-            'Unrecognized JSON format. Expected Postman Collection, Environment, HTTP Client Env, or AirREST Report.'
+            'Unrecognized format. Expected a Postman Collection, Environment, Swagger/OpenAPI (JSON/YAML), HTTP File, HTTP Client Env, or AirREST Report.'
           ),
         ];
       }
 
-      if (detected === 'environment') {
-        const parsedEnv = importPostmanEnvironment(file.content);
-        const normalized = normalizeImportName(parsedEnv.name);
-        const hasConflict = normalized !== '' && seenEnvironmentNames.has(normalized);
-        if (normalized) seenEnvironmentNames.add(normalized);
-
-        const varCount = countEnvironmentVariables(parsedEnv);
-        const canWrite = context.canWriteEnvironment;
-
+      const items = handler.parseToBatchItems(input, {
+        canWriteCollection: context.canWriteCollection,
+        canWriteEnvironment: context.canWriteEnvironment,
+        seenCollectionNames,
+        seenEnvironmentNames,
+        generateId: generateBatchItemId,
+      });
+      if (items.length === 0) {
         return [
-          {
-            id: generateBatchItemId(),
+          createInvalidBatchItem(
             filename,
-            name: parsedEnv.name,
-            type: 'environment',
-            sourceFormat: 'postman',
-            checked: canWrite,
-            disabled: !canWrite,
-            hasConflict,
-            itemCountLabel: `${varCount} ${varCount === 1 ? 'variable' : 'variables'}`,
-            error: canWrite
-              ? undefined
-              : 'Insufficient permission to import environments into this scope (requires env:write).',
-            parsedEnvironment: parsedEnv,
-          },
+            'No importable items found in the selected file.'
+          ),
         ];
       }
-
-      const { collection: parsedCol, exampleImportSummary, authImportSummary } = importPostmanCollectionWithSummary(file.content);
-      const normalized = normalizeImportName(parsedCol.name);
-      const hasConflict = normalized !== '' && seenCollectionNames.has(normalized);
-      if (normalized) seenCollectionNames.add(normalized);
-
-      const reqCount = countCollectionRequests(parsedCol.items || []);
-      const canWrite = context.canWriteCollection;
-      const authWarnings: string[] = [];
-      if (authImportSummary.unsupportedCount > 0) {
-        const typesLabel = authImportSummary.unsupportedTypes.join(', ');
-        authWarnings.push(
-          `${authImportSummary.unsupportedCount} item${authImportSummary.unsupportedCount === 1 ? '' : 's'} used unsupported Postman auth (${typesLabel}) and defaulted to No Auth.`
-        );
-      }
-
-      return [
-        {
-          id: generateBatchItemId(),
-          filename,
-          name: parsedCol.name,
-          type: 'collection',
-          sourceFormat: 'postman',
-          checked: canWrite,
-          disabled: !canWrite,
-          hasConflict,
-          itemCountLabel: `${reqCount} ${reqCount === 1 ? 'request' : 'requests'}`,
-          ...(exampleImportSummary.skipped > 0
-            ? {
-                skippedExamplesCount: exampleImportSummary.skipped,
-                skippedExamplesReasons: exampleImportSummary.skippedReasons,
-              }
-            : {}),
-          ...(authWarnings.length > 0 ? { importWarnings: authWarnings } : {}),
-          error: canWrite
-            ? undefined
-            : 'Insufficient permission to import collections into this scope (requires collection:write).',
-          parsedCollection: parsedCol,
-        },
-      ];
+      return items;
     } catch (err: unknown) {
       return [
         createInvalidBatchItem(
@@ -795,12 +555,12 @@ export function isJsonCandidateFile(
 }
 
 /**
- * Checks whether a File-like object is a supported import file (`.json`, `.http`, `.rest`).
+ * Checks whether a File-like object is a supported import file (`.json`, `.http`, `.rest`, `.yaml`, `.yml`).
  */
 export function isImportCandidateFile(
   file: { name?: string; type?: string } | null | undefined
 ): boolean {
-  return isJsonCandidateFile(file) || isHttpCandidateFile(file);
+  return isJsonCandidateFile(file) || isHttpCandidateFile(file) || isYamlCandidateFile(file);
 }
 
 /**

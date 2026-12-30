@@ -1,9 +1,12 @@
 # Chrome Web Store Listings — AirREST
 
-> Last Updated: 2026-12-29
+> Last Updated: 2026-12-30
 > Store URL: https://chromewebstore.google.com/detail/airrest-rest-client/kpajbolnoepgalhoinilfdfpcmgbdlld
 
 > Chrome Web Store release notes describe browser-extension changes only. Do not include backend, Hub, or desktop release notes here.
+
+> **v1.31.0 (Unreleased):**
+> 1.31.0: Added **Swagger 2.0 & OpenAPI 3.0 / 3.1** import support for both **JSON (`.json`)** and **YAML (`.yaml`, `.yml`)** specifications via file picker, drag-and-drop, and paste—automatically configuring `{{baseUrl}}`, tag folders, path variables, required/optional params, authorization, `[Deprecated]` notes, schema-based request body samples, explicit response **Saved Examples**, and opt-in per-server environments for multi-server specs.
 
 > **v1.29.0:**
 > 1.29.0: Hid the **Server** URL row on the Cloud Workspace soft-lock screen when custom server URL editing is disabled (`allowCustomUrl: false`).
@@ -217,6 +220,8 @@ English
 # 2. Offline Edition (100% Offline & Local-Only)
 
 ### Release Notes
+
+> 1.31.0: Added **Swagger 2.0 & OpenAPI 3.0 / 3.1** import support for both **JSON (`.json`)** and **YAML (`.yaml`, `.yml`)** specifications via file picker, drag-and-drop, and paste—automatically configuring `{{baseUrl}}`, tag folders, path variables, required/optional params, authorization, `[Deprecated]` notes, schema-based request body samples, explicit response **Saved Examples**, and opt-in per-server environments for multi-server specs.
 
 > 1.24.0: Fixed **Manage Environments** so opening it always selects and displays the currently active environment (falling back to the first available environment when none is active).
 

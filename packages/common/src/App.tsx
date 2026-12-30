@@ -33,6 +33,7 @@ import {
   parseHttpFile,
 } from './lib/httpFile';
 import { isHttpClientEnvJson } from './lib/httpEnv';
+import { isStrictOpenApiSpecText } from './lib/openapi';
 import { isStrictAirrestReportJson } from './lib/reportShare';
 import {
   queueInitialRequestEditorSection,
@@ -129,7 +130,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      // 1. Pasted .json / .http / .rest file(s) from OS file explorer
+      // 1. Pasted .json / .yaml / .yml / .http / .rest file(s) from OS file explorer
       const pastedCandidateFiles = Array.from(event.clipboardData?.files || []).filter(
         isImportCandidateFile
       );
@@ -182,7 +183,15 @@ export const App: React.FC = () => {
         }
       }
 
-      // 3. Pasted Postman Collection, Environment, AirREST Report, or http-client.env.json text
+      // 3. Pasted Postman Collection, Environment, Swagger/OpenAPI, AirREST Report, or http-client.env.json text
+      if (!isEditing && isStrictOpenApiSpecText(pastedText)) {
+        event.preventDefault();
+        event.stopPropagation();
+        const filename = pastedText.trim().startsWith('{') ? 'pasted.openapi.json' : 'pasted.openapi.yaml';
+        setGlobalImportFiles([{ filename, content: pastedText }]);
+        return;
+      }
+
       if (
         !isEditing &&
         (isStrictPostmanImportJson(pastedText) ||
@@ -294,7 +303,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      void readBrowserFiles(decision.files, { allowedExtensions: ['json', 'http', 'rest'] }).then((opened) => {
+      void readBrowserFiles(decision.files, { allowedExtensions: ['json', 'http', 'rest', 'yaml', 'yml'] }).then((opened) => {
         if (isDisposed || hasOpenBlockingModal() || activeStore.getState().isSwitchingWorkspace) return;
         if (opened.length > 0) {
           setGlobalImportFiles(opened);
@@ -755,7 +764,7 @@ export const App: React.FC = () => {
               </div>
               <div>
                 <p className="text-sm font-semibold text-tx-primary">
-                  Drop .json, .http, or .rest files to import
+                  Drop .json, .yaml, .yml, .http, or .rest files to import
                 </p>
                 <p className="mt-1 text-xs text-tx-muted">
                   Collections, HTTP files, and Environments will open in a checklist preview

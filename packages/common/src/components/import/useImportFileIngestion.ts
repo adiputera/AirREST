@@ -76,7 +76,7 @@ export function useImportFileIngestion({
     if (files.length === 0) return;
 
     const openGen = modalOpenGenRef.current;
-    const opened = await readBrowserFiles(files, { allowedExtensions: ['json', 'http', 'rest'] });
+    const opened = await readBrowserFiles(files, { allowedExtensions: ['json', 'http', 'rest', 'yaml', 'yml'] });
     if (
       !isMountedRef.current ||
       !isOpenRef.current ||
@@ -102,7 +102,7 @@ export function useImportFileIngestion({
         setErrorMsg(null);
         setSuccessMsg(null);
         const results = await adapter.openFiles({
-          filters: [{ name: 'Import Files', extensions: ['json', 'http', 'rest'] }],
+          filters: [{ name: 'Import Files', extensions: ['json', 'http', 'rest', 'yaml', 'yml'] }],
         });
         if (
           !isMountedRef.current ||
@@ -127,7 +127,7 @@ export function useImportFileIngestion({
         setErrorMsg(null);
         setSuccessMsg(null);
         const result = await adapter.openFile({
-          filters: [{ name: 'Import Files', extensions: ['json', 'http', 'rest'] }],
+          filters: [{ name: 'Import Files', extensions: ['json', 'http', 'rest', 'yaml', 'yml'] }],
         });
         if (
           !isMountedRef.current ||

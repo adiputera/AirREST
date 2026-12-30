@@ -178,7 +178,9 @@ export const BatchImportChecklistStep: React.FC<BatchImportChecklistStepProps> =
                             <span>
                               {item.sourceFormat === 'http'
                                 ? t('import.batch.typeCollectionHttp')
-                                : t('import.batch.typeCollection')}
+                                : item.sourceFormat === 'openapi'
+                                  ? t('import.batch.typeCollectionOpenApi')
+                                  : t('import.batch.typeCollection')}
                             </span>
                           </span>
                         )}
@@ -188,7 +190,9 @@ export const BatchImportChecklistStep: React.FC<BatchImportChecklistStepProps> =
                             <span>
                               {item.sourceFormat === 'http-env'
                                 ? t('import.batch.typeHttpEnv')
-                                : t('import.batch.typeEnvironment')}
+                                : item.sourceFormat === 'openapi'
+                                  ? t('import.batch.typeOpenApiEnv')
+                                  : t('import.batch.typeEnvironment')}
                             </span>
                           </span>
                         )}

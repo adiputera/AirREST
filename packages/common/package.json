@@ -1,6 +1,6 @@
 {
   "name": "@airrest/common",
-  "version": "1.30.0",
+  "version": "1.31.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -38,6 +38,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
+    "js-yaml": "^5.6.1",
     "lucide-react": "^1.94.0"
   },
   "devDependencies": {

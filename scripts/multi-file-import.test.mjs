@@ -29,12 +29,13 @@ function loadTsModule(relPath) {
   const mod = { exports: {} };
   moduleCache.set(absPath, mod.exports);
 
-  const localRequire = (specifier) => {
+  const customRequire = (specifier) => {
     if (specifier.startsWith('./') || specifier.startsWith('../')) {
       const candidate = path.resolve(path.dirname(absPath), specifier);
-      const tsPath = candidate.endsWith('.ts') ? candidate : `${candidate}.ts`;
-      if (fs.existsSync(tsPath)) {
-        return loadTsModule(path.relative(ROOT, tsPath));
+      const candidates = [candidate, `${candidate}.ts`, path.join(candidate, 'index.ts')];
+      const match = candidates.find((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+      if (match) {
+        return loadTsModule(path.relative(ROOT, match));
       }
       return {};
     }
@@ -46,7 +47,7 @@ function loadTsModule(relPath) {
     {
       module: mod,
       exports: mod.exports,
-      require: localRequire,
+      require: customRequire,
       crypto: globalThis.crypto,
       console,
       Date,
@@ -141,7 +142,7 @@ test('parseImportBatchFiles: parses mixed collection, environment, and invalid f
   assert.equal(items[3].type, 'invalid');
   assert.equal(items[3].checked, false);
   assert.equal(items[3].disabled, true);
-  assert.match(items[3].error, /Unrecognized JSON format/);
+  assert.match(items[3].error, /Unrecognized format/);
 
   assert.equal(items[4].type, 'invalid');
   assert.equal(items[4].checked, false);
@@ -344,7 +345,7 @@ test('UI & adapter contracts: multi-file input, checklist preview, Skip conflict
 
   assert.match(appSrc, /isStrictPostmanImportJson/);
   assert.match(appSrc, /isImportCandidateFile/);
-  assert.match(appSrc, /Drop \.json, \.http, or \.rest files to import/);
+  assert.match(appSrc, /Drop \.json, \.yaml, \.yml, \.http, or \.rest files to import/);
   assert.match(appSrc, /<ImportModal[\s\S]*?initialFiles=\{globalImportFiles\}/);
 
   assert.match(chromeAdapterSrc, /openFiles:\s*async/);
@@ -748,11 +749,11 @@ test('F01 & F02 ImportModal component harness: close/scope-switch cancellation, 
     './urlParams': urlParamsMod,
     './secretRedaction': secretRedactionMod,
   });
+  const importHandlersMod = loadTsModule('packages/common/src/lib/importHandlers/index.ts');
   const importBatchMod = loadReal('packages/common/src/lib/importBatch.ts', {
-    './postman': postmanMod,
-    './httpEnv': httpEnvMod,
     './httpFile': httpFileMod,
-    './reportShare': reportShareMod,
+    './openapi': loadTsModule('packages/common/src/lib/openapi/index.ts'),
+    './importHandlers': importHandlersMod,
   });
   const requestDiffMod = loadReal('packages/common/src/lib/requestDiff.ts', {
     './examples': examplesMod,
@@ -877,8 +878,21 @@ test('F01 & F02 ImportModal component harness: close/scope-switch cancellation, 
       '../lib/postman': postmanMod,
       '../lib/httpFile': httpFileMod,
       '../lib/httpEnv': httpEnvMod,
+      '../lib/importHandlers': importHandlersMod,
       '../lib/importBatch': importBatchMod,
       '../lib/requestDiff': requestDiffMod,
+      './import/usePasteImport': loadReal('packages/common/src/components/import/usePasteImport.ts', {
+        '../../i18n': i18nMod,
+        '../../lib/importHandlers': importHandlersMod,
+        '../../lib/importBatch': importBatchMod,
+        '../../lib/jwt': {
+          canModifyCollection: () => true,
+          canModifyEnvironment: () => true,
+          hasScopePermission: () => true,
+        },
+        '../../lib/reportShare': reportShareMod,
+        '../../lib/requestDiff': requestDiffMod,
+      }),
       './MethodBadge': { MethodBadge: () => null },
       '../lib/editorHelper': { handleCodeEditorKeyDown: () => { } },
       '../lib/jwt': {
@@ -1534,7 +1548,10 @@ test('I4, I5, I7, I8 & I9: Sidebar file drops bubble, UTF-8 16MB guard, abort/pe
   const requestDiff = loadTsModule('packages/common/src/lib/requestDiff.ts');
   const sidebarSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/Sidebar.tsx'), 'utf8');
   const folderItemSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/sidebar/FolderItem.tsx'), 'utf8');
-  const importModalSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/ImportModal.tsx'), 'utf8');
+  const importModalSrc = [
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/ImportModal.tsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/import/usePasteImport.ts'), 'utf8'),
+  ].join('\n');
   const appSrc = fs.readFileSync(path.join(ROOT, 'packages/common/src/App.tsx'), 'utf8');
 
   // I4: FolderItem does not swallow external OS file drops when draggedItem is null
@@ -1757,7 +1774,11 @@ test('I4, I5, I7, I8 & I9: Sidebar file drops bubble, UTF-8 16MB guard, abort/pe
   const reconciledColABA = store.getState().collections.find((c) => c.id === colABA.id);
   assert.equal(reconciledColABA?._syncStatus, 'synced', 'Rapid A->B->A return must reconcile onto live collections');
 
-  const importModalI10Src = fs.readFileSync(path.join(ROOT, 'packages/common/src/components/ImportModal.tsx'), 'utf-8');
+  const importModalI10Src = [
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/ImportModal.tsx'), 'utf-8'),
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/components/import/usePasteImport.ts'), 'utf-8'),
+    fs.readFileSync(path.join(ROOT, 'packages/common/src/lib/importHandlers/postmanHandler.ts'), 'utf-8'),
+  ].join('\n');
   assert.match(importModalI10Src, /invalidateActiveRun\(\);/);
   assert.match(importModalI10Src, /String\(e\.name \?\? ''\)\.trim\(\)/);
   assert.match(importModalI10Src, /String\(c\.name \?\? ''\)\.trim\(\)/);
@@ -1805,7 +1826,7 @@ test('I4, I5, I7, I8 & I9: Sidebar file drops bubble, UTF-8 16MB guard, abort/pe
 
   // I-R5: arbitrary { items: [...] } JSON must be detected as unknown and rejected by ImportModal
   assert.equal(postman.detectPostmanJsonType('{"items":[1,2,3]}'), 'unknown');
-  assert.match(importModalI10Src, /if \(detected === 'unknown'\)/);
+  assert.match(importModalI10Src, /if \(!handler\)/);
 
   // I-R6: backing out of conflict always calls invalidateActiveRun()
   assert.match(importModalI10Src, /const handleBackFromConflict = \(\) => \{\s*invalidateActiveRun\(\);/);
