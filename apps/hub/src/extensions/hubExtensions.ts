@@ -2,16 +2,19 @@ import type React from 'react';
 import { Package } from 'lucide-react';
 import type { SystemCapability } from '../types';
 import { LandingView } from '../pages/LandingView';
+import { DocsView } from '../pages/DocsView';
 import { ReleasesView } from '../pages/ReleasesView';
 
 export interface HubLandingViewProps {
   isAuthenticated: boolean;
   onNavigateLogin: () => void;
   onNavigateApp: () => void;
+  onNavigateDocs?: () => void;
 }
 
 export interface HubLoginViewProps {
   onBackToLanding?: () => void;
+  onNavigateDocs?: () => void;
 }
 
 export interface HubExtraTab {
@@ -61,5 +64,10 @@ export const hubExtensions: HubExtensions = {
       Component: ReleasesView,
     },
   ],
-  extraRoutes: [],
+  extraRoutes: [
+    {
+      path: '/docs',
+      Component: DocsView,
+    },
+  ],
 };

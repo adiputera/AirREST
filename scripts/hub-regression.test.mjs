@@ -92,6 +92,7 @@ function load(file, overrides = {}, globals = {}) {
             : id === '@airrest/common/session-lease' ? load('packages/common/src/workspace/sessionLease.ts', {}, globals)
             : id === '@airrest/common/date' ? load('packages/common/src/lib/dateFormat.ts', {}, globals)
             : (id === '../pages/LandingView' || id === './pages/LandingView') ? { LandingView: () => null }
+            : (id === '../pages/DocsView' || id === './pages/DocsView') ? { DocsView: () => null }
             : (id === '../pages/ReleasesView' || id === './pages/ReleasesView') ? { ReleasesView: () => null }
               : id === '@airrest/common/configuration' ? load('packages/common/src/distributionConfig.ts', {
               './productPolicy': load('packages/common/src/productPolicy.ts', {}, globals),
@@ -344,6 +345,7 @@ function component(file, exportName, initialState = {}, api = {}, extraOverrides
       return [state[name], (value) => { state[name] = typeof value === 'function' ? value(state[name]) : value; }];
     },
     useEffect(effect) { effects.push(effect); },
+    useMemo(fn) { return fn(); },
     useRef(initial) { return { current: initial }; },
   };
   reactOverride.default = reactOverride;
@@ -3025,6 +3027,8 @@ test('Landing downloader keeps detected OS active when unavailable instead of fa
   assert.match(featuresHtml, /Functional, Load &amp; Stress Runner/);
   assert.match(featuresHtml, /Desktop only/);
   assert.match(featuresHtml, /Native app only/);
+  assert.match(featuresHtml, /iOS App/);
+  assert.match(featuresHtml, /Self-build only/);
   assert.match(featuresHtml, /Browser runtimes/);
   assert.doesNotMatch(
     featuresHtml,
@@ -3237,4 +3241,270 @@ test('getInstallHintKeys adapts install hints strictly to visible artifacts per 
   assert.deepEqual(hintKeys('android', [asset('android', 'android-arm64', 'apk')]), [
     'hub.landing.installHint.android',
   ]);
+});
+
+test('Docs catalog exposes unique plain-language entries with descriptions and how-to steps', () => {
+  const docsTypes = load('apps/hub/src/types/docs.ts');
+  const coreDocs = load('apps/hub/src/data/appDocsCore.ts');
+  const organizingDocs = load('apps/hub/src/data/appDocsOrganizing.ts');
+  const autoDocs = load('apps/hub/src/data/appDocsAutomation.ts');
+  const hubDocs = load('apps/hub/src/data/appDocsHub.ts');
+  const appDocs = load('apps/hub/src/data/appDocs.ts', {
+    './appDocsCore': coreDocs,
+    './appDocsOrganizing': organizingDocs,
+    './appDocsAutomation': autoDocs,
+    './appDocsHub': hubDocs,
+    '../types/docs': docsTypes,
+  });
+
+  const sections = appDocs.defaultAirrestDocsProvider.getSections();
+  assert.ok(sections.length >= 6);
+
+  const items = docsTypes.flattenDocItems(sections);
+  assert.ok(items.length >= 28);
+
+  const ids = new Set(items.map((item) => item.id));
+  for (const requiredId of [
+    'overview',
+    'workspaces-sync',
+    'request-builder',
+    'body-payload',
+    'curl-import',
+    'overview-docs',
+    'collections',
+    'move-reorder',
+    'duplicate-items',
+    'delete-recovery',
+    'history',
+    'saved-examples',
+    'import-export',
+    'environments-variables',
+    'authentication',
+    'cookies-network',
+    'scripting',
+    'response-inspector',
+    'functional-runner',
+    'chained-runner',
+    'performance-runner',
+    'reports-sharing',
+    'settings-updates',
+    'keyboard-shortcuts',
+    'roles-permissions',
+    'hub-admin',
+    'hub-feature-policy',
+    'hub-trash-audit-releases',
+  ]) {
+    assert.ok(ids.has(requiredId), `missing expected doc topic: ${requiredId}`);
+  }
+
+  const rolesDoc = items.find((item) => item.id === 'roles-permissions');
+  const rolesText = JSON.stringify(rolesDoc);
+  for (const expectedRole of ['Maintainer', 'Contributor', 'Reader', 'Team Admin', 'Superadmin', 'Access Manager', 'Auditor']) {
+    assert.ok(rolesText.includes(expectedRole), `roles-permissions doc missing ${expectedRole}`);
+  }
+
+  const networkDoc = items.find((item) => item.id === 'cookies-network');
+  assert.match(networkDoc.platformNote, /Native app only/);
+  assert.match(networkDoc.platformNote, /Desktop only/);
+
+  const seenIds = new Set();
+  for (const item of items) {
+    assert.ok(item.id && !seenIds.has(item.id), `duplicate or empty doc id: ${item.id}`);
+    seenIds.add(item.id);
+    assert.ok(item.title.trim().length > 0);
+    assert.ok(item.summary.trim().length > 0);
+    assert.ok(item.description.length > 0);
+    assert.ok(item.howToUse.length > 0);
+
+    const detailStrings = [];
+    for (const group of item.details ?? []) {
+      assert.ok(group.title.trim().length > 0);
+      assert.ok(group.items.length > 0);
+      detailStrings.push(group.title);
+      for (const row of group.items) {
+        assert.ok(row.label.trim().length > 0);
+        assert.ok(row.detail.trim().length > 0);
+        detailStrings.push(row.label, row.detail);
+      }
+    }
+
+    const combined = [
+      item.title,
+      item.platformNote ?? '',
+      item.summary,
+      ...item.description,
+      ...detailStrings,
+      ...item.howToUse,
+      ...(item.tips ?? []),
+    ].join(' ');
+    assert.doesNotMatch(
+      combined,
+      /Hybrid Engine|Native Rust Engine|JS Worker Pool|fast-path|bounded JS sandbox|rustls-tls|IndexedDB|fetch\(\)/i,
+      `doc item ${item.id} leaked internal jargon`,
+    );
+    assert.doesNotMatch(
+      combined,
+      /(?:^|[\s(`])\/(?:Users|home)\/|file:\/\//,
+      `doc item ${item.id} leaked absolute machine path`,
+    );
+  }
+
+  const fallbackSelection = docsTypes.resolveDocSelection(sections, 'non-existent-topic');
+  assert.equal(fallbackSelection.activeItem.id, items[0].id);
+  assert.equal(fallbackSelection.previousItem, null);
+  assert.equal(fallbackSelection.nextItem.id, items[1].id);
+});
+
+test('DocsView renders sidebar, feature explanation, how-to steps, and supports custom provider overrides', () => {
+  const docsTypes = load('apps/hub/src/types/docs.ts');
+  const coreDocs = load('apps/hub/src/data/appDocsCore.ts');
+  const organizingDocs = load('apps/hub/src/data/appDocsOrganizing.ts');
+  const autoDocs = load('apps/hub/src/data/appDocsAutomation.ts');
+  const hubDocs = load('apps/hub/src/data/appDocsHub.ts');
+  const appDocs = load('apps/hub/src/data/appDocs.ts', {
+    './appDocsCore': coreDocs,
+    './appDocsOrganizing': organizingDocs,
+    './appDocsAutomation': autoDocs,
+    './appDocsHub': hubDocs,
+    '../types/docs': docsTypes,
+  });
+  const sidebarMod = load('apps/hub/src/components/documentation/DocsSidebar.tsx', {
+    '../../types/docs': docsTypes,
+    react: React,
+  });
+  const articleMod = load('apps/hub/src/components/documentation/DocsArticle.tsx', {
+    '../../types/docs': docsTypes,
+    react: React,
+  });
+
+  const docsView = component(
+    'apps/hub/src/pages/DocsView.tsx',
+    'DocsView',
+    {},
+    {},
+    {
+      '../components/documentation/DocsSidebar': sidebarMod,
+      '../components/documentation/DocsArticle': articleMod,
+      '../data/appDocs': appDocs,
+      '../types/docs': docsTypes,
+    },
+  );
+  docsView.store.token = null;
+
+  const defaultHtml = renderToStaticMarkup(docsView.render({
+    onNavigate() {},
+    initialDocId: 'request-builder',
+  }));
+  assert.match(defaultHtml, /Request Builder &amp; Tabs/);
+  assert.match(defaultHtml, /aria-current="page"/);
+  assert.match(defaultHtml, /How to use/);
+  assert.match(defaultHtml, /<ol[^>]*>/);
+  assert.match(defaultHtml, /Previous/);
+  assert.match(defaultHtml, /Next/);
+  assert.match(defaultHtml, /Sign in/);
+
+  const importDocsView = component(
+    'apps/hub/src/pages/DocsView.tsx',
+    'DocsView',
+    {},
+    {},
+    {
+      '../components/documentation/DocsSidebar': sidebarMod,
+      '../components/documentation/DocsArticle': articleMod,
+      '../data/appDocs': appDocs,
+      '../types/docs': docsTypes,
+    },
+  );
+  const importExportHtml = renderToStaticMarkup(importDocsView.render({
+    onNavigate() {},
+    initialDocId: 'import-export',
+  }));
+  assert.match(importExportHtml, /Supported import file types &amp; formats/);
+  assert.match(importExportHtml, /\.json, \.yaml, \.yml, \.http, and \.rest/);
+  assert.match(importExportHtml, /Supported export formats by target/);
+  assert.match(importExportHtml, /\.airrest-report\.json/);
+
+  const customProvider = {
+    getSections: () => [
+      {
+        id: 'custom',
+        title: 'Custom Group',
+        items: [
+          {
+            id: 'custom-topic',
+            title: 'Custom Feature',
+            summary: 'Custom summary text.',
+            description: ['Custom explanation paragraph.'],
+            howToUse: ['Open the custom feature.', 'Click run.'],
+          },
+        ],
+      },
+    ],
+  };
+
+  docsView.store.token = 'tok';
+  const customHtml = renderToStaticMarkup(docsView.render({
+    onNavigate() {},
+    provider: customProvider,
+  }));
+  assert.match(customHtml, /Custom Group/);
+  assert.match(customHtml, /Custom Feature/);
+  assert.match(customHtml, /Custom explanation paragraph\./);
+  assert.match(customHtml, /Open the custom feature\./);
+  assert.match(customHtml, /Open Hub/);
+});
+
+test('LandingView shows Docs navigation when onNavigateDocs is provided and default extensions register /docs', () => {
+  const defaultExtensions = load('apps/hub/src/extensions/hubExtensions.ts');
+  assert.ok(
+    defaultExtensions.hubExtensions.extraRoutes.some((route) => route.path === '/docs'),
+    'expected /docs to be registered in default hubExtensions.extraRoutes',
+  );
+
+  const releasesMod = load('apps/hub/src/lib/releases.ts');
+  const releasesApiMod = { apiGetLatestRelease: async () => null };
+  const downloaderMod = { LandingDownloaderCard: () => null };
+  const featuresMod = { LandingFeaturesSection: () => null };
+
+  const landing = component(
+    'apps/hub/src/pages/LandingView.tsx',
+    'LandingView',
+    {},
+    {},
+    {
+      '../lib/releases': releasesMod,
+      '../lib/releasesApi': releasesApiMod,
+      '../components/landing/LandingDownloaderCard': downloaderMod,
+      '../components/landing/LandingFeaturesSection': featuresMod,
+    },
+  );
+
+  const htmlWithDocs = renderToStaticMarkup(landing.render({
+    isAuthenticated: false,
+    onNavigateLogin() {},
+    onNavigateApp() {},
+    onNavigateDocs() {},
+  }));
+  assert.match(htmlWithDocs, />Docs</);
+  assert.match(htmlWithDocs, />Documentation</);
+
+  const htmlWithoutDocs = renderToStaticMarkup(landing.render({
+    isAuthenticated: false,
+    onNavigateLogin() {},
+    onNavigateApp() {},
+  }));
+  assert.doesNotMatch(htmlWithoutDocs, />Docs</);
+  assert.doesNotMatch(htmlWithoutDocs, />Documentation</);
+
+  const loginComp = component('apps/hub/src/pages/LoginView.tsx', 'LoginView');
+  const loginWithDocs = renderToStaticMarkup(loginComp.render({ onNavigateDocs() {} }));
+  assert.match(loginWithDocs, />Documentation</);
+  const loginWithoutDocs = renderToStaticMarkup(loginComp.render({}));
+  assert.doesNotMatch(loginWithoutDocs, />Documentation</);
+
+  const navbarComp = component('apps/hub/src/components/Navbar.tsx', 'Navbar');
+  const navWithDocs = renderToStaticMarkup(navbarComp.render({ onNavigateDocs() {} }));
+  assert.match(navWithDocs, />Docs</);
+  const navWithoutDocs = renderToStaticMarkup(navbarComp.render({}));
+  assert.doesNotMatch(navWithoutDocs, />Docs</);
 });

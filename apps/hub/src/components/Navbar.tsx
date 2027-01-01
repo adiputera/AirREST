@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Cloud, Server, LogOut, User as UserIcon, Menu, ChevronDown, Pencil, KeyRound, Home } from 'lucide-react';
+import { Cloud, Server, LogOut, User as UserIcon, Menu, ChevronDown, Pencil, KeyRound, Home, BookOpen } from 'lucide-react';
 import { t } from '@airrest/common/i18n';
 import { useHubStore } from '../store/useHubStore';
 import { ALLOW_CUSTOM_API_URL, DEFAULT_API_URL, validateHubApiUrl } from '../lib/api';
@@ -9,9 +9,10 @@ import { AccountModal, AccountModalTab } from './AccountModal';
 export interface NavbarProps {
   onOpenSidebar?: () => void;
   onNavigateLanding?: () => void;
+  onNavigateDocs?: () => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding }) => {
+export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding, onNavigateDocs }) => {
   const user = useHubStore((state) => state.user);
   const apiUrl = useHubStore((state) => state.apiUrl);
   const setApiUrl = useHubStore((state) => state.setApiUrl);
@@ -109,6 +110,19 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSidebar, onNavigateLanding
             >
               <Home className="h-3.5 w-3.5 text-sky-400 shrink-0" />
               <span className="hidden sm:inline">{t('hub.navbar.downloads')}</span>
+            </button>
+          )}
+
+          {onNavigateDocs && (
+            <button
+              type="button"
+              onClick={onNavigateDocs}
+              className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/90 px-2 sm:px-2.5 py-1.5 text-xs text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+              title={t('hub.docs.title')}
+              aria-label={t('hub.docs.title')}
+            >
+              <BookOpen className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+              <span className="hidden sm:inline">{t('hub.landing.docs')}</span>
             </button>
           )}
 

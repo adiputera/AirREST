@@ -141,6 +141,14 @@ const PLATFORM_CARDS: readonly PlatformCard[] = [
     descKey: 'hub.landing.platforms.android.desc',
   },
   {
+    id: 'ios',
+    icon: Smartphone,
+    accentClass: 'border-amber-500/20 bg-amber-500/10 text-amber-400',
+    titleKey: 'hub.landing.platforms.ios.title',
+    badgeKey: 'hub.landing.platforms.ios.badge',
+    descKey: 'hub.landing.platforms.ios.desc',
+  },
+  {
     id: 'browser',
     icon: Globe,
     accentClass: 'border-indigo-500/20 bg-indigo-500/10 text-indigo-400',
@@ -212,7 +220,7 @@ export const LandingFeaturesSection: React.FC = () => {
         <h3 className="text-base font-bold text-zinc-100">
           {t('hub.landing.platforms.title')}
         </h3>
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           {PLATFORM_CARDS.map((card) => {
             const Icon = card.icon;
             return (

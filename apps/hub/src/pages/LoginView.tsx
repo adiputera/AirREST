@@ -1,14 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { Lock, Mail, Server, AlertCircle, Loader2, Eye, EyeOff, ArrowLeft } from 'lucide-react';
+import { Lock, Mail, Server, AlertCircle, Loader2, Eye, EyeOff, ArrowLeft, BookOpen } from 'lucide-react';
 import { t } from '@airrest/common/i18n';
 import { useHubStore } from '../store/useHubStore';
 import { ALLOW_CUSTOM_API_URL, apiLogin, DEFAULT_API_URL, validateHubApiUrl } from '../lib/api';
 
 export interface LoginViewProps {
   onBackToLanding?: () => void;
+  onNavigateDocs?: () => void;
 }
 
-export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding } = {}) => {
+export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding, onNavigateDocs } = {}) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -173,16 +174,28 @@ export const LoginView: React.FC<LoginViewProps> = ({ onBackToLanding } = {}) =>
           {t('hub.login.provisionedNotice')}
         </p>
 
-        {onBackToLanding && (
-          <div className="mt-4 flex justify-center border-t border-zinc-800/80 pt-3">
-            <button
-              type="button"
-              onClick={onBackToLanding}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-sky-400 transition"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>{t('hub.navbar.backToDownloads')}</span>
-            </button>
+        {(onBackToLanding || onNavigateDocs) && (
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-4 border-t border-zinc-800/80 pt-3">
+            {onBackToLanding && (
+              <button
+                type="button"
+                onClick={onBackToLanding}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-sky-400 transition"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>{t('hub.navbar.backToDownloads')}</span>
+              </button>
+            )}
+            {onNavigateDocs && (
+              <button
+                type="button"
+                onClick={onNavigateDocs}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-sky-400 transition"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>{t('hub.docs.title')}</span>
+              </button>
+            )}
           </div>
         )}
       </div>

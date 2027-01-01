@@ -300,6 +300,11 @@ export const App: React.FC = () => {
     return <ExtraRouteComponent onNavigate={navigateTo} />;
   }
 
+  const hasDocsRoute = hubExtensions.extraRoutes.some(
+    (route) => normalizeLogicalPath(route.path) === '/docs'
+  );
+  const navigateDocs = hasDocsRoute ? () => navigateTo('/docs') : undefined;
+
   if (currentPath === '/' && hubExtensions.LandingView) {
     const LandingViewComponent = hubExtensions.LandingView;
     return (
@@ -307,6 +312,7 @@ export const App: React.FC = () => {
         isAuthenticated={isAuthenticated}
         onNavigateLogin={() => navigateTo('/login')}
         onNavigateApp={() => navigateTo('/teams')}
+        onNavigateDocs={navigateDocs}
       />
     );
   }
@@ -316,6 +322,7 @@ export const App: React.FC = () => {
     return (
       <ActiveLoginView
         onBackToLanding={hubExtensions.LandingView ? () => navigateTo('/') : undefined}
+        onNavigateDocs={navigateDocs}
       />
     );
   }
@@ -327,6 +334,7 @@ export const App: React.FC = () => {
       <Navbar
         onOpenSidebar={() => setIsSidebarOpen((prev) => !prev)}
         onNavigateLanding={hubExtensions.LandingView ? () => navigateTo('/') : undefined}
+        onNavigateDocs={navigateDocs}
       />
 
       <div className="relative flex flex-1 overflow-hidden">

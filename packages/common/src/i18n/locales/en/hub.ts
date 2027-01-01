@@ -760,6 +760,8 @@ export const hubEnMessages = {
   'hub.landing.openHubWorkspace': 'Open Hub Workspace',
   'hub.landing.signInToHub': 'Sign in to Hub',
   'hub.landing.exploreFeatures': 'Explore Features',
+  'hub.landing.docs': 'Docs',
+  'hub.landing.viewDocs': 'Documentation',
   'hub.landing.viewReleaseNotes': 'Release Notes',
   'hub.landing.downloadFor': 'Download for {os}',
   'hub.landing.downloadDefaultTitle': 'Download AirREST',
@@ -900,12 +902,31 @@ export const hubEnMessages = {
   'hub.landing.platforms.android.badge': 'Mobile',
   'hub.landing.platforms.android.desc':
     'Carry your collections, environments, and scripts on the go with offline local storage, encrypted device credential storage, and in-app APK update checks.',
+  'hub.landing.platforms.ios.title': 'iOS App',
+  'hub.landing.platforms.ios.badge': 'Self-build only',
+  'hub.landing.platforms.ios.desc':
+    'Offline & cloud studio with local credential protection and in-app browser auth callbacks. Build and install from source with Xcode on macOS — direct web sideloading is not supported on iOS.',
   'hub.landing.platforms.browser.title': 'Browser Extension',
   'hub.landing.platforms.browser.badge': 'Browser runtimes',
   'hub.landing.platforms.browser.desc':
     'Lightweight extension available in Full (Cloud + Offline) and 100% Offline editions for instant request testing directly inside your browser.',
 
   'hub.landing.footer': 'AirREST • Self-hosted API studio & team hub',
+
+  // Public App Documentation Page (/docs)
+  'hub.docs.title': 'Documentation',
+  'hub.docs.backToHome': 'Back',
+  'hub.docs.openHub': 'Open Hub',
+  'hub.docs.signIn': 'Sign in',
+  'hub.docs.openMenuAria': 'Open documentation menu',
+  'hub.docs.closeMenuAria': 'Close documentation menu',
+  'hub.docs.navAria': 'Documentation topics',
+  'hub.docs.howToUse': 'How to use',
+  'hub.docs.example': 'Example',
+  'hub.docs.notes': 'Notes',
+  'hub.docs.previous': 'Previous',
+  'hub.docs.next': 'Next',
+  'hub.docs.empty': 'Select a topic from the sidebar to read the documentation.',
 
   // Releases Management View (Admin)
   'hub.nav.releases': 'Releases',

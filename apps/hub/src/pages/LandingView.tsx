@@ -7,6 +7,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  BookOpen,
   FileText,
   LogIn,
   Package,
@@ -36,6 +37,7 @@ export const LandingView: React.FC<HubLandingViewProps> = ({
   isAuthenticated,
   onNavigateLogin,
   onNavigateApp,
+  onNavigateDocs,
 }) => {
   const apiUrl = useHubStore((state) => state.apiUrl);
   const user = useHubStore((state) => state.user);
@@ -125,6 +127,16 @@ export const LandingView: React.FC<HubLandingViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            {onNavigateDocs && (
+              <button
+                type="button"
+                onClick={onNavigateDocs}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-2 text-xs font-semibold text-zinc-300 whitespace-nowrap hover:border-zinc-700 hover:text-white transition"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-sky-400" />
+                <span>{t('hub.landing.docs')}</span>
+              </button>
+            )}
             {isAuthenticated ? (
               <>
                 {user?.name && (
@@ -196,6 +208,16 @@ export const LandingView: React.FC<HubLandingViewProps> = ({
                 <Sparkles className="h-3.5 w-3.5 text-sky-400" />
                 <span>{t('hub.landing.exploreFeatures')}</span>
               </a>
+              {onNavigateDocs && (
+                <button
+                  type="button"
+                  onClick={onNavigateDocs}
+                  className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/40 px-4 py-2.5 text-xs font-semibold text-zinc-300 hover:border-zinc-700 hover:text-white transition"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>{t('hub.landing.viewDocs')}</span>
+                </button>
+              )}
               {release && (
                 <a
                   href="#release-notes"
